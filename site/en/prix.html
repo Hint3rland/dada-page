@@ -1560,6 +1560,7 @@ a.prc.hot:hover{box-shadow:0 0 0 1.5px var(--ink),0 36px 70px -34px rgba(23,19,4
 /* Téléphone : les cartes de prix et la commande d'installation restent dans l'écran. */
 @media (max-width:760px){.pr{grid-template-columns:minmax(0,1fr)}.prc,.pro-g>*{min-width:0}.prc{padding:24px 20px}.prc .prl{margin-bottom:0}}
 footer .brand{white-space:nowrap}
+.pro-soon{font-style:normal;font-size:11.5px;font-weight:500;color:var(--muted);background:#ece9e2;border-radius:999px;padding:2px 8px;margin-left:6px;vertical-align:2px}
 
 </style>
 </head>
@@ -1600,16 +1601,16 @@ footer .brand{white-space:nowrap}
       <div class="prc hot">
         <div class="prh"><span class="prk">Hosted in Switzerland</span></div>
         <div class="prp"><b>Soon</b><span>subscription<br>per person</span></div><p class="prs">Opening soon.</p>
-        <a class="btn dark prb" href="mailto:contact@hint3rland.com?subject=Dada%20Page%20h%C3%A9berg%C3%A9">Get notified</a>
+        <a class="btn dark prb" href="https://app.dadapage.com/id/login?next=%2Fid%2Forgs">Try free for 7 days</a>
         <ul class="prl"><li><svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3L12.5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Everything in self-host, nothing to install</li><li><svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3L12.5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Updates and backups done for you</li><li><svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3L12.5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>An isolated space for each organisation</li><li><svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3L12.5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Agents and guests are free</li></ul>
       </div>
     </div>
     <div class="pro">
       <span class="prk">Add-on options</span>
-      <p class="pro-s">For the hosted plan, and for self-hosted installs too.</p>
+      <p class="pro-s">For the hosted plan. Soon for self-hosted installs too.</p>
       <div class="pro-g">
         <div class="pro-i"><span class="pro-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18h10a4 4 0 0 0 .6-7.96A6 6 0 0 0 6.1 9.6 4.2 4.2 0 0 0 7 18z"/><path d="M12 11v5M9.8 13.2 12 11l2.2 2.2"/></svg></span><b>Storage, 500 GB or 1 TB</b><p>Your media library and a second backup copy, in the same space.</p></div>
-        <div class="pro-i"><span class="pro-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M8.5 20h7M12 16.5V20"/><path d="m10 9 2 2-2 2"/></svg></span><b>Remote computer</b><p>For your agents. Per minute, on credits.</p></div>
+        <div class="pro-i"><span class="pro-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M8.5 20h7M12 16.5V20"/><path d="m10 9 2 2-2 2"/></svg></span><b>Remote computer <em class="pro-soon">Soon</em></b><p>For your agents. Per minute, on credits.</p></div>
       </div>
     </div>
     <p class="ent">Large organisation? SSO, audit log, dedicated support: <a href="mailto:contact@hint3rland.com">write to us</a>.</p>
@@ -1618,7 +1619,7 @@ footer .brand{white-space:nowrap}
 <div class="row">
   <div class="frame">
     <div class="head"><h2>Subscription questions.</h2></div>
-    <div class="faq"><details><summary>Who counts as a person?</summary><p>Each member of your organisation. Your agents and outside guests are free, without limit.</p></details><details><summary>What does “billed every 6 months” mean?</summary><p>You pay six months at once, at the lowest price. Monthly, you pay a bit more, with no commitment.</p></details><details><summary>Can I stop?</summary><p>Yes. Monthly, whenever you want. Every 6 months, the plan stops at the end of the paid period. You can export your whole space first.</p></details><details><summary>Will the launch price change?</summary><p>Not for you. If you subscribe during the launch offer, you keep this price as long as your subscription stays active.</p></details><details><summary>Where is my data?</summary><p>In Switzerland. Each organisation has its own space, with its own database and its own key. We don't read your content.</p></details><details><summary>What if I'd rather host it myself?</summary><p>It's free, with every feature. The code is open under the AGPL.</p></details></div>
+    <div class="faq"><details><summary>How does the trial work?</summary><p>You try it for 7 days with your whole team. We ask for a card at the start, but nothing is charged before the trial ends. You can stop before, at no cost.</p></details><details><summary>Who counts as a person?</summary><p>Each member of your organisation. Your agents and outside guests are free, without limit.</p></details><details><summary>What does “billed every 6 months” mean?</summary><p>You pay six months at once, at the lowest price. Monthly, you pay a bit more, with no commitment.</p></details><details><summary>Can I stop?</summary><p>Yes. Monthly, whenever you want. Every 6 months, the plan stops at the end of the paid period. You can export your whole space first.</p></details><details><summary>Will the launch price change?</summary><p>Not for you. If you subscribe during the launch offer, you keep this price as long as your subscription stays active.</p></details><details><summary>Where is my data?</summary><p>In Switzerland. Each organisation has its own space, with its own database and its own key. We don't read your content.</p></details><details><summary>What if I'd rather host it myself?</summary><p>It's free, with every feature. The code is open under the AGPL.</p></details></div>
   </div>
 </div>
 </main>

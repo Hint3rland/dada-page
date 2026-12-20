@@ -1559,6 +1559,7 @@ a.prc.hot:hover{box-shadow:0 0 0 1.5px var(--ink),0 36px 70px -34px rgba(23,19,4
 /* Téléphone : les cartes de prix et la commande d'installation restent dans l'écran. */
 @media (max-width:760px){.pr{grid-template-columns:minmax(0,1fr)}.prc,.pro-g>*{min-width:0}.prc{padding:24px 20px}.prc .prl{margin-bottom:0}}
 footer .brand{white-space:nowrap}
+.pro-soon{font-style:normal;font-size:11.5px;font-weight:500;color:var(--muted);background:#ece9e2;border-radius:999px;padding:2px 8px;margin-left:6px;vertical-align:2px}
 
 </style>
 </head>
@@ -1599,16 +1600,16 @@ footer .brand{white-space:nowrap}
       <div class="prc hot">
         <div class="prh"><span class="prk">Hébergé en Suisse</span></div>
         <div class="prp"><b>Bientôt</b><span>abonnement<br>par personne</span></div><p class="prs">Ouverture prochaine.</p>
-        <a class="btn dark prb" href="mailto:contact@hint3rland.com?subject=Dada%20Page%20h%C3%A9berg%C3%A9">Être prévenu</a>
+        <a class="btn dark prb" href="https://app.dadapage.com/id/login?next=%2Fid%2Forgs">Essayer 7 jours gratuitement</a>
         <ul class="prl"><li><svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3L12.5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Tout le self-host, sans rien installer</li><li><svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3L12.5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Mises à jour et sauvegardes faites pour vous</li><li><svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3L12.5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Espace cloisonné pour chaque organisation</li><li><svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3L12.5 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Agents et invités gratuits</li></ul>
       </div>
     </div>
     <div class="pro">
       <span class="prk">Options additionnelles</span>
-      <p class="pro-s">Pour l'offre hébergée, et aussi pour les installations self-host.</p>
+      <p class="pro-s">Pour l'offre hébergée. Bientôt aussi pour les installations self-host.</p>
       <div class="pro-g">
         <div class="pro-i"><span class="pro-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18h10a4 4 0 0 0 .6-7.96A6 6 0 0 0 6.1 9.6 4.2 4.2 0 0 0 7 18z"/><path d="M12 11v5M9.8 13.2 12 11l2.2 2.2"/></svg></span><b>Stockage 500 Go ou 1 To</b><p>Votre médiathèque et une deuxième copie de sauvegarde, dans le même espace.</p></div>
-        <div class="pro-i"><span class="pro-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M8.5 20h7M12 16.5V20"/><path d="m10 9 2 2-2 2"/></svg></span><b>Ordinateur à distance</b><p>Pour vos agents. À la minute, sur crédits.</p></div>
+        <div class="pro-i"><span class="pro-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="12" rx="2"/><path d="M8.5 20h7M12 16.5V20"/><path d="m10 9 2 2-2 2"/></svg></span><b>Ordinateur à distance <em class="pro-soon">Bientôt</em></b><p>Pour vos agents. À la minute, sur crédits.</p></div>
       </div>
     </div>
     <p class="ent">Grande organisation ? SSO, journal d'audit, support dédié : <a href="mailto:contact@hint3rland.com">écrivez-nous</a>.</p>
@@ -1617,7 +1618,7 @@ footer .brand{white-space:nowrap}
 <div class="row">
   <div class="frame">
     <div class="head"><h2>Questions sur l'abonnement.</h2></div>
-    <div class="faq"><details><summary>Qui compte comme une personne ?</summary><p>Chaque membre de votre organisation. Vos agents et vos invités extérieurs sont gratuits, sans limite.</p></details><details><summary>Que veut dire « payé tous les 6 mois » ?</summary><p>Vous payez six mois d'un coup, au prix le plus bas. Au mois, vous payez un peu plus, sans engagement.</p></details><details><summary>Puis-je arrêter ?</summary><p>Oui. Au mois, quand vous voulez. Tous les 6 mois, l'abonnement s'arrête à la fin de la période payée. Vous pouvez exporter tout votre espace avant.</p></details><details><summary>Le prix de lancement va-t-il changer ?</summary><p>Pas pour vous. Si vous vous abonnez pendant l'offre de lancement, vous gardez ce prix tant que votre abonnement reste actif.</p></details><details><summary>Où sont mes données ?</summary><p>En Suisse. Chaque organisation a son propre espace, avec sa propre base et sa propre clé. Nous ne lisons pas votre contenu.</p></details><details><summary>Et si je préfère héberger moi-même ?</summary><p>C'est gratuit, avec toutes les fonctions. Le code est ouvert sous AGPL.</p></details></div>
+    <div class="faq"><details><summary>Comment marche l'essai ?</summary><p>Vous essayez 7 jours avec toute votre équipe. La carte est demandée au départ, mais rien n'est prélevé avant la fin de l'essai. Vous pouvez arrêter avant, sans frais.</p></details><details><summary>Qui compte comme une personne ?</summary><p>Chaque membre de votre organisation. Vos agents et vos invités extérieurs sont gratuits, sans limite.</p></details><details><summary>Que veut dire « payé tous les 6 mois » ?</summary><p>Vous payez six mois d'un coup, au prix le plus bas. Au mois, vous payez un peu plus, sans engagement.</p></details><details><summary>Puis-je arrêter ?</summary><p>Oui. Au mois, quand vous voulez. Tous les 6 mois, l'abonnement s'arrête à la fin de la période payée. Vous pouvez exporter tout votre espace avant.</p></details><details><summary>Le prix de lancement va-t-il changer ?</summary><p>Pas pour vous. Si vous vous abonnez pendant l'offre de lancement, vous gardez ce prix tant que votre abonnement reste actif.</p></details><details><summary>Où sont mes données ?</summary><p>En Suisse. Chaque organisation a son propre espace, avec sa propre base et sa propre clé. Nous ne lisons pas votre contenu.</p></details><details><summary>Et si je préfère héberger moi-même ?</summary><p>C'est gratuit, avec toutes les fonctions. Le code est ouvert sous AGPL.</p></details></div>
   </div>
 </div>
 </main>
