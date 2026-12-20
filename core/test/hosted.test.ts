@@ -110,7 +110,7 @@ describe("hosted offer", () => {
   });
 
   it("starts a Stripe Checkout for the team", async () => {
-    expect(await (await get("/id/billing")).text()).toContain("Gratuit");
+    expect(await (await get("/id/billing")).text()).toContain("Essayer 7 jours gratuitement");
     const res = await post("/id/billing/checkout", {});
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("https://checkout.stripe.test/c/cs_test");
