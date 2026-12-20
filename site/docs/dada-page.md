@@ -7,7 +7,7 @@ Dada Page est l'endroit où votre équipe garde ce que ses agents créent : page
 - Vous parlez à votre agent comme d'habitude (Claude, ChatGPT ou un autre).
 - L'agent publie dans vos projets grâce au **connecteur MCP** de Dada Page.
 - Chaque création a un lien qui ne change jamais. L'équipe l'ouvre, la commente, et l'agent publie la version suivante.
-- Tout tourne sur votre serveur, sous votre adresse. Ou chez nous en Suisse, avec l'offre hébergée (bientôt).
+- Tout tourne sur votre serveur, sous votre adresse. Ou chez nous en Suisse, avec l'offre hébergée.
 
 Dada Page est open source : licence AGPL-3.0 pour l'application, MIT pour le connecteur, le format Deck et les guides pour agents.
 
