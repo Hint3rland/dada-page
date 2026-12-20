@@ -17,7 +17,12 @@ export interface PageIssue {
   note: string;
 }
 
-const strip = (html: string) => html.replace(/<!--[\s\S]*?-->/g, "");
+// Only used to read the page, never to build HTML: comments go, until none is left.
+const strip = (html: string) => {
+  let out = html;
+  for (let prev = ""; prev !== out; ) (prev = out), (out = out.replace(/<!--[\s\S]*?-->/g, ""));
+  return out.replace(/<!--/g, "");
+};
 
 /** Opening tags of elements that hold a row of tabs: role="tablist", a nav, or a class named tab(s). */
 const TAB_HOLDER = /<(nav|div|ul|header|section|menu)\b([^>]*)>/gi;
