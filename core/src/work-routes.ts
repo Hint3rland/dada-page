@@ -1840,7 +1840,8 @@ ${props.length ? `<h2>Propositions</h2><table>${props.map((x) => proposalRow(x, 
     const rules = proj ? work.rules(proj.id) : null;
     const isPage = p.kind === "page";
     const views = ["changes", "before", "after", "both"];
-    const view = views.includes(String(req.query.view)) ? String(req.query.view) : "changes";
+    // A page whose change is mostly pictures opens on the two pages side by side.
+    const view = views.includes(String(req.query.view)) ? String(req.query.view) : rv?.visual ? "both" : "changes";
     // embed goes last: the app strips "?embed=1" or "&embed=1" from the address, and must not glue the rest to the id.
     const link = (v: string) => `/id/proposals/${esc(p.id)}?${new URLSearchParams({ view: v, ...(embedded(req) ? { embed: "1" } : {}) }).toString()}`;
     const open = p.status === "open";
