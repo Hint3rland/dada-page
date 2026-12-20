@@ -80,7 +80,7 @@ EN = {
 "Dans Claude seulement": "Inside Claude only", "Dans ChatGPT seulement": "Inside ChatGPT only",
 "Selon les pages publiques de chaque produit, décembre 2026. Les marques citées appartiennent à leurs détenteurs. Dada Page n'est affilié à aucun d'eux.": "Based on each product's public pages, December 2026. Trademarks belong to their owners. Dada Page is not affiliated with any of them.",
 "Gratuit chez vous.": "Free on your server.", "Simple chez nous.": "Simple with us.",
-"Gratuit": "Free", "pour toujours": "forever", "Le code complet, sur votre machine.": "The full code, on your machine.",
+"Gratuit": "Free", "pour toujours": "forever", "sans limite": "no limits", "Le code complet, sur votre machine.": "The full code, on your machine.",
 "Hébergé en Suisse": "Hosted in Switzerland", "Bientôt": "Soon", "abonnement": "subscription", "par personne": "per person",
 "Ouverture prochaine.": "Opening soon.", "Voir l'offre": "See the plan", "Tous les détails des prix": "All pricing details",
 "Grande organisation ? SSO, journal d'audit, support dédié :": "Large organisation? SSO, audit log, dedicated support:",
