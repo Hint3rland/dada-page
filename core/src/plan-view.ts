@@ -106,9 +106,9 @@ ${chips ? `<div class="pv-step" data-step="2">
 ${chips}
 </div>` : ""}
 <div class="pv-end">
+<dl class="pv-total" data-total data-totals="${esc(totals)}" data-seats="${seats}" data-when="${esc(when)}" data-cur="${esc(cur)}"${trial ? " data-trial" : ""}></dl>
 <button class="pv-cta">${cta}</button>
-<p class="pv-total" data-total data-totals="${esc(totals)}" data-seats="${seats}" data-when="${esc(when)}" data-cur="${esc(cur)}"></p>
-<p class="pv-fine">${esc(fine)}</p>
+${trial ? "" : `<p class="pv-fine">${esc(fine)}</p>`}
 <ul class="pv-trust"><li>Agents et invités gratuits</li><li>Chiffré, hébergé en Suisse</li><li>Factures avec TVA</li></ul>
 </div>
 </form></section>
@@ -123,11 +123,11 @@ ${chips}
 </div>
 ${trial ? `<div class="pv-trial"><h2>Votre essai de ${trial} jours</h2>${steps}</div>` : ""}
 </aside></div>
-<script>(()=>{const f=document.querySelector('.pv form');if(!f)return;const root=f.closest('.pv'),rc=f.querySelector('[data-recap]');if(f.querySelector('[data-step="2"]')){root.classList.add('pv-js');f.addEventListener('click',e=>{const g=e.target.closest('[data-go]');if(!g)return;root.dataset.on=g.dataset.go;window.scrollTo({top:0,behavior:'smooth'});});}const a=f.querySelector('[data-amount]'),b=f.querySelector('[data-billed]');const t=f.querySelector('[data-total]'),T=JSON.parse(t.dataset.totals),n=+t.dataset.seats,fm=new Intl.NumberFormat('fr-FR',{style:'currency',currency:t.dataset.cur.toUpperCase(),currencyDisplay:'narrowSymbol'});const tot=()=>{const p=(f.querySelector('[name=period]:checked')||{}).value||'month',o=(f.querySelector('[name=option]:checked')||{}).value||'',x=T[p];if(!x||!x.seat){t.textContent='';return;}const c=x.seat*n+(o?x.opt[o]||0:0);t.innerHTML='<b>'+t.dataset.when+', pour '+n+(n>1?' personnes':' personne')+(o?' + stockage':'')+' : '+fm.format(c/100)+'</b>, '+x.every+'.';};tot();f.addEventListener('change',e=>{const i=e.target;if(i.name==='period'){a.textContent=i.dataset.amount;b.textContent=i.dataset.billed;if(rc)rc.textContent=i.dataset.amount+' par personne et par mois · '+(i.value==='6m'?'tous les 6 mois':'au mois');}tot();});})();</script>`;
+<script>(()=>{const f=document.querySelector('.pv form');if(!f)return;const root=f.closest('.pv'),rc=f.querySelector('[data-recap]');if(f.querySelector('[data-step="2"]')){root.classList.add('pv-js');f.addEventListener('click',e=>{const g=e.target.closest('[data-go]');if(!g)return;root.dataset.on=g.dataset.go;window.scrollTo({top:0,behavior:'smooth'});});}const a=f.querySelector('[data-amount]'),b=f.querySelector('[data-billed]');const t=f.querySelector('[data-total]'),T=JSON.parse(t.dataset.totals),n=+t.dataset.seats,fm=new Intl.NumberFormat('fr-FR',{style:'currency',currency:t.dataset.cur.toUpperCase(),currencyDisplay:'narrowSymbol'});const tot=()=>{const p=(f.querySelector('[name=period]:checked')||{}).value||'month',o=(f.querySelector('[name=option]:checked')||{}).value||'',x=T[p];if(!x||!x.seat){t.textContent='';return;}const c=x.seat*n+(o?x.opt[o]||0:0);const row=(k,v,s)=>'<div><dt>'+k+(s?'<small>'+s+'</small>':'')+'</dt><dd>'+v+'</dd></div>';t.innerHTML=(t.hasAttribute('data-trial')?row("Aujourd'hui",fm.format(0),'Essai gratuit'):'')+row(t.dataset.when,fm.format(c/100),(n>1?n+' personnes':'1 personne')+(o?' + stockage':'')+', '+x.every);};tot();f.addEventListener('change',e=>{const i=e.target;if(i.name==='period'){a.textContent=i.dataset.amount;b.textContent=i.dataset.billed;if(rc)rc.textContent=i.dataset.amount+' par personne et par mois · '+(i.value==='6m'?'tous les 6 mois':'au mois');}tot();});})();</script>`;
 }
 
 const CSS = `
-.pv{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:56px;align-items:stretch;max-width:1120px;margin:8px auto 56px}
+.pv{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:56px;align-items:start;max-width:1120px;margin:8px auto 56px}
 @media (max-width:900px){.pv{grid-template-columns:1fr;gap:28px}.pv-side{order:-1}}
 .pv-main{padding-top:24px}
 .pv-kicker{margin:0 0 10px;color:var(--d-ink-2,#777);font-size:14px}
@@ -179,18 +179,23 @@ const CSS = `
 .pv-js[data-on="2"] .pv-store{padding:26px;margin-top:16px}
 .pv-js[data-on="2"] .pv-tile span{padding:18px 16px}
 .pv-js[data-on="2"] .pv-tile b{font-size:20px}
-.pv-total{margin:0 0 4px;font-size:14px;text-align:center;color:var(--d-ink,#111)}
-.pv-total b{font-weight:600}
+.pv-total{margin:20px 0 0;padding:0}
+.pv-total:empty{display:none}
+.pv-total div{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:10px 4px;border-top:1px solid var(--d-line,#ececec)}
+.pv-total div:last-child{border-bottom:1px solid var(--d-line,#ececec)}
+.pv-total dt{display:flex;flex-direction:column;font-size:14px;font-weight:500}
+.pv-total dt small{color:var(--d-ink-2,#777);font-size:12px;font-weight:400}
+.pv-total dd{margin:0;font-size:15px;font-weight:600;font-variant-numeric:tabular-nums}
 .pv-fine{margin:0;color:var(--d-ink-2,#777);font-size:13px;text-align:center}
 .pv-trust{list-style:none;display:flex;justify-content:center;flex-wrap:wrap;gap:6px 18px;margin:18px 0 0;padding:0;color:var(--d-ink-2,#777);font-size:12px}
 .pv-trust li::before{content:"✓ ";color:var(--d-accent,#e0654a)}
-.pv-side{position:relative;display:flex;flex-direction:column;justify-content:space-between;gap:22px;padding:28px;border-radius:24px;overflow:hidden;color:#f4efe9;
+.pv-side{position:sticky;top:24px;display:flex;flex-direction:column;gap:22px;padding:28px;border-radius:24px;overflow:hidden;color:#f4efe9;
 background:radial-gradient(120% 80% at 100% 0%,rgba(224,101,74,.35),transparent 60%),radial-gradient(80% 60% at 0% 100%,rgba(108,124,255,.25),transparent 60%),#16172a}
-.pv-stage{position:relative;height:420px;flex:none}
-.pv-stage img{position:absolute;width:68%;aspect-ratio:4/3;object-fit:cover;object-position:top;border-radius:12px;box-shadow:0 24px 48px -16px rgba(0,0,0,.6);border:1px solid rgba(255,255,255,.08);animation:pv-float 7s ease-in-out infinite}
+.pv-stage{position:relative;height:340px;flex:none}
+.pv-stage img{position:absolute;width:60%;aspect-ratio:4/3;object-fit:cover;object-position:top;border-radius:12px;box-shadow:0 24px 48px -16px rgba(0,0,0,.6);border:1px solid rgba(255,255,255,.08);animation:pv-float 7s ease-in-out infinite}
 .pv-stage .s1{left:0;top:8px;transform:rotate(-4deg)}
-.pv-stage .s2{right:0;top:70px;transform:rotate(3deg);animation-delay:-2s}
-.pv-stage .s3{left:16%;top:160px;transform:rotate(-1deg);animation-delay:-4s}
+.pv-stage .s2{right:0;top:44px;transform:rotate(3deg);animation-delay:-2s}
+.pv-stage .s3{left:18%;top:112px;transform:rotate(-1deg);animation-delay:-4s}
 @keyframes pv-float{0%,100%{translate:0 0}50%{translate:0 -6px}}
 .pv-cur{position:absolute;display:flex;align-items:flex-start;gap:2px;font-size:12px;font-weight:600;z-index:2;animation:pv-move 9s ease-in-out infinite}
 .pv-cur svg{width:16px;height:16px}
