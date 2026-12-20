@@ -57,7 +57,7 @@ export function planChooser(opts: {
 <li><svg viewBox="0 0 20 20"><rect x="2.5" y="3.5" width="15" height="13" rx="2"/><circle cx="7.5" cy="8" r="1.5"/><path d="M3 15l4.5-4.5 3 3 2.5-2.5L17 15"/></svg><span><b>Médiathèque</b>Aperçus rapides, étiquettes, recherche.</span></li>
 <li><svg viewBox="0 0 20 20"><path d="M10 2.5l6 2.5v4.5c0 4-2.6 6.8-6 8-3.4-1.2-6-4-6-8V5z"/><path d="M7.5 10l2 2 3.5-3.5"/></svg><span><b>Sauvegarde</b>Une deuxième copie, en Suisse.</span></li>
 <li><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.5"/><path d="M10 6v4l2.5 2"/></svg><span><b>Versions</b>Gardées 30 jours.</span></li></ul>
-<div class="pv-tiles">${tile("", "Sans", "Pages, docs, decks et tableaux seulement.", "", true)}${storage
+<div class="pv-tiles">${tile("", "J'utilise mon propre stockage", "Vos fichiers lourds restent sur votre disque, Drive ou Dropbox.", "", true)}${storage
         .map((o) => {
           const m = monthly(optionKey(o, "6m")) ?? monthly(optionKey(o, "month"));
           const i = storageInfo[o] ?? { name: o, hint: "" };
@@ -163,6 +163,7 @@ const CSS = `
 .pv-tile small{color:var(--d-ink-2,#777);font-size:12px;line-height:1.35}
 .pv-tile input:checked+span{border-color:var(--d-ink,#111);box-shadow:0 0 0 1px var(--d-ink,#111)}
 .pv-tile input:focus-visible+span{outline:2px solid var(--d-accent,#e0654a);outline-offset:2px}
+.pv-tiles .pv-tile:first-child b,.pv-js[data-on="2"] .pv-tiles .pv-tile:first-child b{font-size:15px;line-height:1.25}
 .pv-store-note{margin:12px 0 0;color:var(--d-ink-2,#777);font-size:12.5px}
 @media (max-width:560px){.pv-perks,.pv-tiles{grid-template-columns:1fr}}
 .pv-cta{display:block;width:100%;margin:24px 0 10px;padding:17px 20px;border:0;border-radius:14px;background:var(--d-accent,#e0654a);color:#fff;font:inherit;font-size:16px;font-weight:600;cursor:pointer;box-shadow:0 10px 24px -10px var(--d-accent,#e0654a);transition:transform .15s}
