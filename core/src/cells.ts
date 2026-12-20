@@ -1,6 +1,10 @@
 import { createCipheriv, createDecipheriv, randomBytes, timingSafeEqual } from "node:crypto";
 import express, { type NextFunction, type Request, type Response } from "express";
-import type { PageContext } from "./app.ts";
+import type { PageContext as CorePageContext } from "./app.ts";
+import type { Billing } from "./billing.ts";
+
+/** Core's page helpers, plus the subscription side. */
+export type PageContext = CorePageContext & { billing: Billing | null };
 import { billingState, cleanOptions, FREE_PLAN, hasPaidFeatures, PAID_PLAN, type Period, type PriceInfo } from "./billing.ts";
 import { planChooser } from "./plan-view.ts";
 import { hashToken, newToken, type Store, type User, type Workspace } from "./db.ts";

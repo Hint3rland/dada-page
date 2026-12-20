@@ -10,6 +10,7 @@ import { loadConfig } from "../src/config.ts";
 import { Store } from "../src/db.ts";
 import { Usage } from "../src/usage.ts";
 import { fakeBridge } from "./helpers.ts";
+import { hostedExtension } from "../src/hosted-extension.ts";
 
 const HUB = Number(process.env.PORT ?? 4795);
 const SELF = HUB + 1;
@@ -18,7 +19,7 @@ const bridge = fakeBridge() as unknown as ArtifactServerBridge;
 const hConfig = loadConfig({ DADA_PUBLIC_URL: `http://127.0.0.1:${HUB}`, DADA_MODE: "hosted", DADA_DATA_DIR: ":memory:" });
 const hStore = new Store(":memory:");
 const cells = new Cells(hStore, { orgDomain: "dadapage.com", contentDomain: "dadashare.com", masterKey: randomBytes(32), provisionerSecret: "p", opsAdmins: ["camille@studio.test"], allowHttpLinks: true }, hConfig.publicUrl);
-const { app: hApp } = await createApp(hConfig, hStore, { mailer: null, social: [], billing: null, cells, bridge });
+const { app: hApp } = await createApp(hConfig, hStore, { mailer: null, social: [], extensions: [hostedExtension({ billing: null, cells })], bridge });
 hApp.listen(HUB, "127.0.0.1");
 const camille = hStore.createUser("camille@studio.test", "Camille");
 const nord = hStore.createWorkspace("Studio Nord", "pro");

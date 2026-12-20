@@ -8,6 +8,7 @@ import { Cells } from "../src/cells.ts";
 import { loadConfig } from "../src/config.ts";
 import { Store } from "../src/db.ts";
 import { LogMailer } from "../src/mail.ts";
+import { hostedExtension } from "../src/hosted-extension.ts";
 
 // Fictional amounts: real prices live in Stripe, never in this repo.
 const PRICES = [
@@ -103,7 +104,7 @@ describe("offers: price per person, options, credits", () => {
     const fake = await listen(stripe.app);
     closers.push(fake.close);
     billing = new Billing({ secretKey: "sk_test_123", webhookSecret: "whsec_test_123", apiBase: fake.url }, store, config.publicUrl);
-    const { app } = await createApp(config, store, { billing, mailer: new LogMailer(), social: [] });
+    const { app } = await createApp(config, store, { extensions: [hostedExtension({ billing })], mailer: new LogMailer(), social: [] });
     const core = await listen(app);
     closers.push(core.close);
     base = core.url;
@@ -200,7 +201,7 @@ describe("sign-up: a trial with the card given now, while the space is prepared"
     closers.push(fake.close);
     billing = new Billing({ secretKey: "sk_test_123", webhookSecret: "whsec_test_123", apiBase: fake.url }, store, config.publicUrl);
     cells = new Cells(store, { orgDomain: "dadapage.test", contentDomain: "dadashare.test", masterKey: randomBytes(32), provisionerSecret: "prov", opsAdmins: [] }, config.publicUrl);
-    const { app } = await createApp(config, store, { billing, cells, mailer, social: [] });
+    const { app } = await createApp(config, store, { extensions: [hostedExtension({ billing, cells })], mailer, social: [] });
     const core = await listen(app);
     closers.push(core.close);
     base = core.url;

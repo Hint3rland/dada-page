@@ -10,6 +10,7 @@ import { Store } from "../src/db.ts";
 import { Support } from "../src/support.ts";
 import { Usage } from "../src/usage.ts";
 import { fakeBridge } from "./helpers.ts";
+import { hostedExtension } from "../src/hosted-extension.ts";
 
 const CONTROL = Number(process.env.PORT ?? 4791);
 const ORG = CONTROL + 1;
@@ -19,7 +20,7 @@ const bridge = fakeBridge() as unknown as ArtifactServerBridge;
 const cConfig = loadConfig({ DADA_PUBLIC_URL: `http://localhost:${CONTROL}`, DADA_MODE: "hosted", DADA_DATA_DIR: ":memory:" });
 const cStore = new Store(":memory:");
 const cells = new Cells(cStore, { orgDomain: "dadapage.com", contentDomain: "dadapage.site", masterKey: randomBytes(32), provisionerSecret: "p", opsAdmins: ["camille@studio.test"] }, cConfig.publicUrl);
-const { app: cApp } = await createApp(cConfig, cStore, { mailer: null, social: [], billing: null, cells, bridge });
+const { app: cApp } = await createApp(cConfig, cStore, { mailer: null, social: [], extensions: [hostedExtension({ billing: null, cells })], bridge });
 cApp.listen(CONTROL);
 const camille = cStore.createUser("camille@studio.test", "Camille");
 const orgs = [

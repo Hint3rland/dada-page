@@ -7,10 +7,10 @@ import type Provider from "oidc-provider";
 import { ArtifactServerBridge } from "./artifact-server.ts";
 import type { Config } from "./config.ts";
 import { normalizeEmail, type Agent, type Role, type Store, type User, type Workspace } from "./db.ts";
-import { Billing, billingConfigFromEnv } from "./billing.ts";
-import { hostedRoutes, memberLimitMessage } from "./hosted.ts";
+import type { CoreExtension } from "./extensions.ts";
+import { memberLimitMessage } from "./plans.ts";
 import { ARTIFACT_SERVER_CLIENT_ID, createProvider, MCP_SCOPE } from "./oidc.ts";
-import { inviteMail, mailerFromEnv, projectInviteMail, trialEndingMail, type Mailer } from "./mail.ts";
+import { inviteMail, mailerFromEnv, projectInviteMail, type Mailer } from "./mail.ts";
 import { teamRank } from "./project-access.ts";
 import { signInRoutes } from "./signin.ts";
 import { socialFromEnv, type SocialProvider } from "./social.ts";
@@ -46,7 +46,6 @@ import { reportRoutes, Reports } from "./reports.ts";
 import { updateBanner, updateRoutes, Updates } from "./updates.ts";
 import { Support, supportGuard, supportRoutes } from "./support.ts";
 import { Usage, usageRoutes } from "./usage.ts";
-import { cellRoutes, Cells, cellsConfigFromEnv } from "./cells.ts";
 import { hubButton, hubCellRoutes, hubFromEnv, type HubSide } from "./hub.ts";
 import { HubLink, hubLinkRoutes, linkHubUrl } from "./hub-link.ts";
 import { authPage, copyField, errorBox, esc, icons, logoSvg, navExtras, page, pageScope, PRODUCT, roleLabel } from "./views.ts";
@@ -91,18 +90,16 @@ export interface CoreApp {
   app: express.Express;
   provider: Provider;
   bridge: ArtifactServerBridge;
-  billing: Billing | null;
   mailer: Mailer | null;
   updates: Updates;
   /** Null when DADA_MEDIA_INDEX=off. */
   mediaIndex: MediaIndexer | null;
 }
 
-/** What core's page routes share; hosted.ts uses it too. */
+/** What core's page routes share; extensions use it too. */
 export interface PageContext {
   config: Config;
   store: Store;
-  billing: Billing | null;
   form: express.RequestHandler;
   sameOrigin: express.RequestHandler;
   setSession: (res: Response, user: User) => void;
@@ -114,16 +111,12 @@ export interface PageContext {
 export async function createApp(
   config: Config,
   store: Store,
-  opts: { bridge?: ArtifactServerBridge; billing?: Billing | null; mailer?: Mailer | null; social?: SocialProvider[]; versions?: VersionStore; ai?: AiComplete | null; reports?: Reports; updates?: Updates; support?: Support; usage?: Usage; cells?: Cells | null; hub?: HubSide | null; linkHub?: string | null } = {},
+  opts: { bridge?: ArtifactServerBridge; extensions?: CoreExtension[]; mailer?: Mailer | null; social?: SocialProvider[]; versions?: VersionStore; ai?: AiComplete | null; reports?: Reports; updates?: Updates; support?: Support; usage?: Usage; hub?: HubSide | null; linkHub?: string | null } = {},
 ): Promise<CoreApp> {
   const provider = await createProvider(config, store);
   const tickets = new Tickets();
   const bridge = opts.bridge ?? new ArtifactServerBridge(config, store, tickets);
   const secure = config.publicUrl.startsWith("https://");
-  const billingConfig = billingConfigFromEnv(process.env);
-  const billing =
-    opts.billing !== undefined ? opts.billing : config.mode === "hosted" && billingConfig ? new Billing(billingConfig, store, config.publicUrl) : null;
-
   const mailer = opts.mailer !== undefined ? opts.mailer : mailerFromEnv(process.env, config.publicUrl);
   const social = opts.social ?? socialFromEnv(process.env);
 
@@ -231,24 +224,25 @@ export async function createApp(
     res.redirect(to);
   });
 
-  const ctx: PageContext = { config, store, billing, form, sameOrigin, setSession, currentUser, currentWorkspace, requireUser };
+  const ctx: PageContext = { config, store, form, sameOrigin, setSession, currentUser, currentWorkspace, requireUser };
   // Support access: journal every request of a support session, and end it with its access.
   const support = opts.support ?? new Support(store, config, bridge);
   support.start();
   app.use(supportGuard(support, currentUser));
-  // Hosted: one separate install per organisation. This site is then only sign-up, billing and the list.
-  const cellsConfig = config.mode === "hosted" ? cellsConfigFromEnv(process.env) : null;
-  const cells = opts.cells !== undefined ? opts.cells : cellsConfig ? new Cells(store, cellsConfig, config.publicUrl) : null;
-  if (billing && mailer)
-    billing.onTrialEnding = async (ws, endsAt) => {
-      const endsOn = endsAt.toLocaleDateString("fr-FR", { day: "numeric", month: "long", timeZone: "Europe/Paris" });
-      const link = cells ? `${config.publicUrl}/id/orgs/${ws.id}` : `${config.publicUrl}/id/billing`;
-      for (const m of store.members(ws.id).filter((x) => x.role === "owner" && x.status !== "disabled"))
-        await mailer.send(trialEndingMail(PRODUCT, m.email, ws.name, endsOn, link));
-    };
-  if (cells && billing) billing.seatsOf = (ws) => cells.peopleOf(ws.id) ?? store.seatCount(ws.id);
-  if (cells) app.use(cellRoutes(ctx, cells));
-  const afterSpace = cells ? (ws: Workspace, user: User) => `/id/orgs/${encodeURIComponent(cells.create(ws, user).workspace_id)}?go=1` : undefined;
+  // Extensions (the hosted site's subscriptions and organisations, for example). A self-hosted install has none.
+  const hooks = [];
+  for (const ext of opts.extensions ?? []) hooks.push(await ext.setup({ config, store, mailer, ctx }));
+  for (const h of hooks) if (h.early) app.use(h.early);
+  const spaceHooks = hooks.flatMap((h) => (h.afterSpace ? [h.afterSpace] : []));
+  const afterSpace = spaceHooks.length
+    ? (ws: Workspace, user: User) => {
+        for (const f of spaceHooks) {
+          const to = f(ws, user);
+          if (to) return to;
+        }
+        return null;
+      }
+    : undefined;
   // A hosted organisation: one sign-in for all organisations, through the hub (the hosted site).
   const hub = config.mode === "selfhost" ? (opts.hub !== undefined ? opts.hub : hubFromEnv(process.env)) : null;
   // A hosted organisation: its subscription is managed on the hosted site.
@@ -266,7 +260,7 @@ export async function createApp(
     app.use(hubCellRoutes({ config, store, currentUser, finish: signIn.finish }, () => hubLink.side()));
     app.use(hubLinkRoutes({ config, store, form, sameOrigin, requireUser, pushNow: () => usage.push() }, hubLink));
   }
-  if (config.mode === "hosted") app.use(hostedRoutes(ctx));
+  for (const h of hooks) if (h.routes) app.use(h.routes);
   // New versions for self-hosted installs (banner, notes, one-click update through deploy/selfhost/update.sh).
   const updates = opts.updates ?? Updates.fromEnv(process.env, config.dataDir);
   if (config.mode === "selfhost") app.use(updateRoutes(ctx, updates));
@@ -1202,7 +1196,7 @@ export async function createApp(
     res.status(500).send(page({ title: "Erreur", narrow: true, body: `<h1>Un problème est survenu</h1><p class="lead">Réessaie. Si ça continue, regarde les journaux du serveur.</p>` }));
   });
 
-  return { app, provider, bridge, billing, mailer, updates, mediaIndex };
+  return { app, provider, bridge, mailer, updates, mediaIndex };
 }
 
 function teamSwitcher(store: Store, user: User, currentId: string, hosted: boolean): string {

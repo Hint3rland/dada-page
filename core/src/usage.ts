@@ -3,7 +3,7 @@ import { join } from "node:path";
 import express, { type Request, type Response } from "express";
 import type { Config } from "./config.ts";
 import type { Role, Store, User, Workspace } from "./db.ts";
-import { FREE_PLAN, PAID_PLAN } from "./billing.ts";
+import { FREE_PLAN, PAID_PLAN } from "./plans.ts";
 import { emailHash } from "./hub.ts";
 import { esc, page } from "./views.ts";
 

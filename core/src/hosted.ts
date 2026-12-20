@@ -1,5 +1,9 @@
 import express, { type Request, type Response } from "express";
-import type { PageContext } from "./app.ts";
+import type { PageContext as CorePageContext } from "./app.ts";
+import type { Billing } from "./billing.ts";
+
+/** Core's page helpers, plus the subscription side. */
+export type PageContext = CorePageContext & { billing: Billing | null };
 import {
   type BillingOption,
   billingState,
@@ -19,6 +23,7 @@ import {
 import type { Config } from "./config.ts";
 import type { Store, Workspace } from "./db.ts";
 import { planChooser } from "./plan-view.ts";
+import { freeMemberLimit, memberLimitMessage } from "./plans.ts";
 import { errorBox, esc, navExtras, page } from "./views.ts";
 
 /**
@@ -26,27 +31,12 @@ import { errorBox, esc, navExtras, page } from "./views.ts";
  * A self-hosted install never mounts them.
  */
 
-/** Members allowed on the free plan. Set by the operator, not in the repo's docs or code defaults that matter. */
+export { freeMemberLimit, memberLimitMessage };
+
 /** Hosted: days of trial on a new subscription (card given at the start, first payment after). */
 export function trialDays(env: NodeJS.ProcessEnv = process.env): number {
   const n = parseInt(env.DADA_TRIAL_DAYS ?? "7", 10);
   return Number.isFinite(n) && n >= 0 && n <= 60 ? n : 7;
-}
-
-export function freeMemberLimit(env: NodeJS.ProcessEnv = process.env): number {
-  const n = parseInt(env.DADA_FREE_MAX_MEMBERS ?? "3", 10);
-  return Number.isFinite(n) && n > 0 ? n : 3;
-}
-
-/** A message when the team cannot invite anyone else on its plan, else null. */
-export function memberLimitMessage(config: Config, store: Store, ws: Workspace): string | null {
-  // A hosted organisation runs as its own install: its plan comes from the hosted site (see usage.ts).
-  if (hasPaidFeatures(ws) || (config.mode !== "hosted" && ws.plan === "selfhost")) return null;
-  const fromSite = parseInt(store.getSetting("cell.max_members") ?? "", 10);
-  const limit = Number.isFinite(fromSite) && fromSite > 0 ? fromSite : freeMemberLimit();
-  if (store.seatCount(ws.id) < limit) return null;
-  const where = config.mode === "hosted" ? "Passe à l’abonnement" : "Passe à l’abonnement depuis « Vos organisations »";
-  return `Le plan gratuit permet ${limit} personnes (invitations en attente comprises). ${where} pour inviter plus de monde.`;
 }
 
 const statusLabel: Record<string, string> = {

@@ -3,7 +3,7 @@ import express, { type Request, type Response } from "express";
 import type { ArtifactServerBridge } from "./artifact-server.ts";
 import type { PageContext } from "./app.ts";
 import { normalizeEmail, type User, type Workspace } from "./db.ts";
-import { memberLimitMessage } from "./hosted.ts";
+import { memberLimitMessage } from "./plans.ts";
 import { signInMail, type Mailer } from "./mail.ts";
 import { teamRank } from "./project-access.ts";
 import { finishSocial, SocialError, startSocial, type SocialProvider } from "./social.ts";

@@ -11,6 +11,7 @@ import { LINK_SETTING } from "../src/hub-link.ts";
 import { LogMailer } from "../src/mail.ts";
 import { Usage } from "../src/usage.ts";
 import { Browser, fakeBridge, signInWithCode } from "./helpers.ts";
+import { hostedExtension } from "../src/hosted-extension.ts";
 
 /**
  * A Dada Page installed elsewhere (self-host), linked to a Dada Page account by its owner:
@@ -40,7 +41,7 @@ describe("linking a self-hosted Dada Page to an account", () => {
     const controlPort = await freePort();
     const controlConfig = loadConfig({ DADA_PUBLIC_URL: `http://127.0.0.1:${controlPort}`, DADA_MODE: "hosted", DADA_DATA_DIR: ":memory:" });
     cells = new Cells(controlStore, { orgDomain: "dadapage.test", contentDomain: "dadapage-content.test", masterKey: randomBytes(32), provisionerSecret: "p", opsAdmins: ["ops@dadapage.test"], allowHttpLinks: true }, controlConfig.publicUrl);
-    const { app } = await createApp(controlConfig, controlStore, { mailer, social: [], billing: null, cells, bridge: fakeBridge() as unknown as ArtifactServerBridge });
+    const { app } = await createApp(controlConfig, controlStore, { mailer, social: [], extensions: [hostedExtension({ billing: null, cells })], bridge: fakeBridge() as unknown as ArtifactServerBridge });
     const controlServer = app.listen(controlPort, "127.0.0.1");
     await new Promise((r) => controlServer.once("listening", r));
     control = { url: controlConfig.publicUrl, close: () => controlServer.close() };
