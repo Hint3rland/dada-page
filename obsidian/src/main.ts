@@ -122,7 +122,7 @@ class DadaSettingTab extends PluginSettingTab {
     const { containerEl } = this;
     const p = this.plugin;
     containerEl.empty();
-    containerEl.createEl("p", { text: "Vos notes deviennent retrouvables dans Dada Page et par vos agents. Une copie Markdown de vos Docs et Sheets arrive dans votre coffre. Créez la clé dans Dada Page > Réglages > Connexions > Obsidian." });
+    containerEl.createEl("p", { text: "Vos notes deviennent retrouvables dans Dada Page et par vos agents. Une copie Markdown de vos Docs et Sheets arrive dans votre coffre. Créez la clé dans Dada Page > Réglages > Outils reliés > Obsidian." });
 
     new Setting(containerEl)
       .setName("Adresse de Dada Page")

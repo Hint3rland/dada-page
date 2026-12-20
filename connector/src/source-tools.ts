@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { LibraryAuth } from "./library.js";
 
 /**
- * Files found from Dada without being moved (core, Réglages > Connexions): Google Drive files the person
+ * Files found from Dada without being moved (core, Réglages > Outils reliés): Google Drive files the person
  * picked, and the notes their Obsidian plugin sends. Private to that person: the agent sees only theirs.
  */
 export class SourceClient {
@@ -48,7 +48,7 @@ export interface SourceHit {
   snippet?: string;
 }
 
-export const SOURCE_INSTRUCTIONS = `The person may have linked outside tools in Dada Page (Réglages > Connexions): Google Drive files they picked and the notes of their Obsidian vault can be found without moving them. Use search_sources when the person refers to their notes, their Drive or something written outside Dada, then read_source for the full text. Quote the source's title and link when you use it. You cannot link a tool yourself: if nothing is linked, tell the person in one sentence to do it in Réglages > Connexions. Never copy a whole note into a page unless asked.`;
+export const SOURCE_INSTRUCTIONS = `The person may have linked outside tools in Dada Page (Réglages > Outils reliés): Google Drive files they picked and the notes of their Obsidian vault can be found without moving them. Use search_sources when the person refers to their notes, their Drive or something written outside Dada, then read_source for the full text. Quote the source's title and link when you use it. You cannot link a tool yourself: if nothing is linked, tell the person in one sentence to do it in Réglages > Outils reliés. Never copy a whole note into a page unless asked.`;
 
 export function registerSourceTools(server: McpServer, sources: SourceClient): void {
   server.registerTool(
@@ -56,7 +56,7 @@ export function registerSourceTools(server: McpServer, sources: SourceClient): v
     {
       title: "Search my Drive files and notes",
       description:
-        "Find text in the person's linked outside tools: the Google Drive files they picked and their Obsidian notes (Réglages > Connexions). Words must all appear; #tag finds Obsidian tags. Returns titles, where they come from, a passage and the id for read_source. Without q: what is linked.",
+        "Find text in the person's linked outside tools: the Google Drive files they picked and their Obsidian notes (Réglages > Outils reliés). Words must all appear; #tag finds Obsidian tags. Returns titles, where they come from, a passage and the id for read_source. Without q: what is linked.",
       inputSchema: z.object({
         q: z.string().max(200).optional().describe('Words to find, e.g. "repérage lac" or "#brume".'),
         limit: z.number().int().min(1).max(50).optional(),
@@ -67,7 +67,7 @@ export function registerSourceTools(server: McpServer, sources: SourceClient): v
         if (!q?.trim()) {
           const c = await sources.connections();
           const lines = c.connections.map((x) => `${x.provider === "google-drive" ? "Google Drive" : "Obsidian"} ${x.account} (${x.status}${x.indexed ? `, ${x.indexed} files to find` : ""}${x.projects.length ? `, used by ${x.projects.join(", ")}` : ""})`);
-          return { content: [{ type: "text", text: lines.length ? `Linked: ${lines.join("; ")}.` : "Nothing linked. The person links Google Drive or Obsidian in Réglages > Connexions." }], structuredContent: c };
+          return { content: [{ type: "text", text: lines.length ? `Linked: ${lines.join("; ")}.` : "Nothing linked. The person links Google Drive or Obsidian in Réglages > Outils reliés." }], structuredContent: c };
         }
         const r = await sources.search(q, limit ?? 10);
         const text = r.results.length

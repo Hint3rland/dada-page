@@ -221,12 +221,12 @@ export async function createApp(
   app.use((req, _res, next) => pageScope.run({ embed: req.query.embed === "1" || req.get("sec-fetch-dest") === "iframe" }, next));
   // Opened on their own in a browser tab, the settings-like pages go to their place inside the app, so nobody
   // lands on an older-looking page without the app's sidebar. ?classic=1 keeps the page alone (a core without the app).
-  app.get(/^\/id\/(team|connect|roles|reports|updates|usage|support|hub\/settings|settings\/themes|settings\/skills|agents\/agt_[a-f0-9]+)$/i, (req, res, next) => {
+  app.get(/^\/id\/(team|connect|connections|roles|reports|updates|usage|support|hub\/settings|settings\/themes|settings\/skills|agents\/agt_[a-f0-9]+)$/i, (req, res, next) => {
     if (req.get("sec-fetch-dest") !== "document" || req.query.embed === "1" || req.query.classic === "1") return next();
     const query = new URLSearchParams(req.query as Record<string, string>).toString();
     const path = `${req.path}${query ? `?${query}` : ""}`;
-    const section: Record<string, string> = { "/id/team": "team", "/id/connect": "mcp", "/id/settings/themes": "themes", "/id/hub/settings": "account" };
-    const to = section[req.path] ? `/review/settings/${section[req.path]}` : `/review/projets?p=${encodeURIComponent(path)}`;
+    const section: Record<string, string> = { "/id/team": "team", "/id/connect": "mcp", "/id/settings/themes": "themes", "/id/hub/settings": "account", "/id/connections": "connections" };
+    const to = section[req.path] ? `/review/settings/${section[req.path]}${req.path === "/id/connections" && query ? `?${query}` : ""}` : `/review/projets?p=${encodeURIComponent(path)}`;
     res.redirect(to);
   });
 
@@ -1152,7 +1152,7 @@ export async function createApp(
   });
   mountExport(app, { actor, exporter });
 
-  // ---------- connections: Google Drive and Obsidian (Réglages > Connexions) ----------
+  // ---------- connections: Google Drive and Obsidian (Réglages > Outils reliés) ----------
   const connections = new Connections(store.db, SecretBox.fromEnv(config.dataDir));
   const driveApp = opts.driveApp !== undefined ? opts.driveApp : driveAppFromEnv(process.env);
   const drive = driveApp ? new Drive(driveApp, connections, opts.googleUrls ?? googleUrls()) : null;

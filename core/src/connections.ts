@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 
 /**
- * Connections to outside tools (Réglages > Connexions).
+ * Connections to outside tools (Réglages > Outils reliés).
  *
  * Google Drive: a person links their Drive once. Dada only ever sees the files it made itself and the ones
  * the person picks (Google's "drive.file" access). It uses the Drive for three things: the heavy originals

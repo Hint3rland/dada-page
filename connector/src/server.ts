@@ -53,7 +53,7 @@ export interface ConnectorOptions {
   media?: MediaClient;
   /** Projects' setup: AIs, places, machines, what is blocked (core). */
   setup?: SetupClient;
-  /** The person's linked Drive files and Obsidian notes (core, Réglages > Connexions). */
+  /** The person's linked Drive files and Obsidian notes (core, Réglages > Outils reliés). */
   sources?: SourceClient;
   /** Who is calling: the assistant and, when sign-in is on, the person. */
   caller?: WriteCaller & ReportContext;

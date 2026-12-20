@@ -122,7 +122,7 @@ export class Drive {
     if (!r.ok || !body.access_token) {
       if (body.error === "invalid_grant") {
         this.connections.broken(connectionId, "Google a retiré l'accès. Reliez le Drive à nouveau.");
-        throw new ConnectionError(401, "Google a retiré l'accès à ce Drive. Reliez-le à nouveau dans Réglages > Connexions.");
+        throw new ConnectionError(401, "Google a retiré l'accès à ce Drive. Reliez-le à nouveau dans Réglages > Outils reliés.");
       }
       throw new ConnectionError(502, `Google ne répond pas (${r.status}). Nouvel essai plus tard.`);
     }

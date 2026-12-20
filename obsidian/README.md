@@ -14,7 +14,7 @@ calls Dada Page, never the other way round. It works with the hosted Dada Page a
 
 ## Set up
 
-1. In Dada Page: Réglages > Connexions > Obsidian > **Créer une clé**. Copy the key (`dpo_…`) and the address.
+1. In Dada Page: Réglages > Outils reliés > Obsidian > **Créer une clé**. Copy the key (`dpo_…`) and the address.
 2. Install the plugin (see below), then open its settings in Obsidian and paste the address and the key. **Tester**.
 3. Choose the folders to send (one per line; empty sends the whole vault).
 

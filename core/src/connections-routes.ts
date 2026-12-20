@@ -12,7 +12,7 @@ import { esc, page } from "./views.ts";
 import type { Actor } from "./work-routes.ts";
 
 /**
- * Réglages > Connexions, a project's Drive (Réglages du projet > Stockage), and the API behind them.
+ * Réglages > Outils reliés, a project's Drive (Réglages du projet > Stockage), and the API behind them.
  *
  *   GET  /id/connections                               the page (inside the app: ?embed=1)
  *   POST /id/connections/google-drive/start            off to Google; back on …/callback
@@ -48,7 +48,8 @@ export interface ConnectionRouteDeps {
 }
 
 const viewerOf = (a: Actor): Viewer => ({ userId: a.user.id, workspaceId: a.workspaceId, role: a.role });
-const embedded = (req: Request) => req.query.embed === "1" || req.body?.embed === "1";
+/** Inside the app: asked with ?embed=1, or shown in a frame (Réglages > Outils reliés). */
+const embedded = (req: Request) => req.query.embed === "1" || req.body?.embed === "1" || req.get("sec-fetch-dest") === "iframe";
 const q = (req: Request) => (embedded(req) ? "?embed=1" : "");
 const ago = (iso: string, now = Date.now()) => {
   const m = Math.max(0, Math.round((now - Date.parse(iso)) / 60_000));
@@ -69,7 +70,7 @@ const CSS = `<style>
 .cx-head{display:flex;gap:12px;align-items:flex-start}.cx-head .t{flex:1;min-width:0}.cx-head h2{font-size:15px;font-weight:600;margin:1px 0 2px}
 .cx-head p{margin:0;color:var(--d-ink-2,#555);font-size:13px;line-height:1.45}.cx-ic{flex:none;width:34px;height:34px;border-radius:9px;display:grid;place-items:center;background:var(--d-bg-2,#f6f4f1)}
 .cx-acc{display:flex;gap:10px;align-items:center;border-top:1px solid var(--d-line,#e6e3df);margin-top:14px;padding-top:12px;flex-wrap:wrap}
-.cx-acc .who{flex:1;min-width:180px;font-size:14px}.cx-acc .who small{display:block;color:var(--d-ink-3,#888);font-size:12px;margin-top:2px}
+.cx-who{flex:1;min-width:200px;font-size:14px;line-height:1.4;position:static}.cx-who b{display:block;font-weight:600}.cx-sub{display:block;color:var(--d-ink-3,#888);font-size:12px;margin-top:2px}
 .cx-acc form{margin:0}.cx-dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#2f9e5b;margin-right:6px;vertical-align:1px}.cx-dot.bad{background:var(--d-accent,#d9634c)}
 .cx-list{margin:10px 0 0;padding:0;list-style:none;font-size:13px}.cx-list li{display:flex;gap:8px;align-items:center;padding:5px 0;border-bottom:1px solid var(--d-line,#eee)}
 .cx-list li:last-child{border-bottom:0}.cx-list a{color:inherit;text-decoration:none;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cx-list a:hover{text-decoration:underline}
@@ -161,7 +162,7 @@ export function mountConnections(app: Express, d: ConnectionRouteDeps): { cloudB
         const pick = drive?.pickerReady
           ? `<button type="button" class="btn sm" data-pick="${esc(c.id)}">Choisir des fichiers à retrouver</button>`
           : "";
-        return `<div class="cx-acc"><div class="who"><b>${esc(c.account)}</b><small>${state}${used.length ? ` · Projets : ${used.map(esc).join(", ")}` : ""}${n ? ` · ${n} fichier${n > 1 ? "s" : ""} retrouvable${n > 1 ? "s" : ""}` : ""}</small></div>
+        return `<div class="cx-acc"><div class="cx-who"><b>${esc(c.account)}</b><span class="cx-sub">${state}${used.length ? ` · Projets : ${used.map(esc).join(", ")}` : ""}${n ? ` · ${n} fichier${n > 1 ? "s" : ""} retrouvable${n > 1 ? "s" : ""}` : ""}</span></div>
 ${c.status !== "active" ? `<form method="post" action="/id/connections/google-drive/start" target="_top"><input type="hidden" name="back" value="${embedded(req) ? "app" : "core"}"><button class="btn sm primary">Relier à nouveau</button></form>` : pick}
 <form method="post" action="/id/connections/${esc(c.id)}/remove${q(req)}" onsubmit="return confirm('Couper ce Drive ? Les originaux et sauvegardes déjà envoyés restent sur le Drive. Les projets qui l\\'utilisent garderont leurs nouveaux fichiers ici.')"><button class="btn sm quiet">Déconnecter</button></form></div>${sourceList(c, req)}`;
       })
@@ -174,11 +175,11 @@ ${c.status !== "active" ? `<form method="post" action="/id/connections/google-dr
     const obsKeys = mineObs
       .map((c) => {
         const n = connections.counts(c.id);
-        return `<div class="cx-acc"><div class="who"><b>${esc(c.account)}</b><small>${c.last_used_at ? `Synchronisé ${esc(ago(c.last_used_at))}` : "Pas encore utilisée"}${n ? ` · ${n} note${n > 1 ? "s" : ""} retrouvable${n > 1 ? "s" : ""}` : ""}</small></div>
+        return `<div class="cx-acc"><div class="cx-who"><b>${esc(c.account)}</b><span class="cx-sub">${c.last_used_at ? `Synchronisé ${esc(ago(c.last_used_at))}` : "Pas encore utilisée"}${n ? ` · ${n} note${n > 1 ? "s" : ""} retrouvable${n > 1 ? "s" : ""}` : ""}</span></div>
 <form method="post" action="/id/connections/${esc(c.id)}/remove${q(req)}" onsubmit="return confirm('Couper cette clé ? Le plugin ne pourra plus synchroniser, et ses notes ne seront plus retrouvables ici.')"><button class="btn sm quiet">Couper</button></form></div>`;
       })
       .join("");
-    const obsBody = `${obsKeys}<form class="cx-new" method="post" action="/id/connections/obsidian${q(req)}"><input class="in" name="name" maxlength="80" placeholder="Nom du coffre, ex. Notes perso" required><button class="btn sm${mineObs.length ? "" : " primary"}">Créer une clé</button></form>
+    const obsBody = `${obsKeys}<form class="cx-new" method="post" action="/id/connections/obsidian${q(req)}"><input class="in" name="name" maxlength="80" placeholder="Nom du coffre" required><button class="btn sm${mineObs.length ? "" : " primary"}">Créer une clé</button></form>
 <ol class="cx-steps"><li>Installez le plugin « Dada Page » dans Obsidian (<a href="https://github.com/Hint3rland/dada-page/tree/main/obsidian#install" target="_blank" rel="noopener">comment l'installer</a>).</li><li>Dans ses réglages, collez l'adresse <code>${esc(d.publicUrl)}</code> et la clé créée ici.</li><li>Choisissez les dossiers du coffre à retrouver dans Dada. Une copie Markdown de vos Docs et Sheets arrive dans le dossier « Dada Page » du coffre.</li></ol>`;
 
     const pickerJs = drive?.pickerReady
@@ -191,11 +192,11 @@ if(o.errors&&o.errors.length)alert(o.errors.join("\\n"));location.reload();}).bu
       : "";
 
     return page({
-      title: "Connexions",
+      title: "Outils reliés",
       user: a.user,
       full: true,
       embed: embedded(req),
-      body: `${CSS}${embedded(req) ? "" : `<h1>Connexions</h1>`}<p class="cx-desc">Reliez vos outils une fois. Dada s'en sert pour ranger les fichiers lourds, sauvegarder les projets et retrouver vos fichiers sans les déplacer.</p>${linked}${err}${extra}
+      body: `${CSS}${embedded(req) ? "" : `<h1>Outils reliés</h1>`}<p class="cx-desc">Reliez vos outils une fois. Dada s'en sert pour ranger les fichiers lourds, sauvegarder les projets et retrouver vos fichiers sans les déplacer.</p>${linked}${err}${extra}
 <section class="cx-card"><div class="cx-head"><span class="cx-ic">${DRIVE_ICON}</span><div class="t"><h2>Google Drive</h2><p>Originaux lourds des médias, copie de chaque projet la nuit, et fichiers choisis retrouvables dans Dada et par vos agents.</p></div></div>${driveBody}</section>
 <section class="cx-card"><div class="cx-head"><span class="cx-ic">${OBSIDIAN_ICON}</span><div class="t"><h2>Obsidian</h2><p>Vos notes retrouvables dans Dada et par vos agents, et une copie Markdown de vos Docs dans votre coffre. Marche où que soit le coffre : ordinateur, serveur, Obsidian Sync ou stockage privé.</p></div></div>${obsBody}</section>${pickerJs}`,
     });
@@ -228,7 +229,7 @@ if(o.errors&&o.errors.length)alert(o.errors.join("\\n"));location.reload();}).bu
     const p = pending.get(state);
     pending.delete(state);
     const a = await d.actor(req);
-    if (!p || !a || a.user.id !== p.userId) return res.redirect(`/id/connections?error=${encodeURIComponent("Ce lien a expiré. Recommencez depuis Réglages > Connexions.")}`);
+    if (!p || !a || a.user.id !== p.userId) return res.redirect(`/id/connections?error=${encodeURIComponent("Ce lien a expiré. Recommencez depuis Réglages > Outils reliés.")}`);
     if (req.query.error || !req.query.code) return res.redirect(backTo(p.back, `?error=${encodeURIComponent("Google Drive n'a pas été relié.")}`));
     try {
       const t = await drive!.finish(String(req.query.code), p.verifier, redirectUri);
@@ -420,7 +421,7 @@ if(o.errors&&o.errors.length)alert(o.errors.join("\\n"));location.reload();}).bu
     if (!c) {
       if (!edit) return "";
       if (!mine.length)
-        return `${CSS}<div class="cl-box">${head(`Envoyez les originaux lourds des médias et une copie du projet chaque nuit sur un Google Drive. <a href="/review/settings/connections" target="_top">Reliez d'abord votre Drive dans Réglages > Connexions</a>.`)}</div>`;
+        return `${CSS}<div class="cl-box">${head(`Envoyez les originaux lourds des médias et une copie du projet chaque nuit sur un Google Drive. <a href="/review/settings/connections" target="_top">Reliez d'abord votre Drive dans Réglages > Outils reliés</a>.`)}</div>`;
       return `${CSS}<div class="cl-box">${head("Les originaux lourds des médias et une copie du projet chaque nuit, sur votre Google Drive.")}
 <form class="cl-form" method="post" action="${action}"><input type="hidden" name="do" value="use">${
         mine.length > 1 ? `<label>Compte <select name="connection_id">${mine.map((m) => `<option value="${esc(m.id)}">${esc(m.account)}</option>`).join("")}</select></label>` : `<input type="hidden" name="connection_id" value="${esc(mine[0]!.id)}"><span>${esc(mine[0]!.account)}</span>`
@@ -520,7 +521,7 @@ if(o.errors&&o.errors.length)alert(o.errors.join("\\n"));location.reload();}).bu
       // The plugin runs in Obsidian (app://obsidian.md): it calls with its key, never with cookies.
       res.set("Access-Control-Allow-Origin", "*");
       const k = keyActor(req);
-      if (!k) return void res.status(401).json({ error: "Clé inconnue ou coupée. Créez-en une dans Dada Page > Réglages > Connexions." });
+      if (!k) return void res.status(401).json({ error: "Clé inconnue ou coupée. Créez-en une dans Dada Page > Réglages > Outils reliés." });
       try {
         res.json(await fn(k, req));
       } catch (error) {

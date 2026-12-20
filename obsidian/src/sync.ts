@@ -102,7 +102,7 @@ export async function call(http: HttpLike, s: Settings, method: "GET" | "POST", 
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const data = (r.json ?? {}) as { error?: string };
-  if (r.status === 401) throw new DadaError(data.error ?? "Clé refusée. Créez-en une dans Dada Page > Réglages > Connexions.");
+  if (r.status === 401) throw new DadaError(data.error ?? "Clé refusée. Créez-en une dans Dada Page > Réglages > Outils reliés.");
   if (r.status < 200 || r.status >= 300) throw new DadaError(data.error ?? `Dada Page a répondu ${r.status}.`);
   return data;
 }

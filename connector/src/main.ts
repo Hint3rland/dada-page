@@ -147,7 +147,7 @@ function setupFor(personToken: string | undefined): SetupClient | undefined {
   if (internalSecret && !issuer) return new SetupClient(libraryUrl, { internalSecret, user: env("LIBRARY_USER") });
   return undefined;
 }
-/** The person's linked Drive files and Obsidian notes (Réglages > Connexions). */
+/** The person's linked Drive files and Obsidian notes (Réglages > Outils reliés). */
 function sourcesFor(personToken: string | undefined): SourceClient | undefined {
   if (!libraryUrl) return undefined;
   if (issuer && personToken) return new SourceClient(libraryUrl, { personToken });
