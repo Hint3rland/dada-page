@@ -1,0 +1,148 @@
+import type { McpServer } from "@modelcontextprotocol/server";
+
+/**
+ * What each tool does to the team's data, in one place.
+ * Claude and ChatGPT read these hints: a read-only tool can run without asking,
+ * a destructive one always asks the person first. Both app directories
+ * require all three hints on every tool.
+ *
+ * - read: the tool only reads.
+ * - destroys: the tool can delete or overwrite something with no proposal to confirm.
+ *   (Pages and decks change through proposals that a person confirms: not destructive.)
+ * - outside: the tool reaches the public internet (it fetches a public address,
+ *   or sends a report to the Dada Page team). Everything else stays in the team's own space.
+ */
+type Kind = "read" | "write" | "destroys";
+interface Hint {
+  kind: Kind;
+  outside?: boolean;
+}
+
+const R: Hint = { kind: "read" };
+const W: Hint = { kind: "write" };
+const D: Hint = { kind: "destroys" };
+
+export const TOOL_HINTS: Record<string, Hint> = {
+  // Pages (Web) and decks
+  publish_page: W,
+  list_pages: R,
+  read_comments: R,
+  create_deck: W,
+  read_deck: R,
+  edit_deck: W,
+  // Inbox and comments
+  check_inbox: W, // marks what it shows as seen
+  mark_comment: W,
+  answer_comment: W,
+  inbox_history: R,
+  mark_inbox_done: W,
+  watch_comments: R,
+  // Tasks, proposals, skills, roles
+  list_tasks: R,
+  create_task: W,
+  take_task: W,
+  update_task: W,
+  check_proposals: R,
+  push_proposal: W,
+  read_skills: R,
+  propose_skill: W,
+  list_roles: R,
+  change_roles: D, // a role left out of the list is removed
+  set_member_role: D, // can take someone out of a project
+  // Projects and folders
+  list_folders: R,
+  search_library: R,
+  create_folder: W,
+  move_to_folder: W,
+  make_set: W,
+  set_cover: W,
+  // Living pages
+  read_page_data: R,
+  write_page_data: D, // can delete a value
+  check_page_requests: R,
+  answer_page_request: W,
+  // Canvas
+  create_canvas: W,
+  read_canvas: R,
+  claim_area: W,
+  finish_area: W,
+  edit_canvas: D, // can delete elements
+  place_page: W,
+  // Sheet
+  create_sheet: W,
+  read_sheet: R,
+  edit_sheet: D, // can delete rows, columns and views
+  list_tags: R,
+  save_tag: W,
+  // Media library
+  list_media: R,
+  read_media: R,
+  add_media: { kind: "write", outside: true }, // can fetch a public https address
+  tag_media: W,
+  // Themes and files
+  list_themes: R,
+  read_theme: R,
+  save_theme: W,
+  add_theme_file: { kind: "write", outside: true },
+  add_file: { kind: "write", outside: true },
+  file_status: R,
+  // Project setup
+  read_setup: R,
+  report_setup: W,
+  // Help
+  report_bug: { kind: "write", outside: true }, // sends a report to the Dada Page team
+  read_guide: R,
+  // Documents (Doc), forwarded to the Write server
+  list_documents: R,
+  create_document: W,
+  read_document: R,
+  add_content: W,
+  replace_block: D, // rewrites a block in place
+  delete_blocks: D,
+  rename_document: W,
+  set_document_font: W,
+  add_page: W,
+  rename_page: W,
+  delete_page: D,
+  list_comments: R,
+  reply_comment: W,
+  list_suggestions: R,
+  suggest_edit: W,
+  resolve_suggestion: D, // accepting or rejecting changes the text
+  accept_suggestion: D,
+  reject_suggestion: D,
+};
+
+export interface ToolAnnotations {
+  title?: string;
+  readOnlyHint: boolean;
+  destructiveHint: boolean;
+  openWorldHint: boolean;
+  idempotentHint?: boolean;
+  [key: string]: unknown;
+}
+
+/** The three hints for a tool. Unknown tools are treated as writes that can destroy: the safe side. */
+export function hintsFor(name: string): Pick<ToolAnnotations, "readOnlyHint" | "destructiveHint" | "openWorldHint"> {
+  const hint = TOOL_HINTS[name] ?? D;
+  return {
+    readOnlyHint: hint.kind === "read",
+    destructiveHint: hint.kind === "destroys",
+    openWorldHint: hint.outside === true,
+  };
+}
+
+/**
+ * Makes every tool registered on this server carry its title and the three hints.
+ * Call it right after creating the server, before any tool is registered.
+ */
+export function withToolHints(server: McpServer): McpServer {
+  const register = server.registerTool.bind(server) as (...args: unknown[]) => unknown;
+  (server as unknown as { registerTool: (...args: unknown[]) => unknown }).registerTool = (name: unknown, config: unknown, ...rest: unknown[]) => {
+    const c = (config ?? {}) as { title?: string; annotations?: Record<string, unknown> };
+    const annotations: Record<string, unknown> = { ...c.annotations, ...hintsFor(String(name)) };
+    if (c.title && !annotations.title) annotations.title = c.title;
+    return register(name, { ...c, annotations }, ...rest);
+  };
+  return server;
+}
