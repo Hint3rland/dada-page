@@ -6,6 +6,9 @@ import type * as PX from "pptxgenjs";
 const PptxGenJS = ((pptxgenModule as unknown as { default?: unknown }).default ?? pptxgenModule) as unknown as new () => PX.default;
 type TextProps = PX.default.TextProps;
 import { escapeHtml, printPage } from "./export-print.ts";
+import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
+import { isPrivateAddress } from "./themes-routes.ts";
 
 /**
  * A Dada Deck as PowerPoint (.pptx) and as Markdown.
@@ -202,7 +205,11 @@ export const loadImage: ImageLoader = async (src) => {
       type = m[1]!;
       bytes = Buffer.from(m[2]!, "base64");
     } else if (/^https:\/\//i.test(src)) {
-      const res = await fetch(src, { signal: AbortSignal.timeout(10_000), redirect: "follow" });
+      // Same rule as theme and media downloads: public addresses only, no redirects.
+      const host = new URL(src).hostname.replace(/^\[|\]$/g, "");
+      const addresses = isIP(host) ? [host] : (await lookup(host, { all: true }).catch(() => [])).map((a) => a.address);
+      if (!addresses.length || addresses.some(isPrivateAddress)) return null;
+      const res = await fetch(src, { signal: AbortSignal.timeout(10_000), redirect: "error" });
       if (!res.ok) return null;
       type = (res.headers.get("content-type") ?? "").split(";")[0]!.trim();
       if (!/^image\/(png|jpeg|gif|webp)$/.test(type)) return null;

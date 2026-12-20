@@ -1,5 +1,5 @@
 {
-  "$schema": "https://agent-plugins.org/schemas/1.1.0/plugin.schema.json",
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "dada-page",
   "displayName": "Dada Page",
   "version": "1.0.0",
@@ -16,6 +16,9 @@
   "termsOfServiceUrl": "https://dadapage.com/conditions.html",
   "keywords": ["pages", "slides", "documents", "whiteboard", "spreadsheet", "team", "comments", "publishing", "open source"],
   "extensions": {
+    "com.nousresearch.hermes": {
+      "servers": { "dada-page": { "trust": "untrusted" } }
+    },
     "com.openai": {
       "interface": {
         "displayName": "Dada Page",

@@ -13,6 +13,7 @@
 - [Comparatif avec les Artifacts de Claude](https://dadapage.com/vs/claude-artifacts)
 - [Comparatif avec ChatGPT (Canvas, Sites)](https://dadapage.com/vs/chatgpt)
 - [Comparatif avec Gamma](https://dadapage.com/vs/gamma)
+- [Comparatif avec Notion](https://dadapage.com/vs/notion)
 - [English version](https://dadapage.com/en/llms.txt)
 
 ## Formats

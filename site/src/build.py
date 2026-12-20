@@ -395,6 +395,9 @@ VS = {
     'chatgpt': ('Dada Page ou ChatGPT (Canvas, Sites) : comparatif', 'Dada Page vs ChatGPT (Canvas, Sites): comparison',
                 "Canvas a quitté les nouveaux modèles de ChatGPT. Dada Page face à ChatGPT Sites et Pages : agents, données, partage, prix. Relu le 20 décembre 2026.",
                 "Canvas left ChatGPT's new models. Dada Page vs ChatGPT Sites and Pages: agents, data, sharing, price. Checked on 20 December 2026."),
+    'notion': ('Dada Page ou Notion : comparatif', 'Dada Page vs Notion: comparison',
+               "Dada Page et Notion comparés point par point : agents, formats, données en Europe, historique, invités, prix. Relu le 20 décembre 2026.",
+               "Dada Page and Notion compared point by point: agents, formats, data in Europe, history, guests, price. Checked on 20 December 2026."),
     'gamma': ('Dada Page ou Gamma : comparatif', 'Dada Page vs Gamma: comparison',
               "Dada Page et Gamma comparés point par point : qui crée, formats, données, exports, crédits, prix. Relu le 20 décembre 2026.",
               "Dada Page and Gamma compared point by point: who creates, formats, data, exports, credits, price. Checked on 20 December 2026."),
@@ -526,6 +529,7 @@ llms = f'''# Dada Page
 - [Comparatif avec les Artifacts de Claude]({SITE}vs/claude-artifacts)
 - [Comparatif avec ChatGPT (Canvas, Sites)]({SITE}vs/chatgpt)
 - [Comparatif avec Gamma]({SITE}vs/gamma)
+- [Comparatif avec Notion]({SITE}vs/notion)
 - [English version]({SITE}en/llms.txt)
 
 ## Formats
@@ -567,6 +571,7 @@ LLMS_EN = f'''# Dada Page
 - [Comparison with Claude Artifacts]({SITE}en/vs/claude-artifacts)
 - [Comparison with ChatGPT (Canvas, Sites)]({SITE}en/vs/chatgpt)
 - [Comparison with Gamma]({SITE}en/vs/gamma)
+- [Comparison with Notion]({SITE}en/vs/notion)
 - [Pricing]({SITE}en/prix): free to self-host; the hosted plan is paid per person, agents and guests are free.
 
 ## Formats
