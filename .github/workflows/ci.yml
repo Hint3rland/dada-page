@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [core, connector, deck, write, gateway]
+        package: [core, connector, deck, write]
     defaults:
       run:
         working-directory: ${{ matrix.package }}
@@ -34,20 +34,3 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm audit --omit=dev --audit-level=high
-
-  hosted:
-    # The hosted offer's provisioner: plain Node, no dependencies.
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: node --test deploy/hosted/test/*.test.mjs
-
-  stores:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: The store package matches skills/ and fits the directories' limits
-        run: stores/build.sh --check

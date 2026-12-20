@@ -54,7 +54,6 @@ Then add `https://<your app>/connect/mcp` as a connector in your agent.
 | [`web/`](web/README.md) | The web interface, built on [artifact-server](https://github.com/plannotator/artifact-server) |
 | [`deploy/selfhost/`](deploy/selfhost/README.md) | Docker install for one server |
 | [`design/`](design/README.md) | Shared design tokens |
-| [`site/`](site/README.md) | The project website |
 
 ## License
 
