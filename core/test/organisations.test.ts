@@ -97,10 +97,12 @@ describe("organisations, each in its own install", () => {
     expect(await ask("other.dadapage.test")).toBe(404);
   });
 
-  it("sends the owner to a one-time first access, then to the organisation", async () => {
+  it("opens the organisation with this site's sign-in, the owner's first visit included", async () => {
     const wsId = controlStore.db.prepare("SELECT workspace_id FROM org_cells").get() as { workspace_id: string };
     const open = await ana.get(`/id/orgs/${wsId.workspace_id}/open`);
-    expect(open.headers.get("location")).toBe(`https://studio-nord.dadapage.test/id/setup/${job.setup_token}`);
+    expect(open.headers.get("location")).toBe("https://studio-nord.dadapage.test/id/hub/start");
+    // Just created and ready: the waiting page goes straight in.
+    expect((await ana.get(`/id/orgs/${wsId.workspace_id}?go=1`)).headers.get("location")).toBe(`/id/orgs/${wsId.workspace_id}/open`);
   });
 
   it("the organisation's install: counts tool calls, shows them, sends only numbers", async () => {
@@ -198,7 +200,9 @@ describe("organisations, each in its own install", () => {
 
     // In the organisation: "Continuer avec Dada Page" goes to the hub and comes back signed in.
     const noraOrg = new Browser(() => org.url);
-    const login = await (await noraOrg.get("/id/login")).text();
+    // One sign-in: the organisation's login page sends people to the hub. "?local=1" keeps its own form.
+    expect((await noraOrg.get("/id/login?next=%2Fid%2Fteam")).headers.get("location")).toBe("/id/hub/start?next=%2Fid%2Fteam");
+    const login = await (await noraOrg.get("/id/login?local=1")).text();
     expect(login).toContain("Continuer avec Dada Page");
     const start = await noraOrg.get("/id/hub/start?next=%2Fid%2Fteam");
     const toHub = new URL(start.headers.get("location")!);
@@ -218,6 +222,48 @@ describe("organisations, each in its own install", () => {
     const { orgs, all } = (await (await noraOrg.get("/id/api/orgs")).json()) as { orgs: { name: string; current: boolean }[]; all: { url: string } };
     expect(orgs).toEqual([{ name: "Studio Nord", url: "https://studio-nord.dadapage.test", current: true }]);
     expect(all.url).toBe(`${control.url}/id/orgs`);
+  });
+
+  it("the owner's first visit opens their account and the team space, named after the organisation", async () => {
+    const config = loadConfig({ DADA_PUBLIC_URL: "https://studio-nord.dadapage.test", DADA_DATA_DIR: ":memory:", DADA_OWNER_EMAIL: "ana@example.com" });
+    const store = new Store(":memory:");
+    store.setSetting("setup.token", "setup123");
+    const bridge = fakeBridge();
+    process.env["DADA_ORG_NAME"] = "Studio Nord";
+    const hub = { url: control.url, cellId: job.id!, cellToken: job.cell_token! };
+    const { app } = await createApp(config, store, { mailer: null, social: [], bridge: bridge as unknown as ArtifactServerBridge, hub });
+    delete process.env["DADA_ORG_NAME"];
+    const fresh = await listen(app);
+    try {
+      const anaOrg = new Browser(() => fresh.url);
+      // No "Presque prêt": straight to the hub.
+      expect((await anaOrg.get("/id/login")).headers.get("location")).toBe("/id/hub/start?next=%2Fid");
+      const start = await anaOrg.get("/id/hub/start?next=%2F");
+      const toHub = new URL(start.headers.get("location")!);
+      const back = await ana.get(`${toHub.pathname}${toHub.search}`);
+      const callback = new URL(back.headers.get("location")!);
+      const signed = await anaOrg.get(`${callback.pathname}${callback.search}`);
+      expect(signed.status).toBe(303);
+      expect(signed.headers.get("location")).toBe("/");
+      const owner = store.userByEmail("ana@example.com")!;
+      const ws = store.firstWorkspace()!;
+      expect(ws.name).toBe("Studio Nord");
+      expect(store.membership(ws.id, owner.id)!.role).toBe("owner");
+      // For invited people only, and the first access is used up.
+      expect(store.workspacesForDomain("example.com")).toEqual([]);
+      expect(store.getSetting("setup.token")).toBeFalsy();
+      // Someone else sent by the hub is not the owner: no account made for them.
+      const sam = new Browser(() => fresh.url);
+      const samHub = new Browser(() => control.url);
+      await signInWithCode(samHub, mailer, "sam@example.com", "/id/orgs");
+      await samHub.post("/id/welcome", { name: "Sam", next: "/id/orgs" });
+      const s2 = new URL((await sam.get("/id/hub/start?next=%2F")).headers.get("location")!);
+      const b2 = new URL((await samHub.get(`${s2.pathname}${s2.search}`)).headers.get("location")!);
+      expect((await sam.get(`${b2.pathname}${b2.search}`)).status).toBe(403);
+      expect(store.userByEmail("sam@example.com")).toBeFalsy();
+    } finally {
+      await fresh.close();
+    }
   });
 
   it("an organisation cannot ask the hub with a bad token", async () => {

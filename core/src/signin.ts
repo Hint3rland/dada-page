@@ -58,6 +58,11 @@ export interface SignInDeps extends PageContext {
   afterSpace?: (ws: Workspace, user: User) => string | null;
   /** More sign-in buttons above the e-mail form ("Continuer avec Dada Page" in a hosted organisation). */
   extraButtons?: (next: string) => string;
+  /**
+   * A hosted organisation: its sign-in is the hub's. The login page sends people there, and the owner's
+   * first visit through the hub opens their account and the team space, named after the organisation.
+   */
+  hubSignIn?: { orgName: string };
   bridge: ArtifactServerBridge;
   mailer: Mailer | null;
   social: SocialProvider[];
@@ -71,7 +76,7 @@ export interface SignIn {
   afterSignIn: (user: User, next: string) => string;
   passwords: boolean;
   /** A verified address: open (or create) the account, sign in, move on. */
-  finish: (req: Request, res: Response, email: string, next: string, name?: string) => Promise<void>;
+  finish: (req: Request, res: Response, email: string, next: string, name?: string, viaHub?: boolean) => Promise<void>;
 }
 
 export function signInRoutes(deps: SignInDeps): SignIn {
@@ -123,13 +128,28 @@ export function signInRoutes(deps: SignInDeps): SignIn {
     if (!user.name) return `/id/welcome?next=${encodeURIComponent(target)}`;
     if (store.membershipsOf(user.id).length) return target;
     if (target.startsWith("/id/invite/")) return target;
+    // The hub, on its way back to an organisation: no team space to make here.
+    if (config.mode === "hosted" && target.startsWith("/id/hub/sso")) return target;
     if (config.mode === "hosted" || store.workspaceCount() === 0) return target.startsWith("/id/space") ? target : `/id/space?next=${encodeURIComponent(target)}`;
     return "/id/no-access";
   };
 
   /** A verified address: open (or create) the account, sign in, move on. */
-  const finish = async (req: Request, res: Response, email: string, next: string, name = "") => {
+  const finish = async (req: Request, res: Response, email: string, next: string, name = "", viaHub = false) => {
     let user = store.userByEmail(email);
+    // A hosted organisation's owner, sent by the hub: the hub already checked the address.
+    const hubOwner = viaHub && deps.hubSignIn && firstRun() && config.ownerEmail !== null && normalizeEmail(email) === config.ownerEmail;
+    if (hubOwner) {
+      user = user ?? store.createUser(email, name || email.split("@")[0]!);
+      if (store.workspaceCount() === 0) {
+        // The team space is ready at once, named after the organisation, for invited people only.
+        const ws = store.createWorkspace(deps.hubSignIn!.orgName, "selfhost");
+        store.addMember(ws.id, user.id, "owner");
+      }
+      store.clearSetupToken();
+      setSession(res, user);
+      return res.redirect(303, safeNext(next));
+    }
     if (!user) {
       const why = refusal(req, email);
       if (why) return res.status(403).send(page(req, { next, error: why, email }));
@@ -220,6 +240,8 @@ export function signInRoutes(deps: SignInDeps): SignIn {
     const user = currentUser(req);
     const next = safeNext(req.query.next);
     if (user) return res.redirect(afterSignIn(user, next));
+    // A hosted organisation: one sign-in, the hub's. "?local=1" keeps this install's own form, as a way out.
+    if (deps.hubSignIn && !req.query.local && !req.query.hub) return res.redirect(`/id/hub/start?next=${encodeURIComponent(next)}`);
     res.send(page(req, { next, email: String(req.query.email ?? "") }));
   });
 
@@ -503,5 +525,5 @@ ${open}<button class="btn primary">Créer l'espace</button></form>
     });
   };
 
-  return { router, page, afterSignIn, passwords, finish: async (req, res, email, next, name) => void (await finish(req, res, email, next, name)) };
+  return { router, page, afterSignIn, passwords, finish: async (req, res, email, next, name, viaHub) => void (await finish(req, res, email, next, name, viaHub)) };
 }
