@@ -229,6 +229,27 @@ describe("library http", () => {
     expect(await script.text()).toContain("set-for");
   });
 
+  it("tells open tab bars when the tabs change, and opens a tab for its person", async () => {
+    const folder = (await call("GET", "/tree")).body.folders.find((f: any) => f.title === "Découpage");
+    const three = await call("POST", "/items", { kind: "page", ref: "art_set_3", title: "Budget", folder: "Film Nord/Découpage" });
+    const stream = await fetch(`${base}/id/api/library/folders/${folder.id}/set/events`, { headers: { "x-dada-internal-secret": "s3cret", accept: "text/event-stream" } });
+    expect(stream.headers.get("content-type")).toMatch(/event-stream/);
+    const reader = stream.body!.getReader();
+    let got = "";
+    const until = async (word: string) => {
+      while (!got.includes(word)) got += new TextDecoder().decode((await reader.read()).value);
+    };
+    await until("connected");
+    await call("POST", `/folders/${folder.id}/set/tabs`, { item_id: three.body.id });
+    await until("event: changed");
+    const opened = await call("POST", `/folders/${folder.id}/set/open`, { item_id: three.body.id });
+    expect(opened.body).toMatchObject({ ok: true, screens: 1, tab: { label: "Budget" } });
+    await until("event: open");
+    expect(got).toContain(`"item_id":"${three.body.id}"`);
+    expect((await call("POST", `/folders/${folder.id}/set/open`, { item_id: "itm_nope" })).status).toBe(404);
+    await reader.cancel();
+  });
+
   it("asks the browser to sign in for the library pages", async () => {
     const res = await fetch(`${base}/id/library`, { redirect: "manual" });
     expect(res.headers.get("location")).toMatch(/^\/id\/login/);

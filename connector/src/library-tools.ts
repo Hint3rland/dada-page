@@ -3,7 +3,7 @@ import { z } from "zod";
 import { treeText, type LibraryClient } from "./library.js";
 import { afterWork, NEW_PROJECT_NUDGE } from "./reminders.js";
 
-export const LIBRARY_INSTRUCTIONS = `Work is organised in projects. A project is a folder; folders can hold sub-folders, pages, decks, documents and sheets. Call list_folders to see them. When you publish (publish_page, create_deck), pass folder with the project or folder path, e.g. "Nuit Blanche/Repérages", so people find it there. Use create_folder for a folder that does not exist yet (only when the person asked for it or clearly needs it), and move_to_folder to file something published earlier. Cards show a cover found by itself; set_cover chooses one when the person asks. To link to a project, folder or page in a document, use its link /id/library/go/<id> (search_library finds ids). When several pages of different kinds belong together (a reader, a document, a sheet, a deck…), make their folder a set with make_set: Dada then shows the same floating tab bar on each of them. Never hand-code a menu of links inside the pages.`;
+export const LIBRARY_INSTRUCTIONS = `Work is organised in projects. A project is a folder; folders can hold sub-folders, pages, decks, documents and sheets. Call list_folders to see them. When you publish (publish_page, create_deck), pass folder with the project or folder path, e.g. "Nuit Blanche/Repérages", so people find it there. Use create_folder for a folder that does not exist yet (only when the person asked for it or clearly needs it), and move_to_folder to file something published earlier. Cards show a cover found by itself; set_cover chooses one when the person asks. To link to a project, folder or page in a document, use its link /id/library/go/<id> (search_library finds ids). When several pages of different kinds belong together (a reader, a document, a sheet, a deck…), make their folder a set with make_set: Dada then shows the same floating tab bar on each of them. add_tab and remove_tab change one tab; open_tab shows the person one tab on their screen. Never hand-code a menu of links inside the pages.`;
 
 export const folderField = z
   .string()
@@ -100,6 +100,15 @@ export function registerLibraryTools(server: McpServer, library: LibraryClient):
       }),
   );
 
+  const findFolder = async (folder: string) => {
+    const tree = await library.tree();
+    const target = tree.folders.find((f) => f.id === folder) ?? tree.folders.find((f) => [...f.path, f.title].join("/").toLowerCase() === folder.split("/").map((s) => s.trim()).join("/").toLowerCase());
+    if (!target) throw new Error(`No folder "${folder}". Use list_folders to find it.`);
+    return target;
+  };
+  const said = (screens: number) =>
+    screens > 0 ? ` Shown on ${screens} open screen${screens > 1 ? "s" : ""}.` : " The person has no page of this set open right now: give them the link.";
+
   server.registerTool(
     "make_set",
     {
@@ -116,12 +125,76 @@ export function registerLibraryTools(server: McpServer, library: LibraryClient):
     },
     async ({ folder, tabs }) =>
       guard(async () => {
-        const tree = await library.tree();
-        const target = tree.folders.find((f) => f.id === folder) ?? tree.folders.find((f) => [...f.path, f.title].join("/").toLowerCase() === folder.split("/").map((s) => s.trim()).join("/").toLowerCase());
-        if (!target) throw new Error(`No folder "${folder}". Use list_folders to find it.`);
+        const target = await findFolder(folder);
         const { set } = await library.saveSet(target.id, tabs);
         if (!set) return ok(`"${target.title}" is no longer a set. Its pages stay where they are.`, { set: null });
         return ok(`"${set.folder.title}" is now a set of ${set.tabs.length} pages: ${set.tabs.map((t) => t.label).join(" · ")}. Each of them shows this tab bar.`, { set });
+      }),
+  );
+
+  const folderArg = z.string().min(1).describe('The set\'s folder: an id or a path such as "Film Nord/Scènes/Découpage".');
+  const tabArg = z.string().min(1).describe("The tab: its item_id, or its label.");
+  const findTab = async (folder: string, tab: string) => {
+    const target = await findFolder(folder);
+    const { set } = await library.getSet(target.id);
+    if (!set) throw new Error(`"${target.title}" is not a set. Use make_set or add_tab first.`);
+    const l = tab.toLowerCase();
+    const found = set.tabs.find((t) => t.item_id === tab) ?? set.tabs.find((t) => t.label.toLowerCase() === l) ?? set.tabs.find((t) => t.label.toLowerCase().includes(l));
+    if (!found) throw new Error(`No tab "${tab}" in "${target.title}". Its tabs: ${set.tabs.map((t) => t.label).join(" · ")}.`);
+    return { target, set, found };
+  };
+
+  server.registerTool(
+    "add_tab",
+    {
+      title: "Add one tab to a set",
+      description:
+        "Add one page to a set's tab bar, at the end, without touching the other tabs. The page (Web page, deck, document, sheet, canvas) must be in the same project: give its item_id from list_folders. A folder that is not a set yet becomes one. To make a new page as a tab, create it in the folder first (create_document, create_sheet, create_canvas, publish_page), then add it. open: true also shows it to the person now.",
+      inputSchema: z.object({
+        folder: folderArg,
+        item_id: z.string().min(1).describe("The page to add: an item_id from list_folders."),
+        open: z.boolean().optional().describe("Also open it on the person's screen. Default false."),
+      }),
+    },
+    async ({ folder, item_id, open }) =>
+      guard(async () => {
+        const target = await findFolder(folder);
+        const { set } = await library.addTab(target.id, item_id);
+        if (!set) throw new Error("The tab could not be added.");
+        let shown = "";
+        if (open) shown = said((await library.openTab(target.id, item_id)).screens);
+        return ok(`"${set.folder.title}" now has ${set.tabs.length} tabs: ${set.tabs.map((t) => t.label).join(" · ")}.${shown}`, { set });
+      }),
+  );
+
+  server.registerTool(
+    "remove_tab",
+    {
+      title: "Detach one tab from a set",
+      description: "Take one page out of a set's tab bar. The page stays in its folder; only the tab goes. Ask the person first unless they asked for it.",
+      inputSchema: z.object({ folder: folderArg, tab: tabArg }),
+    },
+    async ({ folder, tab }) =>
+      guard(async () => {
+        const { target, found } = await findTab(folder, tab);
+        const { set } = await library.removeTab(target.id, found.item_id);
+        return ok(set ? `"${found.label}" is no longer a tab. Tabs left: ${set.tabs.map((t) => t.label).join(" · ")}.` : `"${found.label}" is no longer a tab, and "${target.title}" is no longer a set.`, { set });
+      }),
+  );
+
+  server.registerTool(
+    "open_tab",
+    {
+      title: "Show the person one tab of a set",
+      description:
+        "Open one tab of a set on the screens of the person you work for, where a page of that set is open (also inside a portal that shows Dada pages). Use it to show them what you are talking about, or after you changed a page. It changes only their screens, never other people's. Returns how many open screens got it: 0 means they have no page of this set open; give them the link instead.",
+      inputSchema: z.object({ folder: folderArg, tab: tabArg }),
+    },
+    async ({ folder, tab }) =>
+      guard(async () => {
+        const { target, found } = await findTab(folder, tab);
+        const { screens } = await library.openTab(target.id, found.item_id);
+        return ok(`Opening "${found.label}" in "${target.title}".${said(screens)}`, { tab: found, screens });
       }),
   );
 

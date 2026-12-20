@@ -344,7 +344,25 @@ ${"`"};
   };
   const unhideTitles = () => { for (const el of hidden) el.style.removeProperty("display"); hidden = []; };
 
+  // Live news of the set: the tabs changed (someone added or detached one), or the person's agent opens a tab.
+  let news = null, newsFolder = null;
+  const listen = (folderId) => {
+    if (folderId === newsFolder) return;
+    if (news) news.close();
+    news = null; newsFolder = folderId;
+    if (!folderId || typeof EventSource !== "function") return;
+    news = new EventSource("/id/api/library/folders/" + encodeURIComponent(folderId) + "/set/events", { withCredentials: true });
+    news.addEventListener("changed", () => refresh());
+    news.addEventListener("open", (e) => {
+      let d = null; try { d = JSON.parse(e.data); } catch {}
+      if (!d || !lastSet) return;
+      const tab = lastSet.tabs.find((t) => t.item_id === d.item_id);
+      if (tab) goTo(tab); else if (d.url) location.assign(d.url);
+    });
+  };
+
   const hide = () => {
+    listen(null);
     closePop();
     asked++;
     lastKey = "";
@@ -360,6 +378,7 @@ ${"`"};
     const changed = !lastSet || lastSet.current !== set.current || JSON.stringify(lastSet.tabs) !== JSON.stringify(set.tabs);
     lastSet = set;
     if (changed) setTimeout(() => tell("changed"), 0);
+    listen(set.starting ? null : set.folder.id);
     const slot = slotOf();
     if (!host) {
       host = document.createElement("dada-nav");
