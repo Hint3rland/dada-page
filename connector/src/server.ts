@@ -11,6 +11,7 @@ import { mentionsIn, registerInboxTools } from "./inbox.js";
 import { guidesInstructions, registerGuides, type Guides } from "./skills.js";
 import type { WriteBridge, WriteCaller } from "./write-bridge.js";
 import type { LibraryClient } from "./library.js";
+import { pageIssues } from "./page-checks.js";
 import { pageTheme, withPageTheme, type ThemeClient } from "./themes.js";
 import { registerThemeTools, THEME_INSTRUCTIONS } from "./theme-tools.js";
 import { KEEPER_INSTRUCTIONS } from "./reminders.js";
@@ -128,7 +129,9 @@ export function createServer(options: ConnectorOptions): McpServer {
     async ({ title, html: sent, page_id, share_by_link, folder, task_id, summary, checks, question_id }): Promise<CallToolResult> => {
       try {
         // The team's and the project's rules for publishing: every line answered, or a person decides.
-        const ruleNote = await checkRules(options.library, { moment: "publish", title, ref: page_id, folder, task_id, checks, question_id });
+        // Dada Page checks the presentation itself (no menu of tabs coded in the page, the theme followed).
+        const found = pageIssues(sent).map((i) => ({ rule: `d-${i.rule}`, note: i.note, fix: i.text }));
+        const ruleNote = await checkRules(options.library, { moment: "publish", title, ref: page_id, folder, task_id, checks, question_id, found });
         // The team's theme goes into the page as --theme-* variables (kept as is if the page already has one).
         const html = options.themes && !pageTheme(sent) ? await withPageTheme(sent, await options.themes.css({ folder })) : sent;
         // A page already published changes only through a proposal a person confirms.

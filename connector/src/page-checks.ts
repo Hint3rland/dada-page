@@ -1,0 +1,90 @@
+/**
+ * Presentation checks on a Web page, before it is published or proposed. Dada checks them itself,
+ * whatever the agent answered to the rules:
+ * - no hand-coded menu of tabs inside the page: pages that go together form a set (make_set),
+ *   and Dada draws the same tab bar on each of them;
+ * - the page follows the team's or the project's theme: its colours and fonts come from the
+ *   --theme-* variables that Dada puts in the page, not from values written by hand.
+ * What is found holds the publication like a "blocked" rule: the team's admins decide (update the
+ * project's theme, make a set, go on this once, or stop). See checkRules.
+ */
+
+export interface PageIssue {
+  rule: "tabs" | "theme";
+  /** What to do, for the agent. */
+  text: string;
+  /** What was found, in French, for the person who decides. */
+  note: string;
+}
+
+const strip = (html: string) => html.replace(/<!--[\s\S]*?-->/g, "");
+
+/** Opening tags of elements that hold a row of tabs: role="tablist", a nav, or a class named tab(s). */
+const TAB_HOLDER = /<(nav|div|ul|header|section|menu)\b([^>]*)>/gi;
+
+function tabsIn(html: string): string[] {
+  const out: string[] = [];
+  const src = strip(html).replace(/<(script|style)\b[\s\S]*?<\/\1\b[^>]*>/gi, " ");
+  for (const m of src.matchAll(TAB_HOLDER)) {
+    const tag = m[1]!.toLowerCase();
+    const attrs = m[2] ?? "";
+    const looksLikeTabs = /role\s*=\s*["']?tablist/i.test(attrs) || /class\s*=\s*["'][^"']*\b(tabs?|tab-?bar|onglets?)\b/i.test(attrs) || tag === "nav";
+    if (!looksLikeTabs) continue;
+    // The holder's inside, up to its own closing tag (good enough for a row of buttons or links).
+    const rest = src.slice(m.index! + m[0].length);
+    const end = rest.search(new RegExp(`</${tag}\\b`, "i"));
+    const inner = end >= 0 ? rest.slice(0, end) : rest.slice(0, 4000);
+    const items = [...inner.matchAll(/<(button|a)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi)]
+      .map((x) => x[2]!.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim())
+      .filter((t) => t && t.length <= 40);
+    if (items.length >= 3) out.push(items.slice(0, 6).join(", "));
+  }
+  return out;
+}
+
+const GENERIC_FONTS = /^(inherit|initial|unset|serif|sans-serif|monospace|system-ui|ui-sans-serif|ui-serif|ui-monospace|cursive|fantasy|-apple-system|blinkmacsystemfont)$/i;
+
+function ownStyle(html: string): { fonts: string[]; colors: number; usesTheme: boolean } {
+  const src = strip(html).replace(/<style\b[^>]*id=["']dada-theme["'][\s\S]*?<\/style\b[^>]*>/i, " ");
+  const css = [...src.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\b[^>]*>/gi)].map((m) => m[1]).join("\n") + "\n" + [...src.matchAll(/\bstyle\s*=\s*"([^"]*)"/gi)].map((m) => m[1]).join(";");
+  const usesTheme = /var\(\s*--theme-/.test(src);
+  const fonts = new Set<string>();
+  for (const m of css.matchAll(/font-family\s*:\s*([^;}]+)/gi)) {
+    const v = m[1]!.trim();
+    if (/var\(/.test(v)) continue;
+    const first = v.split(",")[0]!.trim().replace(/^["']|["']$/g, "");
+    if (first && !GENERIC_FONTS.test(first)) fonts.add(first);
+  }
+  const colors = new Set<string>();
+  for (const m of css.matchAll(/(?:^|[;{\s])(?:color|background|background-color|border-color|--[\w-]+)\s*:\s*([^;}]+)/gi)) {
+    for (const c of m[1]!.matchAll(/#[0-9a-f]{3,8}\b|rgba?\([^)]*\)|hsla?\([^)]*\)/gi)) {
+      const v = c[0].toLowerCase().replace(/\s+/g, "");
+      if (/^#(fff|ffffff|000|000000)$/.test(v)) continue;
+      colors.add(v);
+    }
+  }
+  return { fonts: [...fonts], colors: colors.size, usesTheme };
+}
+
+/** What does not follow the presentation rules, in words an agent can act on. Empty when all is well. */
+export function pageIssues(html: string): PageIssue[] {
+  const issues: PageIssue[] = [];
+  const tabs = tabsIn(html);
+  if (tabs.length) {
+    issues.push({
+      rule: "tabs",
+      note: `Menu d'onglets codé dans la page : ${tabs[0]}.`,
+      text: `The page has its own menu of tabs (${tabs[0]}). Do not code tabs or a menu of links inside a page: publish each tab as its own page in the same folder, then call make_set on that folder. Dada shows the same tab bar on each page.`,
+    });
+  }
+  const s = ownStyle(html);
+  if (!s.usesTheme && (s.fonts.length || s.colors >= 3)) {
+    const what = [s.fonts.length ? `fonts ${s.fonts.slice(0, 3).join(", ")}` : "", s.colors >= 3 ? `${s.colors} colours` : ""].filter(Boolean).join(" and ");
+    issues.push({
+      rule: "theme",
+      note: `La page a ses propres ${[s.fonts.length ? `polices (${s.fonts.slice(0, 3).join(", ")})` : "", s.colors >= 3 ? `${s.colors} couleurs` : ""].filter(Boolean).join(" et ")} et n'utilise pas le thème.`,
+      text: `The page sets its own ${what} and does not use the theme. Use the --theme-* variables Dada adds to the page (var(--theme-bg), var(--theme-text), var(--theme-muted), var(--theme-accent), var(--theme-line), var(--theme-font-titles), var(--theme-font-body)); read_theme shows the values. Keep your own colours only inside pictures and charts.`,
+    });
+  }
+  return issues;
+}
