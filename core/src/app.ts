@@ -176,6 +176,10 @@ export async function createApp(
     "serif.woff2": "@fontsource-variable/source-serif-4/files/source-serif-4-latin-wght-normal.woff2",
     // Instrument Serif, Copyright 2022 The Instrument Serif Project Authors, SIL Open Font License 1.1. One weight: never bold it.
     "display.woff2": "./assets/instrument-serif-latin-400.woff2",
+    // Captures of the app, for the subscription page (fictional demo content).
+    "showcase-deck.webp": "./assets/showcase-deck.webp",
+    "showcase-kanban.webp": "./assets/showcase-kanban.webp",
+    "showcase-web.webp": "./assets/showcase-web.webp",
   };
   app.get("/id/assets/:file", (req, res) => {
     const file = fonts[String(req.params.file)];
