@@ -60,6 +60,13 @@ if len(servers) != 1: problems.append("mcp.json: exactly one server")
 for s in servers.values():
     if not s["url"].startswith("https://"): problems.append("mcp.json: https only")
     if s.get("headers"): problems.append("mcp.json: no headers (no keys or tokens in a public plugin)")
+# Hermes reads the package as it is: Agent Plugins 1.0.0, no extensions inside a server, remote tools untrusted.
+for f, d in (("plugin.json", p), ("mcp.json", m)):
+    if "/schemas/1.0.0/" not in d.get("$schema", ""): problems.append(f"{f}: Hermes needs Agent Plugins schema 1.0.0")
+for name, s in servers.items():
+    if set(s) - {"type", "url"}: problems.append(f"mcp.json: only type and url for {name} (Hermes drops unknown fields)")
+    trust = p.get("extensions", {}).get("com.nousresearch.hermes", {}).get("servers", {}).get(name, {}).get("trust")
+    if trust != "untrusted": problems.append(f"plugin.json: Hermes trust for {name} must be untrusted")
 if problems:
     print("\n".join(problems)); sys.exit(1)
 print("listing OK")
@@ -70,6 +77,24 @@ PY
 # 3. The ChatGPT upload: the package folder as a ZIP, with the demo video link added if given.
 rm -rf dist && mkdir -p dist/tmp
 cp -R "$PKG" dist/tmp/
+# The package in the repository stays on Agent Plugins 1.0.0 with a plain mcp.json, because Hermes reads it
+# as it is. ChatGPT's upload gets schema 1.1.0 and the OpenAI sign-in settings on the server.
+python3 - "dist/tmp/$PKG" <<'PY'
+import json, sys, pathlib
+pkg = pathlib.Path(sys.argv[1])
+for name in ("plugin.json", "mcp.json"):
+    f = pkg / name
+    f.write_text(f.read_text().replace("/schemas/1.0.0/", "/schemas/1.1.0/"))
+m = json.loads((pkg / "mcp.json").read_text())
+m["mcpServers"]["dada-page"]["extensions"] = {"com.openai": {"auth": {
+    "type": "oauth",
+    "authorizationUrl": "https://mcp.dadapage.com/authorize",
+    "tokenUrl": "https://mcp.dadapage.com/token",
+    "registrationUrl": "https://mcp.dadapage.com/register",
+    "client": {"mode": "dcr"},
+}}}
+(pkg / "mcp.json").write_text(json.dumps(m, indent=2) + "\n")
+PY
 if [ -n "${DEMO_URL:-}" ]; then
   python3 - "dist/tmp/$PKG/plugin.json" "$DEMO_URL" <<'PY'
 import json, sys
