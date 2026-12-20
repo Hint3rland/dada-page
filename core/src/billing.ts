@@ -41,9 +41,8 @@ export function billingConfigFromEnv(env: NodeJS.ProcessEnv): BillingConfig | nu
   return { secretKey, webhookSecret, priceId: env.STRIPE_PRICE_ID?.trim() || undefined, apiBase: env.STRIPE_API_BASE?.trim() || undefined };
 }
 
-/** Plan name given to a team whose subscription is active. */
-export const PAID_PLAN = "pro";
-export const FREE_PLAN = "free";
+import { FREE_PLAN, hasPaidFeatures, PAID_PLAN } from "./plans.ts";
+export { FREE_PLAN, hasPaidFeatures, PAID_PLAN };
 
 export type Period = "6m" | "month";
 export const PERIODS: readonly Period[] = ["6m", "month"];
@@ -440,8 +439,3 @@ export function money(cents: number, currency: string): string {
   return `${(cents / 100).toFixed(2).replace(".", ",")} ${symbol[currency] ?? currency.toUpperCase()}`;
 }
 
-/** True when the team is on a paid plan in good standing (or self-hosted, where nothing is limited). */
-export function hasPaidFeatures(ws: Workspace): boolean {
-  if (ws.plan === "selfhost") return true;
-  return ws.plan === PAID_PLAN && (ws.plan_status === null || GOOD_STANDING.has(ws.plan_status) || ws.plan_status === "past_due");
-}

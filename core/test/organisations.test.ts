@@ -3,13 +3,14 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.ts";
 import type { ArtifactServerBridge } from "../src/artifact-server.ts";
 import { Cells, slugFor, unwrap, wrap } from "../src/cells.ts";
-import { freeMemberLimit, memberLimitMessage } from "../src/hosted.ts";
+import { freeMemberLimit, memberLimitMessage } from "../src/plans.ts";
 import { loadConfig } from "../src/config.ts";
 import { Store } from "../src/db.ts";
 import { LogMailer } from "../src/mail.ts";
 import { Support } from "../src/support.ts";
 import { Usage } from "../src/usage.ts";
 import { Browser, fakeBridge, listen, signInWithCode } from "./helpers.ts";
+import { hostedExtension } from "../src/hosted-extension.ts";
 
 /**
  * The hosted offer with one separate install per organisation:
@@ -35,7 +36,7 @@ describe("organisations, each in its own install", () => {
     fetch(`${control.url}${path}`, { ...init, headers: { "content-type": "application/json", "x-dada-provisioner-secret": secret, ...(init.headers ?? {}) } });
 
   beforeAll(async () => {
-    const { app } = await createApp(controlConfig, controlStore, { mailer, social: [], billing: null, cells, bridge: fakeBridge() as unknown as ArtifactServerBridge });
+    const { app } = await createApp(controlConfig, controlStore, { mailer, social: [], extensions: [hostedExtension({ billing: null, cells })], bridge: fakeBridge() as unknown as ArtifactServerBridge });
     control = await listen(app);
   });
   afterAll(() => {

@@ -11,6 +11,8 @@ services:
     env_file: control.env
     environment:
       DADA_MODE: hosted
+      # Subscriptions and organisations: an extension of core (see core/src/extensions.ts).
+      DADA_EXTENSIONS: ${DADA_EXTENSIONS:-./src/hosted-extension.ts}
       DADA_DATA_DIR: /data
     ports:
       # Only the front Caddy and the provisioner, on this machine, talk to it.
