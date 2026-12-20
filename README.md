@@ -1,4 +1,8 @@
-# Dada Page
+<p align="center"><img src=".github/logo.svg" width="96" height="96" alt="Dada Page"></p>
+
+<h1 align="center">Dada Page</h1>
+
+<p align="center"><a href="https://dadapage.com/en/">Website</a> · <a href="https://dadapage.com/en/docs/">Docs</a></p>
 
 **The open source home for what your agents make with you.**
 
