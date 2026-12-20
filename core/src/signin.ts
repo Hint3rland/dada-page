@@ -85,6 +85,21 @@ export function signInRoutes(deps: SignInDeps): SignIn {
   const secure = config.publicUrl.startsWith("https://");
   /** Passwords only where there is no e-mail to send codes with. */
   const passwords = !mailer;
+  /**
+   * A few accounts that may still sign in with a password, for reviewers who cannot receive a code
+   * (agent directories). DADA_PASSWORD_ACCOUNTS="address:password,…", set in the server's env only.
+   * The account is created if needed; it joins nothing by itself.
+   */
+  const passwordAccounts = new Set<string>();
+  for (const pair of (process.env["DADA_PASSWORD_ACCOUNTS"] ?? "").split(",")) {
+    const at = pair.indexOf(":");
+    const email = pair.slice(0, at).trim().toLowerCase();
+    const secret = pair.slice(at + 1).trim();
+    if (at < 1 || !validEmail(email) || secret.length < 12) continue;
+    const user = store.userByEmail(email) ?? store.createUser(email);
+    if (!store.checkPassword(email, secret)) store.setPassword(user.id, secret);
+    passwordAccounts.add(email);
+  }
   const shortCookie = { httpOnly: true, secure, sameSite: "lax" as const, path: "/id", maxAge: 15 * 60_000 };
 
   const setupOk = (req: Request) => {
@@ -171,8 +186,15 @@ export function signInRoutes(deps: SignInDeps): SignIn {
       .map((p) => `<a class="btn" href="/id/oauth/${p.id}?next=${encodeURIComponent(next)}">${icons[p.id]}Continuer avec ${esc(p.label)}</a>`)
       .join("");
 
-  const emailForm = (next: string, email = "", cta = "Recevoir un code par e-mail") =>
-    mailer
+  const passwordForm = (next: string, email = "") => `<form method="post" action="/id/login/password"><input type="hidden" name="next" value="${esc(next)}">
+<label for="email">Adresse e-mail</label><input class="in" id="email" name="email" type="email" autocomplete="username" required value="${esc(email)}">
+<label for="password">Mot de passe</label><input class="in" id="password" name="password" type="password" autocomplete="current-password" required>
+<button class="btn primary">Se connecter</button></form>`;
+
+  const emailForm = (next: string, email = "", cta = "Recevoir un code par e-mail", withPassword = false) =>
+    withPassword
+      ? passwordForm(next, email)
+      : mailer
       ? `<form method="post" action="/id/login/email"><input type="hidden" name="next" value="${esc(next)}">
 <label for="email">Adresse e-mail</label><input class="in" id="email" name="email" type="email" autocomplete="email" required placeholder="toi@entreprise.com" value="${esc(email)}">
 <button class="btn primary">${esc(cta)}</button></form>`
@@ -181,7 +203,7 @@ export function signInRoutes(deps: SignInDeps): SignIn {
 <label for="password">Mot de passe</label><input class="in" id="password" name="password" type="password" autocomplete="current-password" required>
 <button class="btn primary">Se connecter</button></form>`;
 
-  const page = (req: Request, opts: { next: string; clientName?: string; error?: string; email?: string }) => {
+  const page = (req: Request, opts: { next: string; clientName?: string; error?: string; email?: string; password?: boolean }) => {
     if (firstRun() && !setupOk(req)) return setupWaitPage();
     const owner = firstRun();
     const title = owner ? "Crée le compte propriétaire" : `Bienvenue sur ${PRODUCT}`;
@@ -194,8 +216,8 @@ export function signInRoutes(deps: SignInDeps): SignIn {
     const legal = mailer ? "Pas de mot de passe. Tu restes connecté 30 jours sur cet appareil." : "Tu restes connecté 30 jours sur cet appareil.";
     return authPage({
       title: "Connexion",
-      body: `<h1>${title}</h1><p class="lead">${lead}</p>${errorBox(opts.error)}${buttons}${buttons ? `<div class="or">ou</div>` : ""}${emailForm(opts.next, opts.email)}
-<p class="legal">${legal}</p>`,
+      body: `<h1>${title}</h1><p class="lead">${lead}</p>${errorBox(opts.error)}${buttons}${buttons ? `<div class="or">ou</div>` : ""}${emailForm(opts.next, opts.email, undefined, Boolean(opts.password) && passwordAccounts.size > 0)}
+<p class="legal">${legal}</p>${mailer && passwordAccounts.size > 0 && !opts.password ? `<p class="legal"><a class="link" href="/id/login?password=1&amp;next=${encodeURIComponent(opts.next)}">Se connecter avec un mot de passe</a></p>` : ""}`,
     });
   };
 
@@ -241,8 +263,8 @@ export function signInRoutes(deps: SignInDeps): SignIn {
     const next = safeNext(req.query.next);
     if (user) return res.redirect(afterSignIn(user, next));
     // A hosted organisation: one sign-in, the hub's. "?local=1" keeps this install's own form, as a way out.
-    if (deps.hubSignIn && !req.query.local && !req.query.hub) return res.redirect(`/id/hub/start?next=${encodeURIComponent(next)}`);
-    res.send(page(req, { next, email: String(req.query.email ?? "") }));
+    if (deps.hubSignIn && !req.query.local && !req.query.hub && !req.query.password) return res.redirect(`/id/hub/start?next=${encodeURIComponent(next)}`);
+    res.send(page(req, { next, email: String(req.query.email ?? ""), password: req.query.password === "1" }));
   });
 
   router.post("/id/login/email", form, sameOrigin, async (req, res) => {
@@ -321,18 +343,20 @@ export function signInRoutes(deps: SignInDeps): SignIn {
   router.post("/id/login/password", form, sameOrigin, async (req, res) => {
     const next = safeNext(req.body.next);
     const email = String(req.body.email ?? "");
-    if (!passwords) return res.redirect(303, `/id/login?next=${encodeURIComponent(next)}`);
     const key = email.trim().toLowerCase();
+    if (!passwords && !passwordAccounts.has(key)) {
+      return res.status(401).send(page(req, { next, email, password: passwordAccounts.size > 0, error: "Adresse ou mot de passe incorrect." }));
+    }
     const now = Date.now();
     for (const [k, f] of passwordFails) if (now - f.since > PASSWORD_LOCK_MS) passwordFails.delete(k);
     const fails = passwordFails.get(key);
     if (fails && fails.count >= PASSWORD_MAX_FAILS) {
-      return res.status(429).send(page(req, { next, email, error: "Trop d'essais. Réessaie dans 15 minutes." }));
+      return res.status(429).send(page(req, { next, email, password: !passwords, error: "Trop d'essais. Réessaie dans 15 minutes." }));
     }
     const user = store.checkPassword(email, String(req.body.password ?? ""));
     if (!user) {
       passwordFails.set(key, { count: (fails?.count ?? 0) + 1, since: fails?.since ?? now });
-      return res.status(401).send(page(req, { next, email, error: "Adresse ou mot de passe incorrect." }));
+      return res.status(401).send(page(req, { next, email, password: !passwords, error: "Adresse ou mot de passe incorrect." }));
     }
     passwordFails.delete(key);
     setSession(res, user);

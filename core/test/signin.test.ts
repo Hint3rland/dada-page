@@ -223,3 +223,34 @@ describe("self-host without e-mail", () => {
     expect(await locked.text()).toContain("Trop d");
   });
 });
+
+describe("password accounts for reviewers, next to e-mail codes", () => {
+  const config = loadConfig({ DADA_PUBLIC_URL: "http://localhost:4997", DADA_DATA_DIR: ":memory:" });
+  const store = new Store(":memory:");
+  let base = "";
+  let close = () => {};
+
+  beforeAll(async () => {
+    process.env["DADA_PASSWORD_ACCOUNTS"] = "review@studio.test:a-long-review-secret,short@studio.test:tiny";
+    const { app } = await createApp(config, store, { mailer: new LogMailer(), bridge: fakeBridge() as unknown as ArtifactServerBridge, social: [] });
+    delete process.env["DADA_PASSWORD_ACCOUNTS"];
+    const core = await listen(app);
+    close = core.close;
+    base = core.url;
+  });
+  afterAll(() => close());
+
+  it("lets only the listed accounts in with a password", async () => {
+    const b = new Browser(() => base);
+    const login = await (await b.get("/id/login")).text();
+    expect(login).toContain("Recevoir un code par e-mail");
+    expect(login).toContain("/id/login?password=1");
+    expect(await (await b.get("/id/login?password=1")).text()).toContain('name="password"');
+    // A short secret is ignored; an address that is not listed cannot use a password.
+    expect(store.userByEmail("short@studio.test")).toBeNull();
+    expect((await b.post("/id/login/password", { email: "camille@studio.test", password: "a-long-review-secret", next: "/id" })).status).toBe(401);
+    expect((await b.post("/id/login/password", { email: "review@studio.test", password: "wrong-secret-here", next: "/id" })).status).toBe(401);
+    const ok = await b.post("/id/login/password", { email: "review@studio.test", password: "a-long-review-secret", next: "/id" });
+    expect(ok.status).toBe(303);
+  });
+});
