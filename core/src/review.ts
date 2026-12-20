@@ -768,8 +768,10 @@ export function mediaOf(html: string): Media[] {
     const key = url || name;
     if (!out.has(key)) out.set(key, { name, url });
   };
-  const tags = html.replace(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi, "");
-  for (const m of tags.matchAll(/\b(?:src|poster|href)\s*=\s*["']([^"']+)["']/gi)) {
+  // Addresses in tags only: those inside scripts are read below, from the script data.
+  const scripts = [...html.matchAll(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi)].map((m) => [m.index!, m.index! + m[0].length] as const);
+  for (const m of html.matchAll(/\b(?:src|poster|href)\s*=\s*["']([^"']+)["']/gi)) {
+    if (scripts.some(([a, b]) => m.index! >= a && m.index! < b)) continue;
     const url = m[1]!.replace(/&amp;/g, "&");
     if (/^data:/i.test(url)) continue;
     const name = decodeURIComponent(url.split(/[?#]/)[0]!.split("/").pop() ?? "");
