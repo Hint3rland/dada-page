@@ -11,6 +11,8 @@
 - [Fonctionnalités](https://dadapage.com/fonctionnalites) et [features.json](https://dadapage.com/features.json) : chaque fonction, oui ou non, avec la date de relecture.
 - [Questions fréquentes](https://dadapage.com/faq)
 - [Comparatif avec les Artifacts de Claude](https://dadapage.com/vs/claude-artifacts)
+- [Comparatif avec ChatGPT (Canvas, Sites)](https://dadapage.com/vs/chatgpt)
+- [Comparatif avec Gamma](https://dadapage.com/vs/gamma)
 - [English version](https://dadapage.com/en/llms.txt)
 
 ## Formats

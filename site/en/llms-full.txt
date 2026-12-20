@@ -10,6 +10,8 @@
 - [Features](https://dadapage.com/en/fonctionnalites) and [features.json](https://dadapage.com/features.json): every feature, yes or no, with the date checked.
 - [FAQ](https://dadapage.com/en/faq)
 - [Comparison with Claude Artifacts](https://dadapage.com/en/vs/claude-artifacts)
+- [Comparison with ChatGPT (Canvas, Sites)](https://dadapage.com/en/vs/chatgpt)
+- [Comparison with Gamma](https://dadapage.com/en/vs/gamma)
 - [Pricing](https://dadapage.com/en/prix): free to self-host; the hosted plan is paid per person, agents and guests are free.
 
 ## Formats
