@@ -18,6 +18,13 @@
 }
 (embed-on) {
 	header >Content-Security-Policy "frame-ancestors '(none|self)'" "frame-ancestors 'self' {$DADA_EMBED_ORIGINS}"
+	# The deck view says X-Frame-Options: SAMEORIGIN and has no policy: give it the same list instead.
+	@deck_view path /id/deck/*
+	header @deck_view {
+		-X-Frame-Options
+		Content-Security-Policy "frame-ancestors 'self' {$DADA_EMBED_ORIGINS}"
+		defer
+	}
 }
 
 {$DADA_SITE_PREFIX}{$DADA_DOMAIN} {
