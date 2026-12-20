@@ -53,12 +53,11 @@ export function planChooser(opts: {
   const tile = (value: string, name: string, amount: string, hint: string, checked = false) =>
     `<label class="pv-tile"><input type="radio" name="option" value="${value}"${checked ? " checked" : ""}><span><b>${name}</b><strong>${amount}</strong><small>${hint}</small></span></label>`;
   const chips = storage.length
-    ? `<fieldset class="pv-store"><legend>Stockage d'équipe</legend>
-<p class="pv-store-intro">Photos, vidéos, rushs et fichiers lourds rangés avec vos projets, que toute l'équipe et vos agents retrouvent.</p>
+    ? `<fieldset class="pv-store"><legend class="pv-sr">Stockage d'équipe</legend>
 <ul class="pv-perks">
-<li><svg viewBox="0 0 20 20"><rect x="2.5" y="3.5" width="15" height="13" rx="2"/><circle cx="7.5" cy="8" r="1.5"/><path d="M3 15l4.5-4.5 3 3 2.5-2.5L17 15"/></svg><span><b>Médiathèque</b>Aperçus rapides, étiquettes, recherche.</span></li>
-<li><svg viewBox="0 0 20 20"><path d="M10 2.5l6 2.5v4.5c0 4-2.6 6.8-6 8-3.4-1.2-6-4-6-8V5z"/><path d="M7.5 10l2 2 3.5-3.5"/></svg><span><b>Sauvegarde</b>Une deuxième copie, en Suisse.</span></li>
-<li><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.5"/><path d="M10 6v4l2.5 2"/></svg><span><b>Versions</b>Gardées 30 jours.</span></li></ul>
+<li><svg viewBox="0 0 20 20"><rect x="2.5" y="3.5" width="15" height="13" rx="2"/><circle cx="7.5" cy="8" r="1.5"/><path d="M3 15l4.5-4.5 3 3 2.5-2.5L17 15"/></svg>Médiathèque</li>
+<li><svg viewBox="0 0 20 20"><path d="M10 2.5l6 2.5v4.5c0 4-2.6 6.8-6 8-3.4-1.2-6-4-6-8V5z"/><path d="M7.5 10l2 2 3.5-3.5"/></svg>Sauvegarde en Suisse</li>
+<li><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.5"/><path d="M10 6v4l2.5 2"/></svg>Versions 30 jours</li></ul>
 <div class="pv-tiles">${tile("", "Mon stockage", "Inclus", "Vos fichiers restent sur votre Drive, Dropbox ou disque", true)}${storage
         .map((o) => {
           const m = monthly(optionKey(o, "6m")) ?? monthly(optionKey(o, "month"));
@@ -148,13 +147,11 @@ const CSS = `
 .pv-switch em{font-style:normal;font-size:12px;font-weight:600;color:var(--d-accent,#c9533a)}
 .pv-switch input:checked+span{background:var(--d-bg,#fff);color:var(--d-ink,#111);box-shadow:0 1px 3px rgba(0,0,0,.12)}
 .pv-switch input:focus-visible+span{outline:2px solid var(--d-accent,#e0654a);outline-offset:2px}
-.pv-store{margin:18px 0 0;padding:22px 22px 18px;border-radius:20px;border:1px solid var(--d-line,#e6e6e6);background:linear-gradient(180deg,rgba(224,101,74,.06),transparent 70%),var(--d-bg,#fff)}
-.pv-store legend{float:left;width:100%;margin:0 0 6px;padding:0;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--d-ink-2,#777)}
-.pv-store-intro{clear:both;margin:0 0 14px;color:var(--d-ink-2,#666);font-size:14px;line-height:1.45}
-.pv-perks{list-style:none;display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:0 0 16px;padding:0}
-.pv-perks li{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;line-height:1.35;color:var(--d-ink-2,#666)}
-.pv-perks svg{flex:none;width:20px;height:20px;fill:none;stroke:var(--d-accent,#e0654a);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
-.pv-perks b{display:block;color:var(--d-ink,#111);font-size:13px}
+.pv-store{margin:22px 0 0;padding:0;border:0;min-width:0}
+.pv-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.pv-perks{list-style:none;display:flex;flex-wrap:wrap;gap:8px 20px;margin:0 0 16px;padding:0}
+.pv-perks li{display:flex;gap:6px;align-items:center;font-size:13.5px;font-weight:500;color:var(--d-ink,#111)}
+.pv-perks svg{flex:none;width:18px;height:18px;fill:none;stroke:var(--d-accent,#e0654a);stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
 .pv-tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .pv-tile{position:relative;cursor:pointer}
 .pv-tile input{position:absolute;opacity:0;pointer-events:none}
@@ -166,7 +163,7 @@ const CSS = `
 .pv-tile input:checked+span{border-color:var(--d-ink,#111);box-shadow:0 0 0 1px var(--d-ink,#111);background:var(--d-bg,#fff)}
 .pv-tile input:focus-visible+span{outline:2px solid var(--d-accent,#e0654a);outline-offset:2px}
 .pv-store-note{margin:12px 0 0;color:var(--d-ink-2,#777);font-size:12.5px}
-@media (max-width:560px){.pv-perks,.pv-tiles{grid-template-columns:1fr}}
+@media (max-width:560px){.pv-tiles{grid-template-columns:1fr}}
 .pv-cta{display:block;width:100%;margin:24px 0 10px;padding:17px 20px;border:0;border-radius:14px;background:var(--d-accent,#e0654a);color:#fff;font:inherit;font-size:16px;font-weight:600;cursor:pointer;box-shadow:0 10px 24px -10px var(--d-accent,#e0654a);transition:transform .15s}
 .pv-cta:hover{transform:translateY(-1px)}
 .pv-kicker span{color:var(--d-accent,#c9533a);font-weight:600}
@@ -177,7 +174,6 @@ const CSS = `
 @keyframes pv-in{from{opacity:0;translate:12px 0}to{opacity:1;translate:0 0}}
 .pv-recap{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:-12px 0 4px;padding:12px 16px;border-radius:12px;background:var(--d-bg-soft,#f2f2f0);font-size:14px}
 .pv-back{border:0;background:none;color:var(--d-accent,#c9533a);font:inherit;font-weight:600;cursor:pointer;padding:0}
-.pv-js[data-on="2"] .pv-store{padding:26px;margin-top:16px}
 .pv-js[data-on="2"] .pv-tile span{padding:18px 16px}
 .pv-tile input:checked+span b{color:var(--d-ink,#111)}
 .pv-total{margin:20px 0 0;padding:0}
