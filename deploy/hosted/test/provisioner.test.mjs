@@ -161,6 +161,8 @@ test("backs up each organisation inside its folder, then off the server encrypte
   assert.equal(backup.args[0], "/repo/deploy/selfhost/backup.sh");
   assert.equal(backup.env.COMPOSE_PROJECT_NAME, "org-studio-nord");
   assert.equal(backup.env.BACKUP_DIR, join(t.root, "studio-nord", "data", "backups"));
+  // The plain archive never leaves the server: backup.sh gets no remote of its own.
+  assert.equal(backup.env.BACKUP_RCLONE_REMOTE, "");
   const obscure = t.commands.find((c) => c.cmd === "rclone" && c.args[0] === "obscure");
   assert.equal(obscure.input, t.key);
   const copy = t.commands.find((c) => c.cmd === "rclone" && c.args[0] === "copy");

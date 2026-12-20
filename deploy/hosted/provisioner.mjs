@@ -357,6 +357,8 @@ ${job.app_host}, *.${job.content_domain} {
         BACKUP_DIR: backups,
         BACKUP_ENV_FILE: join(p.data, ".env"),
         BACKUP_KEEP: "7",
+        // Never let backup.sh copy the plain archive off the server: only the encrypted copy below leaves.
+        BACKUP_RCLONE_REMOTE: "",
       },
     });
     if (this.s.backupRemote) {
