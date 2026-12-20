@@ -194,7 +194,11 @@ export class Billing {
   }
 
   /** Returns the Stripe Checkout address that starts the paid plan. */
-  async checkoutUrl(ws: Workspace, email: string, choice: { period?: Period; options?: BillingOption[] } = {}): Promise<string> {
+  async checkoutUrl(
+    ws: Workspace,
+    email: string,
+    choice: { period?: Period; options?: BillingOption[]; trialDays?: number; successPath?: string; cancelPath?: string } = {},
+  ): Promise<string> {
     const prices = await this.prices();
     const period: Period = choice.period ?? "6m";
     const seat = prices.get(seatKey(period))?.id ?? this.config.priceId;
@@ -211,13 +215,15 @@ export class Billing {
       customer,
       client_reference_id: ws.id,
       line_items: lines,
-      subscription_data: { metadata: { ws: ws.id } },
+      // A trial: the card is taken now, the first payment comes when the trial ends (Stripe sends a reminder).
+      subscription_data: { metadata: { ws: ws.id }, ...(choice.trialDays && !ws.billing_subscription_id ? { trial_period_days: choice.trialDays } : {}) },
+      payment_method_collection: "always",
       allow_promotion_codes: true,
       billing_address_collection: "required",
       tax_id_collection: { enabled: true },
       customer_update: { name: "auto", address: "auto" },
-      success_url: `${this.publicUrl}/id/billing?status=success`,
-      cancel_url: `${this.publicUrl}/id/billing?status=cancel`,
+      success_url: `${this.publicUrl}${choice.successPath ?? "/id/billing?status=success"}`,
+      cancel_url: `${this.publicUrl}${choice.cancelPath ?? "/id/billing?status=cancel"}`,
     });
     if (!session.url) throw new Error("Stripe returned no checkout URL");
     return session.url;

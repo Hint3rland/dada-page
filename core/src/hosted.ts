@@ -26,6 +26,12 @@ import { errorBox, esc, navExtras, page } from "./views.ts";
  */
 
 /** Members allowed on the free plan. Set by the operator, not in the repo's docs or code defaults that matter. */
+/** Hosted: days of trial on a new subscription (card given at the start, first payment after). */
+export function trialDays(env: NodeJS.ProcessEnv = process.env): number {
+  const n = parseInt(env.DADA_TRIAL_DAYS ?? "7", 10);
+  return Number.isFinite(n) && n >= 0 && n <= 60 ? n : 7;
+}
+
 export function freeMemberLimit(env: NodeJS.ProcessEnv = process.env): number {
   const n = parseInt(env.DADA_FREE_MAX_MEMBERS ?? "3", 10);
   return Number.isFinite(n) && n > 0 ? n : 3;

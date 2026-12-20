@@ -2,7 +2,9 @@ import type { AddressInfo } from "node:net";
 import express from "express";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.ts";
+import { randomBytes } from "node:crypto";
 import { Billing, billingState, cleanOptions } from "../src/billing.ts";
+import { Cells } from "../src/cells.ts";
 import { loadConfig } from "../src/config.ts";
 import { Store } from "../src/db.ts";
 import { LogMailer } from "../src/mail.ts";
@@ -175,5 +177,73 @@ describe("offers: price per person, options, credits", () => {
     await webhook("customer.subscription.deleted", { ...stripe.sub(), status: "canceled" });
     expect(store.workspace(wsId)).toMatchObject({ plan: "free", plan_status: "canceled" });
     expect(billingState(store, wsId)).toMatchObject({ period: null, seats: 0, options: [], credits_cents: 1000 });
+  });
+});
+
+describe("sign-up: a trial with the card given now, while the space is prepared", () => {
+  const config = loadConfig({ DADA_PUBLIC_URL: "http://localhost:4996", DADA_MODE: "hosted", DADA_DATA_DIR: ":memory:" });
+  const store = new Store(":memory:");
+  const stripe = fakeStripe();
+  const closers: (() => void)[] = [];
+  let base = "";
+  let billing: Billing;
+  let cells: Cells;
+  let cookie = "";
+  let wsId = "";
+  let cellId = "";
+
+  const get = (path: string) => fetch(`${base}${path}`, { redirect: "manual", headers: { cookie } });
+
+  beforeAll(async () => {
+    const fake = await listen(stripe.app);
+    closers.push(fake.close);
+    billing = new Billing({ secretKey: "sk_test_123", webhookSecret: "whsec_test_123", apiBase: fake.url }, store, config.publicUrl);
+    cells = new Cells(store, { orgDomain: "dadapage.test", contentDomain: "dadashare.test", masterKey: randomBytes(32), provisionerSecret: "prov", opsAdmins: [] }, config.publicUrl);
+    const { app } = await createApp(config, store, { billing, cells, mailer: new LogMailer(), social: [] });
+    const core = await listen(app);
+    closers.push(core.close);
+    base = core.url;
+    const sam = store.createUser("sam@example.com", "Sam");
+    const ws = store.createWorkspace("Collectif Sam", "free");
+    wsId = ws.id;
+    store.addMember(ws.id, sam.id, "owner");
+    cellId = cells.create(ws, sam).id;
+    cookie = `dada_session=${store.createSession(sam.id)}; dada_ws=${ws.id}`;
+  });
+  afterAll(() => closers.forEach((c) => c()));
+
+  it("asks the owner to choose a formula first", async () => {
+    expect((await get(`/id/orgs/${wsId}?go=1`)).headers.get("location")).toBe(`/id/orgs/${wsId}/plan`);
+    const html = await (await get(`/id/orgs/${wsId}/plan`)).text();
+    expect(html).toContain("Commencer l'essai de 7 jours");
+    expect(html).toContain("Au mois, sans engagement");
+  });
+
+  it("starts a checkout with 7 days of trial and the card asked now", async () => {
+    const res = await fetch(`${base}/id/orgs/${wsId}/plan`, {
+      method: "POST",
+      redirect: "manual",
+      headers: { "content-type": "application/x-www-form-urlencoded", cookie },
+      body: new URLSearchParams([["period", "6m"]]),
+    });
+    expect(res.status).toBe(303);
+    const session = stripe.calls.filter((c) => c.path === "/v1/checkout/sessions").at(-1)!.body;
+    expect(session["subscription_data[trial_period_days]"]).toBe("7");
+    expect(session.payment_method_collection).toBe("always");
+    expect(session.success_url).toBe(`${config.publicUrl}/id/orgs/${wsId}?go=1&checkout=done`);
+  });
+
+  it("waits for the space and the subscription, then goes in by itself", async () => {
+    // Back from Stripe, the space still starting: the waiting page.
+    expect((await get(`/id/orgs/${wsId}?go=1&checkout=done`)).status).toBe(200);
+    cells.setStatus(cellId, "ready");
+    // Ready, but Stripe has not confirmed yet: still waiting, never in without a subscription.
+    expect(await (await get(`/id/orgs/${wsId}?go=1&checkout=done`)).text()).toContain("Confirmation de l'abonnement");
+    expect((await get(`/id/orgs/${wsId}/open`)).headers.get("location")).toBe(`/id/orgs/${wsId}`);
+    stripe.setSub({ ...stripe.sub(), status: "trialing", metadata: { ws: wsId }, items: { object: "list", data: [stripe.item("dada_seat_6m", 1)] } });
+    const payload = JSON.stringify({ id: "evt_trial", object: "event", type: "customer.subscription.created", data: { object: stripe.sub() } });
+    await fetch(`${base}/id/billing/webhook`, { method: "POST", headers: { "content-type": "application/json", "stripe-signature": billing.testSignature(payload) }, body: payload });
+    expect(store.workspace(wsId)).toMatchObject({ plan: "pro", plan_status: "trialing" });
+    expect((await get(`/id/orgs/${wsId}?go=1&checkout=done`)).headers.get("location")).toBe(`/id/orgs/${wsId}/open`);
   });
 });

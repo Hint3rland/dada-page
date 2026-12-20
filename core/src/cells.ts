@@ -1,9 +1,9 @@
 import { createCipheriv, createDecipheriv, randomBytes, timingSafeEqual } from "node:crypto";
 import express, { type NextFunction, type Request, type Response } from "express";
 import type { PageContext } from "./app.ts";
-import { billingState, FREE_PLAN, hasPaidFeatures, PAID_PLAN } from "./billing.ts";
+import { billingState, cleanOptions, FREE_PLAN, hasPaidFeatures, money, OPTION_LABELS, OPTIONS, optionKey, PAID_PLAN, PERIODS, seatKey, type Period, type PriceInfo } from "./billing.ts";
 import { hashToken, newToken, type Store, type User, type Workspace } from "./db.ts";
-import { freeMemberLimit } from "./hosted.ts";
+import { freeMemberLimit, trialDays } from "./hosted.ts";
 import { emailHash, makeTicket } from "./hub.ts";
 import { errorBox, esc, page } from "./views.ts";
 
@@ -481,9 +481,55 @@ export function cellRoutes(ctx: PageContext, cells: Cells): express.Router {
     const m = store.membership(String(req.params.ws), user.id);
     const cell = m ? cells.byWorkspace(m.workspace_id) : null;
     if (!m || !cell) return res.redirect("/id/orgs");
-    // Just created and now ready: straight in, no extra click.
-    if (req.query.go && cell.status === "ready") return res.redirect(`/id/orgs/${encodeURIComponent(m.workspace_id)}/open`);
-    res.send(orgStatusPage(user, store.workspace(m.workspace_id)!, cell, cells, m.role === "owner"));
+    const ws = store.workspace(m.workspace_id)!;
+    const wsPath = `/id/orgs/${encodeURIComponent(m.workspace_id)}`;
+    const back = Boolean(req.query.checkout);
+    // A new organisation: the owner chooses the subscription while the space is being prepared.
+    if (needsPlan(ws) && m.role === "owner" && !back && cell.status !== "failed") return res.redirect(`${wsPath}/plan`);
+    // Just created and now ready: straight in, no extra click (once the subscription is confirmed).
+    if (req.query.go && cell.status === "ready" && !needsPlan(ws)) return res.redirect(`${wsPath}/open`);
+    res.send(orgStatusPage(user, ws, cell, cells, m.role === "owner", needsPlan(ws)));
+  });
+
+  // ---------- subscription at sign-up: trial with the card given now ----------
+  const needsPlan = (ws: Workspace) => Boolean(ctx.billing) && !hasPaidFeatures(ws);
+  const owned = (req: Request, res: Response) => {
+    const user = requireUser(req, res);
+    if (!user) return null;
+    const m = store.membership(String(req.params.ws), user.id);
+    if (!m || m.role !== "owner") {
+      res.redirect("/id/orgs");
+      return null;
+    }
+    return { user, ws: store.workspace(m.workspace_id)! };
+  };
+  router.get("/id/orgs/:ws/plan", async (req, res) => {
+    const o = owned(req, res);
+    if (!o) return;
+    if (!needsPlan(o.ws)) return res.redirect(`/id/orgs/${encodeURIComponent(o.ws.id)}?go=1`);
+    const prices = await ctx.billing!.prices().catch(() => null);
+    res.send(planPage(o.ws, prices, trialDays(), req.query.status === "cancel" ? "Rien n'a été prélevé. Choisissez une formule pour commencer." : undefined));
+  });
+  router.post("/id/orgs/:ws/plan", form, sameOrigin, async (req, res) => {
+    const o = owned(req, res);
+    if (!o) return;
+    if (!needsPlan(o.ws)) return res.redirect(303, `/id/orgs/${encodeURIComponent(o.ws.id)}?go=1`);
+    const period: Period = req.body?.period === "month" ? "month" : "6m";
+    const path = `/id/orgs/${encodeURIComponent(o.ws.id)}`;
+    try {
+      const url = await ctx.billing!.checkoutUrl(o.ws, o.user.email, {
+        period,
+        options: cleanOptions(req.body?.option),
+        trialDays: trialDays(),
+        successPath: `${path}?go=1&checkout=done`,
+        cancelPath: `${path}/plan?status=cancel`,
+      });
+      res.redirect(303, url);
+    } catch (error) {
+      console.error("sign-up checkout:", error);
+      const prices = await ctx.billing!.prices().catch(() => null);
+      res.status(502).send(planPage(o.ws, prices, trialDays(), "Le paiement n'a pas pu démarrer. Réessayez dans un instant."));
+    }
   });
 
   router.get("/id/orgs/:ws/open", (req, res) => {
@@ -492,6 +538,7 @@ export function cellRoutes(ctx: PageContext, cells: Cells): express.Router {
     const m = store.membership(String(req.params.ws), user.id);
     const cell = m ? cells.byWorkspace(m.workspace_id) : null;
     if (!m || !cell || cell.status !== "ready") return res.redirect(`/id/orgs/${encodeURIComponent(String(req.params.ws))}`);
+    if (needsPlan(store.workspace(m.workspace_id)!)) return res.redirect(`/id/orgs/${encodeURIComponent(m.workspace_id)}`);
     // Everyone, the owner's first visit included, comes in with this site's sign-in: no second code.
     res.redirect(`${cells.url(cell)}/id/hub/start`);
   });
@@ -624,10 +671,43 @@ function orgsPage(user: User, rows: { ws: Workspace; role: string; cell: Cell | 
   });
 }
 
-function orgStatusPage(user: User, ws: Workspace, cell: Cell, cells: Cells, owner: boolean): string {
-  const waiting = cell.status === "pending" || cell.status === "creating";
+function planPage(ws: Workspace, prices: Map<string, PriceInfo> | null, trial: number, error?: string): string {
+  const price = (key: string) => prices?.get(key);
+  const perMonth = (key: string) => {
+    const p = price(key);
+    return p ? money(Math.round(p.unit_amount / (p.interval_count || 1)), p.currency) : "";
+  };
+  const label: Record<Period, string> = { "6m": "Tous les 6 mois", month: "Au mois, sans engagement" };
+  const periods = PERIODS.filter((p) => price(seatKey(p)));
+  const choices = (periods.length ? periods : PERIODS)
+    .map(
+      (p, i) =>
+        `<label class="plan"><input type="radio" name="period" value="${p}"${i === 0 ? " checked" : ""}><span><b>${label[p]}</b><small>${esc(perMonth(seatKey(p)))}${perMonth(seatKey(p)) ? " par personne et par mois" : ""}</small></span></label>`,
+    )
+    .join("");
+  const options = OPTIONS.filter((o) => price(optionKey(o, "6m")))
+    .map((o) => `<label class="check"><input type="checkbox" name="option" value="${o}"> ${esc(OPTION_LABELS[o])} <span class="hint">${esc(perMonth(optionKey(o, "6m")))} par mois</span></label>`)
+    .join("");
+  const start = trial > 0 ? `Commencer l'essai de ${trial === 7 ? "7 jours" : `${trial} jours`}` : "S'abonner";
+  return page({
+    title: "Abonnement",
+    user: null,
+    body: `<style>.plan{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--d-line,#e5e5e5);border-radius:12px;padding:14px 16px;margin:0 0 10px;cursor:pointer}.plan:has(input:checked){border-color:currentColor}.plan span{display:flex;flex-direction:column;gap:2px}.plan small{color:var(--d-muted,#777)}</style>
+${controlNav()}<h1>${esc(ws.name)}</h1><p class="lead">${trial > 0 ? `${trial} jours d'essai. Rien n'est prélevé avant la fin de l'essai, et vous pouvez annuler à tout moment.` : "Choisissez votre formule."}</p>${errorBox(error)}
+<form method="post" action="/id/orgs/${esc(ws.id)}/plan">${choices}${options ? `<details><summary class="hint">Options</summary><div class="stack">${options}</div></details>` : ""}
+<button class="btn primary inline">${start}</button></form>
+<p class="hint">Paiement sécurisé par Stripe. Votre espace se prépare pendant ce temps.</p>`,
+  });
+}
+
+function orgStatusPage(user: User, ws: Workspace, cell: Cell, cells: Cells, owner: boolean, unpaid = false): string {
+  const waiting = cell.status === "pending" || cell.status === "creating" || (cell.status === "ready" && unpaid);
   const body =
-    cell.status === "ready"
+    cell.status === "ready" && unpaid
+      ? owner
+        ? `<p class="lead">Confirmation de l'abonnement…</p>`
+        : `<p class="lead">L'espace attend l'abonnement de son propriétaire.</p>`
+      : cell.status === "ready"
       ? `<p class="lead">Votre espace est prêt à l'adresse <b>${esc(cell.app_host)}</b>.</p><a class="btn primary inline" href="/id/orgs/${esc(ws.id)}/open">Ouvrir ${esc(ws.name)}</a>`
       : waiting
         ? `<p class="lead">On prépare votre espace, avec sa propre base et sa propre clé. Vous y entrez tout seul dans une minute environ.</p>
@@ -636,13 +716,13 @@ function orgStatusPage(user: User, ws: Workspace, cell: Cell, cells: Cells, owne
         : cell.status === "failed"
           ? `<div class="error">La création n'a pas abouti. L'équipe Dada Page est prévenue et va la relancer. Vos données ne sont pas perdues.</div>`
           : `<p class="lead">Cette organisation est ${cell.status === "deleting" ? "en cours de suppression" : "supprimée"}.</p>`;
-  const refresh = waiting
-    ? `<style>.progress{height:6px;border-radius:3px;background:#eee;overflow:hidden;margin:20px 0 8px}.progress span{display:block;height:100%;background:#111;transition:width 1s}</style><script>setTimeout(()=>location.replace(location.pathname+"?go=1"),3000)</script>`
+  const refresh = waiting && !(unpaid && !owner)
+    ? `<style>.progress{height:6px;border-radius:3px;background:#eee;overflow:hidden;margin:20px 0 8px}.progress span{display:block;height:100%;background:#111;transition:width 1s}</style><script>setTimeout(()=>location.replace(location.pathname+"?go=1"+(location.search.includes("checkout")?"&checkout=done":"")),3000)</script>`
     : "";
   return page({
     title: ws.name,
     user: null,
-    body: `${controlNav()}<h1>${esc(ws.name)}</h1>${tag(cell.status)}${body}<p class="hint">Plan : ${hasPaidFeatures(ws) ? "payant" : "gratuit"}. <a class="link" href="/id/billing">Abonnement</a></p>${refresh}`,
+    body: `${controlNav()}<h1>${esc(ws.name)}</h1>${tag(cell.status)}${body}${refresh}`,
   });
 }
 
