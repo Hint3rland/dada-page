@@ -282,6 +282,35 @@ export class Billing {
     this.record(ws.id, updated);
   }
 
+  /** Changes the rhythm (6 months or monthly) and the options of a running subscription, prorated. */
+  async changePlan(ws: Workspace, period: Period, wanted: BillingOption[]): Promise<void> {
+    const sub = await this.subscription(ws);
+    if (!sub) throw new Error("This team has no subscription yet");
+    const now = periodOf(sub);
+    if (now === period) return this.setOptions(ws, wanted);
+    // Another rhythm: every item moves to the price of the new rhythm at once (Stripe wants one interval).
+    const prices = await this.prices();
+    const seat = sub.items.data.find((i) => i.price.lookup_key?.startsWith("dada_seat_") || i.price.id === this.config.priceId);
+    const seatPrice = prices.get(seatKey(period));
+    if (!seatPrice) throw new Error(`no price for ${seatKey(period)}`);
+    const items: Stripe.SubscriptionUpdateParams.Item[] = sub.items.data.map((i) => ({ id: i.id, deleted: true }));
+    items.push({ price: seatPrice.id, quantity: seat?.quantity ?? Math.max(1, this.seatsOf(ws)) });
+    for (const o of cleanOptions(wanted)) {
+      const p = prices.get(optionKey(o, period));
+      if (!p) throw new Error(`no price for ${optionKey(o, period)}`);
+      items.push({ price: p.id, quantity: 1 });
+    }
+    const updated = await this.stripe.subscriptions.update(sub.id, { items, proration_behavior: "create_prorations" });
+    this.record(ws.id, updated);
+  }
+
+  /** The end of the free trial, if the subscription is still in it. */
+  async trialEnd(ws: Workspace): Promise<Date | null> {
+    if (ws.plan_status !== "trialing") return null;
+    const sub = await this.subscription(ws).catch(() => null);
+    return sub?.trial_end ? new Date(sub.trial_end * 1000) : null;
+  }
+
   /** Keeps the number of people billed in step with the team. Returns true when Stripe was changed. */
   async syncSeats(ws: Workspace, people = this.seatsOf(ws)): Promise<boolean> {
     if (!hasPaidFeatures(ws) || ws.plan === "selfhost" || !ws.billing_subscription_id) return false;
@@ -300,11 +329,11 @@ export class Billing {
   }
 
   /** Returns the customer portal address (card, invoices, cancel). */
-  async portalUrl(ws: Workspace): Promise<string> {
+  async portalUrl(ws: Workspace, returnPath = "/id/billing"): Promise<string> {
     if (!ws.billing_customer_id) throw new Error("This team has no subscription yet");
     const session = await this.stripe.billingPortal.sessions.create({
       customer: ws.billing_customer_id,
-      return_url: `${this.publicUrl}/id/billing`,
+      return_url: `${this.publicUrl}${returnPath}`,
     });
     return session.url;
   }

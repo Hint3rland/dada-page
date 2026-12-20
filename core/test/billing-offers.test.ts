@@ -248,6 +248,22 @@ describe("sign-up: a trial with the card given now, while the space is prepared"
     expect((await get(`/id/orgs/${wsId}?go=1&checkout=done`)).headers.get("location")).toBe(`/id/orgs/${wsId}/open`);
   });
 
+  it("lets the owner change the rhythm and the storage later, from the organisation", async () => {
+    expect((await get(`/id/orgs/cell/${cellId}/plan`)).headers.get("location")).toBe(`/id/orgs/${wsId}/plan`);
+    const html = await (await get(`/id/orgs/${wsId}/plan`)).text();
+    expect(html).toContain("Votre abonnement");
+    expect(html).toContain("Enregistrer les changements");
+    const res = await fetch(`${base}/id/orgs/${wsId}/plan`, {
+      method: "POST",
+      redirect: "manual",
+      headers: { "content-type": "application/x-www-form-urlencoded", cookie },
+      body: new URLSearchParams([["period", "month"], ["option", "storage_500"]]),
+    });
+    expect(res.headers.get("location")).toBe(`/id/orgs/${wsId}/plan?status=saved`);
+    expect(stripe.sub().items.data.map((i) => i.price.lookup_key).sort()).toEqual(["dada_seat_month", "dada_storage_500_month"]);
+    expect(billingState(store, wsId)).toMatchObject({ period: "month", options: ["storage_500"] });
+  });
+
   it("reminds the owner by e-mail before the first payment", async () => {
     const trialEnd = Math.floor(new Date("2027-01-10T12:00:00Z").getTime() / 1000);
     const payload = JSON.stringify({ id: "evt_end", object: "event", type: "customer.subscription.trial_will_end", data: { object: { ...stripe.sub(), trial_end: trialEnd } } });

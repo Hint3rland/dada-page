@@ -47,7 +47,7 @@ import { Support, supportGuard, supportRoutes } from "./support.ts";
 import { Usage, usageRoutes } from "./usage.ts";
 import { cellRoutes, Cells, cellsConfigFromEnv } from "./cells.ts";
 import { hubButton, hubCellRoutes, hubFromEnv, type HubSide } from "./hub.ts";
-import { authPage, copyField, errorBox, esc, icons, page, pageScope, PRODUCT, roleLabel } from "./views.ts";
+import { authPage, copyField, errorBox, esc, icons, navExtras, page, pageScope, PRODUCT, roleLabel } from "./views.ts";
 
 const SESSION_COOKIE = "dada_session";
 /** Which team the person is looking at, when they belong to several (hosted). */
@@ -247,6 +247,11 @@ export async function createApp(
   const afterSpace = cells ? (ws: Workspace, user: User) => `/id/orgs/${encodeURIComponent(cells.create(ws, user).workspace_id)}?go=1` : undefined;
   // A hosted organisation: one sign-in for all organisations, through the hub (the hosted site).
   const hub = config.mode === "selfhost" ? (opts.hub !== undefined ? opts.hub : hubFromEnv(process.env)) : null;
+  // A hosted organisation: its subscription is managed on the hosted site.
+  if (hub) {
+    const href = `${hub.url}/id/orgs/cell/${encodeURIComponent(hub.cellId)}/plan`;
+    if (!navExtras.some((l) => l.href === href)) navExtras.push({ href, label: "Abonnement" });
+  }
   const signIn = signInRoutes({ ...ctx, bridge, mailer, social, afterSpace, extraButtons: hub ? hubButton : undefined, hubSignIn: hub ? { orgName: process.env["DADA_ORG_NAME"]?.trim() || "Mon équipe" } : undefined });
   app.use(signIn.router);
   if (hub) app.use(hubCellRoutes({ config, store, currentUser, finish: signIn.finish }, hub));

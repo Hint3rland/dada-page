@@ -17,7 +17,10 @@ export function planChooser(opts: {
   /** A launch offer, e.g. "Prix de lancement" (DADA_OFFRE): the price stays for as long as the subscription runs. */
   launch?: string;
   now?: Date;
+  /** A running subscription: the same screen, set to what the team has, to change it. */
+  manage?: { period: Period; option: string; trialEnd?: Date | null; portalAction?: string };
 }): string {
+  const mg = opts.manage;
   const price = (key: string) => opts.prices?.get(key);
   const monthly = (key: string) => {
     const p = price(key);
@@ -37,7 +40,7 @@ export function planChooser(opts: {
     "6m": { amount: fmt(m6), billed: m6 ? `Facturé ${money(m6 * 6, cur)} par personne tous les 6 mois` : "" },
     month: { amount: fmt(m1), billed: "Facturé chaque mois, sans engagement" },
   };
-  const first: Period = m6 ? "6m" : "month";
+  const first: Period = mg ? mg.period : m6 ? "6m" : "month";
   const toggle = `<div class="pv-switch" role="radiogroup" aria-label="Rythme de paiement">
 <label><input type="radio" name="period" value="6m" data-amount="${esc(info["6m"].amount)}" data-billed="${esc(info["6m"].billed)}"${first === "6m" ? " checked" : ""}${m6 ? "" : " disabled"}><span>Tous les 6 mois${saving ? ` <em>−${saving} %</em>` : ""}</span></label>
 <label><input type="radio" name="period" value="month" data-amount="${esc(info.month.amount)}" data-billed="${esc(info.month.billed)}"${first === "month" ? " checked" : ""}><span>Au mois</span></label></div>`;
@@ -58,17 +61,17 @@ export function planChooser(opts: {
 <li><svg viewBox="0 0 20 20"><rect x="2.5" y="3.5" width="15" height="13" rx="2"/><circle cx="7.5" cy="8" r="1.5"/><path d="M3 15l4.5-4.5 3 3 2.5-2.5L17 15"/></svg>Médiathèque</li>
 <li><svg viewBox="0 0 20 20"><path d="M10 2.5l6 2.5v4.5c0 4-2.6 6.8-6 8-3.4-1.2-6-4-6-8V5z"/><path d="M7.5 10l2 2 3.5-3.5"/></svg>Hébergé en Suisse</li>
 <li><svg viewBox="0 0 20 20"><circle cx="7" cy="7.5" r="2.5"/><circle cx="13.5" cy="8.5" r="2"/><path d="M2.5 16c.5-2.5 2.3-4 4.5-4s4 1.5 4.5 4M11 13.2c.7-.7 1.5-1 2.5-1 1.8 0 3.2 1.3 3.5 3.3"/></svg>Pour toute l'équipe et ses agents</li></ul>
-<div class="pv-tiles">${tile("", "Mon stockage", "Inclus", "Vos fichiers restent sur votre Drive, Dropbox ou disque", true)}${storage
+<div class="pv-tiles">${tile("", "Mon stockage", "Inclus", "Vos fichiers restent sur votre Drive, Dropbox ou disque", !mg?.option)}${storage
         .map((o) => {
           const m = monthly(optionKey(o, "6m")) ?? monthly(optionKey(o, "month"));
           const i = storageInfo[o] ?? { name: o, hint: "" };
-          return tile(o, i.name, m ? `${esc(short(m))}<i>/mois</i>` : "", i.hint);
+          return tile(o, i.name, m ? `${esc(short(m))}<i>/mois</i>` : "", i.hint, mg?.option === o);
         })
         .join("")}</div>
 <p class="pv-store-note">Un prix pour toute l'équipe, pas par personne. Modifiable à tout moment.</p></fieldset>`
     : "";
 
-  const cta = trial ? `Essayer ${trial} jours gratuitement` : "S'abonner";
+  const cta = mg ? "Enregistrer les changements" : trial ? `Essayer ${trial} jours gratuitement` : "S'abonner";
   // The honest total: what the card is charged on the first payment, for these seats and this storage.
   const amt = (key: string) => price(key)?.unit_amount ?? 0;
   const seats = Math.max(1, opts.seats ?? 1);
@@ -76,7 +79,8 @@ export function planChooser(opts: {
     "6m": { seat: amt(seatKey("6m")), opt: Object.fromEntries(storage.map((o) => [o, amt(optionKey(o, "6m"))])), every: "puis tous les 6 mois" },
     month: { seat: amt(seatKey("month")), opt: Object.fromEntries(storage.map((o) => [o, amt(optionKey(o, "month"))])), every: "puis chaque mois" },
   });
-  const when = trial ? `Le ${day(trial)}` : "Aujourd'hui";
+  const longDay = (d: Date) => d.toLocaleDateString("fr-FR", { day: "numeric", month: "long" });
+  const when = mg ? (mg.trialEnd ? `Le ${longDay(mg.trialEnd)}` : "Prochaine facture") : trial ? `Le ${day(trial)}` : "Aujourd'hui";
   const fine = trial ? `0 $ aujourd'hui. Annulable avant le ${day(trial)}, en un clic.` : "Paiement sécurisé par Stripe. Annulable à tout moment.";
 
   const steps = trial
@@ -89,18 +93,22 @@ export function planChooser(opts: {
   return `<style>${CSS}</style><div class="pv">
 <section class="pv-main">
 ${opts.note ? `<div class="note">${esc(opts.note)}</div>` : ""}${errorBox(opts.error)}
-<form method="post" action="${esc(opts.action)}">
+<form method="post" action="${esc(opts.action)}"${mg ? ` class="pv-manage" data-start="${first}|${esc(mg.option)}"` : ""}>
+${mg ? `<p class="pv-kicker">${esc(opts.orgName)}</p>
+<h1>Votre abonnement</h1>
+${mg.trialEnd ? `<p class="pv-keep">Essai gratuit jusqu'au ${esc(longDay(mg.trialEnd))}.</p>` : ""}` : ""}
 <div class="pv-step" data-step="1">
-<p class="pv-kicker">${esc(opts.orgName)}${chips ? ` · <span>Étape 1 sur 2</span>` : ""}</p>
-<h1>Toute votre équipe et ses agents, au même endroit.</h1>
+${mg ? "" : `<p class="pv-kicker">${esc(opts.orgName)}${chips ? ` · <span>Étape 1 sur 2</span>` : ""}</p>
+<h1>Toute votre équipe et ses agents, au même endroit.</h1>`}
 <div class="pv-price">${opts.launch ? `<span class="pv-launch">${esc(opts.launch)}</span>` : ""}
 <div class="pv-amount"><b data-amount>${esc(info[first].amount)}</b><span>par personne<br>et par mois</span></div>
 <p class="pv-billed" data-billed>${esc(info[first].billed)}</p>
 ${opts.launch ? `<p class="pv-keep">Ce prix reste le vôtre tant que votre abonnement continue.</p>` : ""}
 ${toggle}</div>
-${chips ? `<button type="button" class="pv-cta pv-next" data-go="2">Continuer</button><p class="pv-fine">Ensuite : le stockage pour vos médias, si vous en voulez.</p>` : ""}
+${chips && !mg ? `<button type="button" class="pv-cta pv-next" data-go="2">Continuer</button><p class="pv-fine">Ensuite : le stockage pour vos médias, si vous en voulez.</p>` : ""}
+${chips && mg ? `<h2 class="pv-h2">Stockage</h2>${chips}` : ""}
 </div>
-${chips ? `<div class="pv-step" data-step="2">
+${chips && !mg ? `<div class="pv-step" data-step="2">
 <p class="pv-kicker">${esc(opts.orgName)} · <span>Étape 2 sur 2</span></p>
 <h1>Ajoutez de la place pour vos médias.</h1>
 <p class="pv-recap"><span data-recap>${esc(info[first].amount)} par personne et par mois · ${first === "6m" ? "tous les 6 mois" : "au mois"}</span><button type="button" class="pv-back" data-go="1">Modifier</button></p>
@@ -108,11 +116,11 @@ ${chips}
 </div>` : ""}
 <div class="pv-end">
 <dl class="pv-total" data-total data-totals="${esc(totals)}" data-seats="${seats}" data-when="${esc(when)}" data-cur="${esc(cur)}"${trial ? " data-trial" : ""}></dl>
-<button class="pv-cta">${cta}</button>
-${trial ? "" : `<p class="pv-fine">${esc(fine)}</p>`}
+<button class="pv-cta"${mg ? " data-save disabled" : ""}>${cta}</button>
+${mg ? `<p class="pv-fine">Changement au prorata : vous ne payez que la différence.</p>` : trial ? "" : `<p class="pv-fine">${esc(fine)}</p>`}
 <ul class="pv-trust"><li>Agents et invités gratuits</li><li>Chiffré, hébergé en Suisse</li><li>Factures avec TVA</li></ul>
 </div>
-</form></section>
+</form>${mg?.portalAction ? `<form method="post" action="${esc(mg.portalAction)}" class="pv-portal"><button class="pv-back">Carte et factures</button><span>·</span><button class="pv-back">Annuler l'abonnement</button></form>` : ""}</section>
 <aside class="pv-side" aria-hidden="true">
 <div class="pv-stage">
 <img class="s1" src="/id/assets/showcase-web.webp" alt="">
@@ -122,9 +130,9 @@ ${trial ? "" : `<p class="pv-fine">${esc(fine)}</p>`}
 <span class="pv-cur c2"><svg viewBox="0 0 16 16"><path d="M1 1l5.5 14 2-6 6-2z"/></svg>ChatGPT</span>
 <span class="pv-cur c3"><svg viewBox="0 0 16 16"><path d="M1 1l5.5 14 2-6 6-2z"/></svg>Léa</span>
 </div>
-${trial ? `<div class="pv-trial"><h2>Votre essai de ${trial} jours</h2>${steps}</div>` : ""}
+${trial && !mg ? `<div class="pv-trial"><h2>Votre essai de ${trial} jours</h2>${steps}</div>` : ""}
 </aside></div>
-<script>(()=>{const f=document.querySelector('.pv form');if(!f)return;const root=f.closest('.pv'),rc=f.querySelector('[data-recap]');if(f.querySelector('[data-step="2"]')){root.classList.add('pv-js');f.addEventListener('click',e=>{const g=e.target.closest('[data-go]');if(!g)return;root.dataset.on=g.dataset.go;window.scrollTo({top:0,behavior:'smooth'});});}const a=f.querySelector('[data-amount]'),b=f.querySelector('[data-billed]');const t=f.querySelector('[data-total]'),T=JSON.parse(t.dataset.totals),n=+t.dataset.seats,fm=new Intl.NumberFormat('fr-FR',{style:'currency',currency:t.dataset.cur.toUpperCase(),currencyDisplay:'narrowSymbol'});const tot=()=>{const p=(f.querySelector('[name=period]:checked')||{}).value||'month',o=(f.querySelector('[name=option]:checked')||{}).value||'',x=T[p];if(!x||!x.seat){t.textContent='';return;}const c=x.seat*n+(o?x.opt[o]||0:0);const row=(k,v,s)=>'<div><dt>'+k+(s?'<small>'+s+'</small>':'')+'</dt><dd>'+v+'</dd></div>';t.innerHTML=(t.hasAttribute('data-trial')?row("Aujourd'hui",fm.format(0),'Essai gratuit'):'')+row(t.dataset.when,fm.format(c/100),(n>1?n+' personnes':'1 personne')+(o?' + stockage':'')+', '+x.every);};tot();f.addEventListener('change',e=>{const i=e.target;if(i.name==='period'){a.textContent=i.dataset.amount;b.textContent=i.dataset.billed;if(rc)rc.textContent=i.dataset.amount+' par personne et par mois · '+(i.value==='6m'?'tous les 6 mois':'au mois');}tot();});})();</script>`;
+<script>(()=>{const f=document.querySelector('.pv form');if(!f)return;const root=f.closest('.pv'),rc=f.querySelector('[data-recap]');if(f.querySelector('[data-step="2"]')){root.classList.add('pv-js');f.addEventListener('click',e=>{const g=e.target.closest('[data-go]');if(!g)return;root.dataset.on=g.dataset.go;window.scrollTo({top:0,behavior:'smooth'});});}const a=f.querySelector('[data-amount]'),b=f.querySelector('[data-billed]');const t=f.querySelector('[data-total]'),T=JSON.parse(t.dataset.totals),n=+t.dataset.seats,fm=new Intl.NumberFormat('fr-FR',{style:'currency',currency:t.dataset.cur.toUpperCase(),currencyDisplay:'narrowSymbol'});const tot=()=>{const p=(f.querySelector('[name=period]:checked')||{}).value||'month',o=(f.querySelector('[name=option]:checked')||{}).value||'',x=T[p];if(!x||!x.seat){t.textContent='';return;}const c=x.seat*n+(o?x.opt[o]||0:0);const row=(k,v,s)=>'<div><dt>'+k+(s?'<small>'+s+'</small>':'')+'</dt><dd>'+v+'</dd></div>';t.innerHTML=(t.hasAttribute('data-trial')?row("Aujourd'hui",fm.format(0),'Essai gratuit'):'')+row(t.dataset.when,fm.format(c/100),(n>1?n+' personnes':'1 personne')+(o?' + stockage':'')+', '+x.every);};const sv=f.querySelector('[data-save]'),st=f.dataset.start;const dirty=()=>{if(!sv)return;const p=(f.querySelector('[name=period]:checked')||{}).value,o=(f.querySelector('[name=option]:checked')||{}).value||'';sv.disabled=(p+'|'+o)===st;};tot();f.addEventListener('change',e=>{dirty();const i=e.target;if(i.name==='period'){a.textContent=i.dataset.amount;b.textContent=i.dataset.billed;if(rc)rc.textContent=i.dataset.amount+' par personne et par mois · '+(i.value==='6m'?'tous les 6 mois':'au mois');}tot();});})();</script>`;
 }
 
 const CSS = `
@@ -177,6 +185,11 @@ const CSS = `
 .pv-js[data-on="2"] .pv-tile span{padding:18px 16px}
 .pv-tile input:checked+span b{color:var(--d-ink,#111)}
 .pv-total{margin:20px 0 0;padding:0}
+.pv-h2{margin:28px 0 0;font-size:16px}
+.pv-manage .pv-store{margin-top:10px}
+.pv-cta:disabled{opacity:.45;cursor:default;transform:none;box-shadow:none}
+.pv-portal{display:flex;justify-content:center;gap:10px;margin:14px 0 0;color:var(--d-ink-2,#999);font-size:13px}
+.pv-portal .pv-back{font-weight:500;font-size:13px}
 .pv-total:empty{display:none}
 .pv-total div{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:10px 4px;border-top:1px solid var(--d-line,#ececec)}
 .pv-total div:last-child{border-bottom:1px solid var(--d-line,#ececec)}

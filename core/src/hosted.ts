@@ -227,7 +227,8 @@ function billingPage(store: Store, ws: Workspace, canManage: boolean, configured
   } else {
     const period = state.period ?? "6m";
     const opts = optionRows(period, state.options);
-    const packs = CREDIT_PACKS.filter((k) => price(creditKey(k)));
+    // Credits are for the remote computer: hidden until it exists (DADA_REMOTE_COMPUTER=on).
+    const packs = process.env["DADA_REMOTE_COMPUTER"] === "on" ? CREDIT_PACKS.filter((k) => price(creditKey(k))) : [];
     actions = `${
       opts
         ? `<form method="post" action="/id/billing/options"><fieldset class="stack"><legend>Options pour l'organisation</legend>${opts}</fieldset><button class="btn inline">Mettre à jour les options</button></form>`

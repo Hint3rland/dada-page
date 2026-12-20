@@ -504,19 +504,39 @@ export function cellRoutes(ctx: PageContext, cells: Cells): express.Router {
     }
     return { user, ws: store.workspace(m.workspace_id)! };
   };
+  // From inside an organisation: its "Abonnement" link names the cell, not the hub's id.
+  router.get("/id/orgs/cell/:cell/plan", (req, res) => {
+    const cell = cells.byId(String(req.params.cell));
+    res.redirect(cell ? `/id/orgs/${encodeURIComponent(cell.workspace_id)}/plan` : "/id/orgs");
+  });
   router.get("/id/orgs/:ws/plan", async (req, res) => {
     const o = owned(req, res);
     if (!o) return;
-    if (!needsPlan(o.ws)) return res.redirect(`/id/orgs/${encodeURIComponent(o.ws.id)}?go=1`);
+    if (!ctx.billing) return res.redirect(`/id/orgs/${encodeURIComponent(o.ws.id)}`);
+    if (!needsPlan(o.ws)) {
+      // Already subscribed: the same screen, to change the rhythm or the storage.
+      const [prices, trialEnd] = await Promise.all([ctx.billing.prices().catch(() => null), ctx.billing.trialEnd(o.ws)]);
+      return res.send(managePage(o.ws, billingState(store, o.ws.id), prices, trialEnd, req.query.status === "saved" ? "C'est enregistré." : undefined));
+    }
     const prices = await ctx.billing!.prices().catch(() => null);
     res.send(planPage(o.ws, prices, trialDays(), req.query.status === "cancel" ? "Rien n'a été prélevé. Choisissez une formule pour commencer." : undefined));
   });
   router.post("/id/orgs/:ws/plan", form, sameOrigin, async (req, res) => {
     const o = owned(req, res);
     if (!o) return;
-    if (!needsPlan(o.ws)) return res.redirect(303, `/id/orgs/${encodeURIComponent(o.ws.id)}?go=1`);
+    if (!ctx.billing) return res.redirect(303, `/id/orgs/${encodeURIComponent(o.ws.id)}`);
     const period: Period = req.body?.period === "month" ? "month" : "6m";
     const path = `/id/orgs/${encodeURIComponent(o.ws.id)}`;
+    if (!needsPlan(o.ws)) {
+      try {
+        await ctx.billing.changePlan(o.ws, period, cleanOptions(req.body?.option));
+        return res.redirect(303, `${path}/plan?status=saved`);
+      } catch (error) {
+        console.error("change plan:", error);
+        const prices = await ctx.billing.prices().catch(() => null);
+        return res.status(502).send(managePage(o.ws, billingState(store, o.ws.id), prices, null, undefined, "Le changement n'a pas pu se faire. Rien n'a changé ; réessayez dans un instant."));
+      }
+    }
     try {
       const url = await ctx.billing!.checkoutUrl(o.ws, o.user.email, {
         period,
@@ -530,6 +550,19 @@ export function cellRoutes(ctx: PageContext, cells: Cells): express.Router {
       console.error("sign-up checkout:", error);
       const prices = await ctx.billing!.prices().catch(() => null);
       res.status(502).send(planPage(o.ws, prices, trialDays(), "Le paiement n'a pas pu démarrer. Réessayez dans un instant."));
+    }
+  });
+
+  // Card, invoices and cancelling: Stripe's own portal, for this organisation.
+  router.post("/id/orgs/:ws/portal", form, sameOrigin, async (req, res) => {
+    const o = owned(req, res);
+    if (!o) return;
+    if (!ctx.billing || !o.ws.billing_customer_id) return res.redirect(303, `/id/orgs/${encodeURIComponent(o.ws.id)}/plan`);
+    try {
+      res.redirect(303, await ctx.billing.portalUrl(o.ws, `/id/orgs/${encodeURIComponent(o.ws.id)}/plan`));
+    } catch (error) {
+      console.error("org portal:", error);
+      res.redirect(303, `/id/orgs/${encodeURIComponent(o.ws.id)}/plan`);
     }
   });
 
@@ -678,6 +711,25 @@ function planPage(ws: Workspace, prices: Map<string, PriceInfo> | null, trial: n
     user: null,
     wide: true,
     body: `${controlNav()}${planChooser({ action: `/id/orgs/${ws.id}/plan`, orgName: ws.name, prices, trialDays: trial, seats, error, launch: process.env["DADA_OFFRE"]?.trim() || undefined })}`,
+  });
+}
+
+function managePage(ws: Workspace, state: ReturnType<typeof billingState>, prices: Map<string, PriceInfo> | null, trialEnd: Date | null, note?: string, error?: string): string {
+  return page({
+    title: "Abonnement",
+    user: null,
+    wide: true,
+    body: `${controlNav()}${planChooser({
+      action: `/id/orgs/${ws.id}/plan`,
+      orgName: ws.name,
+      prices,
+      trialDays: 0,
+      seats: Math.max(1, state.seats),
+      note,
+      error,
+      launch: process.env["DADA_OFFRE"]?.trim() || undefined,
+      manage: { period: state.period ?? "6m", option: state.options.find((o) => o.startsWith("storage_")) ?? "", trialEnd, portalAction: ws.billing_customer_id ? `/id/orgs/${ws.id}/portal` : undefined },
+    })}`,
   });
 }
 
