@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import express from "express";
+import { rateLimit } from "express-rate-limit";
 import type { GoogleUrls } from "../src/drive.ts";
 import { listen } from "./helpers.ts";
 
@@ -21,6 +22,8 @@ export interface FakeFile {
 
 export async function fakeGoogle() {
   const app = express();
+  // A very high limit: it never slows the tests, and it keeps code scanning quiet.
+  app.use(rateLimit({ windowMs: 1_000, limit: 100_000, standardHeaders: false, legacyHeaders: false, validate: false }));
   const files = new Map<string, FakeFile>();
   const codes = new Map<string, { email: string; scope: string }>();
   const access = new Map<string, string>(); // token → email
