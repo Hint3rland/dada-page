@@ -83,9 +83,18 @@ export class LogMailer implements Mailer {
 
 // ---------- the e-mails ----------
 
-const shell = (product: string, inner: string) => `<!doctype html><html lang="fr"><body style="margin:0;background:#f7f7f5;padding:32px 16px;font-family:Inter,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;color:#1f1e1c">
+/** Where the logo image lives: the same site as the link in the e-mail. */
+const logoFrom = (link: string) => {
+  try {
+    return `${new URL(link).origin}/id/assets/logo.png`;
+  } catch {
+    return "";
+  }
+};
+
+const shell = (product: string, inner: string, link = "") => `<!doctype html><html lang="fr"><body style="margin:0;background:#f7f7f5;padding:32px 16px;font-family:Inter,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;color:#1f1e1c">
 <div style="max-width:420px;margin:0 auto;background:#fff;border-radius:10px;padding:28px;box-shadow:0 0 0 1px #ebeae6">
-<div style="font-size:14px;font-weight:600;margin-bottom:20px"><span style="display:inline-block;width:20px;height:20px;border-radius:5px;background:#d9634c;color:#fff;text-align:center;line-height:20px;font-family:Georgia,serif;font-size:12px;margin-right:8px">D</span>${esc(product)}</div>
+<div style="font-size:14px;font-weight:600;margin-bottom:20px">${logoFrom(link) ? `<img src="${esc(logoFrom(link))}" width="20" height="20" alt="" style="display:inline-block;vertical-align:-5px;border:0;margin-right:8px">` : ""}${esc(product)}</div>
 ${inner}
 </div></body></html>`;
 
@@ -105,6 +114,7 @@ export function signInMail(product: string, to: string, code: string, link: stri
 <p style="margin:0 0 14px;color:#73726e;font-size:14px">Ou clique ici, sur cet appareil :</p>
 ${button(link, `Se connecter à ${product}`)}
 <p style="margin:18px 0 0;color:#a6a5a1;font-size:12px">Il marche 10 minutes. Tu n'as rien demandé ? Ignore cet e-mail, rien ne se passera.</p>`,
+      link,
     ),
   };
 }
@@ -121,6 +131,23 @@ export function projectInviteMail(product: string, to: string, inviter: string, 
 <p style="margin:0 0 18px;color:#73726e;font-size:14px">Espace ${esc(team)} · ton rôle : ${esc(role)}.</p>
 ${button(link, "Ouvrir le projet")}
 <p style="margin:18px 0 0;color:#a6a5a1;font-size:12px">Le lien marche 14 jours.</p>`,
+      link,
+    ),
+  };
+}
+
+/** The reminder before the first payment, sent about 3 days before a trial ends. */
+export function trialEndingMail(product: string, to: string, team: string, endsOn: string, link: string): Mail {
+  return {
+    to,
+    subject: `Votre essai ${product} se termine le ${endsOn}`,
+    text: `Votre essai de ${product} pour ${team} se termine le ${endsOn}. Le premier paiement aura lieu ce jour-là.\n\nPour changer de formule ou annuler, en un clic :\n${link}\n\nSi tout vous convient, vous n'avez rien à faire.`,
+    html: shell(
+      product,
+      `<div style="font-size:16px;font-weight:600;margin-bottom:6px">Votre essai se termine le ${esc(endsOn)}</div>
+<p style="margin:0 0 18px;color:#73726e;font-size:14px">Le premier paiement pour ${esc(team)} aura lieu ce jour-là. Si tout vous convient, vous n'avez rien à faire.</p>
+${button(link, "Changer de formule ou annuler")}`,
+      link,
     ),
   };
 }
@@ -136,6 +163,7 @@ export function inviteMail(product: string, to: string, inviter: string, team: s
 <p style="margin:0 0 18px;color:#73726e;font-size:14px">Les pages que l'équipe fait avec Claude ou ChatGPT, au même endroit.</p>
 ${button(link, "Rejoindre l'équipe")}
 <p style="margin:18px 0 0;color:#a6a5a1;font-size:12px">Le lien marche 14 jours.</p>`,
+      link,
     ),
   };
 }
@@ -151,6 +179,7 @@ export function mentionMail(product: string, to: string, author: string, pageTit
       `<div style="font-size:16px;font-weight:600;margin-bottom:10px">${esc(author)} t'a mentionné${esc(where)}</div>
 <div style="border-left:3px solid #d9634c;padding:4px 0 4px 12px;margin:0 0 18px;color:#1f1e1c;font-size:14px;white-space:pre-wrap">${esc(excerpt)}</div>
 ${button(link, "Voir le commentaire")}`,
+      link,
     ),
   };
 }

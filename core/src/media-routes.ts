@@ -26,6 +26,8 @@ export interface MediaDeps {
   currentUser: (req: Request) => User | null;
   currentWorkspace: (user: User, req: Request) => { workspace: { id: string; name: string }; role: Viewer["role"] } | null;
   bearerUser: (req: Request) => Promise<User | null>;
+  /** Refuses a new file when the organisation's storage is full (hosted only). */
+  checkRoom?: (bytes: number) => void;
   /** Lets tests fetch from addresses a real server would refuse. */
   allowPrivateFetch?: boolean;
 }
@@ -103,6 +105,7 @@ export function mountMedia(app: Express, deps: MediaDeps): void {
     "/uploads",
     handle((req, res) => {
       const b = (req.body ?? {}) as Record<string, unknown>;
+      deps.checkRoom?.(Number(b.size) || 0);
       res.status(201);
       return media.start(v(res), { name: String(b.name ?? ""), size: Number(b.size), mime: b.mime ? String(b.mime) : undefined });
     }),
@@ -113,11 +116,18 @@ export function mountMedia(app: Express, deps: MediaDeps): void {
       const b = (req.body ?? {}) as Record<string, unknown>;
       if (typeof b.data_base64 === "string") {
         const bytes = new Uint8Array(Buffer.from(b.data_base64.replace(/^data:[^,]*,/, ""), "base64"));
+        deps.checkRoom?.(bytes.byteLength);
         res.status(201);
         return media.put(v(res), { name: String(b.name ?? ""), mime: b.mime ? String(b.mime) : undefined, bytes });
       }
       if (typeof b.url === "string") {
         const { body, mime, size, name } = await openDownload(b.url, media.maxBytes, deps.allowPrivateFetch);
+        try {
+          deps.checkRoom?.(size);
+        } catch (error) {
+          await (body as unknown as ReadableStream).cancel?.().catch(() => {});
+          throw error;
+        }
         const up = media.start(v(res), { name: b.name ? String(b.name) : name, size, mime: b.mime ? String(b.mime) : mime });
         const token = new URL(up.upload_url).searchParams.get("t")!;
         res.status(201);

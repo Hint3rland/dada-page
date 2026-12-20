@@ -31,6 +31,8 @@ export interface MediathequeDeps {
   mediatheque: Mediatheque;
   library: Library;
   actor: (req: Request) => Promise<Actor | null>;
+  /** Room used and allowed for files (hosted organisations), shown as a gauge. */
+  storage?: () => { used: number; limit: number | null; more?: string };
   /** The team or project theme as CSS, empty for the default look. */
   themeCss?: (a: Actor, folderId: string | null) => string;
 }
@@ -122,7 +124,7 @@ export function mountMediatheque(app: Express, deps: MediathequeDeps): void {
       return mediatheque.batch(viewer(a), who(a, req), ids, patch);
     }),
   );
-  app.get("/id/api/mediatheque/overview", api((a, req) => mediatheque.overview(viewer(a), (req.query.folder as string) || null)));
+  app.get("/id/api/mediatheque/overview", api((a, req) => ({ ...mediatheque.overview(viewer(a), (req.query.folder as string) || null), storage: deps.storage?.() ?? null })));
   app.get(
     "/id/api/mediatheque/groups",
     api((a, req) => mediatheque.groups(viewer(a), { ...listQuery(req), list: String(req.query.list ?? ""), per: Number(req.query.per) || 12 })),

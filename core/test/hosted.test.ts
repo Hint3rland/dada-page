@@ -7,12 +7,14 @@ import { loadConfig } from "../src/config.ts";
 import { Store } from "../src/db.ts";
 import { LogMailer } from "../src/mail.ts";
 import { Browser, signInWithCode } from "./helpers.ts";
+import { hostedExtension } from "../src/hosted-extension.ts";
 
 /** A stand-in for the Stripe API: answers the three calls core makes and records them. */
 function fakeStripe() {
   const calls: { path: string; body: Record<string, string> }[] = [];
   const app = express();
   app.use(express.urlencoded({ extended: false }));
+  app.get("/v1/prices", (_req, res) => res.json({ object: "list", data: [], has_more: false, url: "/v1/prices" }));
   app.post("/v1/customers", (req, res) => {
     calls.push({ path: req.path, body: req.body });
     res.json({ id: "cus_test", object: "customer" });
@@ -67,7 +69,7 @@ describe("hosted offer", () => {
     const fake = await listen(stripe.app);
     closers.push(fake.close);
     billing = new Billing({ secretKey: "sk_test_123", webhookSecret: "whsec_test_123", priceId: "price_pro", apiBase: fake.url }, store, config.publicUrl);
-    const { app } = await createApp(config, store, { billing, mailer, social: [] });
+    const { app } = await createApp(config, store, { extensions: [hostedExtension({ billing })], mailer, social: [] });
     const core = await listen(app);
     closers.push(core.close);
     base = core.url;
@@ -109,7 +111,7 @@ describe("hosted offer", () => {
   });
 
   it("starts a Stripe Checkout for the team", async () => {
-    expect(await (await get("/id/billing")).text()).toContain("Gratuit");
+    expect(await (await get("/id/billing")).text()).toContain("Essayer 7 jours gratuitement");
     const res = await post("/id/billing/checkout", {});
     expect(res.status).toBe(303);
     expect(res.headers.get("location")).toBe("https://checkout.stripe.test/c/cs_test");

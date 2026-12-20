@@ -1,0 +1,223 @@
+From b21750e1dffa6790c82b23d6b837e70d29b4922e Mon Sep 17 00:00:00 2001
+From: christophedbr <88616489+christophedbr@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 13:52:38 +0000
+Subject: [PATCH] =?UTF-8?q?Dada:=20rubrique=20=C2=AB=20Compte=20Dada=20Pag?=
+ =?UTF-8?q?e=20=C2=BB=20dans=20les=20R=C3=A9glages=20(self-host=20reli?=
+ =?UTF-8?q?=C3=A9e=20=C3=A0=20un=20compte)=20:=20liaison,=20ce=20qui=20par?=
+ =?UTF-8?q?t,=20partage=20d'usage,=20d=C3=A9lier?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/web/src/dada/i18n.ts      |  25 ++++++++
+ apps/web/src/dada/settings.tsx | 114 ++++++++++++++++++++++++++++++++-
+ 2 files changed, 137 insertions(+), 2 deletions(-)
+
+diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
+index 4f52654..5b8f5e8 100644
+--- a/apps/web/src/dada/i18n.ts
++++ b/apps/web/src/dada/i18n.ts
+@@ -29,6 +29,31 @@ export function t(fr: string, vars?: Readonly<Record<string, string | number>>):
+ }
+ 
+ const EN: Readonly<Record<string, string>> = {
++  // Réglages > Compte Dada Page (self-host linked to an account)
++  "Compte Dada Page": "Dada Page account",
++  "Retrouver cette Dada Page avec vos autres organisations, et choisir ce qui part.": "Find this Dada Page with your other organisations, and choose what is sent.",
++  "Ce qui part toujours": "Always sent",
++  "Ce qui partira": "What will be sent",
++  "Pour vous la montrer dans « Vos organisations ».": "To show it in “Your organisations”.",
++  "Nom et adresse de cette Dada Page": "This Dada Page's name and address",
++  "Pour savoir si elle est à jour.": "To know whether it is up to date.",
++  "Version installée": "Installed version",
++  "En empreinte SHA-256, illisible. Jamais les e-mails eux-mêmes.": "As SHA-256 fingerprints, unreadable. Never the e-mails themselves.",
++  "Jamais : le contenu, les titres, les noms de pages, de projets ou de personnes.": "Never: content, titles, names of pages, projects or people.",
++  "Passer d'une organisation à l'autre, et entrer avec « Continuer avec Dada Page ».": "Switch between organisations, and sign in with “Continue with Dada Page”.",
++  "Pas encore reliée": "Not linked yet",
++  "Relier à mon compte": "Link to my account",
++  "Depuis le": "Since",
++  "Reliée à": "Linked to",
++  "Vos organisations": "Your organisations",
++  "Aider à améliorer Dada Page": "Help improve Dada Page",
++  "Envoie aussi les compteurs des agents, les chiffres et les bugs.": "Also sends the agents' counts, the numbers and the bugs.",
++  "Partager l'usage": "Share usage",
++  "Activé": "On",
++  "Délier": "Unlink",
++  "Elle disparaît de vos organisations et n'envoie plus rien. Rien n'est effacé ici.": "It leaves your organisations and sends nothing more. Nothing is deleted here.",
++  "Délier cette Dada Page": "Unlink this Dada Page",
++  "Ça n'a pas marché. Rien n'a changé ; réessayez dans un instant.": "That did not work. Nothing changed; try again in a moment.",
+   // Réglages > Abonnement
+   "Tous les 6 mois": "Every 6 months",
+   "Chaque mois": "Every month",
+diff --git a/apps/web/src/dada/settings.tsx b/apps/web/src/dada/settings.tsx
+index 9c64cba..7baace1 100644
+--- a/apps/web/src/dada/settings.tsx
++++ b/apps/web/src/dada/settings.tsx
+@@ -14,7 +14,7 @@ import { AgentsScreen } from "./settings-agents.tsx";
+ import { agentContext, CopyForAgent } from "./agent-copy.tsx";
+ import { setThemeMode, themeMode, type ThemeMode } from "./theme-mode.ts";
+ 
+-type SectionId = "billing" | "profile" | "team" | "agents" | "members" | "public" | "projects" | "mcp" | "apiKeys" | "themes";
++type SectionId = "account" | "billing" | "profile" | "team" | "agents" | "members" | "public" | "projects" | "mcp" | "apiKeys" | "themes";
+ interface Section {
+   readonly id: SectionId;
+   readonly href: string;
+@@ -35,11 +35,13 @@ const SECTIONS: readonly Section[] = [
+   { description: t("Les dossiers de l'espace."), group: t("Espace"), href: "/review/settings/projects", icon: "folder", id: "projects", label: t("Dossiers") },
+   { description: t("Relier un agent pour qu'il publie et lise les commentaires ici."), group: t("Connexions"), href: "/review/settings/mcp", icon: "link", id: "mcp", label: t("Relier un agent") },
+   { description: t("Pour les scripts et les outils. Une clé ne s'affiche qu'une fois."), group: t("Connexions"), href: "/review/settings/api-keys", icon: "key", id: "apiKeys", label: t("Clés d'accès") },
++  { description: t("Retrouver cette Dada Page avec vos autres organisations, et choisir ce qui part."), group: t("Connexions"), href: "/review/settings/account", icon: "globe", id: "account", label: t("Compte Dada Page") },
+ ];
+ 
+ function sectionOf(path: string): SectionId {
+   if (path.endsWith("/profile")) return "profile";
+   if (path.endsWith("/billing")) return "billing";
++  if (path.endsWith("/account")) return "account";
+   if (path.endsWith("/team")) return "team";
+   if (path.endsWith("/agents")) return "agents";
+   if (path.endsWith("/members")) return "members";
+@@ -82,12 +84,14 @@ export function DadaSettings({
+ }) {
+   const hasCore = useCore();
+   const plan = usePlan(hasCore);
++  const [hubLink, setHubLink] = useHubLink(hasCore);
+   const principal = session.principal;
+   const directHuman = principal.kind === "human" && principal.authorizedByPrincipalId === null;
+   const canManageProjects = directHuman || principal.capabilities.includes("project:manage");
+   const administrator = directHuman && principal.membershipRole === "administrator";
+   const visible = SECTIONS.filter((section) => {
+     if (section.id === "billing") return plan !== null;
++    if (section.id === "account") return hubLink !== null;
+     if (section.id === "team" || section.id === "themes" || section.id === "agents") return hasCore;
+     if (section.id === "members") return !hasCore && administrator;
+     if (section.id === "projects") return !hasCore && canManageProjects;
+@@ -157,7 +161,7 @@ export function DadaSettings({
+                 <h1>{current.label}</h1>
+                 <p>{current.description}</p>
+               </div>
+-              {current.id === "members" || current.id === "billing" ? null : (
++              {current.id === "members" || current.id === "billing" || current.id === "account" ? null : (
+                 <CopyForAgent build={() => agentContext({ id: current.id, label: current.label, person: personOf(session), projects, theme })} />
+               )}
+             </header>
+@@ -165,6 +169,8 @@ export function DadaSettings({
+               <ProfileScreen onThemeChange={onThemeChange} session={session} theme={theme} />
+             ) : current.id === "billing" && plan !== null ? (
+               <BillingScreen plan={plan} />
++            ) : current.id === "account" && hubLink !== null ? (
++              <HubLinkScreen link={hubLink} onChange={setHubLink} />
+             ) : current.id === "team" ? (
+               <CoreFrame open={open} src="/id/team" title={t("Équipe")} />
+             ) : current.id === "agents" ? (
+@@ -620,3 +626,107 @@ function BillingScreen({ plan }: { readonly plan: Plan }) {
+     </>
+   );
+ }
++
++/**
++ * A self-hosted Dada Page linked (or not) to a Dada Page account (core: hub-link.ts).
++ * Null when linking is off, or for anyone but an owner.
++ */
++interface HubLink {
++  readonly linked: boolean;
++  readonly hub_host: string;
++  readonly since: string | null;
++  readonly share: boolean;
++  readonly link_url: string;
++  readonly orgs_url: string;
++}
++
++function useHubLink(hasCore: boolean): [HubLink | null, (link: HubLink) => void] {
++  const [link, setLink] = useState<HubLink | null>(null);
++  useEffect(() => {
++    if (!hasCore) return;
++    let current = true;
++    fetch("/id/api/hub-link", { credentials: "same-origin" }).then(
++      async (response) => {
++        if (!response.ok) return;
++        const body = (await response.json()) as HubLink;
++        if (current && typeof body.link_url === "string") setLink(body);
++      },
++      () => undefined,
++    );
++    return () => {
++      current = false;
++    };
++  }, [hasCore]);
++  return [link, setLink];
++}
++
++/** « Réglages > Compte Dada Page »: linked or not, what leaves, the sharing switch, and « Délier ». */
++function HubLinkScreen({ link, onChange }: { readonly link: HubLink; readonly onChange: (link: HubLink) => void }) {
++  const [busy, setBusy] = useState(false);
++  const [error, setError] = useState(false);
++  const send = async (path: string, body: object): Promise<void> => {
++    setBusy(true);
++    setError(false);
++    try {
++      const response = await fetch(path, { body: JSON.stringify(body), credentials: "same-origin", headers: { "content-type": "application/json" }, method: "POST" });
++      if (!response.ok) throw new Error(String(response.status));
++      onChange((await response.json()) as HubLink);
++    } catch {
++      setError(true);
++    } finally {
++      setBusy(false);
++    }
++  };
++  const always = (
++    <Group title={link.linked ? t("Ce qui part toujours") : t("Ce qui partira")}>
++      <Row description={t("Pour vous la montrer dans « Vos organisations ».")} title={t("Nom et adresse de cette Dada Page")} />
++      <Row description={t("Pour savoir si elle est à jour.")} title={t("Version installée")} />
++      <Row description={t("En empreinte SHA-256, illisible. Jamais les e-mails eux-mêmes.")} title={t("Membres")} />
++    </Group>
++  );
++  const never = <p className="ds-note">{t("Jamais : le contenu, les titres, les noms de pages, de projets ou de personnes.")}</p>;
++  if (!link.linked) {
++    return (
++      <>
++        <Group>
++          <Row description={t("Passer d'une organisation à l'autre, et entrer avec « Continuer avec Dada Page ».")} title={t("Pas encore reliée")}>
++            <a className="dada-b dada-b--primary ds-btn" href={link.link_url}>{t("Relier à mon compte")}</a>
++          </Row>
++        </Group>
++        {always}
++        {never}
++      </>
++    );
++  }
++  return (
++    <>
++      <Group>
++        <Row description={link.since !== null ? `${t("Depuis le")} ${day(link.since)}` : undefined} title={`${t("Reliée à")} ${link.hub_host}`}>
++          <a className="dada-b ds-btn" href={link.orgs_url}>{t("Vos organisations")}</a>
++        </Row>
++      </Group>
++      {always}
++      <Group title={t("Aider à améliorer Dada Page")}>
++        <Row
++          description={t("Envoie aussi les compteurs des agents, les chiffres et les bugs.")}
++          title={t("Partager l'usage")}
++        >
++          <div aria-label={t("Partager l'usage")} className="ds-seg" role="radiogroup">
++            {([false, true] as const).map((on) => (
++              <button aria-checked={link.share === on} disabled={busy} key={String(on)} onClick={() => void send("/id/api/hub-link/share", { share: on })} role="radio" type="button">
++                {on ? t("Activé") : t("Coupé")}
++              </button>
++            ))}
++          </div>
++        </Row>
++      </Group>
++      {never}
++      <Group title={t("Délier")}>
++        <Row description={t("Elle disparaît de vos organisations et n'envoie plus rien. Rien n'est effacé ici.")} title={t("Délier cette Dada Page")}>
++          <button className="dada-b ds-btn" disabled={busy} onClick={() => void send("/id/api/hub-link/unlink", {})} type="button">{t("Délier")}</button>
++        </Row>
++      </Group>
++      {error ? <p className="ds-error">{t("Ça n'a pas marché. Rien n'a changé ; réessayez dans un instant.")}</p> : null}
++    </>
++  );
++}
+-- 
+2.43.0
+
