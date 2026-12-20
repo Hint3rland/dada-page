@@ -7,6 +7,8 @@ export interface DocSummary {
   id: string;
   title: string;
   updatedAt: string;
+  /** The library project the document sits in, in a full install. */
+  projectId?: string | null;
 }
 
 function currentDocId(): string | null {
