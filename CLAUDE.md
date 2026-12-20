@@ -8,7 +8,7 @@ Start with `README.md` and `CONTRIBUTING.md`.
 
 - This repository is (or will be) public. Never commit secrets, server addresses, client or project
   names, real people's names or e-mails, prices or strategy. Tests use fictional names (Camille, Nora, Léa, Sam).
-- Each folder is its own Node package (`core`, `connector`, `deck`, `write`): run `npm ci`, `npm run typecheck`
+- Each folder is its own Node package (`core`, `connector`, `deck`, `write`, `obsidian`): run `npm ci`, `npm run typecheck`
   and `npm test` in each one you change. CI runs the same on every pull request.
 - The web interface is a series of patches on artifact-server (`web/patches`, base in `web/build.sh`).
   After changing one, check that the whole series still applies (`git am`) and builds.

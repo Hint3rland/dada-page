@@ -179,7 +179,7 @@ ${c.status !== "active" ? `<form method="post" action="/id/connections/google-dr
       })
       .join("");
     const obsBody = `${obsKeys}<form class="cx-new" method="post" action="/id/connections/obsidian${q(req)}"><input class="in" name="name" maxlength="80" placeholder="Nom du coffre, ex. Notes perso" required><button class="btn sm${mineObs.length ? "" : " primary"}">Créer une clé</button></form>
-<ol class="cx-steps"><li>Dans Obsidian : Réglages > Modules complémentaires > Parcourir, cherchez « Dada Page » et installez-le.</li><li>Dans ses réglages, collez l'adresse <code>${esc(d.publicUrl)}</code> et la clé créée ici.</li><li>Choisissez les dossiers du coffre à retrouver dans Dada. Une copie Markdown de vos Docs et Sheets arrive dans le dossier « Dada Page » du coffre.</li></ol>`;
+<ol class="cx-steps"><li>Installez le plugin « Dada Page » dans Obsidian (<a href="https://github.com/Hint3rland/dada-page/tree/main/obsidian#install" target="_blank" rel="noopener">comment l'installer</a>).</li><li>Dans ses réglages, collez l'adresse <code>${esc(d.publicUrl)}</code> et la clé créée ici.</li><li>Choisissez les dossiers du coffre à retrouver dans Dada. Une copie Markdown de vos Docs et Sheets arrive dans le dossier « Dada Page » du coffre.</li></ol>`;
 
     const pickerJs = drive?.pickerReady
       ? `<script>(()=>{let ready=null;const load=()=>ready||(ready=new Promise((ok,ko)=>{const s=document.createElement("script");s.src="https://apis.google.com/js/api.js";s.onload=()=>gapi.load("picker",{callback:ok,onerror:ko});s.onerror=ko;document.head.appendChild(s);}));
