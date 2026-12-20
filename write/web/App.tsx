@@ -67,7 +67,7 @@ export function App() {
       <aside className="sidebar">
         <div className="brand-row">
           <a className="brand" href={url("/")} onClick={(e) => (e.preventDefault(), navigate("/"))}>
-            <span className="brand-mark">D</span>
+            <svg aria-hidden="true" className="brand-mark" viewBox="0 0 240 240"><rect width="240" height="240" rx="54" fill="#17132B" /><g transform="translate(-55 -56) scale(1.45)"><path fill="#D9634C" d="M88.895 66.523L102.353 62.664A60 60 0 0 1 135.429 178.016L121.972 181.874L117.415 165.983A30 30 0 0 0 102.663 114.539Z" /><path fill="#F4F3EF" d="M102.663 114.539A30 30 0 1 0 117.415 165.983Z" /></g></svg>
             <span>
               Dada <b>Write</b>
             </span>

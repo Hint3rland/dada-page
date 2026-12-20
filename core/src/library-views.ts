@@ -1,6 +1,6 @@
 import type { Role, User } from "./db.ts";
 import type { Entry, Folder, Item, Library, Viewer } from "./library.ts";
-import { esc } from "./views.ts";
+import { esc, logoSvg } from "./views.ts";
 
 /** The library pages: a Notion-like sidebar tree of projects and folders, and a calm main column. */
 
@@ -59,7 +59,7 @@ export function libraryPage(ctx: Ctx): string {
   return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${esc(title)} · Dada Page</title><style>${STYLE}</style></head><body>
 <aside class="side">
-  <a class="brand" href="/id"><span class="logo">D</span>${esc(ctx.teamName)}</a>
+  <a class="brand" href="/id">${logoSvg()}${esc(ctx.teamName)}</a>
   <a class="row" href="/">▦&nbsp; Bibliothèque</a>
   <a class="row${view.kind === "home" ? " on" : ""}" href="/id/library">◫&nbsp; Tous les projets</a>
   <div class="sec"><span>Projets</span><button class="plus" type="button" data-open="new-project" title="Nouveau projet">＋</button></div>
@@ -284,7 +284,7 @@ body{margin:0;font:14px/1.5 var(--d-font);color:var(--d-ink);background:var(--d-
 a{color:inherit;text-decoration:none}
 .side{width:260px;flex:none;background:var(--d-bg-side);border-right:1px solid var(--d-line);padding:12px 8px;display:flex;flex-direction:column;gap:1px;position:sticky;top:0;height:100vh;overflow:auto}
 .brand{display:flex;align-items:center;gap:8px;font-weight:600;font-size:15px;padding:4px 8px 12px}
-.logo{width:22px;height:22px;border-radius:5px;background:var(--d-accent);color:#fff;font:400 15px var(--d-display);display:grid;place-items:center}
+.logo{display:block;flex:none;width:22px;height:22px}
 .row{display:flex;align-items:center;gap:6px;padding:5px 8px;border-radius:4px;color:var(--d-ink-2);white-space:nowrap;min-width:0}
 .row:hover{background:var(--d-hover)}
 .row.on{background:var(--d-press);color:var(--d-ink);font-weight:500}

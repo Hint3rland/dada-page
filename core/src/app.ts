@@ -48,7 +48,7 @@ import { Support, supportGuard, supportRoutes } from "./support.ts";
 import { Usage, usageRoutes } from "./usage.ts";
 import { cellRoutes, Cells, cellsConfigFromEnv } from "./cells.ts";
 import { hubButton, hubCellRoutes, hubFromEnv, type HubSide } from "./hub.ts";
-import { authPage, copyField, errorBox, esc, icons, navExtras, page, pageScope, PRODUCT, roleLabel } from "./views.ts";
+import { authPage, copyField, errorBox, esc, icons, logoSvg, navExtras, page, pageScope, PRODUCT, roleLabel } from "./views.ts";
 
 const SESSION_COOKIE = "dada_session";
 /** Which team the person is looking at, when they belong to several (hosted). */
@@ -181,6 +181,8 @@ export async function createApp(
     "showcase-deck.webp": "./assets/showcase-deck.webp",
     "showcase-kanban.webp": "./assets/showcase-kanban.webp",
     "showcase-web.webp": "./assets/showcase-web.webp",
+    // The logo as an image, for e-mails (mail apps do not show inline SVG).
+    "logo.png": "./assets/logo.png",
   };
   app.get("/id/assets/:file", (req, res) => {
     const file = fonts[String(req.params.file)];
@@ -1266,7 +1268,7 @@ function consentPage(uid: string, clientName: string, user: User | null, team: s
   return authPage({
     title: "Autoriser",
     signedIn: true,
-    body: `<div class="apps"><span class="ic">${/claude/i.test(clientName) ? icons.claude : `<b>${esc(clientName.slice(0, 1).toUpperCase())}</b>`}</span><span class="dots">· · ·</span><span class="ic"><span class="logo" style="width:30px;height:30px;font-size:17px;border-radius:8px">D</span></span></div>
+    body: `<div class="apps"><span class="ic">${/claude/i.test(clientName) ? icons.claude : `<b>${esc(clientName.slice(0, 1).toUpperCase())}</b>`}</span><span class="dots">· · ·</span><span class="ic">${logoSvg("width:30px;height:30px")}</span></div>
 <h1 style="text-align:center;font-size:28px">${esc(clientName)} veut rejoindre ${team ? esc(team) : esc(PRODUCT)} comme ton agent</h1>
 <p class="lead" style="text-align:center">Connecté en tant que <b>${esc(user?.name ?? "")}</b>. ${mine.length ? "Une reconnexion garde le même agent, avec le même identifiant." : `Ce que fera l'agent s'affichera « ${esc(agentName)} · pour ${esc(user?.name ?? "toi")} ».`}</p>
 <ul class="perm">${perm("Publier et mettre à jour des pages en ton nom")}${perm("Lire les pages et les commentaires de ton espace")}${perm("Jamais supprimer une page, ni changer qui y a accès")}</ul>

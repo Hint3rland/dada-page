@@ -3,6 +3,7 @@ import express, { type Request, type Response } from "express";
 import { jwtVerify, SignJWT } from "jose";
 import type { Config } from "./config.ts";
 import type { Store, User } from "./db.ts";
+import { logoSvg } from "./views.ts";
 
 /**
  * Hosted organisations: one sign-in for all of them, and a way to switch.
@@ -122,4 +123,4 @@ export function hubCellRoutes(
 }
 
 export const hubButton = (next: string) =>
-  `<a class="btn" href="/id/hub/start?next=${encodeURIComponent(next)}"><span class="logo" style="width:18px;height:18px;font-size:11px;border-radius:5px;margin-right:6px">D</span>Continuer avec Dada Page</a>`;
+  `<a class="btn" href="/id/hub/start?next=${encodeURIComponent(next)}">${logoSvg("width:18px;height:18px;margin-right:8px")}Continuer avec Dada Page</a>`;

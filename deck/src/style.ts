@@ -155,7 +155,7 @@ html,body{height:100%}
 body{background:var(--ui-stage);color:var(--ui-ink);font-family:var(--ui-font);overflow:hidden}
 .app{height:100vh;height:100dvh;display:grid;grid-template-rows:44px minmax(0,1fr) auto auto}
 .top{display:flex;align-items:center;gap:6px;padding:0 10px 0 14px;background:var(--ui-bg);border-bottom:1px solid var(--ui-line);font:400 14px/1 var(--ui-font);min-width:0}
-.top .logo{flex:none;width:20px;height:20px;border-radius:5px;background:var(--ui-accent);color:#fff;display:grid;place-items:center;font:400 14px/1 var(--ui-serif)}
+.top .logo{flex:none;display:block;width:20px;height:20px}
 .top .name{font:400 18px/1.1 var(--ui-serif);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;margin-left:4px}
 .top .count{flex:none;color:var(--ui-muted);font-variant-numeric:tabular-nums;margin-left:6px;padding:4px 7px;background:var(--ui-pill);border-radius:4px;font-size:12px}
 .top .grow{flex:1}
