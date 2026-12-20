@@ -7,6 +7,9 @@
 - [Full documentation, in Markdown](https://dadapage.com/en/docs/dada-page.md): install, connect an agent over MCP, every tool, agent rules, security, license.
 - [Everything in one file](https://dadapage.com/en/llms-full.txt): this file plus the full documentation.
 - [Source code](https://github.com/Hint3rland/dada-page): README, CONTRIBUTING, SECURITY.
+- [Features](https://dadapage.com/en/fonctionnalites) and [features.json](https://dadapage.com/features.json): every feature, yes or no, with the date checked.
+- [FAQ](https://dadapage.com/en/faq)
+- [Comparison with Claude Artifacts](https://dadapage.com/en/vs/claude-artifacts)
 - [Pricing](https://dadapage.com/en/prix): free to self-host; the hosted plan is paid per person, agents and guests are free.
 
 ## Formats

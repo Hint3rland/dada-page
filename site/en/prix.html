@@ -1572,6 +1572,12 @@ footer .brand{white-space:nowrap}
 /* Pages légales et support : une colonne de lecture */
 .legal{padding-top:56px;padding-bottom:96px}.legal .dbody{margin:0 auto}.legal h1{font:500 42px/1.1 var(--sans);letter-spacing:-1.2px;color:var(--ink);margin:0 0 8px}.legal h1+p em{color:var(--muted,#8a8696);font-style:normal;font-size:14px}.legal h2{font-size:24px;margin-top:36px}.legal ul{padding-left:20px}.legal .dbody a{text-decoration:underline;text-underline-offset:2px}
 
+/* Rubrique Comparer : liste simple des pages */
+ul.vshub { list-style: none; padding: 0; margin: 28px 0 0; }
+ul.vshub li { padding: 18px 0; border-top: 1px solid var(--line, #e6e4de); }
+ul.vshub li b { font-size: 1.1em; }
+ul.vshub li span { color: var(--muted, #6b6a66); }
+
 </style>
 </head>
 <body>
@@ -1584,13 +1590,13 @@ footer .brand{white-space:nowrap}
     <nav>
       <a href="./#agents">How it works</a>
       <a href="formats/web" data-nav="formats">Formats</a>
-      <a href="./#comparer">Compare</a>
+      <a href="vs/" data-nav="comparer">Compare</a>
       <a href="prix" data-nav="prix" aria-current="page">Pricing</a>
       <a href="docs/" data-nav="docs">Docs</a>
     </nav>
     <div class="actions">
       <a class="langsw" href="../prix" hreflang="fr" lang="fr">FR</a>
-<details class="mnav"><summary aria-label="Menu"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 4.5h12M2 8h12M2 11.5h12"/></svg></summary><div class="mpanel"><a href="./#agents">How it works</a><a href="formats/web" data-nav="formats">Formats</a><a href="./#comparer">Compare</a><a href="prix" data-nav="prix" aria-current="page">Pricing</a><a href="docs/" data-nav="docs">Docs</a><hr><a href="https://app.dadapage.com/id/login?next=%2Fid%2Forgs">Log in</a><a href="docs/#installer">Install</a><a href="https://github.com/Hint3rland/dada-page">GitHub</a><a class="langsw" href="../prix" hreflang="fr" lang="fr">FR</a></div></details>
+<details class="mnav"><summary aria-label="Menu"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 4.5h12M2 8h12M2 11.5h12"/></svg></summary><div class="mpanel"><a href="./#agents">How it works</a><a href="formats/web" data-nav="formats">Formats</a><a href="vs/" data-nav="comparer">Compare</a><a href="prix" data-nav="prix" aria-current="page">Pricing</a><a href="docs/" data-nav="docs">Docs</a><hr><a href="https://app.dadapage.com/id/login?next=%2Fid%2Forgs">Log in</a><a href="docs/#installer">Install</a><a href="https://github.com/Hint3rland/dada-page">GitHub</a><a class="langsw" href="../prix" hreflang="fr" lang="fr">FR</a></div></details>
       <a class="hlogin" href="https://app.dadapage.com/id/login?next=%2Fid%2Forgs">Log in</a>
       <a class="btn light" href="docs/#installer" data-key="i">Install <kbd>I</kbd></a>
       <a class="btn dark" href="https://app.dadapage.com/id/login?next=%2Fid%2Forgs" data-key="e">Try it <kbd>E</kbd></a>
@@ -1643,7 +1649,7 @@ footer .brand{white-space:nowrap}
       </a>
       <p class="small">An initiative by <a href="https://hint3rland.com" target="_blank" rel="noopener" style="display:inline;padding:0;text-decoration:underline">Hint3rland</a>, Geneva. Same family as <a href="https://dadaland.ai" target="_blank" rel="noopener" style="display:inline;padding:0;text-decoration:underline">Dadaland</a>.</p>
     </div>
-    <div><h6>Product</h6><a href="./#agents">How it works</a><a href="formats/web">Formats</a><a href="./#comparer">Compare</a><a href="vs/claude-artifacts">Compared with Claude Artifacts</a><a href="prix" data-nav="prix">Pricing</a><a href="./#faq">Questions</a></div>
+    <div><h6>Product</h6><a href="./#agents">How it works</a><a href="formats/web">Formats</a><a href="vs/" data-nav="comparer">Compare</a><a href="vs/claude-artifacts">Compared with Claude Artifacts</a><a href="prix" data-nav="prix">Pricing</a><a href="fonctionnalites">Features</a><a href="faq">Questions</a></div>
     <div><h6>Open source</h6><a href="docs/">Documentation</a><a href="docs/#mcp">MCP connector</a><a href="https://github.com/Hint3rland/dada-page">GitHub</a><a href="./#licence">Licence</a><a href="https://github.com/Hint3rland/dada-page/blob/main/CONTRIBUTING.md">Contribute</a><a href="https://github.com/Hint3rland/dada-page/blob/main/SECURITY.md">Security</a></div>
     <div><h6>Contact</h6><a href="mailto:contact@hint3rland.com">contact@hint3rland.com</a><a href="support">Support</a><a href="confidentialite">Privacy</a><a href="conditions">Terms</a></div>
   </div>
