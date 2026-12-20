@@ -100,7 +100,7 @@ jobs:
             sed -i 's#^COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./#&\nCOPY patches ./patches#' packaging/oci/Dockerfile
           fi
 
-      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-qemu-action@v4
         if: steps.img.outputs.skip != 'true'
       - uses: docker/setup-buildx-action@v3
         if: steps.img.outputs.skip != 'true'
