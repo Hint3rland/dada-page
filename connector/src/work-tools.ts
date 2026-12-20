@@ -15,7 +15,7 @@ import { checkRules, checksField, questionField } from "./rule-checks.js";
 export const WORK_INSTRUCTIONS = `Teams work in projects. Each project has a task board shared by people and agents.
 Before you work on something in a project, call list_tasks: if a task already covers it, take_task it (only one worker holds a task; if someone holds it, do not do the same work). If none does, create_task then take_task. Pass the task_id when you publish or edit.
 A task can be for someone (a person or an agent): do not take a task that is for someone else. Tasks marked "for you" are yours to do.
-You never change a published page or deck directly: publish_page with a page_id and edit_deck send a proposal. A person confirms it in Dada Page. Then call check_proposals and push_proposal to publish it. Tell the person the proposal link.
+To change a page or deck, always work on the one that exists: publish_page with its page_id, or edit_deck. Never publish a new page to change an old one (only when the person asks for a separate copy: new_page: true). Your change is a draft people see live on the open page; a person keeps it (it is then published by itself, as a new version behind the same link) or cancels it. Publishing again with the same page_id updates your draft. If check_proposals shows one confirmed but not published, call push_proposal.
 When you finish, update_task to "review" (waiting for a person) or "done".
 Work done in a project without a task_id is put on its board by Dada Page anyway, and the result tells you so: take the task first instead.`;
 
@@ -80,13 +80,13 @@ const taskLine = (t: TaskJson, you?: Who) =>
 /** Propose a change to a published page or deck instead of publishing it. */
 export async function proposeChange(
   library: LibraryClient,
-  input: { kind: "page" | "deck"; ref: string; title: string; content: string; summary?: string; task_id?: string },
+  input: { kind: "page" | "deck"; ref: string; title: string; content: string; summary?: string; task_id?: string; render?: string },
 ): Promise<CallToolResult> {
   const r = await library.core<{ proposal: ProposalJson; revised: boolean }>("POST", "/proposals", input);
   const link = library.link(r.proposal.link);
   const board = r.revised ? "" : await afterWork(library, { kind: "proposal", ref: r.proposal.id, title: r.proposal.title, path: await pathOf(library, input.ref), task_id: input.task_id });
   return ok(
-    `${r.revised ? "Updated your open proposal" : "Proposed the change"} to "${r.proposal.title}" (proposal_id ${r.proposal.id}). It is not published yet: a person confirms it here: ${link} . Give them this link. Once confirmed, call push_proposal.${board}`,
+    `${r.revised ? "Updated your open proposal" : "Proposed the change"} to "${r.proposal.title}" (proposal_id ${r.proposal.id}). People who have the page open see your draft on it now, live. It is not published yet: a person keeps it on the page (then it is published by itself) or cancels it. Publishing again with the same page_id updates this draft. Details: ${link}${board}`,
     { proposal_id: r.proposal.id, page_id: input.ref, name: r.proposal.title, status: r.proposal.status, review_link: link },
   );
 }
