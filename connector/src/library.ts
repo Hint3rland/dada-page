@@ -29,12 +29,17 @@ export class LibraryClient {
   private readonly root: string;
   private readonly base: string;
 
+  /** Where people open core's pages (e.g. https://dada.example/id): links given to people use it. */
+  private readonly publicRoot: string;
+
   constructor(
     baseUrl: string,
     private readonly auth: LibraryAuth,
+    publicUrl?: string,
   ) {
     this.root = `${baseUrl.replace(/\/+$/, "")}/api`;
     this.base = `${this.root}/library`;
+    this.publicRoot = `${(publicUrl ?? baseUrl).replace(/\/+$/, "")}/api`;
   }
 
   /** Any core API under /id/api (projects, tasks, proposals). */
@@ -43,7 +48,8 @@ export class LibraryClient {
   }
   /** An absolute link to a core page, e.g. /id/proposals/<id>. */
   link(path: string): string {
-    return `${this.root.replace(/\/id\/api$/, "").replace(/\/api$/, "")}${path}`;
+    // Not the internal address (e.g. http://core:4000): a person could not open it.
+    return `${this.publicRoot.replace(/\/id\/api$/, "").replace(/\/api$/, "")}${path}`;
   }
 
   /** Saves a version in the team's git history, signed by the person and the agent acting for them. */

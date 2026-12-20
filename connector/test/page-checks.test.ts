@@ -58,3 +58,12 @@ describe("what Dada Page found goes to the rule check", () => {
     ).rejects.toThrow(/save_theme[\s\S]*Réglages > Thèmes/);
   });
 });
+
+describe("links given to people", () => {
+  it("use the public address, not core's internal one", async () => {
+    const { LibraryClient } = await import("../src/library.js");
+    const c = new LibraryClient("http://core:4000/id", { personToken: "t" }, "https://dada.example/id");
+    expect(c.link("/id/proposals/prp_1")).toBe("https://dada.example/id/proposals/prp_1");
+    expect(new LibraryClient("https://dada.example/id", { personToken: "t" }).link("/id/x")).toBe("https://dada.example/id/x");
+  });
+});
