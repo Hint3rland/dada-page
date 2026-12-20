@@ -119,6 +119,25 @@ export function hubCellRoutes(
     }
   });
 
+  // What the organisation pays for, for « Réglages > Abonnement ». Owners and admins only.
+  router.get("/id/api/plan", async (req, res) => {
+    const user = deps.currentUser(req);
+    if (!user) return res.status(401).json({ error: "sign in" });
+    const ws = deps.store.firstWorkspace();
+    const role = ws ? deps.store.membership(ws.id, user.id)?.role : undefined;
+    if (role !== "owner" && role !== "admin") return res.status(403).json({ error: "owners only" });
+    try {
+      const r = await fetcher(`${hub.url}/id/cells/plan`, {
+        headers: { authorization: `Bearer ${hub.cellToken}` },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      res.json({ ...((await r.json()) as object), owner: role === "owner" });
+    } catch {
+      res.status(502).json({ error: "hub unreachable", manage_url: `${hub.url}/id/orgs/cell/${encodeURIComponent(hub.cellId)}/plan` });
+    }
+  });
+
   return router;
 }
 

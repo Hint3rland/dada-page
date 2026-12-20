@@ -252,7 +252,7 @@ export async function createApp(
   const hub = config.mode === "selfhost" ? (opts.hub !== undefined ? opts.hub : hubFromEnv(process.env)) : null;
   // A hosted organisation: its subscription is managed on the hosted site.
   if (hub) {
-    const href = `${hub.url}/id/orgs/cell/${encodeURIComponent(hub.cellId)}/plan`;
+    const href = "/review/settings/billing"; // Réglages > Abonnement, inside the app
     if (!navExtras.some((l) => l.href === href)) navExtras.push({ href, label: "Abonnement" });
   }
   const signIn = signInRoutes({ ...ctx, bridge, mailer, social, afterSpace, extraButtons: hub ? hubButton : undefined, hubSignIn: hub ? { orgName: process.env["DADA_ORG_NAME"]?.trim() || "Mon équipe" } : undefined });

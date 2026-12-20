@@ -1,0 +1,262 @@
+From 1c62b15fa2d7d49f57a95c8db5ebd818205e0378 Mon Sep 17 00:00:00 2001
+From: christophedbr <88616489+christophedbr@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 13:16:36 +0000
+Subject: [PATCH] =?UTF-8?q?Dada:=20rubrique=20=C2=AB=20Abonnement=20=C2=BB?=
+ =?UTF-8?q?=20dans=20les=20R=C3=A9glages=20(offre=20h=C3=A9berg=C3=A9e)=20?=
+ =?UTF-8?q?:=20formule,=20personnes,=20stockage,=20prochain=20paiement,=20?=
+ =?UTF-8?q?liens=20pour=20changer?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/web/src/dada/i18n.ts      |  31 +++++++++
+ apps/web/src/dada/icons.tsx    |   1 +
+ apps/web/src/dada/motion.css   |   6 ++
+ apps/web/src/dada/settings.tsx | 120 ++++++++++++++++++++++++++++++++-
+ 4 files changed, 156 insertions(+), 2 deletions(-)
+
+diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
+index 423c50d..4f52654 100644
+--- a/apps/web/src/dada/i18n.ts
++++ b/apps/web/src/dada/i18n.ts
+@@ -29,6 +29,37 @@ export function t(fr: string, vars?: Readonly<Record<string, string | number>>):
+ }
+ 
+ const EN: Readonly<Record<string, string>> = {
++  // Réglages > Abonnement
++  "Tous les 6 mois": "Every 6 months",
++  "Chaque mois": "Every month",
++  "Ce que l'organisation paie, et comment le changer.": "What the organisation pays for, and how to change it.",
++  "Abonnement": "Subscription",
++  "tous les 6 mois": "every 6 months",
++  "par mois": "per month",
++  "Aucun": "None",
++  "Essai gratuit": "Free trial",
++  "Paiement en retard": "Payment overdue",
++  "Actif": "Active",
++  "Choisissez une formule pour continuer après l'essai.": "Choose a plan to keep going after the trial.",
++  "Pas encore d'abonnement": "No subscription yet",
++  "Choisir une formule": "Choose a plan",
++  "Gratuit jusqu'au": "Free until",
++  "Payé tous les 6 mois": "Paid every 6 months",
++  "Payé au mois, sans engagement": "Paid monthly, cancel anytime",
++  "par personne": "per person",
++  "Personnes": "People",
++  "Vos fichiers restent sur votre Drive, Dropbox ou disque.": "Your files stay on your Drive, Dropbox or disk.",
++  "Stockage": "Storage",
++  "Mon stockage": "My storage",
++  "Le": "On",
++  "Premier paiement": "First payment",
++  "Total": "Total",
++  "Gérer": "Manage",
++  "Rythme de paiement et stockage. Le changement se fait au prorata.": "Billing rhythm and storage. Changes are prorated.",
++  "Changer de formule": "Change plan",
++  "Votre carte, vos factures, ou l'arrêt de l'abonnement.": "Your card, your invoices, or cancelling.",
++  "Carte et factures": "Card and invoices",
++  "Seul le propriétaire de l'organisation peut changer l'abonnement.": "Only the organisation's owner can change the subscription.",
+   "Navigation du projet": "Project navigation",
+   "Retour à l'accueil": "Back to home",
+   "Changer de projet": "Switch project",
+diff --git a/apps/web/src/dada/icons.tsx b/apps/web/src/dada/icons.tsx
+index 9243a5a..0b3a59b 100644
+--- a/apps/web/src/dada/icons.tsx
++++ b/apps/web/src/dada/icons.tsx
+@@ -23,6 +23,7 @@ const drawings = {
+   deck: "<path d=\"M 4.375 5.875 H 11.625 A 2 2 0 0 1 13.625 7.875 V 13.625 A 2 2 0 0 1 11.625 15.625 H 4.375 A 2 2 0 0 1 2.375 13.625 V 7.875 A 2 2 0 0 1 4.375 5.875 Z\"/><path d=\"M 5.375 5.875 V 3.875 A 1.5 1.5 0 0 1 6.875 2.375 H 14.125 A 1.5 1.5 0 0 1 15.625 3.875 V 11.125 A 1.5 1.5 0 0 1 14.125 12.625 H 13.625\"/>",
+   user: "<path d=\"M 6 5.75 A 3 3 0 1 0 12 5.75 A 3 3 0 1 0 6 5.75 Z\"/><path d=\"M 3.875 15.625 A 5.125 4.5 0 0 1 14.125 15.625 Z\"/>",
+   users: "<path d=\"M 6 5.75 A 3 3 0 1 0 12 5.75 A 3 3 0 1 0 6 5.75 Z\"/><path d=\"M 8.75 15.625 L 3.875 15.625 A 5.125 4.5 0 0 1 8.5 11.125\"/><path d=\"M 10.625 13.125 H 15.625 M 13.125 10.625 V 15.625\"/>",
++  card: "<path d=\"M 2.375 5.25 A 1.875 1.875 0 0 1 4.25 3.375 L 13.75 3.375 A 1.875 1.875 0 0 1 15.625 5.25 L 15.625 12.75 A 1.875 1.875 0 0 1 13.75 14.625 L 4.25 14.625 A 1.875 1.875 0 0 1 2.375 12.75 Z\"/><path d=\"M 2.375 7.25 L 15.625 7.25\"/><path d=\"M 5.125 11.25 L 7.625 11.25\"/>",
+   key: "<path d=\"M 2.375 12.25 A 3.375 3.375 0 1 0 9.125 12.25 A 3.375 3.375 0 1 0 2.375 12.25 Z\"/><path d=\"M 8.125 9.875 L 14.75 3.25\"/><path d=\"M 14 4 L 15.25 5.125\"/><path d=\"M 12.125 5.875 L 13.125 7\"/>",
+   ext: "<path d=\"M 7.25 2.375 L 4.625 2.375 A 2.25 2.25 0 0 0 2.375 4.625 L 2.375 13.375 A 2.25 2.25 0 0 0 4.625 15.625 L 13.375 15.625 A 2.25 2.25 0 0 0 15.625 13.375 L 15.625 10.75\"/><path d=\"M 8.375 9.625 L 15.625 2.375\"/><path d=\"M 11.375 2.375 L 14.625 2.375 A 1 1 0 0 1 15.625 3.375 L 15.625 6.625\"/>",
+   home: "<path d=\"M 2.875 8.125 L 9 3 L 15.125 8.125\"/><path d=\"M 4.375 7 V 14.375 A 1.25 1.25 0 0 0 5.625 15.625 H 12.375 A 1.25 1.25 0 0 0 13.625 14.375 V 7\"/><path d=\"M 7.375 15.625 V 11.25 H 10.625 V 15.625\"/>",
+diff --git a/apps/web/src/dada/motion.css b/apps/web/src/dada/motion.css
+index 4e76f6d..108b668 100644
+--- a/apps/web/src/dada/motion.css
++++ b/apps/web/src/dada/motion.css
+@@ -579,3 +579,9 @@
+ /* Organisation switcher at the top of the sidebar (hosted offer, 19 Dec). */
+ .dada-oswitch .dada-pswitch__btn { max-width: 196px; padding: 0 6px 0 2px; }
+ .dada-logo--org, .dada-pswitch__menu button > .dada-logo--org { align-items: center; background: var(--d-ink-3); border-radius: 5px; color: #fff; display: grid; font-family: var(--d-display); place-items: center; flex: none; font-size: 12px; height: 18px; width: 18px; }
++
++/* Réglages > Abonnement */
++.ds-row__value { color: var(--d-ink); font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
++.ds-row__value--strong { font-weight: 600; }
++.ds-tag.is-warn { background: var(--d-accent-soft, #fbece8); color: var(--d-accent); }
++.ds-note { color: var(--d-ink-3); font-size: 13px; margin: 4px 2px 0; }
+diff --git a/apps/web/src/dada/settings.tsx b/apps/web/src/dada/settings.tsx
+index 4a5810f..9c64cba 100644
+--- a/apps/web/src/dada/settings.tsx
++++ b/apps/web/src/dada/settings.tsx
+@@ -14,7 +14,7 @@ import { AgentsScreen } from "./settings-agents.tsx";
+ import { agentContext, CopyForAgent } from "./agent-copy.tsx";
+ import { setThemeMode, themeMode, type ThemeMode } from "./theme-mode.ts";
+ 
+-type SectionId = "profile" | "team" | "agents" | "members" | "public" | "projects" | "mcp" | "apiKeys" | "themes";
++type SectionId = "billing" | "profile" | "team" | "agents" | "members" | "public" | "projects" | "mcp" | "apiKeys" | "themes";
+ interface Section {
+   readonly id: SectionId;
+   readonly href: string;
+@@ -30,6 +30,7 @@ const SECTIONS: readonly Section[] = [
+   { description: t("Chaque agent a son identifiant et agit pour une seule personne, jamais avec plus de droits qu'elle."), group: t("Espace"), href: "/review/settings/agents", icon: "bot", id: "agents", label: t("Agents") },
+   { description: t("Les personnes qui peuvent ouvrir les pages réservées à l'équipe."), group: t("Espace"), href: "/review/settings/members", icon: "users", id: "members", label: t("Membres") },
+   { description: t("Les pages que toute personne avec le lien peut ouvrir."), group: t("Espace"), href: "/review/settings/public-links", icon: "globe", id: "public", label: t("Pages publiques") },
++  { description: t("Ce que l'organisation paie, et comment le changer."), group: t("Espace"), href: "/review/settings/billing", icon: "card", id: "billing", label: t("Abonnement") },
+   { description: t("Couleurs, polices et logos partagés par l'équipe."), group: t("Espace"), href: "/review/settings/themes", icon: "image", id: "themes", label: t("Thèmes") },
+   { description: t("Les dossiers de l'espace."), group: t("Espace"), href: "/review/settings/projects", icon: "folder", id: "projects", label: t("Dossiers") },
+   { description: t("Relier un agent pour qu'il publie et lise les commentaires ici."), group: t("Connexions"), href: "/review/settings/mcp", icon: "link", id: "mcp", label: t("Relier un agent") },
+@@ -38,6 +39,7 @@ const SECTIONS: readonly Section[] = [
+ 
+ function sectionOf(path: string): SectionId {
+   if (path.endsWith("/profile")) return "profile";
++  if (path.endsWith("/billing")) return "billing";
+   if (path.endsWith("/team")) return "team";
+   if (path.endsWith("/agents")) return "agents";
+   if (path.endsWith("/members")) return "members";
+@@ -79,11 +81,13 @@ export function DadaSettings({
+   readonly theme: "dawn" | "moon";
+ }) {
+   const hasCore = useCore();
++  const plan = usePlan(hasCore);
+   const principal = session.principal;
+   const directHuman = principal.kind === "human" && principal.authorizedByPrincipalId === null;
+   const canManageProjects = directHuman || principal.capabilities.includes("project:manage");
+   const administrator = directHuman && principal.membershipRole === "administrator";
+   const visible = SECTIONS.filter((section) => {
++    if (section.id === "billing") return plan !== null;
+     if (section.id === "team" || section.id === "themes" || section.id === "agents") return hasCore;
+     if (section.id === "members") return !hasCore && administrator;
+     if (section.id === "projects") return !hasCore && canManageProjects;
+@@ -153,12 +157,14 @@ export function DadaSettings({
+                 <h1>{current.label}</h1>
+                 <p>{current.description}</p>
+               </div>
+-              {current.id === "members" ? null : (
++              {current.id === "members" || current.id === "billing" ? null : (
+                 <CopyForAgent build={() => agentContext({ id: current.id, label: current.label, person: personOf(session), projects, theme })} />
+               )}
+             </header>
+             {current.id === "profile" ? (
+               <ProfileScreen onThemeChange={onThemeChange} session={session} theme={theme} />
++            ) : current.id === "billing" && plan !== null ? (
++              <BillingScreen plan={plan} />
+             ) : current.id === "team" ? (
+               <CoreFrame open={open} src="/id/team" title={t("Équipe")} />
+             ) : current.id === "agents" ? (
+@@ -504,3 +510,113 @@ function ThemeRow() {
+     </Row>
+   );
+ }
++
++/** What the hosted site says this organisation pays for. Null when there is none (self-hosted, or not an owner). */
++interface Plan {
++  readonly paid: boolean;
++  readonly owner: boolean;
++  readonly status: string | null;
++  readonly period: "6m" | "month" | null;
++  readonly seats: number;
++  readonly seat_amount: number | null;
++  readonly options: readonly { readonly id: string; readonly amount: number | null }[];
++  readonly total: number | null;
++  readonly currency: string;
++  readonly trial_end: string | null;
++  readonly manage_url: string;
++}
++
++function usePlan(hasCore: boolean): Plan | null {
++  const [plan, setPlan] = useState<Plan | null>(null);
++  useEffect(() => {
++    if (!hasCore) return;
++    let current = true;
++    fetch("/id/api/plan", { credentials: "same-origin" }).then(
++      async (response) => {
++        if (!response.ok) return;
++        const body = (await response.json()) as Plan;
++        if (current && typeof body.manage_url === "string") setPlan(body);
++      },
++      () => undefined,
++    );
++    return () => {
++      current = false;
++    };
++  }, [hasCore]);
++  return plan;
++}
++
++const STORAGE_NAMES: Record<string, string> = { storage_500: "500 Go", storage_1000: "1 To" };
++
++function money(cents: number | null, currency: string): string {
++  if (cents === null) return "—";
++  const amount = cents / 100;
++  const text = amount.toLocaleString(lang === "en" ? "en-US" : "fr-FR", { maximumFractionDigits: 2, minimumFractionDigits: Number.isInteger(amount) ? 0 : 2 });
++  return currency.toLowerCase() === "usd" ? `${text} $` : `${text} ${currency.toUpperCase()}`;
++}
++
++function day(iso: string): string {
++  return new Date(iso).toLocaleDateString(lang === "en" ? "en-US" : "fr-FR", { day: "numeric", month: "long", year: "numeric" });
++}
++
++/** « Réglages > Abonnement »: the plan in a few rows, the changes on the hosted site's plan page. */
++function BillingScreen({ plan }: { readonly plan: Plan }) {
++  const per = plan.period === "6m" ? t("tous les 6 mois") : t("par mois");
++  const status = !plan.paid
++    ? t("Aucun")
++    : plan.status === "trialing"
++      ? t("Essai gratuit")
++      : plan.status === "past_due"
++        ? t("Paiement en retard")
++        : t("Actif");
++  const storage = plan.options.find((o) => o.id.startsWith("storage_"));
++  const change = (
++    <a className="dada-b ds-btn" href={plan.manage_url}>{t("Changer")}</a>
++  );
++  if (!plan.paid) {
++    return (
++      <Group>
++        <Row description={t("Choisissez une formule pour continuer après l'essai.")} title={t("Pas encore d'abonnement")}>
++          <a className="dada-b dada-b--primary ds-btn" href={plan.manage_url}>{t("Choisir une formule")}</a>
++        </Row>
++      </Group>
++    );
++  }
++  return (
++    <>
++      <Group>
++        <Row
++          description={plan.trial_end !== null ? `${t("Gratuit jusqu'au")} ${day(plan.trial_end)}` : plan.period === "6m" ? t("Payé tous les 6 mois") : t("Payé au mois, sans engagement")}
++          title="Dada Page"
++        >
++          <span className={`ds-tag ${plan.status === "past_due" ? "is-warn" : ""}`}>{status}</span>
++        </Row>
++        <Row description={`${money(plan.seat_amount, plan.currency)} ${t("par personne")} ${per}`} title={t("Personnes")}>
++          <span className="ds-row__value">{plan.seats}</span>
++        </Row>
++        <Row
++          description={storage !== undefined ? `${money(storage.amount, plan.currency)} ${per}` : t("Vos fichiers restent sur votre Drive, Dropbox ou disque.")}
++          title={t("Stockage")}
++        >
++          <span className="ds-row__value">{storage !== undefined ? STORAGE_NAMES[storage.id] ?? storage.id : t("Mon stockage")}</span>
++        </Row>
++        <Row
++          description={plan.trial_end !== null ? `${t("Le")} ${day(plan.trial_end)}` : plan.period === "6m" ? t("Tous les 6 mois") : t("Chaque mois")}
++          title={plan.trial_end !== null ? t("Premier paiement") : t("Total")}
++        >
++          <span className="ds-row__value ds-row__value--strong">{money(plan.total, plan.currency)}</span>
++        </Row>
++      </Group>
++      {plan.owner ? (
++        <Group title={t("Gérer")}>
++          <Row description={t("Rythme de paiement et stockage. Le changement se fait au prorata.")} title={t("Changer de formule")}>{change}</Row>
++          <Row description={t("Votre carte, vos factures, ou l'arrêt de l'abonnement.")} title={t("Carte et factures")}>
++            <a className="dada-b ds-btn" href={plan.manage_url}>{t("Ouvrir")}</a>
++          </Row>
++        </Group>
++      ) : (
++        <p className="ds-note">{t("Seul le propriétaire de l'organisation peut changer l'abonnement.")}</p>
++      )}
++    </>
++  );
++}
+-- 
+2.43.0
+

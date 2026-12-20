@@ -504,6 +504,14 @@ export function cellRoutes(ctx: PageContext, cells: Cells): express.Router {
     }
     return { user, ws: store.workspace(m.workspace_id)! };
   };
+  // The old team billing page: on the hosted site, each organisation has its own plan page.
+  router.get("/id/billing", (req, res) => {
+    const user = currentUser(req);
+    if (!user) return res.redirect("/id/login?next=%2Fid%2Forgs");
+    const ws = ctx.currentWorkspace(req, user)?.workspace;
+    const owner = ws && store.membership(ws.id, user.id)?.role === "owner";
+    res.redirect(owner ? `/id/orgs/${encodeURIComponent(ws.id)}/plan` : "/id/orgs");
+  });
   // From inside an organisation: its "Abonnement" link names the cell, not the hub's id.
   router.get("/id/orgs/cell/:cell/plan", (req, res) => {
     const cell = cells.byId(String(req.params.cell));
@@ -591,6 +599,37 @@ export function cellRoutes(ctx: PageContext, cells: Cells): express.Router {
     res.redirect(`${cells.url(cell)}/id/hub/callback?ticket=${encodeURIComponent(ticket)}`);
   });
 
+  // An organisation asks what it pays for, to show it in its own settings. No card, no address: only the plan.
+  router.get("/id/cells/plan", async (req, res) => {
+    const cell = fromCell(req);
+    if (!cell) return res.status(401).json({ error: "unauthorized" });
+    const ws = store.workspace(cell.workspace_id);
+    if (!ws) return res.status(404).json({ error: "no organisation" });
+    const state = billingState(store, ws.id);
+    const paid = hasPaidFeatures(ws);
+    const [prices, trialEnd] = ctx.billing && paid
+      ? await Promise.all([ctx.billing.prices().catch(() => null), ctx.billing.trialEnd(ws).catch(() => null)])
+      : [null, null];
+    const period = state.period ?? "month";
+    const amount = (key: string) => prices?.get(key)?.unit_amount ?? null;
+    const seat = amount(`dada_seat_${period}`);
+    const options = state.options.map((o) => ({ id: o, amount: amount(`dada_${o}_${period}`) }));
+    const seats = Math.max(1, state.seats);
+    const total = seat === null || options.some((o) => o.amount === null) ? null : seat * seats + options.reduce((n, o) => n + (o.amount ?? 0), 0);
+    res.json({
+      paid,
+      status: ws.plan_status ?? null,
+      period: state.period,
+      seats,
+      seat_amount: seat,
+      options,
+      total,
+      currency: prices?.values().next().value?.currency ?? "usd",
+      trial_end: trialEnd ? trialEnd.toISOString() : null,
+      manage_url: `${cells.publicUrl}/id/orgs/cell/${encodeURIComponent(cell.id)}/plan`,
+    });
+  });
+
   // An organisation asks for one person's organisations (for its switcher). The person is named by a hash.
   router.get("/id/cells/orgs", (req, res) => {
     const cell = fromCell(req);
@@ -676,7 +715,7 @@ export function cellRoutes(ctx: PageContext, cells: Cells): express.Router {
 
 /** The control plane's own small menu (the library's menu would lead nowhere here). */
 const controlNav = (ops = false) =>
-  `<p class="hint" style="display:flex;gap:16px"><a class="link" href="/id/orgs">Organisations</a><a class="link" href="/id/billing">Abonnement</a>${ops ? `<a class="link" href="/id/ops">Tableau interne</a>` : ""}<a class="link" href="/id/logout">Se déconnecter</a></p>`;
+  `<p class="hint" style="display:flex;gap:16px"><a class="link" href="/id/orgs">Organisations</a>${ops ? `<a class="link" href="/id/ops">Tableau interne</a>` : ""}<a class="link" href="/id/logout">Se déconnecter</a></p>`;
 
 const statusLabel: Record<CellStatus, string> = {
   pending: "En préparation",

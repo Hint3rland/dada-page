@@ -222,6 +222,14 @@ describe("organisations, each in its own install", () => {
     const { orgs, all } = (await (await noraOrg.get("/id/api/orgs")).json()) as { orgs: { name: string; current: boolean }[]; all: { url: string } };
     expect(orgs).toEqual([{ name: "Studio Nord", url: "https://studio-nord.dadapage.test", current: true }]);
     expect(all.url).toBe(`${control.url}/id/orgs`);
+
+    // Réglages > Abonnement: only owners and admins see the plan; Nora is a member.
+    expect((await noraOrg.get("/id/api/plan")).status).toBe(403);
+    // The hub tells the organisation its plan, with its token only. No card, no address.
+    const plan = (await (await fetch(`${control.url}/id/cells/plan`, { headers: { authorization: `Bearer ${job.cell_token}` } })).json()) as { paid: boolean; manage_url: string };
+    expect(plan.paid).toBe(false);
+    expect(plan.manage_url).toMatch(new RegExp(`/id/orgs/cell/${job.id}/plan$`));
+    expect((await fetch(`${control.url}/id/cells/plan`)).status).toBe(401);
   });
 
   it("the owner's first visit opens their account and the team space, named after the organisation", async () => {
