@@ -1,4 +1,4 @@
-From 7bff420c45d48e269b428cb013c1566fddf591e7 Mon Sep 17 00:00:00 2001
+From 17971056ebba2b8b19ac3041d9865e5573d64f2b Mon Sep 17 00:00:00 2001
 From: christophedbr <88616489+christophedbr@users.noreply.github.com>
 Date: Sun, 20 Dec 2026 13:16:13 +0000
 Subject: [PATCH] =?UTF-8?q?Dada:=20ic=C3=B4ne=20d'onglet=20=3D=20logo=20Da?=
@@ -36,13 +36,13 @@ index eb40f9c..529038e 100644
 -</svg>
 +<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240"><rect width="240" height="240" rx="54" fill="#17132B"/><g transform="translate(-55 -56) scale(1.45)"><path fill="#D9634C" d="M88.895 66.523L102.353 62.664A60 60 0 0 1 135.429 178.016L121.972 181.874L117.415 165.983A30 30 0 0 0 102.663 114.539Z"/><path fill="#F4F3EF" d="M102.663 114.539A30 30 0 1 0 117.415 165.983Z"/></g></svg>
 diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
-index d9a0900..18cd6bf 100644
+index 8a4c3fc..d5b4002 100644
 --- a/apps/web/src/dada/dada-shell.tsx
 +++ b/apps/web/src/dada/dada-shell.tsx
-@@ -18,6 +18,7 @@ import { useReviewComments } from "../review/review-comments.tsx";
+@@ -17,6 +17,7 @@ import { isSettingsPath } from "../review/review-routes.ts";
+ import { useReviewComments } from "../review/review-comments.tsx";
  import { DadaComments } from "./comments.tsx";
  import { ReviewPreview } from "../review/review-preview.tsx";
- import { ArtifactMark } from "../review/artifact-mark.tsx";
 +import { setTabIcon } from "./favicon.ts";
  
  import { CoreView, coreHref, readCorePath, useCore, useInboxCount, useOpenProposals } from "./core-pages.tsx";
