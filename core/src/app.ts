@@ -35,6 +35,7 @@ import { mountThemes, parseDeckTheme, themeBanner, themePayload } from "./themes
 import { Media } from "./media.ts";
 import { Setup } from "./setup.ts";
 import { mountMedia } from "./media-routes.ts";
+import { StorageQuota } from "./storage-quota.ts";
 import { Mediatheque } from "./mediatheque.ts";
 import { mountMediatheque } from "./mediatheque-routes.ts";
 import { MediaIndexer } from "./media-index.ts";
@@ -976,8 +977,11 @@ export async function createApp(
 
   // Images, videos and sounds pages show, sent on the side in parts (see media.ts).
   const media = new Media(store.db, config.dataDir, config.publicUrl, Number(process.env.DADA_MEDIA_MAX_BYTES) || undefined);
+  // Hosted organisations have a storage limit (base + the "Stockage" option); self-hosted installs do not.
+  const quota = new StorageQuota(store, config.dataDir, Boolean(hub));
   mountMedia(app, {
     media,
+    checkRoom: (bytes) => quota.check(bytes),
     currentUser,
     currentWorkspace: (user, req) => currentWorkspace(req, user),
     bearerUser,
@@ -1096,6 +1100,7 @@ export async function createApp(
     mediatheque,
     library,
     actor,
+    storage: () => ({ ...quota.state(), more: hub ? `${hub.url}/id/orgs/cell/${encodeURIComponent(hub.cellId)}/plan` : undefined }),
     themeCss: (a, folderId) => {
       const t = themes.resolve({ userId: a.user.id, workspaceId: a.workspaceId, role: a.role }, { folderChain: folderId ? library.pathOf(folderId).map((f) => f.id).reverse() : [] });
       return t.applied_from === "default" ? "" : themeCss(t);
