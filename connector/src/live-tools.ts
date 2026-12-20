@@ -87,7 +87,10 @@ export function registerLiveTools(server: McpServer, library: LibraryClient): vo
       inputSchema: z.object({
         page_id: pageId,
         key: z.string().regex(/^[A-Za-z0-9_.:\-/]{1,128}$/).describe("The key the page uses, e.g. \"options\"."),
-        value: z.json().optional().describe("The new value (any JSON). Omit with delete: true."),
+        value: z
+          .union([z.string(), z.number(), z.boolean(), z.null(), z.array(z.unknown()), z.record(z.string(), z.unknown())])
+          .optional()
+          .describe("The new value (any JSON). Omit with delete: true."),
         scope,
         delete: z.boolean().optional().describe("true: remove the value instead."),
       }),

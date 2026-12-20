@@ -135,6 +135,12 @@ describe("front door", () => {
     expect(await res.text()).toBe("challenge-token");
   });
 
+  it("serves an icon for the agent directories", async () => {
+    const res = await fetch(`${doorUrl}/favicon.ico`);
+    expect(res.headers.get("content-type")).toContain("image/png");
+    expect((await res.arrayBuffer()).byteLength).toBeGreaterThan(1000);
+  });
+
   it("asks for a sign-in, with where to find the metadata", async () => {
     const res = await fetch(`${doorUrl}/mcp`, { method: "POST", body: "{}" });
     expect(res.status).toBe(401);

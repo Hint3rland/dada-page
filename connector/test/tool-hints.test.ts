@@ -45,6 +45,10 @@ describe("tool hints", () => {
       }
       // A tool cannot be both read-only and destructive.
       expect(tool.annotations?.readOnlyHint && tool.annotations?.destructiveHint, tool.name).toBe(false);
+      // Claude's directory asks for a type on every parameter.
+      for (const [param, schema] of Object.entries((tool.inputSchema.properties ?? {}) as Record<string, Record<string, unknown>>)) {
+        expect(Boolean(schema.type || schema.anyOf || schema.oneOf || schema.enum || schema.const), `${tool.name}.${param}`).toBe(true);
+      }
     }
   });
 
