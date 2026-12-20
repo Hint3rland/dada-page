@@ -29,7 +29,7 @@
     "oidc-provider": "^9.16.1",
     "pptxgenjs": "^4.0.1",
     "stripe": "^23.3.0",
-    "tsx": "^4.23.15"
+    "tsx": "^4.23.16"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
