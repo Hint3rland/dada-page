@@ -245,6 +245,7 @@ describe("an agent connects, acts and is cut", () => {
     // Links agents give (a proposal, a task) open inside the app too, with its menu.
     expect((await tab("/id/proposals/prp_abc123?view=after", "document")).headers.get("location")).toBe(`/review/projets?p=${encodeURIComponent("/id/proposals/prp_abc123?view=after")}`);
     expect((await tab("/id/tasks/tsk_abc", "document")).headers.get("location")).toBe(`/review/projets?p=${encodeURIComponent("/id/tasks/tsk_abc")}`);
+    expect((await tab("/id/rules/questions/rq_1", "document")).headers.get("location")).toBe(`/review/projets?p=${encodeURIComponent("/id/rules/questions/rq_1")}`);
     const framed = await tab("/id/team", "iframe");
     expect(framed.status).toBe(200);
     const html = await framed.text();
