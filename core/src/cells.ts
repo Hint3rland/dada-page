@@ -294,6 +294,12 @@ export class Cells {
     return code;
   }
 
+  /** The address a link code was started for, while the code is still good. */
+  pendingLinkOrigin(code: string): string | null {
+    const row = this.store.db.prepare("SELECT origin, expires_at FROM cell_links WHERE code_hash = ?").get(hashToken(code)) as { origin: string; expires_at: string } | undefined;
+    return row && row.expires_at >= new Date().toISOString() ? row.origin : null;
+  }
+
   /** Uses up a link code. The address must be the one the person typed. */
   takeLink(code: string, origin: string): { userId: string } | null {
     const row = this.store.db.prepare("SELECT * FROM cell_links WHERE code_hash = ?").get(hashToken(code)) as { user_id: string; origin: string; expires_at: string } | undefined;
@@ -624,8 +630,12 @@ export function cellRoutes(ctx: PageContext, cells: Cells): express.Router {
     const origin = cells.linkOrigin(String(req.body?.origin ?? ""));
     const name = String(req.body?.name ?? "").trim().slice(0, 80) || "Dada Page";
     if (!/^dlk_[A-Za-z0-9_-]{16,80}$/.test(code) || !origin) return res.status(400).json({ error: "bad request" });
+    // We only ever call an address a signed-in person typed here, never one the request brings.
+    const started = cells.pendingLinkOrigin(code);
+    if (!started) return res.status(410).json({ error: "expired" });
+    if (started !== origin) return res.status(403).json({ error: "not confirmed by that address" });
     try {
-      const check = await fetch(`${origin}/id/hub/link/check?code=${encodeURIComponent(code)}`, { redirect: "manual", signal: AbortSignal.timeout(8000) });
+      const check = await fetch(`${started}/id/hub/link/check?code=${encodeURIComponent(code)}`, { redirect: "manual", signal: AbortSignal.timeout(8000) });
       if (check.status !== 200) return res.status(403).json({ error: "not confirmed by that address" });
     } catch {
       return res.status(502).json({ error: "address unreachable" });
