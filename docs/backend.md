@@ -65,38 +65,14 @@ pull, restart, health check, automatic return to the previous version if it fail
 
 ## Hosted (paid)
 
-Same images, `DADA_MODE=hosted`.
+Our hosted offer runs this same package, one install per organisation, with the same images a self-host
+gets. Its own parts (sign-up, subscriptions, the list of organisations, the website) live in a separate,
+private repository and plug into core as an extension (`DADA_EXTENSIONS`, see `core/src/extensions.ts`).
+Nothing a self-hosted install needs is held back.
 
-Built (11 Dec 2026, `core/src/hosted.ts`, `core/src/billing.ts`):
-
-- **Sign-up** at `/id/signup`: anyone creates an account and a team. A person can own or join several
-  teams and switch between them on the home page.
-- **Free plan limit:** a team on the free plan can have `DADA_FREE_MAX_MEMBERS` people (members plus open
-  invitations). Paid teams have no limit.
-- **Billing with Stripe** at `/id/billing` (owners and admins):
-  - "S'abonner" opens Stripe Checkout for the price `STRIPE_PRICE_ID`;
-  - "Gérer le paiement et les factures" opens the Stripe customer portal (card, invoices, cancel);
-  - the webhook `/id/billing/webhook` (signature checked) writes `plan` and `plan_status` on the team for
-    `checkout.session.completed` and `customer.subscription.*`. A late payment keeps the paid plan; a
-    cancellation returns the team to the free plan.
-  - Prices live in Stripe only. Settings: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_ID`.
-- Tested with a fake Stripe API (`core/test/hosted.test.ts`): sign-up, duplicate email, free limit,
-  Checkout parameters, bad signature refused, subscription on and off, portal.
-
-To build next:
-
-1. **One library per team.** artifact-server is built so that one installation is one closed team.
-   Keep that: a provisioner starts one artifact-server container per team (compact mode, its own
-   volume) and records its address in `workspaces.library_origin`; core then keeps that team's members
-   in step (it already skips teams without a library). Each library needs its own sign-in client in core
-   (redirect to its origin) and its own content subdomains (on-demand certificates).
-2. **Connector:** one public address for all teams. The token's `ws` claim tells it which team's
-   library to use. Today the claim is the person's first team; it should follow the team they pick.
-3. **Operations:** backups of every team volume to object storage, an admin page to see teams.
-4. **Passwordless sign-in** (code by email, Google, Microsoft) and email sending, see the sign-in designs.
-
-To go live, the owner needs a Stripe account, a product with a recurring price, a webhook endpoint
-pointing at `https://<app>/id/billing/webhook`, and the three Stripe settings stored as secrets.
+What stays here because every organisation runs it: the free plan's member limit (`core/src/plans.ts`),
+one sign-in across organisations (`core/src/hub.ts`), linking a self-host to a Dada Page account
+(`core/src/hub-link.ts`), usage counts (`core/src/usage.ts`) and support access (`core/src/support.ts`).
 
 ## Versions, proposals and approval ("like GitHub")
 

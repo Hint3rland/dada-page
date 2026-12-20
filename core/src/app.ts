@@ -7,8 +7,8 @@ import type Provider from "oidc-provider";
 import { ArtifactServerBridge } from "./artifact-server.ts";
 import type { Config } from "./config.ts";
 import { normalizeEmail, type Agent, type Role, type Store, type User, type Workspace } from "./db.ts";
-import { Billing, billingConfigFromEnv } from "./billing.ts";
-import { hostedRoutes, memberLimitMessage } from "./hosted.ts";
+import type { CoreExtension } from "./extensions.ts";
+import { memberLimitMessage } from "./plans.ts";
 import { ARTIFACT_SERVER_CLIENT_ID, createProvider, MCP_SCOPE } from "./oidc.ts";
 import { inviteMail, mailerFromEnv, projectInviteMail, type Mailer } from "./mail.ts";
 import { teamRank } from "./project-access.ts";
@@ -35,6 +35,7 @@ import { mountThemes, parseDeckTheme, themeBanner, themePayload } from "./themes
 import { Media } from "./media.ts";
 import { Setup } from "./setup.ts";
 import { mountMedia } from "./media-routes.ts";
+import { StorageQuota } from "./storage-quota.ts";
 import { Mediatheque } from "./mediatheque.ts";
 import { mountMediatheque } from "./mediatheque-routes.ts";
 import { MediaIndexer } from "./media-index.ts";
@@ -43,7 +44,11 @@ import { mountRuleChecks, RuleChecks } from "./rule-checks.ts";
 import { aiConfigFromEnv, anthropicComplete, mountLive, type AiComplete } from "./live-routes.ts";
 import { reportRoutes, Reports } from "./reports.ts";
 import { updateBanner, updateRoutes, Updates } from "./updates.ts";
-import { authPage, copyField, errorBox, esc, icons, logoSvg, page, pageScope, PRODUCT, roleLabel } from "./views.ts";
+import { Support, supportGuard, supportRoutes } from "./support.ts";
+import { Usage, usageRoutes } from "./usage.ts";
+import { hubButton, hubCellRoutes, hubFromEnv, type HubSide } from "./hub.ts";
+import { HubLink, hubLinkRoutes, linkHubUrl } from "./hub-link.ts";
+import { authPage, copyField, errorBox, esc, icons, logoSvg, navExtras, page, pageScope, PRODUCT, roleLabel } from "./views.ts";
 
 const SESSION_COOKIE = "dada_session";
 /** Which team the person is looking at, when they belong to several (hosted). */
@@ -85,18 +90,16 @@ export interface CoreApp {
   app: express.Express;
   provider: Provider;
   bridge: ArtifactServerBridge;
-  billing: Billing | null;
   mailer: Mailer | null;
   updates: Updates;
   /** Null when DADA_MEDIA_INDEX=off. */
   mediaIndex: MediaIndexer | null;
 }
 
-/** What core's page routes share; hosted.ts uses it too. */
+/** What core's page routes share; extensions use it too. */
 export interface PageContext {
   config: Config;
   store: Store;
-  billing: Billing | null;
   form: express.RequestHandler;
   sameOrigin: express.RequestHandler;
   setSession: (res: Response, user: User) => void;
@@ -108,16 +111,12 @@ export interface PageContext {
 export async function createApp(
   config: Config,
   store: Store,
-  opts: { bridge?: ArtifactServerBridge; billing?: Billing | null; mailer?: Mailer | null; social?: SocialProvider[]; versions?: VersionStore; ai?: AiComplete | null; reports?: Reports; updates?: Updates } = {},
+  opts: { bridge?: ArtifactServerBridge; extensions?: CoreExtension[]; mailer?: Mailer | null; social?: SocialProvider[]; versions?: VersionStore; ai?: AiComplete | null; reports?: Reports; updates?: Updates; support?: Support; usage?: Usage; hub?: HubSide | null; linkHub?: string | null } = {},
 ): Promise<CoreApp> {
   const provider = await createProvider(config, store);
   const tickets = new Tickets();
   const bridge = opts.bridge ?? new ArtifactServerBridge(config, store, tickets);
   const secure = config.publicUrl.startsWith("https://");
-  const billingConfig = billingConfigFromEnv(process.env);
-  const billing =
-    opts.billing !== undefined ? opts.billing : config.mode === "hosted" && billingConfig ? new Billing(billingConfig, store, config.publicUrl) : null;
-
   const mailer = opts.mailer !== undefined ? opts.mailer : mailerFromEnv(process.env, config.publicUrl);
   const social = opts.social ?? socialFromEnv(process.env);
 
@@ -172,6 +171,12 @@ export async function createApp(
     "serif.woff2": "@fontsource-variable/source-serif-4/files/source-serif-4-latin-wght-normal.woff2",
     // Instrument Serif, Copyright 2022 The Instrument Serif Project Authors, SIL Open Font License 1.1. One weight: never bold it.
     "display.woff2": "./assets/instrument-serif-latin-400.woff2",
+    // Captures of the app, for the subscription page (fictional demo content).
+    "showcase-deck.webp": "./assets/showcase-deck.webp",
+    "showcase-kanban.webp": "./assets/showcase-kanban.webp",
+    "showcase-web.webp": "./assets/showcase-web.webp",
+    // The logo as an image, for e-mails (mail apps do not show inline SVG).
+    "logo.png": "./assets/logo.png",
   };
   app.get("/id/assets/:file", (req, res) => {
     const file = fonts[String(req.params.file)];
@@ -210,19 +215,52 @@ export async function createApp(
   app.use((req, _res, next) => pageScope.run({ embed: req.query.embed === "1" || req.get("sec-fetch-dest") === "iframe" }, next));
   // Opened on their own in a browser tab, the settings-like pages go to their place inside the app, so nobody
   // lands on an older-looking page without the app's sidebar. ?classic=1 keeps the page alone (a core without the app).
-  app.get(/^\/id\/(team|connect|roles|reports|updates|settings\/themes|settings\/skills|agents\/agt_[a-f0-9]+)$/, (req, res, next) => {
+  app.get(/^\/id\/(team|connect|roles|reports|updates|usage|support|hub\/settings|settings\/themes|settings\/skills|agents\/agt_[a-f0-9]+)$/i, (req, res, next) => {
     if (req.get("sec-fetch-dest") !== "document" || req.query.embed === "1" || req.query.classic === "1") return next();
     const query = new URLSearchParams(req.query as Record<string, string>).toString();
     const path = `${req.path}${query ? `?${query}` : ""}`;
-    const section: Record<string, string> = { "/id/team": "team", "/id/connect": "mcp", "/id/settings/themes": "themes" };
+    const section: Record<string, string> = { "/id/team": "team", "/id/connect": "mcp", "/id/settings/themes": "themes", "/id/hub/settings": "account" };
     const to = section[req.path] ? `/review/settings/${section[req.path]}` : `/review/projets?p=${encodeURIComponent(path)}`;
     res.redirect(to);
   });
 
-  const ctx: PageContext = { config, store, billing, form, sameOrigin, setSession, currentUser, currentWorkspace, requireUser };
-  const signIn = signInRoutes({ ...ctx, bridge, mailer, social });
+  const ctx: PageContext = { config, store, form, sameOrigin, setSession, currentUser, currentWorkspace, requireUser };
+  // Support access: journal every request of a support session, and end it with its access.
+  const support = opts.support ?? new Support(store, config, bridge);
+  support.start();
+  app.use(supportGuard(support, currentUser));
+  // Extensions (the hosted site's subscriptions and organisations, for example). A self-hosted install has none.
+  const hooks = [];
+  for (const ext of opts.extensions ?? []) hooks.push(await ext.setup({ config, store, mailer, ctx }));
+  for (const h of hooks) if (h.early) app.use(h.early);
+  const spaceHooks = hooks.flatMap((h) => (h.afterSpace ? [h.afterSpace] : []));
+  const afterSpace = spaceHooks.length
+    ? (ws: Workspace, user: User) => {
+        for (const f of spaceHooks) {
+          const to = f(ws, user);
+          if (to) return to;
+        }
+        return null;
+      }
+    : undefined;
+  // A hosted organisation: one sign-in for all organisations, through the hub (the hosted site).
+  const hub = config.mode === "selfhost" ? (opts.hub !== undefined ? opts.hub : hubFromEnv(process.env)) : null;
+  // A hosted organisation: its subscription is managed on the hosted site.
+  if (hub) {
+    const href = "/review/settings/billing"; // Réglages > Abonnement, inside the app
+    if (!navExtras.some((l) => l.href === href)) navExtras.push({ href, label: "Abonnement" });
+  }
+  // A self-host its owner may link to a Dada Page account (the hub), while it runs. Hosted organisations already are.
+  const hubLink = config.mode === "selfhost" && !hub ? new HubLink(store, opts.linkHub !== undefined ? opts.linkHub : linkHubUrl(process.env)) : null;
+  const linkedButton = hubLink ? (next: string) => (hubLink.get() ? hubButton(next) : "") : undefined;
+  const signIn = signInRoutes({ ...ctx, bridge, mailer, social, afterSpace, extraButtons: hub ? hubButton : linkedButton, hubSignIn: hub ? { orgName: process.env["DADA_ORG_NAME"]?.trim() || "Mon équipe" } : undefined });
   app.use(signIn.router);
-  if (config.mode === "hosted") app.use(hostedRoutes(ctx));
+  if (hub) app.use(hubCellRoutes({ config, store, currentUser, finish: signIn.finish }, hub));
+  if (hubLink) {
+    app.use(hubCellRoutes({ config, store, currentUser, finish: signIn.finish }, () => hubLink.side()));
+    app.use(hubLinkRoutes({ config, store, form, sameOrigin, requireUser, pushNow: () => usage.push() }, hubLink));
+  }
+  for (const h of hooks) if (h.routes) app.use(h.routes);
   // New versions for self-hosted installs (banner, notes, one-click update through deploy/selfhost/update.sh).
   const updates = opts.updates ?? Updates.fromEnv(process.env, config.dataDir);
   if (config.mode === "selfhost") app.use(updateRoutes(ctx, updates));
@@ -266,7 +304,11 @@ export async function createApp(
   <a class="card" href="/id/team"><b>Équipe</b><span>Inviter des personnes, gérer les accès.</span></a>
   <a class="card" href="/review/settings/agents"><b>Agents</b><span>Tes agents et ceux de l'équipe, chacun avec son identifiant.</span></a>
   <a class="card" href="/id/connect"><b>Relier Claude ou ChatGPT</b><span>L'adresse à ajouter comme connecteur.</span></a>${
-    role === "owner" || role === "admin" ? `\n  <a class="card" href="/id/reports"><b>Signalements</b><span>Les bugs que les agents ont rencontrés.</span></a>` : ""
+    role === "owner" || role === "admin" ? `\n  <a class="card" href="/id/reports"><b>Signalements</b><span>Les bugs que les agents ont rencontrés.</span></a>
+  <a class="card" href="/id/usage"><b>Utilisation</b><span>Ce que font les agents, en chiffres. Jamais le contenu.</span></a>
+  <a class="card" href="/id/support"><b>Accès support</b><span>Laisser entrer le support, pour un temps limité, avec un journal.</span></a>` : ""
+  }${
+    hubLink?.hubUrl && role === "owner" ? `\n  <a class="card" href="/id/hub/settings"><b>Compte ${PRODUCT}</b><span>${hubLink.get() ? "Reliée à votre compte. Ce qui part, et le réglage de partage." : "Retrouver cette Dada Page avec vos autres organisations."}</span></a>` : ""
   }${
     config.mode === "selfhost" && canManage(role) ? `\n  <a class="card" href="/id/updates"><b>Mises à jour</b><span>Version ${esc(updates.current)}. Nouveautés et mise à jour automatique.</span></a>` : ""
   }
@@ -941,8 +983,11 @@ export async function createApp(
 
   // Images, videos and sounds pages show, sent on the side in parts (see media.ts).
   const media = new Media(store.db, config.dataDir, config.publicUrl, Number(process.env.DADA_MEDIA_MAX_BYTES) || undefined);
+  // Hosted organisations have a storage limit (base + the "Stockage" option); self-hosted installs do not.
+  const quota = new StorageQuota(store, config.dataDir, Boolean(hub));
   mountMedia(app, {
     media,
+    checkRoom: (bytes) => quota.check(bytes),
     currentUser,
     currentWorkspace: (user, req) => currentWorkspace(req, user),
     bearerUser,
@@ -1061,6 +1106,7 @@ export async function createApp(
     mediatheque,
     library,
     actor,
+    storage: () => ({ ...quota.state(), more: hub ? `${hub.url}/id/orgs/cell/${encodeURIComponent(hub.cellId)}/plan` : undefined }),
     themeCss: (a, folderId) => {
       const t = themes.resolve({ userId: a.user.id, workspaceId: a.workspaceId, role: a.role }, { folderChain: folderId ? library.pathOf(folderId).map((f) => f.id).reverse() : [] });
       return t.applied_from === "default" ? "" : themeCss(t);
@@ -1110,6 +1156,37 @@ export async function createApp(
   };
   app.use(reportRoutes({ config, store, form, sameOrigin, requireUser, currentWorkspace, internalOk }, reports));
 
+  // ---------- usage counts (no content) and support access ----------
+  const usage = opts.usage ?? new Usage(store, config, () => updates.current);
+  if (hubLink && !usage.upstream) {
+    usage.linked = {
+      current: () => {
+        const l = hubLink.get();
+        return l ? { url: l.url, cellId: l.cellId, cellToken: l.cellToken, share: hubLink.sharing() } : null;
+      },
+      revoked: () => hubLink.forget(),
+    };
+  }
+  usage.start();
+  app.use(usageRoutes({ store, requireUser, currentWorkspace, internalOk }, usage));
+  app.use(
+    supportRoutes(
+      {
+        config,
+        store,
+        form,
+        sameOrigin,
+        currentUser,
+        requireUser,
+        currentWorkspace,
+        setSessionToken: (res, token, expires) =>
+          res.cookie(SESSION_COOKIE, token, { httpOnly: true, secure, sameSite: "lax", path: "/id", expires }),
+        internalOk,
+      },
+      support,
+    ),
+  );
+
   // Everything else under /id is the OpenID Connect provider (discovery, authorize, token, jwks, registration…).
   app.use("/id", provider.callback());
 
@@ -1119,7 +1196,7 @@ export async function createApp(
     res.status(500).send(page({ title: "Erreur", narrow: true, body: `<h1>Un problème est survenu</h1><p class="lead">Réessaie. Si ça continue, regarde les journaux du serveur.</p>` }));
   });
 
-  return { app, provider, bridge, billing, mailer, updates, mediaIndex };
+  return { app, provider, bridge, mailer, updates, mediaIndex };
 }
 
 function teamSwitcher(store: Store, user: User, currentId: string, hosted: boolean): string {

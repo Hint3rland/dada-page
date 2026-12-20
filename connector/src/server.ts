@@ -1,3 +1,4 @@
+import { meterTools, type UsageMeter } from "./usage.js";
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
 import fs from "node:fs/promises";
@@ -53,6 +54,16 @@ export interface ConnectorOptions {
   setup?: SetupClient;
   /** Who is calling: the assistant and, when sign-in is on, the person. */
   caller?: WriteCaller & ReportContext;
+  /** Counts tool calls (no content) for the team's "Utilisation" page. */
+  usage?: { meter: UsageMeter; client?: string };
+  /** Hosted offer: the organisation this connector belongs to. Each organisation has its own connector. */
+  organisation?: { name: string; url?: string };
+}
+
+/** Tells the agent which organisation it is in, and how to choose when the person has several. */
+export function organisationInstructions(org: { name: string; url?: string }): string {
+  return `This connector is the Dada Page organisation "${org.name}"${org.url ? ` (${org.url})` : ""}. Everything you publish here goes to "${org.name}" only.
+A person can belong to several organisations: each one has its own Dada Page connector, named after it. Before publishing, check you are in the organisation that holds the project the person means (list_folders). If the project is not here, use the connector of the right organisation. If the same project name exists in more than one, ask which organisation. When you give a link, say which organisation it is in.`;
 }
 
 const INSTRUCTIONS = `Dada Page keeps what you make with people: pages (Web), slide decks (Deck) and documents (Doc). People open them by link, comment, and you publish new versions behind the same link.
@@ -64,9 +75,10 @@ People ask you things in comments by writing @Claude, @ChatGPT, @Agent or @IA. W
 export function createServer(options: ConnectorOptions): McpServer {
   const { client } = options;
   const server = new McpServer(
-    { name: "Dada Page", version: "0.0.2" },
+    { name: options.organisation ? `Dada Page · ${options.organisation.name}` : "Dada Page", version: "0.0.2" },
     {
       instructions: [
+        options.organisation ? organisationInstructions(options.organisation) : "",
         guidesInstructions(options.guides ?? emptyGuides),
         INSTRUCTIONS,
         DECK_INSTRUCTIONS,
@@ -90,6 +102,7 @@ export function createServer(options: ConnectorOptions): McpServer {
         .join("\n\n"),
     },
   );
+  if (options.usage) meterTools(server, options.usage.meter, options.usage.client);
   // Every tool gets its title and the read-only / destructive / open-world hints.
   withToolHints(server);
 

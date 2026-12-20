@@ -254,3 +254,12 @@ main{flex:1;overflow:auto;padding:0 0 120px}
 .embed .top{border-bottom:0;height:40px;padding:0 20px}
 .embed .head,.embed #view{padding-left:20px;padding-right:20px}
 .embed .head{padding-top:6px}
+
+/* Storage gauge (hosted organisations) */
+.sec.quota{display:flex;align-items:center;gap:12px;margin-bottom:8px}
+.sec.quota p{margin:0;font-size:12.5px;color:var(--mt-ink-2,#777);white-space:nowrap}
+.sec.quota a{color:inherit;font-weight:600}
+.qbar{flex:1;max-width:220px;height:6px;border-radius:99px;background:var(--mt-line,rgba(0,0,0,.08));overflow:hidden}
+.qbar span{display:block;height:100%;border-radius:inherit;background:var(--mt-ink,#111)}
+.sec.quota.high .qbar span{background:#e0654a}
+.sec.quota.high p{color:#c9533a}

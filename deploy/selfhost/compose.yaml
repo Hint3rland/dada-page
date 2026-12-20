@@ -121,6 +121,9 @@ services:
       ARTIFACT_SERVER_OIDC_ISSUER: https://${DADA_DOMAIN}/id
       ARTIFACT_SERVER_OIDC_CLIENT_ID: artifact-server
       ARTIFACT_SERVER_SESSION_LIFETIME_HOURS: ${ARTIFACT_SERVER_SESSION_LIFETIME_HOURS:-168}
+      # Pages opened go into the journal of an open support access, and nowhere else (web patch 0118).
+      DADA_OPEN_LOG_URL: http://core:4000/id/internal/library/opened
+      DADA_INTERNAL_SECRET: ${DADA_INTERNAL_SECRET}
     volumes:
       - library-data:/var/lib/artifact-server
       - local-ca:/local-ca:ro
