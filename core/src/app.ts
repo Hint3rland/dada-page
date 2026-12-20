@@ -14,7 +14,7 @@ import { inviteMail, mailerFromEnv, projectInviteMail, type Mailer } from "./mai
 import { teamRank } from "./project-access.ts";
 import { signInRoutes } from "./signin.ts";
 import { socialFromEnv, type SocialProvider } from "./social.ts";
-import { Library } from "./library.ts";
+import { Library, type Folder } from "./library.ts";
 import { mountLibrary } from "./library-routes.ts";
 import { agentLabel, mountAgents } from "./agents.ts";
 import { mountVersions, VersionStore } from "./versions.ts";
@@ -48,6 +48,10 @@ import { Support, supportGuard, supportRoutes } from "./support.ts";
 import { Usage, usageRoutes } from "./usage.ts";
 import { hubButton, hubCellRoutes, hubFromEnv, type HubSide } from "./hub.ts";
 import { HubLink, hubLinkRoutes, linkHubUrl } from "./hub-link.ts";
+import { CloudJobs } from "./cloud-jobs.ts";
+import { Connections, driveAppFromEnv, SecretBox, type DriveApp } from "./connections.ts";
+import { mountConnections } from "./connections-routes.ts";
+import { Drive, googleUrls, type GoogleUrls } from "./drive.ts";
 import { authPage, copyField, errorBox, esc, icons, logoSvg, navExtras, page, pageScope, PRODUCT, roleLabel } from "./views.ts";
 
 const SESSION_COOKIE = "dada_session";
@@ -94,6 +98,8 @@ export interface CoreApp {
   updates: Updates;
   /** Null when DADA_MEDIA_INDEX=off. */
   mediaIndex: MediaIndexer | null;
+  /** Null when no Google client is set (no Drive). */
+  cloudJobs: CloudJobs | null;
 }
 
 /** What core's page routes share; extensions use it too. */
@@ -111,7 +117,7 @@ export interface PageContext {
 export async function createApp(
   config: Config,
   store: Store,
-  opts: { bridge?: ArtifactServerBridge; extensions?: CoreExtension[]; mailer?: Mailer | null; social?: SocialProvider[]; versions?: VersionStore; ai?: AiComplete | null; reports?: Reports; updates?: Updates; support?: Support; usage?: Usage; hub?: HubSide | null; linkHub?: string | null } = {},
+  opts: { bridge?: ArtifactServerBridge; extensions?: CoreExtension[]; mailer?: Mailer | null; social?: SocialProvider[]; versions?: VersionStore; ai?: AiComplete | null; reports?: Reports; updates?: Updates; support?: Support; usage?: Usage; hub?: HubSide | null; linkHub?: string | null; driveApp?: DriveApp | null; googleUrls?: GoogleUrls } = {},
 ): Promise<CoreApp> {
   const provider = await createProvider(config, store);
   const tickets = new Tickets();
@@ -1074,7 +1080,9 @@ export async function createApp(
     store.touchAgent(agent.id);
     return { user, workspaceId: agent.workspace_id, role: member.role, agent };
   };
-  mountWork(app, { store, library, work, versions, actor, keyActor, publicUrl: config.publicUrl, form, sameOrigin, notifier, setup: new Setup(store.db), invite: inviteToProject });
+  // A project's Google Drive block in Réglages du projet > Stockage (set below, once connections exist).
+  let cloudBlock: ((a: Actor, p: Folder, req: Request) => string) | null = null;
+  mountWork(app, { store, library, work, versions, actor, keyActor, publicUrl: config.publicUrl, form, sameOrigin, notifier, setup: new Setup(store.db), invite: inviteToProject, cloud: (a, p, req) => cloudBlock?.(a, p, req) ?? "" });
   // Comment statuses, intents, priorities, roles and the event feed (artifact-server keeps the comments).
   mountComments(app, { comments: new Comments(store.db), actor, notifier });
   mountInbox(app, { store, notifier, actor, form, sameOrigin });
@@ -1129,9 +1137,7 @@ export async function createApp(
     const r = await toConnector(path, a.user, { signal: AbortSignal.timeout(20_000) });
     return r.ok ? ((await r.json()) as T) : null;
   };
-  mountExport(app, {
-    actor,
-    exporter: new Exporter({
+  const exporter = new Exporter({
       library,
       store,
       sheets,
@@ -1143,8 +1149,16 @@ export async function createApp(
         page: (a, ref) => fromConnector(a, `/internal/export/page/${encodeURIComponent(ref)}`),
         write: (a, ref) => fromConnector(a, `/internal/export/write/${encodeURIComponent(ref)}`),
       },
-    }),
   });
+  mountExport(app, { actor, exporter });
+
+  // ---------- connections: Google Drive and Obsidian (Réglages > Connexions) ----------
+  const connections = new Connections(store.db, SecretBox.fromEnv(config.dataDir));
+  const driveApp = opts.driveApp !== undefined ? opts.driveApp : driveAppFromEnv(process.env);
+  const drive = driveApp ? new Drive(driveApp, connections, opts.googleUrls ?? googleUrls()) : null;
+  const cloudJobs = drive ? new CloudJobs({ store, library, connections, drive, mediatheque, exporter }) : null;
+  if (cloudJobs && process.env.DADA_CLOUD_JOBS !== "off") cloudJobs.start();
+  cloudBlock = mountConnections(app, { store, library, connections, drive, jobs: cloudJobs, mediatheque, exporter, actor, form, sameOrigin, publicUrl: config.publicUrl }).cloudBlock;
   // Agents that came back under a new sign-in before reconnections were recognised: fold them into one.
   for (const m of store.mergeDuplicateAgents()) console.log(`[agents] merged ${m.merged.join(", ")} into ${m.kept}`);
 
@@ -1196,7 +1210,7 @@ export async function createApp(
     res.status(500).send(page({ title: "Erreur", narrow: true, body: `<h1>Un problème est survenu</h1><p class="lead">Réessaie. Si ça continue, regarde les journaux du serveur.</p>` }));
   });
 
-  return { app, provider, bridge, mailer, updates, mediaIndex };
+  return { app, provider, bridge, mailer, updates, mediaIndex, cloudJobs };
 }
 
 function teamSwitcher(store: Store, user: User, currentId: string, hosted: boolean): string {

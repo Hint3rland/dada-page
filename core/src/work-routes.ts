@@ -45,6 +45,8 @@ export interface WorkDeps {
   publicUrl?: string;
   /** Invites someone into a project by e-mail (adds a team member right away; anyone else gets a link). */
   invite?: (a: Actor, project: Folder, email: string, role: string) => Promise<ProjectInviteResult>;
+  /** The project's Google Drive block, at the top of Réglages du projet > Stockage (connections-routes.ts). */
+  cloud?: (a: Actor, project: Folder, req: Request) => string;
 }
 
 export type ProjectInviteResult =
@@ -902,7 +904,7 @@ details.sadd[open]>summary{color:var(--d-ink)}
       const list = places.length
         ? `<div class="scolh"><span>Lieu</span><span>État</span><span>Copie</span><span></span></div>${rows}`
         : `<div class="sempty"><span>Aucun lieu pour l'instant. Demande à un agent de le remplir, ou ajoute-le à la main.</span>${copyBtn(ask)}</div>`;
-      return `<div id="storage">${alert}<div class="shead"><h2>Dossiers liés</h2><span class="c">${places.length || ""}</span><span class="sp"></span>${places.length ? `${checkBtn}${copyBtn(ask, "Mettre en place avec un agent", "Copie une demande à coller à ton agent : il déclare les lieux et installe une vérification automatique sur ta machine.")}` : ""}</div>${list}${add}
+      return `<div id="storage">${deps.cloud?.(a, p, req) ?? ""}${alert}<div class="shead"><h2>Dossiers liés</h2><span class="c">${places.length || ""}</span><span class="sp"></span>${places.length ? `${checkBtn}${copyBtn(ask, "Mettre en place avec un agent", "Copie une demande à coller à ton agent : il déclare les lieux et installe une vérification automatique sur ta machine.")}` : ""}</div>${list}${add}
 <p class="sfoot">${auto ? "Une vérification automatique tourne sur une machine du projet" : "Aucune vérification automatique pour l'instant : l'état date du dernier passage d'un agent. « Mettre en place avec un agent » en installe une"}. Page vérifiée à ${esc(hhmm(now.toISOString()))}, elle se met à jour toute seule.</p></div>`;
     };
 
