@@ -56,8 +56,8 @@ export function planChooser(opts: {
     ? `<fieldset class="pv-store"><legend class="pv-sr">Stockage d'équipe</legend>
 <ul class="pv-perks">
 <li><svg viewBox="0 0 20 20"><rect x="2.5" y="3.5" width="15" height="13" rx="2"/><circle cx="7.5" cy="8" r="1.5"/><path d="M3 15l4.5-4.5 3 3 2.5-2.5L17 15"/></svg>Médiathèque</li>
-<li><svg viewBox="0 0 20 20"><path d="M10 2.5l6 2.5v4.5c0 4-2.6 6.8-6 8-3.4-1.2-6-4-6-8V5z"/><path d="M7.5 10l2 2 3.5-3.5"/></svg>Sauvegarde en Suisse</li>
-<li><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.5"/><path d="M10 6v4l2.5 2"/></svg>Versions 30 jours</li></ul>
+<li><svg viewBox="0 0 20 20"><path d="M10 2.5l6 2.5v4.5c0 4-2.6 6.8-6 8-3.4-1.2-6-4-6-8V5z"/><path d="M7.5 10l2 2 3.5-3.5"/></svg>Hébergé en Suisse</li>
+<li><svg viewBox="0 0 20 20"><circle cx="7" cy="7.5" r="2.5"/><circle cx="13.5" cy="8.5" r="2"/><path d="M2.5 16c.5-2.5 2.3-4 4.5-4s4 1.5 4.5 4M11 13.2c.7-.7 1.5-1 2.5-1 1.8 0 3.2 1.3 3.5 3.3"/></svg>Pour toute l'équipe et ses agents</li></ul>
 <div class="pv-tiles">${tile("", "Mon stockage", "Inclus", "Vos fichiers restent sur votre Drive, Dropbox ou disque", true)}${storage
         .map((o) => {
           const m = monthly(optionKey(o, "6m")) ?? monthly(optionKey(o, "month"));
