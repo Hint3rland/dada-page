@@ -8,6 +8,7 @@ import { ArtifactServerBridge } from "./artifact-server.ts";
 import type { Config } from "./config.ts";
 import { normalizeEmail, type Agent, type Role, type Store, type User, type Workspace } from "./db.ts";
 import type { CoreExtension } from "./extensions.ts";
+import { agentPanelConfig, agentPanelRoutes, type AgentPanelConfig } from "./agent-panel.ts";
 import { memberLimitMessage } from "./plans.ts";
 import { ARTIFACT_SERVER_CLIENT_ID, createProvider, MCP_SCOPE } from "./oidc.ts";
 import { inviteMail, mailerFromEnv, projectInviteMail, type Mailer } from "./mail.ts";
@@ -111,7 +112,7 @@ export interface PageContext {
 export async function createApp(
   config: Config,
   store: Store,
-  opts: { bridge?: ArtifactServerBridge; extensions?: CoreExtension[]; mailer?: Mailer | null; social?: SocialProvider[]; versions?: VersionStore; ai?: AiComplete | null; reports?: Reports; updates?: Updates; support?: Support; usage?: Usage; hub?: HubSide | null; linkHub?: string | null } = {},
+  opts: { bridge?: ArtifactServerBridge; extensions?: CoreExtension[]; mailer?: Mailer | null; social?: SocialProvider[]; versions?: VersionStore; ai?: AiComplete | null; reports?: Reports; updates?: Updates; support?: Support; usage?: Usage; hub?: HubSide | null; linkHub?: string | null; agentPanel?: AgentPanelConfig | null } = {},
 ): Promise<CoreApp> {
   const provider = await createProvider(config, store);
   const tickets = new Tickets();
@@ -261,6 +262,8 @@ export async function createApp(
     app.use(hubLinkRoutes({ config, store, form, sameOrigin, requireUser, pushNow: () => usage.push() }, hubLink));
   }
   for (const h of hooks) if (h.routes) app.use(h.routes);
+  // The chat with the team's own agent, next to the pages (agent-panel.ts). Off without its settings.
+  app.use(agentPanelRoutes({ config: opts.agentPanel !== undefined ? opts.agentPanel : agentPanelConfig(process.env), currentUser, sameOrigin }));
   // New versions for self-hosted installs (banner, notes, one-click update through deploy/selfhost/update.sh).
   const updates = opts.updates ?? Updates.fromEnv(process.env, config.dataDir);
   if (config.mode === "selfhost") app.use(updateRoutes(ctx, updates));
