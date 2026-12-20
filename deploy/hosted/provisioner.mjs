@@ -55,7 +55,10 @@ export function loadSettings(env = process.env) {
 /** Runs a command; resolves with its output, rejects with a short message (never the input, which may hold a key). */
 export function run(cmd, args, opts = {}) {
   return new Promise((ok, fail) => {
-    const child = spawn(cmd, args, { env: { ...process.env, ...(opts.env ?? {}) }, cwd: opts.cwd, stdio: ["pipe", "pipe", "pipe"] });
+    const env = { ...process.env, ...(opts.env ?? {}) };
+    // null removes a variable: the command must not see it at all.
+    for (const [k, v] of Object.entries(opts.env ?? {})) if (v === null) delete env[k];
+    const child = spawn(cmd, args, { env, cwd: opts.cwd, stdio: ["pipe", "pipe", "pipe"] });
     let out = "";
     let err = "";
     child.stdout.on("data", (d) => (out += d));
@@ -159,6 +162,9 @@ export class Provisioner {
   }
 
   compose(p, args, env = {}) {
+    // The organisation's .env says which release it runs. The provisioner's own DADA_VERSION (the release
+    // for new organisations) would win over it in Docker Compose, and an update would keep old images.
+    env = { DADA_VERSION: null, DADA_IMAGE_PREFIX: null, ARTIFACT_SERVER_IMAGE: null, ...env };
     const files = [join(this.s.selfhostDir, "compose.yaml"), join(this.s.selfhostDir, "compose.behind-proxy.yaml"), join(this.s.hostedDir, "compose.cell.yaml")];
     return this.run(
       "docker",
