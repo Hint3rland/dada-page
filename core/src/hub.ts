@@ -54,6 +54,8 @@ export interface HubSide {
   url: string;
   cellId: string;
   cellToken: string;
+  /** A self-host its owner linked (hub-link.ts): no subscription, sharing only if turned on. */
+  linked?: boolean;
 }
 
 export function hubFromEnv(env: NodeJS.ProcessEnv = process.env): HubSide | null {
@@ -78,14 +80,18 @@ export function hubCellRoutes(
     finish: (req: Request, res: Response, email: string, next: string, name?: string, viaHub?: boolean) => Promise<void>;
     fetch?: typeof fetch;
   },
-  hub: HubSide,
+  hubSide: HubSide | (() => HubSide | null),
 ): express.Router {
   const router = express.Router();
+  // A self-host can be linked or unlinked while it runs: the hub is read on each request.
+  const current = typeof hubSide === "function" ? hubSide : () => hubSide;
   const secure = deps.config.publicUrl.startsWith("https://");
   const fetcher = deps.fetch ?? fetch;
   const safeNext = (v: unknown) => (typeof v === "string" && v.startsWith("/") && !v.startsWith("//") ? v : "/");
 
   router.get("/id/hub/start", (req, res) => {
+    const hub = current();
+    if (!hub) return res.redirect("/id/login");
     const state = randomBytes(18).toString("base64url");
     res.cookie(STATE_COOKIE, state, { httpOnly: true, secure, sameSite: "lax", path: "/id/hub", maxAge: 10 * 60_000 });
     const q = new URLSearchParams({ cell: hub.cellId, state, next: safeNext(req.query.next) });
@@ -93,6 +99,8 @@ export function hubCellRoutes(
   });
 
   router.get("/id/hub/callback", async (req, res) => {
+    const hub = current();
+    if (!hub) return res.redirect("/id/login");
     const state = (req.headers.cookie ?? "").split(";").map((s) => s.trim()).find((s) => s.startsWith(`${STATE_COOKIE}=`))?.slice(STATE_COOKIE.length + 1);
     res.clearCookie(STATE_COOKIE, { path: "/id/hub" });
     const ticket = state ? await readTicket(hub.cellToken, hub.cellId, String(req.query.ticket ?? ""), decodeURIComponent(state)) : null;
@@ -102,6 +110,8 @@ export function hubCellRoutes(
 
   // The person's other organisations, for the switcher at the top of the menu.
   router.get("/id/api/orgs", async (req, res) => {
+    const hub = current();
+    if (!hub) return res.status(404).json({ error: "not linked" });
     const user = deps.currentUser(req);
     if (!user) return res.status(401).json({ error: "sign in" });
     const all = { name: "Toutes les organisations", url: `${hub.url}/id/orgs` };
@@ -121,11 +131,15 @@ export function hubCellRoutes(
 
   // What the organisation pays for, for « Réglages > Abonnement ». Owners and admins only.
   router.get("/id/api/plan", async (req, res) => {
+    const hub = current();
+    if (!hub) return res.status(404).json({ error: "not linked" });
     const user = deps.currentUser(req);
     if (!user) return res.status(401).json({ error: "sign in" });
     const ws = deps.store.firstWorkspace();
     const role = ws ? deps.store.membership(ws.id, user.id)?.role : undefined;
     if (role !== "owner" && role !== "admin") return res.status(403).json({ error: "owners only" });
+    // A linked self-host pays nothing on the hub.
+    if (hub.linked) return res.status(404).json({ error: "no subscription" });
     try {
       const r = await fetcher(`${hub.url}/id/cells/plan`, {
         headers: { authorization: `Bearer ${hub.cellToken}` },

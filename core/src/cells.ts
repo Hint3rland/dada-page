@@ -72,6 +72,17 @@ CREATE TABLE IF NOT EXISTS cell_members (
   PRIMARY KEY (cell_id, email_hash)
 );
 CREATE INDEX IF NOT EXISTS cell_members_hash ON cell_members(email_hash);
+CREATE TABLE IF NOT EXISTS cell_links (
+  code_hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  origin TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS cell_entries (
+  cell_id TEXT NOT NULL,
+  email_hash TEXT NOT NULL,
+  PRIMARY KEY (cell_id, email_hash)
+);
 CREATE TABLE IF NOT EXISTS cell_support (
   grant_id TEXT PRIMARY KEY,
   cell_id TEXT NOT NULL,
@@ -82,6 +93,9 @@ CREATE TABLE IF NOT EXISTS cell_support (
   received_at TEXT NOT NULL
 );
 `;
+
+/** "hosted": made and run here by the provisioner. "selfhost": a Dada Page installed elsewhere, linked by its owner. */
+export type CellKind = "hosted" | "selfhost";
 
 export type CellStatus = "pending" | "creating" | "ready" | "failed" | "deleting" | "deleted";
 
@@ -104,6 +118,11 @@ export interface Cell {
   disk_bytes: number | null;
   version: string | null;
   seen_at: string | null;
+  kind: CellKind;
+  /** For a linked self-host: its address (https://…). Hosted organisations use https://<app_host>. */
+  base_url: string | null;
+  /** For a linked self-host: does it share usage counts and bug reports ("Aider à améliorer Dada Page")? */
+  shared: number;
 }
 
 export interface CellsConfig {
@@ -112,6 +131,8 @@ export interface CellsConfig {
   masterKey: Buffer;
   provisionerSecret: string | null;
   opsAdmins: string[];
+  /** Accept http:// addresses for linked self-hosts (local tests only). */
+  allowHttpLinks?: boolean;
 }
 
 export function cellsConfigFromEnv(env: NodeJS.ProcessEnv = process.env): CellsConfig | null {
@@ -127,6 +148,7 @@ export function cellsConfigFromEnv(env: NodeJS.ProcessEnv = process.env): CellsC
     masterKey,
     provisionerSecret: env.DADA_PROVISIONER_SECRET?.trim() || null,
     opsAdmins: (env.DADA_OPS_ADMINS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean),
+    allowHttpLinks: env.DADA_LINK_ALLOW_HTTP === "on",
   };
 }
 
@@ -174,6 +196,11 @@ export class Cells {
     readonly publicUrl: string,
   ) {
     store.db.exec(CELLS_SCHEMA);
+    // Columns added after the first organisations were made.
+    const cols = new Set((store.db.prepare("PRAGMA table_info(org_cells)").all() as { name: string }[]).map((c) => c.name));
+    if (!cols.has("kind")) store.db.exec("ALTER TABLE org_cells ADD COLUMN kind TEXT NOT NULL DEFAULT 'hosted'");
+    if (!cols.has("base_url")) store.db.exec("ALTER TABLE org_cells ADD COLUMN base_url TEXT");
+    if (!cols.has("shared")) store.db.exec("ALTER TABLE org_cells ADD COLUMN shared INTEGER NOT NULL DEFAULT 0");
   }
 
   byWorkspace(wsId: string): Cell | null {
@@ -189,7 +216,7 @@ export class Cells {
     return this.store.db.prepare("SELECT * FROM org_cells ORDER BY created_at DESC").all() as unknown as Cell[];
   }
   url(cell: Cell): string {
-    return `https://${cell.app_host}`;
+    return cell.base_url ?? `https://${cell.app_host}`;
   }
 
   /** A new organisation: a slug, a data key, a token to talk back, a first-access token for its owner. */
@@ -217,6 +244,9 @@ export class Cells {
       disk_bytes: null,
       version: null,
       seen_at: null,
+      kind: "hosted",
+      base_url: null,
+      shared: 0,
     };
     this.store.db
       .prepare(
@@ -225,6 +255,72 @@ export class Cells {
       )
       .run(cell.id, ws.id, slug, cell.status, cell.app_host, cell.content_domain, cell.owner_email, cell.key_wrapped, cell.token_wrapped, cell.token_hash, cell.setup_wrapped, cell.created_at);
     return cell;
+  }
+
+  // ---------- Dada Page installed elsewhere (self-host), linked by its owner ----------
+
+  /**
+   * The address of a self-host, as typed by its owner: "dada.example.com" or "https://dada.example.com/…".
+   * Only https, a real host name (no IP address, no port), so the hub never calls into a private network.
+   */
+  linkOrigin(raw: string): string | null {
+    let s = raw.trim();
+    if (!s) return null;
+    if (!/^[a-z]+:\/\//i.test(s)) s = `https://${s}`;
+    let u: URL;
+    try {
+      u = new URL(s);
+    } catch {
+      return null;
+    }
+    const local = u.hostname === "localhost" || u.hostname === "127.0.0.1";
+    if (this.cfg.allowHttpLinks && local && (u.protocol === "http:" || u.protocol === "https:")) return u.origin;
+    if (u.protocol !== "https:" || u.port || u.username || u.password) return null;
+    const host = u.hostname.toLowerCase();
+    if (!/^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/.test(host)) return null;
+    if (host === new URL(this.publicUrl).hostname || host.endsWith(`.${this.cfg.orgDomain}`) || host.endsWith(`.${this.cfg.contentDomain}`)) return null;
+    return u.origin;
+  }
+
+  /** A one-time code (15 min) for one person to link the self-host at this address. */
+  startLink(userId: string, origin: string): string {
+    const code = `dlk_${newToken()}`;
+    this.store.db.prepare("DELETE FROM cell_links WHERE expires_at < ?").run(new Date().toISOString());
+    this.store.db.prepare("INSERT INTO cell_links (code_hash, user_id, origin, expires_at) VALUES (?, ?, ?, ?)").run(hashToken(code), userId, origin, new Date(Date.now() + 15 * 60_000).toISOString());
+    return code;
+  }
+
+  /** Uses up a link code. The address must be the one the person typed. */
+  takeLink(code: string, origin: string): { userId: string } | null {
+    const row = this.store.db.prepare("SELECT * FROM cell_links WHERE code_hash = ?").get(hashToken(code)) as { user_id: string; origin: string; expires_at: string } | undefined;
+    if (!row || row.origin !== origin || row.expires_at < new Date().toISOString()) return null;
+    this.store.db.prepare("DELETE FROM cell_links WHERE code_hash = ?").run(hashToken(code));
+    return { userId: row.user_id };
+  }
+
+  /** A linked self-host, ready at once (nothing to make here). Returns its token, given once to the self-host. */
+  createLinked(ws: Workspace, owner: User, origin: string, shared: boolean): { cell: Cell; token: string } {
+    const host = new URL(origin).host;
+    // Linking again (after « Délier », or a lost link): the old entry goes, a new token is made.
+    for (const old of this.store.db.prepare("SELECT id FROM org_cells WHERE kind = 'selfhost' AND base_url = ? AND status != 'deleted'").all(origin) as { id: string }[]) this.setStatus(old.id, "deleted");
+    const token = `dct_${newToken()}`;
+    const id = `cell_${randomBytes(8).toString("hex")}`;
+    const now = new Date().toISOString();
+    this.store.db
+      .prepare(
+        `INSERT INTO org_cells (id, workspace_id, slug, status, app_host, content_domain, owner_email, token_wrapped, token_hash, created_at, ready_at, kind, base_url, shared)
+         VALUES (?, ?, ?, 'ready', ?, '', ?, ?, ?, ?, ?, 'selfhost', ?, ?)`,
+      )
+      .run(id, ws.id, `ext-${randomBytes(6).toString("hex")}`, host, owner.email, wrap(this.cfg.masterKey, Buffer.from(token)), hashToken(token), now, now, origin, shared ? 1 : 0);
+    // The person who linked it can find it in their list right away.
+    this.recordEntry(this.byId(id)!, owner.email);
+    return { cell: this.byId(id)!, token };
+  }
+
+  /** Someone came in through « Continuer avec Dada Page ». A self-host shows in their list only after that. */
+  recordEntry(cell: Cell, email: string): void {
+    if (cell.kind !== "selfhost") return;
+    this.store.db.prepare("INSERT OR IGNORE INTO cell_entries (cell_id, email_hash) VALUES (?, ?)").run(cell.id, emailHash(email));
   }
 
   /** What the provisioner needs to make or remove each organisation. Secrets travel only on this call. */
@@ -299,6 +395,17 @@ export class Cells {
   }
 
   requestDelete(id: string): void {
+    // A self-host has nothing here to remove: the link just ends.
+    const linked = this.byId(id);
+    if (linked?.kind === "selfhost") {
+      this.setStatus(id, "deleted");
+      this.store.db.prepare("UPDATE memberships SET status = 'disabled' WHERE workspace_id = ?").run(linked.workspace_id);
+      this.store.db.prepare("DELETE FROM cell_entries WHERE cell_id = ?").run(id);
+      this.store.db.prepare("DELETE FROM cell_members WHERE cell_id = ?").run(id);
+      this.store.db.prepare("DELETE FROM cell_snapshots WHERE cell_id = ?").run(id);
+      this.store.db.prepare("DELETE FROM cell_usage WHERE cell_id = ?").run(id);
+      return;
+    }
     this.store.db.prepare("UPDATE org_cells SET status = 'deleting' WHERE id = ? AND status NOT IN ('deleted')").run(id);
   }
 
@@ -310,7 +417,13 @@ export class Cells {
 
   /** Counts from an organisation. Each day's numbers replace that day's previous numbers. */
   recordUsage(cell: Cell, body: Record<string, unknown>): number {
-    const tools = Array.isArray(body.tools) ? body.tools.slice(0, 2000) : [];
+    // A self-host shares counts only when its owner turned on « Aider à améliorer Dada Page ».
+    const counts = cell.kind !== "selfhost" || body.share === true;
+    if (cell.kind === "selfhost") {
+      this.store.db.prepare("UPDATE org_cells SET shared = ? WHERE id = ?").run(counts ? 1 : 0, cell.id);
+      if (!counts) this.store.db.prepare("DELETE FROM cell_usage WHERE cell_id = ?").run(cell.id);
+    }
+    const tools = counts && Array.isArray(body.tools) ? body.tools.slice(0, 2000) : [];
     const put = this.store.db.prepare(
       "INSERT OR REPLACE INTO cell_usage (cell_id, day, tool, client, calls, errors, ms_total) VALUES (?, ?, ?, ?, ?, ?, ?)",
     );
@@ -327,8 +440,9 @@ export class Cells {
     const snap = (body.snapshot ?? {}) as Record<string, unknown>;
     const items: Record<string, number> = {};
     for (const [k, v] of Object.entries((snap.items ?? {}) as Record<string, unknown>)) if (/^[a-z]{1,20}$/.test(k)) items[k] = Math.max(0, Math.floor(Number(v) || 0));
-    const clean = {
-      version: typeof snap.version === "string" ? snap.version.slice(0, 40) : "",
+    const version = typeof snap.version === "string" ? snap.version.slice(0, 40) : "";
+    const clean = !counts ? { version } : {
+      version,
       people: Math.floor(Number(snap.people) || 0),
       agents: Math.floor(Number(snap.agents) || 0),
       agents_active_7d: Math.floor(Number(snap.agents_active_7d) || 0),
@@ -346,24 +460,25 @@ export class Cells {
     const now = new Date().toISOString();
     this.store.db.prepare("INSERT OR REPLACE INTO cell_snapshots (cell_id, at, snapshot) VALUES (?, ?, ?)").run(cell.id, now, JSON.stringify(clean));
     // Someone has signed in to the organisation: its first-access link is no longer needed.
-    if (clean.people > 0 && !cell.claimed_at) this.store.db.prepare("UPDATE org_cells SET claimed_at = ?, setup_wrapped = NULL WHERE id = ?").run(now, cell.id);
+    if (cell.kind === "hosted" && (("people" in clean ? clean.people : 0) ?? 0) > 0 && !cell.claimed_at) this.store.db.prepare("UPDATE org_cells SET claimed_at = ?, setup_wrapped = NULL WHERE id = ?").run(now, cell.id);
     this.store.db.prepare("UPDATE org_cells SET seen_at = ? WHERE id = ?").run(now, cell.id);
     return kept;
   }
 
   /** Ready organisations a person belongs to: the ones they made, and the ones that list them as a member. */
   orgsOf(email: string): Cell[] {
-    const hash = emailHash(email);
-    return this.store.db
-      .prepare(
-        `SELECT DISTINCT c.* FROM org_cells c LEFT JOIN cell_members m ON m.cell_id = c.id AND m.email_hash = ?
-         WHERE c.status = 'ready' AND (c.owner_email = ? OR m.email_hash IS NOT NULL) ORDER BY c.created_at`,
-      )
-      .all(hash, email.toLowerCase()) as unknown as Cell[];
+    return this.orgsOfHash(emailHash(email));
   }
+  /**
+   * A self-host could claim anyone as a member. So it shows in a person's list only once they came in
+   * through « Continuer avec Dada Page » (or linked it), and while it still lists them.
+   */
   orgsOfHash(hash: string): Cell[] {
-    return (this.store.db.prepare("SELECT * FROM org_cells WHERE status = 'ready' ORDER BY created_at").all() as unknown as Cell[]).filter(
-      (c) => emailHash(c.owner_email) === hash || !!this.store.db.prepare("SELECT 1 FROM cell_members WHERE cell_id = ? AND email_hash = ?").get(c.id, hash),
+    const has = (table: string, c: Cell) => !!this.store.db.prepare(`SELECT 1 FROM ${table} WHERE cell_id = ? AND email_hash = ?`).get(c.id, hash);
+    return (this.store.db.prepare("SELECT * FROM org_cells WHERE status = 'ready' ORDER BY created_at").all() as unknown as Cell[]).filter((c) =>
+      c.kind === "selfhost"
+        ? has("cell_entries", c) && (emailHash(c.owner_email) === hash || has("cell_members", c))
+        : emailHash(c.owner_email) === hash || has("cell_members", c),
     );
   }
   orgName(cell: Cell): string {
@@ -404,7 +519,8 @@ export class Cells {
   tlsAllowed(domain: string, controlHost: string): boolean {
     const d = domain.toLowerCase();
     if (d === controlHost) return true;
-    const live = "status IN ('creating', 'ready')";
+    // Never a certificate for a self-host: it lives on its own server.
+    const live = "status IN ('creating', 'ready') AND kind = 'hosted'";
     if (this.store.db.prepare(`SELECT 1 FROM org_cells WHERE app_host = ? AND ${live}`).get(d)) return true;
     const dot = d.indexOf(".");
     if (dot < 0 || !/^[0-9a-f]{32,64}$/.test(d.slice(0, dot))) return false;
@@ -473,7 +589,65 @@ export function cellRoutes(ctx: PageContext, cells: Cells): express.Router {
       if (rows.some((r) => r.cell?.id === cell.id)) continue;
       rows.push({ ws: store.workspace(cell.workspace_id)!, role: "invited", cell });
     }
-    res.send(orgsPage(user, rows, cells));
+    res.send(orgsPage(user, rows, cells, req.query.linked ? "C'est relié. Votre Dada Page apparaît maintenant ici et dans le sélecteur d'organisations." : req.query.unlinked ? "C'est délié." : undefined));
+  });
+
+  // ---------- a Dada Page installed elsewhere (self-host), linked to this account ----------
+  // A person with no organisation of their own yet can link one: signed in is enough.
+  const signedIn = (req: Request, res: Response): User | null => {
+    const user = currentUser(req);
+    if (!user) res.redirect(`/id/login?next=${encodeURIComponent(req.originalUrl)}`);
+    return user;
+  };
+  router.get("/id/orgs/link", (req, res) => {
+    const user = signedIn(req, res);
+    if (!user) return;
+    res.send(linkPage(String(req.query.url ?? "")));
+  });
+  router.post("/id/orgs/link", form, sameOrigin, (req, res) => {
+    const user = signedIn(req, res);
+    if (!user) return;
+    const typed = String(req.body?.url ?? "");
+    const origin = cells.linkOrigin(typed);
+    if (!origin) return res.status(400).send(linkPage(typed, "Cette adresse ne convient pas. Tapez l'adresse de votre Dada Page, par exemple dada.mon-studio.com (en https)."));
+    // The person confirms on the self-host itself, where only its owner can say yes.
+    const code = cells.startLink(user.id, origin);
+    res.redirect(303, `${origin}/id/hub/link?${new URLSearchParams({ code, hub: ctx.config.publicUrl })}`);
+  });
+  // The self-host's server claims its link. We call it back at the typed address to be sure it is the one.
+  router.post("/id/cells/link/claim", express.json({ limit: "8kb" }), async (req, res) => {
+    const code = String(req.body?.code ?? "");
+    const origin = cells.linkOrigin(String(req.body?.origin ?? ""));
+    const name = String(req.body?.name ?? "").trim().slice(0, 80) || "Dada Page";
+    if (!/^dlk_[A-Za-z0-9_-]{16,80}$/.test(code) || !origin) return res.status(400).json({ error: "bad request" });
+    try {
+      const check = await fetch(`${origin}/id/hub/link/check?code=${encodeURIComponent(code)}`, { redirect: "manual", signal: AbortSignal.timeout(8000) });
+      if (check.status !== 200) return res.status(403).json({ error: "not confirmed by that address" });
+    } catch {
+      return res.status(502).json({ error: "address unreachable" });
+    }
+    const taken = cells.takeLink(code, origin);
+    const user = taken ? store.userById(taken.userId) : null;
+    if (!user) return res.status(410).json({ error: "expired" });
+    const ws = store.createWorkspace(name, FREE_PLAN);
+    store.addMember(ws.id, user.id, "owner");
+    const { cell, token } = cells.createLinked(ws, user, origin, req.body?.share === true);
+    res.json({ cell_id: cell.id, cell_token: token, hub_url: ctx.config.publicUrl });
+  });
+  // The self-host ends the link from its side.
+  router.post("/id/cells/unlink", express.json({ limit: "4kb" }), (req, res) => {
+    const cell = fromCell(req);
+    if (!cell || cell.kind !== "selfhost") return res.status(401).json({ error: "unauthorized" });
+    cells.requestDelete(cell.id);
+    res.json({ ok: true });
+  });
+  // Or the owner ends it from here.
+  router.post("/id/orgs/:ws/unlink", form, sameOrigin, (req, res) => {
+    const o = owned(req, res);
+    if (!o) return;
+    const cell = cells.byWorkspace(o.ws.id);
+    if (cell?.kind === "selfhost") cells.requestDelete(cell.id);
+    res.redirect(303, "/id/orgs?unlinked=1");
   });
 
   router.get("/id/orgs/:ws", (req, res) => {
@@ -493,7 +667,8 @@ export function cellRoutes(ctx: PageContext, cells: Cells): express.Router {
   });
 
   // ---------- subscription at sign-up: trial with the card given now ----------
-  const needsPlan = (ws: Workspace) => Boolean(ctx.billing) && !hasPaidFeatures(ws);
+  // A linked self-host is free: no subscription here.
+  const needsPlan = (ws: Workspace) => Boolean(ctx.billing) && !hasPaidFeatures(ws) && cells.byWorkspace(ws.id)?.kind !== "selfhost";
   const owned = (req: Request, res: Response) => {
     const user = requireUser(req, res);
     if (!user) return null;
@@ -520,7 +695,7 @@ export function cellRoutes(ctx: PageContext, cells: Cells): express.Router {
   router.get("/id/orgs/:ws/plan", async (req, res) => {
     const o = owned(req, res);
     if (!o) return;
-    if (!ctx.billing) return res.redirect(`/id/orgs/${encodeURIComponent(o.ws.id)}`);
+    if (!ctx.billing || cells.byWorkspace(o.ws.id)?.kind === "selfhost") return res.redirect(`/id/orgs/${encodeURIComponent(o.ws.id)}`);
     if (!needsPlan(o.ws)) {
       // Already subscribed: the same screen, to change the rhythm or the storage.
       const [prices, trialEnd] = await Promise.all([ctx.billing.prices().catch(() => null), ctx.billing.trialEnd(o.ws)]);
@@ -596,6 +771,7 @@ export function cellRoutes(ctx: PageContext, cells: Cells): express.Router {
     if (!cell || !token || !/^[A-Za-z0-9_-]{16,64}$/.test(state)) return res.redirect("/id/orgs");
     const next = String(req.query.next ?? "/");
     const ticket = await makeTicket(token, cell.id, state, user, next.startsWith("/") && !next.startsWith("//") ? next : "/");
+    cells.recordEntry(cell, user.email);
     res.redirect(`${cells.url(cell)}/id/hub/callback?ticket=${encodeURIComponent(ticket)}`);
   });
 
@@ -604,7 +780,7 @@ export function cellRoutes(ctx: PageContext, cells: Cells): express.Router {
     const cell = fromCell(req);
     if (!cell) return res.status(401).json({ error: "unauthorized" });
     const ws = store.workspace(cell.workspace_id);
-    if (!ws) return res.status(404).json({ error: "no organisation" });
+    if (!ws || cell.kind === "selfhost") return res.status(404).json({ error: "no organisation" });
     const state = billingState(store, ws.id);
     const paid = hasPaidFeatures(ws);
     const [prices, trialEnd] = ctx.billing && paid
@@ -673,6 +849,8 @@ export function cellRoutes(ctx: PageContext, cells: Cells): express.Router {
     const cell = fromCell(req);
     if (!cell) return res.status(401).json({ error: "unauthorized" });
     const kept = cells.recordUsage(cell, req.body ?? {});
+    // A self-host has no subscription here: no plan, no limits sent back.
+    if (cell.kind === "selfhost") return res.json({ ok: true, kept });
     // The subscription follows the number of people the organisation reports.
     const ws = store.workspace(cell.workspace_id);
     if (ctx.billing && ws) void ctx.billing.syncSeats(ws).catch((e) => console.error("billing seats:", e instanceof Error ? e.message : e));
@@ -727,9 +905,14 @@ const statusLabel: Record<CellStatus, string> = {
 };
 const tag = (s: CellStatus) => `<span class="tag${s === "failed" || s === "deleting" || s === "deleted" ? " red" : ""}">${statusLabel[s]}</span>`;
 
-function orgsPage(user: User, rows: { ws: Workspace; role: string; cell: Cell | null }[], cells: Cells): string {
+function orgsPage(user: User, rows: { ws: Workspace; role: string; cell: Cell | null }[], cells: Cells, note?: string): string {
   const cards = rows
+    .filter(({ cell }) => cell?.status !== "deleted")
     .map(({ ws, cell, role }) => {
+      if (cell?.kind === "selfhost") {
+        const open = role === "owner" ? `/id/orgs/${esc(ws.id)}/open` : `${esc(cells.url(cell))}/id/hub/start`;
+        return `<a class="card" href="${open}"><b>${esc(ws.name)}</b><span>${esc(cell.app_host)}</span><span class="tag">Installée ailleurs</span></a>`;
+      }
       const where = cell ? `<span>${esc(cell.app_host)}</span>` : "<span>Pas encore créée</span>";
       const action =
         role === "invited" && cell ? `${esc(cells.url(cell))}/id/hub/start` : cell?.status === "ready" ? `/id/orgs/${esc(ws.id)}/open` : `/id/orgs/${esc(ws.id)}`;
@@ -740,7 +923,26 @@ function orgsPage(user: User, rows: { ws: Workspace; role: string; cell: Cell | 
     title: "Organisations",
     user: null,
     body: `${controlNav(cells.cfg.opsAdmins.includes(user.email.toLowerCase()))}<h1>Vos organisations</h1><p class="lead">Chaque organisation a son propre Dada Page, séparé des autres : sa base, sa bibliothèque, sa clé de chiffrement. Personne chez Dada Page n'y a de compte.</p>
-<div class="cards">${cards}<a class="card" href="/id/space"><b>+ Nouvelle organisation</b><span>Pour une autre équipe ou un autre client.</span></a></div>`,
+${note ? `<div class="note">${esc(note)}</div>` : ""}<div class="cards">${cards}<a class="card" href="/id/space"><b>+ Nouvelle organisation</b><span>Pour une autre équipe ou un autre client.</span></a><a class="card" href="/id/orgs/link"><b>+ Relier une Dada Page installée ailleurs</b><span>Votre propre serveur : retrouvez-la ici et entrez avec ce compte.</span></a></div>${
+    rows.some((r) => r.cell?.kind === "selfhost" && r.cell.status === "ready" && r.role === "owner")
+      ? `<p class="hint">Pour délier une Dada Page installée ailleurs : ${rows
+          .filter((r) => r.cell?.kind === "selfhost" && r.cell.status === "ready" && r.role === "owner")
+          .map((r) => `<a class="link" href="/id/orgs/${esc(r.ws.id)}">${esc(r.ws.name)}</a>`)
+          .join(" · ")}</p>`
+      : ""
+  }`,
+  });
+}
+
+function linkPage(url: string, error?: string): string {
+  return page({
+    title: "Relier une Dada Page",
+    user: null,
+    body: `${controlNav()}<h1>Relier une Dada Page installée ailleurs</h1>
+<p class="lead">Vous avez installé Dada Page sur votre propre serveur ? Reliez-la à ce compte pour la retrouver dans « Vos organisations », passer de l'une à l'autre et y entrer avec « Continuer avec Dada Page ».</p>${errorBox(error)}
+<form method="post" action="/id/orgs/link"><label for="url">Adresse de votre Dada Page</label><input id="url" name="url" value="${esc(url)}" placeholder="dada.mon-studio.com" required autofocus>
+<button class="btn primary inline">Continuer</button></form>
+<p class="hint">Vous confirmerez sur votre Dada Page, avec un compte propriétaire. Par défaut, elle n'envoie ici que son nom, sa version et les e-mails de ses membres en empreinte (illisibles). Jamais son contenu.</p>`,
   });
 }
 
@@ -773,6 +975,20 @@ function managePage(ws: Workspace, state: ReturnType<typeof billingState>, price
 }
 
 function orgStatusPage(user: User, ws: Workspace, cell: Cell, cells: Cells, owner: boolean, unpaid = false): string {
+  if (cell.kind === "selfhost") {
+    return page({
+      title: ws.name,
+      user: null,
+      body: `${controlNav()}<h1>${esc(ws.name)}</h1><span class="tag">Installée ailleurs</span>
+<p class="lead">Cette Dada Page tourne sur son propre serveur, à l'adresse <b>${esc(cell.app_host)}</b>. Elle est reliée à votre compte depuis le ${esc(new Date(cell.created_at).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Paris" }))}.</p>
+<p>${cell.shared ? "Elle partage ses compteurs d'usage et ses signalements de bugs pour aider à améliorer Dada Page." : "Elle n'envoie que son nom, sa version et les empreintes des e-mails de ses membres."} Ce réglage se change sur la Dada Page elle-même.</p>
+<a class="btn primary inline" href="/id/orgs/${esc(ws.id)}/open">Ouvrir ${esc(ws.name)}</a>${
+        owner
+          ? `<h2>Délier</h2><p class="hint">Elle disparaît de vos organisations et n'envoie plus rien ici. Rien n'est effacé sur votre serveur.</p><form method="post" action="/id/orgs/${esc(ws.id)}/unlink"><button class="ghost">Délier ${esc(ws.name)}</button></form>`
+          : ""
+      }`,
+    });
+  }
   const waiting = cell.status === "pending" || cell.status === "creating" || (cell.status === "ready" && unpaid);
   const body =
     cell.status === "ready" && unpaid
@@ -821,7 +1037,8 @@ function opsPage(user: User, cells: Cells, days: number, error?: string): string
       const s = snaps.get(c.id) ?? {};
       const items = Object.values((s.items ?? {}) as Record<string, number>).reduce((a, b) => a + b, 0);
       const errRate = u?.calls ? Math.round((u.errors / u.calls) * 100) : 0;
-      return `<tr><td><b>${esc(ws?.name ?? c.slug)}</b><br><small>${esc(c.app_host)}</small></td><td>${tag(c.status)}${c.error ? `<br><small>${esc(c.error)}</small>` : ""}</td><td>${ws && hasPaidFeatures(ws) ? "Payant" : "Gratuit"}</td><td>${Number(s.people ?? 0)}</td><td>${Number(s.agents ?? 0)} (${Number(s.agents_active_7d ?? 0)})</td><td>${items}</td><td>${u?.calls ?? 0}</td><td>${errRate ? `<span class="tag${errRate >= 5 ? " red" : ""}">${errRate} %</span>` : "0 %"}</td><td>${fmtBytes(c.disk_bytes ?? Number(s.storage_bytes ?? 0))}</td><td>${esc(String(s.version ?? c.version ?? "—"))}</td><td>${esc(ago(c.seen_at))}</td><td>${c.status === "failed" ? `<form method="post" action="/id/ops/cells/${esc(c.id)}/retry" class="inline-form"><button class="ghost">Relancer</button></form>` : ""}<form method="post" action="/id/ops/cells/${esc(c.id)}/delete" class="inline-form" style="gap:4px"><input name="confirm" placeholder="${esc(c.slug)}" style="width:90px"><button class="ghost">Supprimer</button></form></td></tr>`;
+      const plan = c.kind === "selfhost" ? `Self-host<br><small>${c.shared ? "Partage activé" : "Partage coupé"}</small>` : ws && hasPaidFeatures(ws) ? "Payant" : "Gratuit";
+      return `<tr><td><b>${esc(ws?.name ?? c.slug)}</b><br><small>${esc(c.app_host)}</small></td><td>${tag(c.status)}${c.error ? `<br><small>${esc(c.error)}</small>` : ""}</td><td>${plan}</td><td>${Number(s.people ?? 0)}</td><td>${Number(s.agents ?? 0)} (${Number(s.agents_active_7d ?? 0)})</td><td>${items}</td><td>${u?.calls ?? 0}</td><td>${errRate ? `<span class="tag${errRate >= 5 ? " red" : ""}">${errRate} %</span>` : "0 %"}</td><td>${fmtBytes(c.disk_bytes ?? Number(s.storage_bytes ?? 0))}</td><td>${esc(String(s.version ?? c.version ?? "—"))}</td><td>${esc(ago(c.seen_at))}</td><td>${c.status === "failed" ? `<form method="post" action="/id/ops/cells/${esc(c.id)}/retry" class="inline-form"><button class="ghost">Relancer</button></form>` : ""}<form method="post" action="/id/ops/cells/${esc(c.id)}/delete" class="inline-form" style="gap:4px"><input name="confirm" placeholder="${esc(c.slug)}" style="width:90px"><button class="ghost">${c.kind === "selfhost" ? "Délier" : "Supprimer"}</button></form></td></tr>`;
     })
     .join("");
   const tools = db

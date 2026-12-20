@@ -55,9 +55,11 @@ export interface UsagePayload {
   cell: string;
   day: string;
   tools: (ToolCount & { day: string })[];
-  snapshot: Snapshot;
+  snapshot: Partial<Snapshot> & { version: string };
   /** SHA-256 of members' e-mails, so the hub can list a person's organisations. Never the e-mails. */
   members: string[];
+  /** A linked self-host: false sends no counts at all (only the version and the members). */
+  share?: boolean;
 }
 
 const CLIENTS = ["Claude", "ChatGPT", "Codex", "Cursor", "Hermes", "Grok", "Gemini", "Mistral"];
@@ -109,6 +111,11 @@ export class Usage {
   private readonly cellToken: string | null;
   lastPush: { at: string; ok: boolean; error?: string } | null = null;
   private timer: NodeJS.Timeout | null = null;
+  /**
+   * A self-host its owner linked to a hub (hub-link.ts). Used only when no upstream is set by the server.
+   * `share`: « Aider à améliorer Dada Page ». `revoked` is called when the hub no longer knows this install.
+   */
+  linked: { current: () => { url: string; cellId: string; cellToken: string; share: boolean } | null; revoked: () => void } | null = null;
 
   constructor(
     private readonly store: Store,
@@ -178,23 +185,37 @@ export class Usage {
   }
 
   /** Exactly what is sent upstream: the last two days of counts and the totals. */
-  payload(now = new Date()): UsagePayload {
+  payload(now = new Date(), link?: { cellId: string; share: boolean }): UsagePayload {
     const since = today(new Date(now.getTime() - 86400_000));
     const emails = this.store.db.prepare("SELECT u.email FROM memberships m JOIN users u ON u.id = m.user_id WHERE m.status = 'active'").all() as { email: string }[];
-    return { cell: this.cellId ?? "", day: today(now), tools: this.counts(since), snapshot: this.snapshot(), members: emails.map((e) => emailHash(e.email)).sort() };
+    const members = emails.map((e) => emailHash(e.email)).sort();
+    // A linked self-host without sharing: its version and its members' hashes, nothing else.
+    if (link && !link.share) return { cell: link.cellId, day: today(now), tools: [], snapshot: { version: this.version() }, members, share: false };
+    return { cell: link?.cellId ?? this.cellId ?? "", day: today(now), tools: this.counts(since), snapshot: this.snapshot(), members, ...(link ? { share: true } : {}) };
+  }
+
+  /** Where counts go now: the server's upstream (hosted organisations), or the hub this self-host is linked to. */
+  private target(): { url: string; token: string; link?: { cellId: string; share: boolean } } | null {
+    if (this.upstream) return { url: this.upstream, token: this.cellToken! };
+    const l = this.linked?.current();
+    return l ? { url: `${l.url}/id/cells/usage`, token: l.cellToken, link: { cellId: l.cellId, share: l.share } } : null;
   }
 
   async push(): Promise<boolean> {
-    if (!this.upstream) return false;
+    const target = this.target();
+    if (!target) return false;
     try {
-      const res = await this.fetcher(this.upstream, {
+      const res = await this.fetcher(target.url, {
         method: "POST",
-        headers: { "content-type": "application/json", authorization: `Bearer ${this.cellToken}` },
-        body: JSON.stringify(this.payload()),
+        headers: { "content-type": "application/json", authorization: `Bearer ${target.token}` },
+        body: JSON.stringify(this.payload(new Date(), target.link)),
         signal: AbortSignal.timeout(15_000),
       });
       this.lastPush = { at: new Date().toISOString(), ok: res.ok, error: res.ok ? undefined : `HTTP ${res.status}` };
-      if (res.ok) this.applyPlan(((await res.json().catch(() => ({}))) as { plan?: unknown }).plan);
+      // The hub unlinked this self-host (from its side): forget the link here too.
+      if (target.link && res.status === 401) this.linked?.revoked();
+      // A linked self-host takes no plan or limits from the hub.
+      if (res.ok && !target.link) this.applyPlan(((await res.json().catch(() => ({}))) as { plan?: unknown }).plan);
       return res.ok;
     } catch (error) {
       this.lastPush = { at: new Date().toISOString(), ok: false, error: error instanceof Error ? error.message : String(error) };
@@ -225,7 +246,7 @@ export class Usage {
 
   /** Sends every 15 minutes, first a minute after start. */
   start(): void {
-    if (!this.upstream || this.timer) return;
+    if ((!this.upstream && !this.linked) || this.timer) return;
     setTimeout(() => void this.push(), 60_000).unref();
     this.timer = setInterval(() => void this.push(), 15 * 60_000);
     this.timer.unref();
@@ -290,11 +311,18 @@ export function usagePage(user: User, usage: Usage): string {
     .join("");
   const clients = [...byClient].sort((a, b) => b[1] - a[1]).map(([c, n]) => `${esc(c)} ${n}`).join(" · ");
   const items = Object.entries(snap.items).map(([k, n]) => `${esc(kindLabel[k] ?? k)} ${n}`).join(" · ") || "aucune";
+  const linked = usage.upstream ? null : usage.linked?.current();
   const sent = usage.upstream
     ? `<h2>Ce qui est envoyé à l'équipe Dada Page</h2><p class="lead">Tous les quarts d'heure. Seulement des chiffres : jamais un titre, un texte, un nom de fichier ou un nom de personne. Les membres sont envoyés brouillés (empreinte SHA-256 de l'e-mail), pour que chacun retrouve ses organisations.${
         usage.lastPush ? ` Dernier envoi : ${esc(usage.lastPush.at.slice(0, 16).replace("T", " "))} UTC, ${usage.lastPush.ok ? "reçu" : `échec (${esc(usage.lastPush.error ?? "")})`}.` : ""
       }</p><pre style="max-height:320px;overflow:auto;font-size:12px">${esc(JSON.stringify(usage.payload(), null, 2))}</pre>`
-    : `<h2>Envoi</h2><p class="lead">Rien n'est envoyé hors de ce serveur.</p>`;
+    : linked
+      ? `<h2>Ce qui est envoyé à votre compte Dada Page</h2><p class="lead">Tous les quarts d'heure, vers ${esc(new URL(linked.url).host)}. ${
+          linked.share
+            ? "« Aider à améliorer Dada Page » est activé : les chiffres ci-dessous partent aussi."
+            : "Seulement la version et les membres brouillés (empreinte SHA-256 de l'e-mail). Aucun compteur."
+        } <a class="link" href="/id/hub/settings">Régler</a></p><pre style="max-height:320px;overflow:auto;font-size:12px">${esc(JSON.stringify(usage.payload(new Date(), { cellId: linked.cellId, share: linked.share }), null, 2))}</pre>`
+      : `<h2>Envoi</h2><p class="lead">Rien n'est envoyé hors de ce serveur.</p>`;
   return page({
     title: "Utilisation",
     user,
