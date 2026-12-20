@@ -76,6 +76,7 @@ export class Provisioner {
     this.fetch = deps.fetch ?? fetch;
     this.log = deps.log ?? ((...a) => console.log(new Date().toISOString(), ...a));
     this.waitHealthy = deps.waitHealthy ?? ((port) => this.#waitHealthy(port));
+    this.waitPublic = deps.waitPublic ?? ((host) => this.#waitPublic(host));
     this.lastBackupDay = null;
   }
 
@@ -224,6 +225,21 @@ ${job.app_host}, *.${job.content_domain} {
     throw new Error("the organisation did not start in time");
   }
 
+  /** Waits (a minute at most) until the organisation's sign-in server answers at its public address. */
+  async #waitPublic(host, tries = this.s.publicTries ?? 30) {
+    for (let i = 0; i < tries; i++) {
+      try {
+        const res = await this.fetch(`https://${host}/id/.well-known/openid-configuration`, { signal: AbortSignal.timeout(5000) });
+        if (res.ok) return true;
+      } catch {
+        /* certificate or address not ready yet */
+      }
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+    this.log(`public address of ${host} still not answering; the library may need a restart`);
+    return false;
+  }
+
   async diskBytes(p) {
     try {
       return Number((await this.run("du", ["-sb", this.s.encrypt ? p.cipher : p.data])).split(/\s/)[0]) || 0;
@@ -262,6 +278,10 @@ ${job.app_host}, *.${job.content_domain} {
     writeFileSync(join(this.s.caddyDir, `${job.slug}.caddy`), this.caddySite(job, ports.port), { mode: 0o644 });
     await this.run("sh", ["-c", this.s.caddyReload]);
     await this.waitHealthy(ports.corePort);
+    // The library checks the sign-in server once, at start, by its public address. On a new organisation
+    // that address only works once the web server above knows it: wait for it, then restart the library.
+    await this.waitPublic(job.app_host);
+    await this.compose(p, ["restart", "artifact-server"]).catch((e) => this.log(`restart library ${job.slug}: ${e.message}`));
     await this.report(job.id, "ready", { version: this.s.version, disk_bytes: await this.diskBytes(p) });
     this.log(`ready: ${job.slug} on 127.0.0.1:${ports.port}`);
   }

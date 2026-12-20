@@ -78,7 +78,7 @@ function setup({ encrypt = true } = {}) {
       backupHour: 3,
       shared: { DADA_MAIL_TRANSPORT: "resend", RESEND_API_KEY: "re_test" },
     },
-    { run: fakeRun, fetch: fakeFetch, log: () => {}, waitHealthy: async () => {} },
+    { run: fakeRun, fetch: fakeFetch, log: () => {}, waitHealthy: async () => {}, waitPublic: async () => true },
   );
   return { p, job, key, root, caddyDir, commands, reports, mounted, setJobs: (j) => (jobs = j), failUp: (n) => (upFailures = n) };
 }
