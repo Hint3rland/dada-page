@@ -54,6 +54,17 @@ describe("http", () => {
     expect(await (await fetch(`${base}/id/setup`)).text()).toContain("Premier accès");
   });
 
+  it("in a hosted organisation, sends the owner back to the hub for the first access", async () => {
+    process.env["DADA_HUB_URL"] = "https://app.dadapage.test";
+    try {
+      const html = await (await fetch(`${base}/id/login`)).text();
+      expect(html).toContain("https://app.dadapage.test/id/orgs");
+      expect(html).not.toContain("docker compose logs");
+    } finally {
+      delete process.env["DADA_HUB_URL"];
+    }
+  });
+
   it("only allows certificates for this install's names", async () => {
     const ok = (d: string) => fetch(`${base}/id/internal/tls-ok?domain=${d}`).then((r) => r.status);
     expect(await ok("e02278d57e5c960e24afcc36cfc0d68b9bf0.example-pages.com")).toBe(200);

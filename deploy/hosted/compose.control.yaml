@@ -1,0 +1,22 @@
+# The hosted offer's control plane: sign-up, subscriptions, the list of organisations, the provisioner's
+# work list and the internal dashboard. It never holds an organisation's content.
+#   cp control.env.example control.env   (fill it in; it holds secrets: chmod 600)
+#   docker compose -f compose.control.yaml up -d
+name: dada-control
+
+services:
+  core:
+    image: ${DADA_IMAGE_PREFIX:-ghcr.io/hint3rland/dada-pages}-core:${DADA_VERSION:?Set DADA_VERSION}
+    restart: unless-stopped
+    env_file: control.env
+    environment:
+      DADA_MODE: hosted
+      DADA_DATA_DIR: /data
+    ports:
+      # Only the front Caddy and the provisioner, on this machine, talk to it.
+      - "127.0.0.1:4010:4000"
+    volumes:
+      - control-data:/data
+
+volumes:
+  control-data:

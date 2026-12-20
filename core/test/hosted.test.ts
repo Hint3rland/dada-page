@@ -13,6 +13,7 @@ function fakeStripe() {
   const calls: { path: string; body: Record<string, string> }[] = [];
   const app = express();
   app.use(express.urlencoded({ extended: false }));
+  app.get("/v1/prices", (_req, res) => res.json({ object: "list", data: [], has_more: false, url: "/v1/prices" }));
   app.post("/v1/customers", (req, res) => {
     calls.push({ path: req.path, body: req.body });
     res.json({ id: "cus_test", object: "customer" });

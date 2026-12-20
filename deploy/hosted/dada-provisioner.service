@@ -1,0 +1,14 @@
+# /etc/systemd/system/dada-provisioner.service
+[Unit]
+Description=Dada Page hosted offer: one install per organisation
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+EnvironmentFile=/etc/dada-provisioner.env
+ExecStart=/usr/bin/node /opt/dada-page/deploy/hosted/provisioner.mjs run
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

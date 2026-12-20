@@ -4,6 +4,9 @@ import { createApp } from "./app.ts";
 
 const config = loadConfig();
 const store = new Store(config.dataDir);
+// A hosted organisation: the provisioner gives the owner's first access, so nobody has to read the log.
+const presetSetup = process.env.DADA_SETUP_TOKEN?.trim();
+if (presetSetup && store.userCount() === 0 && !store.getSetting("setup.token")) store.setSetting("setup.token", presetSetup);
 const { app, mailer, updates } = await createApp(config, store);
 if (config.mode === "selfhost") updates.start();
 
