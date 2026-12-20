@@ -61,6 +61,8 @@ for s in servers.values():
     if not s["url"].startswith("https://"): problems.append("mcp.json: https only")
     if s.get("headers"): problems.append("mcp.json: no headers (no keys or tokens in a public plugin)")
 # Hermes reads the package as it is: Agent Plugins 1.0.0, no extensions inside a server, remote tools untrusted.
+for k in ("displayName", "privacyPolicyUrl", "termsOfServiceUrl"):
+    if k in p: problems.append(f"plugin.json: {k} is a 1.1.0 field, Hermes warns (build.sh adds it to the ChatGPT ZIP)")
 for f, d in (("plugin.json", p), ("mcp.json", m)):
     if "/schemas/1.0.0/" not in d.get("$schema", ""): problems.append(f"{f}: Hermes needs Agent Plugins schema 1.0.0")
 for name, s in servers.items():
@@ -85,6 +87,14 @@ pkg = pathlib.Path(sys.argv[1])
 for name in ("plugin.json", "mcp.json"):
     f = pkg / name
     f.write_text(f.read_text().replace("/schemas/1.0.0/", "/schemas/1.1.0/"))
+# Fields of the 1.1.0 schema that Hermes (1.0.0) warns about: ChatGPT gets them here.
+p = json.loads((pkg / "plugin.json").read_text())
+i = p["extensions"]["com.openai"]["interface"]
+p = {**{k: v for k, v in p.items() if k in ("$schema", "name")},
+     "displayName": i["displayName"],
+     **{k: v for k, v in p.items() if k not in ("$schema", "name")},
+     "privacyPolicyUrl": i["privacyPolicyURL"], "termsOfServiceUrl": i["termsOfServiceURL"]}
+(pkg / "plugin.json").write_text(json.dumps(p, ensure_ascii=False, indent=2) + "\n")
 m = json.loads((pkg / "mcp.json").read_text())
 m["mcpServers"]["dada-page"]["extensions"] = {"com.openai": {"auth": {
     "type": "oauth",
