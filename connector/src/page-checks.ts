@@ -17,11 +17,18 @@ export interface PageIssue {
   note: string;
 }
 
-// Only used to read the page, never to build HTML: comments go, until none is left.
+// Only used to read the page, never to build HTML: keeps what lies outside comments.
 const strip = (html: string) => {
-  let out = html;
-  for (let prev = ""; prev !== out; ) (prev = out), (out = out.replace(/<!--[\s\S]*?-->/g, ""));
-  return out.replace(/<!--/g, "");
+  let out = "";
+  let at = 0;
+  for (;;) {
+    const open = html.indexOf("<!--", at);
+    if (open < 0) return out + html.slice(at);
+    out += html.slice(at, open);
+    const close = html.indexOf("-->", open + 4);
+    if (close < 0) return out;
+    at = close + 3;
+  }
 };
 
 /** Opening tags of elements that hold a row of tabs: role="tablist", a nav, or a class named tab(s). */
