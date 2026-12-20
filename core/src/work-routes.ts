@@ -556,15 +556,17 @@ export function mountWork(app: Express, deps: WorkDeps): void {
   app.get("/id/api/proposals/:id/draft", async (req: Request, res: Response) => {
     try {
       const a = await deps.actor(req);
-      if (!a) return res.status(401).send("Sign in first.");
+      if (!a) return res.status(401).type("text/plain").send("Sign in first.");
       const p = proposalIn(a, String(req.params.id));
       const body = await draftHtml(a, p, false);
-      if (body === null) return res.status(404).send("No draft to show.");
+      if (body === null) return res.status(404).type("text/plain").send("No draft to show.");
       res.setHeader("Content-Security-Policy", "sandbox allow-scripts allow-popups allow-modals allow-forms; default-src 'none'; img-src data: blob: https:; media-src data: blob: https:; font-src data: https:; style-src 'unsafe-inline' data: https:; script-src 'unsafe-inline' data: blob:; connect-src 'none'; frame-ancestors 'self'");
       res.setHeader("Cache-Control", "no-store");
       res.type("html").send(body);
     } catch (error) {
-      res.status(error instanceof WorkError ? error.status : 500).send(error instanceof Error ? error.message : "Error");
+      // Plain text: an error message is never read as HTML.
+      if (!(error instanceof WorkError)) console.error(error);
+      res.status(error instanceof WorkError ? error.status : 500).type("text/plain").send(error instanceof WorkError ? error.message : "Something went wrong.");
     }
   });
   /** What to publish for a kept proposal, for the person who kept it (the page view publishes it with their session). */
