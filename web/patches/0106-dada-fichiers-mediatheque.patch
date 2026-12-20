@@ -1,0 +1,62 @@
+From 2e8ae66f94809d35cbb24cc2da540937d695ffea Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 17 Dec 2026 23:24:59 +0000
+Subject: [PATCH] =?UTF-8?q?Dada:=20entr=C3=A9e=20=C2=AB=20Fichiers=20?=
+ =?UTF-8?q?=C2=BB=20(m=C3=A9diath=C3=A8que=20du=20projet)=20dans=20le=20me?=
+ =?UTF-8?q?nu=20du=20projet?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/web/src/dada/core-pages.tsx | 3 ++-
+ apps/web/src/dada/dada-shell.tsx | 7 ++++++-
+ 2 files changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/apps/web/src/dada/core-pages.tsx b/apps/web/src/dada/core-pages.tsx
+index eb6df0b..f265179 100644
+--- a/apps/web/src/dada/core-pages.tsx
++++ b/apps/web/src/dada/core-pages.tsx
+@@ -157,12 +157,13 @@ export function CoreView({
+     if (isCorePage(target)) onPath(target);
+     else window.location.assign(target);
+   };
+-  const inProject = project !== undefined && project !== null && path.startsWith(`/id/projects/${encodeURIComponent(project.id)}`);
++  const inProject = project !== undefined && project !== null && (path.startsWith(`/id/projects/${encodeURIComponent(project.id)}`) || (path.startsWith("/id/mediatheque") && path.includes(`folder=${encodeURIComponent(project.id)}`)));
+   const part = title.split(" · ")[1] ?? "";
+   const section: { readonly icon: IconName; readonly label: string } =
+     part === "Tâches" || part === "" ? { icon: "todo", label: t("Tâches") }
+       : part === "Propositions" ? { icon: "tray", label: t("Propositions") }
+         : part === "Membres" || part === "Rôles" ? { icon: "users", label: t("Membres") }
++          : part === "Fichiers" ? { icon: "image", label: t("Fichiers") }
+           : { icon: "gear", label: t("Réglages du projet") };
+   return (
+     <>
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index a0be758..a576596 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -286,7 +286,8 @@ export function DadaShell({
+     projects.find((project) => project.id === projectId)?.name ?? t("Dossier");
+ 
+   // Inside a project (one of its folders, or its task board, members or rules), the sidebar belongs to that project.
+-  const coreProject = corePath?.match(/^\/id\/projects\/([^/?]+)/)?.[1] ?? null;
++  // The project of a core page: /id/projects/<id>/… or the media library /id/mediatheque?folder=<id>.
++  const coreProject = corePath?.match(/^\/id\/projects\/([^/?]+)/)?.[1] ?? corePath?.match(/^\/id\/mediatheque[^#]*[?&]folder=([^&#]+)/)?.[1] ?? null;
+   const sideProject: LibraryFolder | null = tree === null
+     ? null
+     : projectOf(tree, coreProject !== null ? decodeURIComponent(coreProject) : route.folderId != null && route.folderId !== UNFILED ? route.folderId : null);
+@@ -318,6 +319,10 @@ export function DadaShell({
+           <button className={`dada-si ${coreTab === "/members" ? "is-sel" : ""}`} onClick={() => openCore(`/id/projects/${encodeURIComponent(sideProject.id)}/members`)} type="button">
+             <Icon name="users" /><span>{t("Membres")}</span>
+           </button>
++          {/* Photos, videos and files of the project (media library, 18 Dec). */}
++          <button className={`dada-si ${corePath?.startsWith("/id/mediatheque") ? "is-sel" : ""}`} onClick={() => openCore(`/id/mediatheque?folder=${encodeURIComponent(sideProject.id)}`)} type="button">
++            <Icon name="image" /><span>{t("Fichiers")}</span>
++          </button>
+         </>
+       ) : null}
+       <FolderTree
+-- 
+2.43.0
+

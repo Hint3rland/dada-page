@@ -1,0 +1,691 @@
+From 241f7ed9c363e5a10f91086b6129dad9cfb37a54 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 17:05:06 +0000
+Subject: [PATCH 9/9] Dada Page: create a page in the app (write or import),
+ edit pages written here
+
+---
+ apps/web/src/api/client.ts        |   2 +-
+ apps/web/src/dada/dada-shell.tsx  | 142 +++++++++++++++--
+ apps/web/src/dada/icons.tsx       |   4 +
+ apps/web/src/dada/motion.css      |  56 +++++++
+ apps/web/src/dada/note-editor.tsx | 249 ++++++++++++++++++++++++++++++
+ apps/web/src/dada/publish.ts      |  86 +++++++++++
+ 6 files changed, 521 insertions(+), 18 deletions(-)
+ create mode 100644 apps/web/src/dada/note-editor.tsx
+ create mode 100644 apps/web/src/dada/publish.ts
+
+diff --git a/apps/web/src/api/client.ts b/apps/web/src/api/client.ts
+index 7671c28..515d689 100644
+--- a/apps/web/src/api/client.ts
++++ b/apps/web/src/api/client.ts
+@@ -725,7 +725,7 @@ export class ApiError extends Error {
+   }
+ }
+ 
+-function readCsrfToken(): string {
++export function readCsrfToken(): string {
+   for (const candidate of document.cookie.split(";")) {
+     const [rawName, ...rawValue] = candidate.trim().split("=");
+     if (
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index f95716d..4d1b290 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -22,6 +22,8 @@ import { DadaSettings } from "./settings.tsx";
+ import { DadaShare } from "./share.tsx";
+ import { kindOf, Thumb } from "./thumb.tsx";
+ import { FolderTree } from "./folder-tree.tsx";
++import { type EditTarget, NOTE_TAG, NoteEditor } from "./note-editor.tsx";
++import { publishFiles } from "./publish.ts";
+ import { cachedTree, type LibraryTree, loadTree, PAGE_DRAG_TYPE, pagesIn, subtree } from "./folders.ts";
+ import "./dada.css";
+ import "./motion.css";
+@@ -117,6 +119,19 @@ export function DadaShell({
+   const [now, setNow] = useState(() => Date.now());
+   const [tree, setTree] = useState<LibraryTree | null>(cachedTree);
+   const [toast, setToast] = useState<string | null>(null);
++  const [editing, setEditing] = useState<{ readonly existing: EditTarget | null } | null>(null);
++  const afterCreate = useCallback(async (published: { artifactId: string; projectId: string; versionId: string }, title: string, kind: string): Promise<void> => {
++    libraryCache.clear();
++    if (route.folderId != null && tree !== null) {
++      const url = `${window.location.origin}${routeHref({ artifactId: published.artifactId, projectId: published.projectId, versionId: null })}`;
++      await import("./folders.ts").then((m) => m.filePage({ kind, ref: published.artifactId, title, url }, route.folderId ?? null)).catch(() => undefined);
++      void refreshTree();
++    }
++    setEditing(null);
++    setNewOpen(false);
++    navigate({ artifactId: published.artifactId, projectId: published.projectId, versionId: null });
++  // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [route.folderId, tree]);
+   const refreshTree = useCallback(async (): Promise<void> => {
+     const next = await loadTree();
+     setTree(next);
+@@ -132,6 +147,7 @@ export function DadaShell({
+     () => projects.filter((project) => project.archivedAt === null),
+     [projects],
+   );
++  const currentFolderProject = route.projectId ?? activeProjects[0]?.id ?? null;
+ 
+   useEffect(() => {
+     const onPop = (): void => {
+@@ -258,11 +274,18 @@ export function DadaShell({
+   );
+ 
+   return (
+-    <div className={`dada-app ${sideOpen ? "" : "is-closed"} ${mobileSide ? "is-mobile-open" : ""} ${settingsPath === null && route.artifactId !== null ? "is-page" : ""}`}>
+-      {settingsPath === null && route.artifactId !== null ? null : sidebar}
++    <div className={`dada-app ${sideOpen ? "" : "is-closed"} ${mobileSide ? "is-mobile-open" : ""} ${editing !== null || (settingsPath === null && route.artifactId !== null) ? "is-page" : ""}`}>
++      {editing !== null || (settingsPath === null && route.artifactId !== null) ? null : sidebar}
+       {mobileSide ? <button aria-label="Fermer le menu" className="dada-scrim" onClick={() => setMobileSide(false)} type="button" /> : null}
+       <div className="dada-main">
+-        {settingsPath !== null ? (
++        {editing !== null ? (
++          <NoteEditor
++            existing={editing.existing}
++            onCancel={() => setEditing(null)}
++            onPublished={(published) => void afterCreate(published, editing.existing?.name ?? "Page", "page")}
++            projectId={currentFolderProject}
++          />
++        ) : settingsPath !== null ? (
+           <DadaSettings
+             navigateHome={() => navigate({ artifactId: null, projectId: null, versionId: null })}
+             onMenu={() => setMobileSide(true)}
+@@ -283,6 +306,7 @@ export function DadaShell({
+             now={now}
+             project={projects.find((project) => project.id === route.projectId) ?? null}
+             projectId={route.projectId}
++            onEdit={setEditing}
+             projectName={projectName(route.projectId)}
+             session={session}
+             theme={theme}
+@@ -303,7 +327,15 @@ export function DadaShell({
+           />
+         )}
+       </div>
+-      {newOpen ? <NewPageDialog onClose={() => setNewOpen(false)} /> : null}
++      {newOpen ? (
++        <NewPageDialog
++          folderId={route.folderId ?? null}
++          onClose={() => setNewOpen(false)}
++          onCreated={(published, title) => void afterCreate(published, title, "page")}
++          onWrite={() => { setNewOpen(false); setEditing({ existing: null }); }}
++          projectId={currentFolderProject}
++        />
++      ) : null}
+       {toast !== null ? <div className="dada-toast" role="status">{toast}</div> : null}
+     </div>
+   );
+@@ -525,6 +557,7 @@ function Library({
+ function PageView({
+   artifactId,
+   navigate,
++  onEdit,
+   now,
+   project,
+   projectId,
+@@ -535,6 +568,7 @@ function PageView({
+ }: {
+   readonly artifactId: string;
+   readonly navigate: (route: Route) => void;
++  readonly onEdit: (target: { readonly existing: EditTarget | null }) => void;
+   readonly now: number;
+   readonly project: Project | null;
+   readonly projectId: string;
+@@ -693,6 +727,9 @@ function PageView({
+         <button aria-label="Commentaires" className={`dada-b ${panel === "comments" ? "is-on" : ""}`} onClick={() => togglePanel("comments")} title="Tous les commentaires" type="button">
+           <Icon name="list" />{openCount > 0 ? <small>{openCount}</small> : null}
+         </button>
++        {details?.artifact.tags.includes(NOTE_TAG) && canManage ? (
++          <button className="dada-b" onClick={() => onEdit({ existing: { artifactId, currentVersionId: details.artifact.currentVersionId, name: details.artifact.name, projectId } })} title="Modifier la page" type="button"><Icon name="pen" /><span className="dada-desktop">Modifier</span></button>
++        ) : null}
+         {details?.artifact.tags.includes("deck") && canManage ? (
+           <a className="dada-b" href={`/id/deck/${encodeURIComponent(artifactId)}`} title="Modifier les textes du deck"><Icon name="page" /><span className="dada-desktop">Modifier</span></a>
+         ) : null}
+@@ -807,7 +844,16 @@ function PageView({
+   );
+ }
+ 
+-function NewPageDialog({ onClose }: { readonly onClose: () => void }) {
++function NewPageDialog({ folderId, onClose, onCreated, onWrite, projectId }: {
++  readonly folderId: string | null;
++  readonly onClose: () => void;
++  readonly onCreated: (published: { artifactId: string; projectId: string; versionId: string }, title: string) => void;
++  readonly onWrite: () => void;
++  readonly projectId: string | null;
++}) {
++  const fileRef = useRef<HTMLInputElement>(null);
++  const [busy, setBusy] = useState(false);
++  const [error, setError] = useState<string | null>(null);
+   useEffect(() => {
+     const onKey = (event: KeyboardEvent): void => {
+       if (event.key === "Escape") onClose();
+@@ -815,25 +861,87 @@ function NewPageDialog({ onClose }: { readonly onClose: () => void }) {
+     window.addEventListener("keydown", onKey);
+     return () => window.removeEventListener("keydown", onKey);
+   }, [onClose]);
++
++  const importFile = async (file: File): Promise<void> => {
++    if (file.size > 25_000_000) {
++      setError("Fichier trop lourd (25 Mo au plus).");
++      return;
++    }
++    setBusy(true);
++    setError(null);
++    try {
++      const name = file.name.replace(/\.[a-z0-9]+$/iu, "") || "Sans titre";
++      const type = file.type || (file.name.endsWith(".html") || file.name.endsWith(".htm") ? "text/html" : "application/octet-stream");
++      const safe = file.name.replace(/[^A-Za-z0-9._-]+/gu, "-").replace(/^-+/u, "") || "fichier";
++      const path = type === "text/html" ? "index.html" : safe;
++      const published = await publishFiles({
++        entryPath: path,
++        files: [{ bytes: new Uint8Array(await file.arrayBuffer()), mediaType: type, path }],
++        name,
++        projectId,
++      });
++      onCreated(published, name);
++    } catch (caught) {
++      setError(caught instanceof Error ? caught.message : "L'import n'a pas marché.");
++      setBusy(false);
++    }
++  };
++
++  const newDeck = async (): Promise<void> => {
++    setBusy(true);
++    setError(null);
++    try {
++      const response = await fetch("/id/deck/new", {
++        body: JSON.stringify({ lang: "fr", title: "Nouveau deck", ...(folderId === null ? {} : { folder_id: folderId }) }),
++        credentials: "same-origin",
++        headers: { accept: "application/json", "content-type": "application/json" },
++        method: "POST",
++      });
++      const body = (await response.json().catch(() => null)) as { edit_url?: string; error?: string } | null;
++      if (!response.ok || body?.edit_url === undefined) {
++        throw new Error(response.status === 404 && body?.error === undefined ? "Les decks vides arrivent bientôt sur ce serveur." : body?.error ?? "Le deck n'a pas pu être créé.");
++      }
++      window.location.assign(body.edit_url);
++    } catch (caught) {
++      setError(caught instanceof Error ? caught.message : "Le deck n'a pas pu être créé.");
++      setBusy(false);
++    }
++  };
++
++  const goConnector = (event: React.MouseEvent): void => {
++    event.preventDefault();
++    onClose();
++    window.history.pushState(null, "", "/review/settings/mcp");
++    window.dispatchEvent(new PopStateEvent("popstate"));
++  };
++
+   return (
+     <div className="dada-modal" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }} role="presentation">
+-      <div aria-label="Nouvelle page" aria-modal="true" className="dada-dialog" role="dialog">
++      <div aria-label="Nouvelle page" aria-modal="true" className="dada-dialog dada-new" role="dialog">
+         <div className="dada-dialog__head">
+           <h2>Nouvelle page</h2>
+           <button aria-label="Fermer" className="dada-b dada-b--icon" onClick={onClose} type="button"><Icon name="x" /></button>
+         </div>
+-        <div className="dada-ask">
+-          <Icon name="spark" />
+-          <span><b>Le plus simple :</b> dans Claude ou ChatGPT, écris « publie ça sur Dada Page ». La page arrive ici toute seule, avec ses versions et ses commentaires.</span>
++        <div className="dada-new__grid">
++          <button className="dada-new__opt" disabled={busy} onClick={onWrite} type="button">
++            <span className="dada-new__ico is-write"><Icon name="pen" /></span>
++            <span><b>Écrire une page</b><small>Titre, texte, images. Tu publies quand c'est prêt.</small></span>
++          </button>
++          <button className="dada-new__opt" disabled={busy} onClick={() => fileRef.current?.click()} type="button">
++            <span className="dada-new__ico is-upload"><Icon name="upload" /></span>
++            <span><b>{busy ? "Import…" : "Importer un fichier"}</b><small>Une page HTML, une image ou un PDF.</small></span>
++          </button>
++          <button className="dada-new__opt" disabled={busy} onClick={() => void newDeck()} type="button">
++            <span className="dada-new__ico is-deck"><Icon name="deck" /></span>
++            <span><b>Deck vide</b><small>Des slides à remplir toi-même, slide par slide.</small></span>
++          </button>
+         </div>
+-        <ol className="dada-steps">
+-          <li>Relie Dada Page à Claude une seule fois (Réglages, Connecteurs).</li>
+-          <li>Demande à Claude un moodboard, un deck, une note ou un tableau.</li>
+-          <li>Dis-lui de le publier. Tu le retrouves ici, prêt à partager.</li>
+-        </ol>
+-        <div className="dada-dialog__foot">
+-          <a className="dada-b" href="/review/settings/mcp" onClick={(event) => { event.preventDefault(); onClose(); window.history.pushState(null, "", "/review/settings/mcp"); window.dispatchEvent(new PopStateEvent("popstate")); }}>Voir l'adresse du connecteur</a>
+-          <button className="dada-b dada-b--primary" onClick={onClose} type="button">Compris</button>
++        <input accept=".html,.htm,text/html,image/*,application/pdf" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file !== undefined) void importFile(file); event.target.value = ""; }} ref={fileRef} type="file" />
++        {error === null ? null : <p className="dada-new__error">{error}</p>}
++        <div className="dada-new__claude">
++          <Icon name="spark" />
++          <span>Pour un moodboard, un deck ou une page interactive, demande à Claude ou ChatGPT : « fais-moi … et publie-le sur Dada Page ».</span>
++          <a className="dada-b" href="/review/settings/mcp" onClick={goConnector}>Relier</a>
+         </div>
+       </div>
+     </div>
+diff --git a/apps/web/src/dada/icons.tsx b/apps/web/src/dada/icons.tsx
+index 9332959..521ea5b 100644
+--- a/apps/web/src/dada/icons.tsx
++++ b/apps/web/src/dada/icons.tsx
+@@ -10,6 +10,10 @@ const paths = {
+   dots: "M5 12h.01M12 12h.01M19 12h.01",
+   x: "m6 6 12 12M18 6 6 18",
+   play: "M8 5.5v13l10.5-6.5z",
++  image: "M4.5 5.5h15v13h-15zM4.5 15.5l4-4 3.5 3.5 2.5-2.5 5 5M15 9.5h.01",
++  upload: "M12 15.5V4.5M7.5 9 12 4.5 16.5 9M4.5 15v3.5h15V15",
++  pen: "M4.5 19.5l1-4L15.5 5.5l3 3-10 10zM13.5 7.5l3 3",
++  deck: "M3.5 5.5h17v11h-17zM12 16.5v3M8.5 19.5h7",
+   user: "M12 12a3.75 3.75 0 1 0 0-7.5 3.75 3.75 0 0 0 0 7.5zM5 19.5c.9-3.2 3.7-5 7-5s6.1 1.8 7 5",
+   users: "M9 11.5a3.25 3.25 0 1 0 0-6.5 3.25 3.25 0 0 0 0 6.5zM3 19c.8-2.9 3.1-4.5 6-4.5s5.2 1.6 6 4.5M15.5 5.2a3.25 3.25 0 0 1 0 6.1M17.5 14.8c1.7.6 3 1.9 3.5 4.2",
+   key: "M14.5 9.5a4.5 4.5 0 1 1-1.3-3.2 4.5 4.5 0 0 1 1.3 3.2zM13.2 12.7 20 19.5M17.5 17l2-2",
+diff --git a/apps/web/src/dada/motion.css b/apps/web/src/dada/motion.css
+index 9be75d9..fcba654 100644
+--- a/apps/web/src/dada/motion.css
++++ b/apps/web/src/dada/motion.css
+@@ -157,3 +157,59 @@
+ .ds-legacy > div > header:first-child [data-slot="button"], .ds-legacy > div > header:first-child button { border-radius: 8px !important; font-size: 13px !important; height: 32px !important; }
+ .ds-legacy .overflow-x-auto.border, .ds-legacy [data-slot="card"], .ds-legacy section.border { border: 0 !important; border-radius: 12px !important; box-shadow: var(--d-shadow-card); }
+ .ds-legacy table { font-size: 13px; }
++
++/* New page dialog */
++.dada-new { padding: 6px 6px 8px; width: 560px; }
++.dada-new__grid { display: grid; gap: 8px; grid-template-columns: 1fr 1fr; padding: 4px 8px 8px; }
++.dada-new__opt { align-items: flex-start; background: var(--d-bg-raised); border: 0; border-radius: 12px; box-shadow: var(--d-shadow-card); color: var(--d-ink); cursor: pointer; display: flex; flex-direction: column; font: 14px/1.4 var(--d-font); gap: 14px; padding: 16px; text-align: left; transition: box-shadow var(--d-dur-medium) var(--d-ease-standard), translate var(--d-dur-medium) var(--d-ease-snap); }
++.dada-new__opt:hover { box-shadow: var(--d-shadow-card-hover); translate: 0 -1px; }
++.dada-new__opt:active { scale: 0.99; }
++.dada-new__opt:disabled { cursor: default; opacity: .6; }
++.dada-new__opt > span:last-child { display: flex; flex-direction: column; gap: 3px; }
++.dada-new__opt b { font-weight: 600; }
++.dada-new__opt small { color: var(--d-ink-2); font-size: 13px; }
++.dada-new__ico { align-items: center; border-radius: 9px; display: inline-flex; height: 34px; justify-content: center; width: 34px; }
++.dada-new__ico svg { height: 18px; width: 18px; }
++.dada-new__ico.is-write { background: #fbf3dc; color: #8a6a12; }
++.dada-new__ico.is-upload { background: #e7ecfb; color: #2f4fd8; }
++.dada-new__claude { align-items: center; background: var(--d-bg-soft); border-radius: 10px; color: var(--d-ink-2); display: flex; font-size: 13px; gap: 10px; margin: 4px 8px 0; padding: 10px 12px; }
++.dada-new__claude > svg { color: var(--d-accent); flex: none; }
++.dada-new__claude span { flex: 1; }
++.dada-new__error { color: var(--d-accent); font-size: 13px; margin: 0; padding: 0 12px 6px; }
++@media (max-width: 600px) { .dada-new__grid { grid-template-columns: 1fr; } }
++
++/* Writing a page */
++.dn { display: flex; flex-direction: column; height: 100%; min-height: 0; position: relative; }
++.dn-top { border-bottom: 0; }
++.dn-status { color: var(--d-ink-3); font-size: 13px; margin-right: 8px; }
++.dn-scroll { flex: 1; }
++.dn-page { animation: d-rise-in var(--d-dur-emph) var(--d-ease-decel); margin: 0 auto; max-width: 720px; padding: 56px 24px 160px; }
++.dn-title { background: none; border: 0; color: var(--d-ink); display: block; font: 600 44px/1.15 var(--d-display); letter-spacing: -.01em; margin: 0 0 20px; outline: none; overflow: hidden; padding: 0; resize: none; width: 100%; }
++.dn-title::placeholder { color: var(--d-line); }
++.dn-body { color: var(--d-ink); font: 17px/1.65 var(--d-font); min-height: 50vh; outline: none; }
++.dn-body.is-empty::before { color: var(--d-ink-3); content: attr(data-placeholder); pointer-events: none; position: absolute; }
++.dn-body h1 { font: 600 30px/1.25 var(--d-display); margin: 36px 0 10px; }
++.dn-body h2 { font: 600 22px/1.3 var(--d-display); margin: 28px 0 8px; }
++.dn-body p, .dn-body div { margin: 0 0 12px; }
++.dn-body ul, .dn-body ol { margin: 0 0 12px; padding-left: 24px; }
++.dn-body blockquote { border-left: 3px solid var(--d-accent); color: var(--d-ink-2); margin: 16px 0; padding: 2px 0 2px 16px; }
++.dn-body a { color: inherit; text-decoration: underline; text-decoration-color: var(--d-accent); text-underline-offset: 3px; }
++.dn-body img { border-radius: 8px; display: block; margin: 18px 0; max-width: 100%; }
++.dn-error { background: rgb(232 71 58 / 0.08); border-radius: 8px; color: var(--d-accent); font-size: 13px; margin: 0 0 16px; padding: 8px 12px; }
++.dn-tools { align-items: center; animation: d-toast-in var(--d-dur-emph) var(--d-ease-snap); background: var(--d-bg-raised); border-radius: 12px; bottom: 24px; box-shadow: var(--d-shadow-overlay); display: flex; gap: 2px; left: 50%; padding: 4px; position: absolute; transform: translateX(-50%); }
++.dn-tools > button { align-items: center; background: none; border: 0; border-radius: 8px; color: var(--d-ink-2); cursor: pointer; display: inline-flex; font: 600 13px/1 var(--d-font); height: 32px; justify-content: center; min-width: 32px; padding: 0 8px; transition: background-color var(--d-dur-snap) var(--d-ease-inout), color var(--d-dur-snap); }
++.dn-tools > button:hover { background: var(--d-hover); color: var(--d-ink); }
++.dn-tools > button:active { scale: 0.96; }
++.dn-tools .is-i { font-family: var(--d-display); font-style: italic; font-size: 15px; }
++.dn-tools .is-b { font-weight: 800; }
++.dn-tools__sep { background: var(--d-line); height: 18px; margin: 0 4px; width: 1px; }
++.dn-link { align-items: center; display: inline-flex; gap: 4px; margin: 0 4px; }
++.dn-link input { background: var(--d-bg-soft); border: 0; border-radius: 6px; color: var(--d-ink); font: 13px var(--d-font); height: 28px; outline: none; padding: 0 8px; width: 220px; }
++.dn-link button { background: var(--d-ink); border: 0; border-radius: 6px; color: var(--d-bg); cursor: pointer; font: 600 12px var(--d-font); height: 28px; padding: 0 10px; }
++.dn-body:focus, .dn-body:focus-visible, .dn-title:focus-visible { outline: none !important; box-shadow: none !important; }
++.dn-body ul { list-style: disc; }
++.dn-body ol { list-style: decimal; }
++.dada-new { width: 680px; }
++.dada-new__grid { grid-template-columns: repeat(3, 1fr); }
++.dada-new__ico.is-deck { background: #e7ecfb; color: #2f4fd8; }
++.dada-new__ico.is-upload { background: var(--d-bg-soft); color: var(--d-ink-2); }
+diff --git a/apps/web/src/dada/note-editor.tsx b/apps/web/src/dada/note-editor.tsx
+new file mode 100644
+index 0000000..5baf6d9
+--- /dev/null
++++ b/apps/web/src/dada/note-editor.tsx
+@@ -0,0 +1,249 @@
++import { useEffect, useRef, useState } from "react";
++
++import { api } from "@/api/client";
++import { Icon } from "./icons.tsx";
++import { type Published, publishFiles, utf8 } from "./publish.ts";
++
++/** A page written in the app: title + rich text, published as one self-contained HTML file. */
++export const NOTE_TAG = "note";
++
++export interface EditTarget {
++  readonly artifactId: string;
++  readonly projectId: string;
++  readonly currentVersionId: string;
++  readonly name: string;
++}
++
++const NOTE_CSS = `
++*{box-sizing:border-box}html{background:#fff;color:#1f1e1c}
++body{margin:0;font:17px/1.65 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
++main{max-width:720px;margin:0 auto;padding:72px 24px 120px}
++h1.dada-note-title{font:600 44px/1.15 "Source Serif 4","Iowan Old Style",Georgia,serif;margin:0 0 28px;letter-spacing:-.01em}
++#dada-note h1{font:600 30px/1.25 "Source Serif 4",Georgia,serif;margin:40px 0 12px}
++#dada-note h2{font:600 22px/1.3 "Source Serif 4",Georgia,serif;margin:32px 0 8px}
++#dada-note p{margin:0 0 14px}#dada-note ul,#dada-note ol{margin:0 0 14px;padding-left:24px}#dada-note li{margin:4px 0}
++#dada-note blockquote{border-left:3px solid #e8473a;margin:18px 0;padding:2px 0 2px 16px;color:#55534e}
++#dada-note a{color:#1f1e1c;text-decoration:underline;text-decoration-color:#e8473a;text-underline-offset:3px}
++#dada-note img{display:block;max-width:100%;height:auto;border-radius:8px;margin:20px 0}
++#dada-note hr{border:0;border-top:1px solid #ebeae6;margin:32px 0}
++@media (max-width:600px){main{padding:40px 18px 80px}h1.dada-note-title{font-size:34px}}
++`;
++
++function escapeHtml(text: string): string {
++  return text.replace(/[&<>"]/gu, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] ?? c);
++}
++
++export function noteHtml(title: string, body: string): string {
++  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="generator" content="Dada Page"><title>${escapeHtml(title)}</title><style>${NOTE_CSS}</style></head><body><main><h1 class="dada-note-title">${escapeHtml(title)}</h1><article id="dada-note">${body}</article></main></body></html>`;
++}
++
++/** Reads a page written here back into title + body. Null when the page was not written with this editor. */
++export function parseNote(html: string): { title: string; body: string } | null {
++  const doc = new DOMParser().parseFromString(html, "text/html");
++  const article = doc.getElementById("dada-note");
++  if (article === null) return null;
++  return { body: article.innerHTML, title: doc.querySelector("h1.dada-note-title")?.textContent ?? "" };
++}
++
++const TOOLS = [
++  { cmd: "formatBlock", arg: "h1", icon: "H1", label: "Titre" },
++  { cmd: "formatBlock", arg: "h2", icon: "H2", label: "Sous-titre" },
++  { cmd: "formatBlock", arg: "p", icon: "¶", label: "Texte" },
++  { cmd: "bold", arg: undefined, icon: "B", label: "Gras" },
++  { cmd: "italic", arg: undefined, icon: "I", label: "Italique" },
++  { cmd: "insertUnorderedList", arg: undefined, icon: "•", label: "Liste" },
++  { cmd: "insertOrderedList", arg: undefined, icon: "1.", label: "Liste numérotée" },
++  { cmd: "formatBlock", arg: "blockquote", icon: "“", label: "Citation" },
++] as const;
++
++export function NoteEditor({
++  existing,
++  onCancel,
++  onPublished,
++  projectId,
++}: {
++  readonly existing: EditTarget | null;
++  readonly onCancel: () => void;
++  readonly onPublished: (published: Published) => void;
++  readonly projectId: string | null;
++}) {
++  const [title, setTitle] = useState(existing?.name ?? "");
++  const [ready, setReady] = useState(existing === null);
++  const [busy, setBusy] = useState(false);
++  const [error, setError] = useState<string | null>(null);
++  const [empty, setEmpty] = useState(true);
++  const bodyRef = useRef<HTMLDivElement>(null);
++  const fileRef = useRef<HTMLInputElement>(null);
++  const titleRef = useRef<HTMLTextAreaElement>(null);
++
++  useEffect(() => {
++    if (existing === null) {
++      titleRef.current?.focus();
++      return;
++    }
++    let current = true;
++    void (async () => {
++      try {
++        const version = await api.version(existing.projectId, existing.artifactId, existing.currentVersionId);
++        const html = await api.versionFile(existing.projectId, existing.artifactId, existing.currentVersionId, version.manifest.entryPath);
++        const note = parseNote(html);
++        if (!current) return;
++        if (note === null) throw new Error("not a note");
++        setTitle(note.title);
++        if (bodyRef.current !== null) bodyRef.current.innerHTML = note.body;
++        setEmpty((bodyRef.current?.textContent ?? "").trim() === "" && bodyRef.current?.querySelector("img") == null);
++        setReady(true);
++      } catch {
++        if (current) setError("Cette page n'a pas été écrite ici : demande à Claude de la modifier.");
++      }
++    })();
++    return () => { current = false; };
++  }, [existing]);
++
++  useEffect(() => {
++    const el = titleRef.current;
++    if (el === null) return;
++    el.style.height = "0";
++    el.style.height = `${el.scrollHeight}px`;
++  }, [title]);
++
++  const run = (cmd: string, arg?: string): void => {
++    bodyRef.current?.focus();
++    document.execCommand(cmd, false, arg);
++    setEmpty(false);
++  };
++
++  const [linking, setLinking] = useState<Range | null>(null);
++  const [linkUrl, setLinkUrl] = useState("");
++  const startLink = (): void => {
++    const selection = window.getSelection();
++    const range = selection !== null && selection.rangeCount > 0 ? selection.getRangeAt(0).cloneRange() : null;
++    if (range === null || !bodyRef.current?.contains(range.commonAncestorContainer)) {
++      setError("Sélectionne d'abord le texte à relier.");
++      return;
++    }
++    setLinkUrl("https://");
++    setLinking(range);
++  };
++  const applyLink = (): void => {
++    const range = linking;
++    setLinking(null);
++    const url = linkUrl.trim();
++    if (range === null || !/^https?:\/\/./u.test(url)) return;
++    bodyRef.current?.focus();
++    const selection = window.getSelection();
++    selection?.removeAllRanges();
++    selection?.addRange(range);
++    run("createLink", url);
++  };
++
++  const addImage = (file: File): void => {
++    if (file.size > 4_000_000) {
++      setError("Image trop lourde (4 Mo au plus).");
++      return;
++    }
++    const reader = new FileReader();
++    reader.onload = () => {
++      bodyRef.current?.focus();
++      document.execCommand("insertHTML", false, `<img alt="" src="${String(reader.result)}">`);
++      setEmpty(false);
++    };
++    reader.readAsDataURL(file);
++  };
++
++  const publish = async (): Promise<void> => {
++    const name = title.trim() === "" ? "Sans titre" : title.trim();
++    setBusy(true);
++    setError(null);
++    try {
++      const html = noteHtml(name, bodyRef.current?.innerHTML ?? "");
++      const published = await publishFiles({
++        entryPath: "index.html",
++        files: [{ bytes: utf8(html), mediaType: "text/html", path: "index.html" }],
++        name,
++        projectId: existing?.projectId ?? projectId,
++        tags: [NOTE_TAG],
++        ...(existing === null ? {} : { target: { artifactId: existing.artifactId, currentVersionId: existing.currentVersionId } }),
++      });
++      onPublished(published);
++    } catch (caught) {
++      setError(caught instanceof Error ? caught.message : "La publication n'a pas marché.");
++      setBusy(false);
++    }
++  };
++
++  useEffect(() => {
++    const onKey = (event: KeyboardEvent): void => {
++      if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
++        event.preventDefault();
++        void publish();
++      }
++    };
++    window.addEventListener("keydown", onKey);
++    return () => window.removeEventListener("keydown", onKey);
++  });
++
++  return (
++    <div className="dn">
++      <header className="dada-top dn-top">
++        <button className="dada-b" onClick={onCancel} type="button"><Icon name="back" />{existing === null ? "Annuler" : "Fermer sans publier"}</button>
++        <span className="dada-sp" />
++        <span className="dn-status">{busy ? "Publication…" : existing === null ? "Brouillon" : "Nouvelle version"}</span>
++        <button className="dada-b dada-b--primary" disabled={busy || !ready} onClick={() => void publish()} title="Ctrl ou Cmd + Entrée" type="button">
++          {existing === null ? "Publier" : "Publier la version"}
++        </button>
++      </header>
++      <div className="dada-scroll dn-scroll">
++        <div className="dn-page">
++          {error === null ? null : <p className="dn-error">{error}</p>}
++          <textarea
++            aria-label="Titre"
++            className="dn-title"
++            onChange={(event) => setTitle(event.target.value.replace(/\n/gu, ""))}
++            onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); bodyRef.current?.focus(); } }}
++            placeholder="Sans titre"
++            ref={titleRef}
++            rows={1}
++            value={title}
++          />
++          <div
++            aria-label="Contenu"
++            className={`dn-body ${empty ? "is-empty" : ""}`}
++            contentEditable={ready}
++            data-placeholder="Écris ici. Les outils sont en bas."
++            onInput={(event) => setEmpty((event.currentTarget.textContent ?? "").trim() === "" && event.currentTarget.querySelector("img") === null)}
++            onPaste={(event) => {
++              // Keep the text, drop foreign styles.
++              const text = event.clipboardData.getData("text/plain");
++              const html = event.clipboardData.getData("text/html");
++              if (html !== "" && text !== "") {
++                event.preventDefault();
++                document.execCommand("insertText", false, text);
++              }
++            }}
++            ref={bodyRef}
++            role="textbox"
++            suppressContentEditableWarning
++          />
++        </div>
++      </div>
++      <div className="dn-tools" role="toolbar" aria-label="Mise en forme">
++        {TOOLS.map((tool) => (
++          <button aria-label={tool.label} key={tool.label} onMouseDown={(event) => { event.preventDefault(); run(tool.cmd, tool.arg); }} title={tool.label} type="button">
++            <span className={tool.icon === "I" ? "is-i" : tool.icon === "B" ? "is-b" : ""}>{tool.icon}</span>
++          </button>
++        ))}
++        <span className="dn-tools__sep" />
++        {linking !== null ? (
++          <span className="dn-link">
++            <input aria-label="Adresse du lien" autoFocus onChange={(event) => setLinkUrl(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); applyLink(); } if (event.key === "Escape") setLinking(null); }} value={linkUrl} />
++            <button onMouseDown={(event) => { event.preventDefault(); applyLink(); }} type="button">OK</button>
++          </span>
++        ) : null}
++        <button aria-label="Lien" onMouseDown={(event) => { event.preventDefault(); startLink(); }} title="Lien" type="button"><Icon name="ext" size={15} /></button>
++        <button aria-label="Image" onMouseDown={(event) => { event.preventDefault(); fileRef.current?.click(); }} title="Image" type="button"><Icon name="image" size={15} /></button>
++        <input accept="image/*" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file !== undefined) addImage(file); event.target.value = ""; }} ref={fileRef} type="file" />
++      </div>
++    </div>
++  );
++}
+diff --git a/apps/web/src/dada/publish.ts b/apps/web/src/dada/publish.ts
+new file mode 100644
+index 0000000..6afffed
+--- /dev/null
++++ b/apps/web/src/dada/publish.ts
+@@ -0,0 +1,86 @@
++import { readCsrfToken } from "@/api/client";
++
++/** One file to publish from the browser. */
++export interface OutFile {
++  readonly path: string;
++  readonly mediaType: string;
++  readonly bytes: Uint8Array<ArrayBuffer>;
++}
++
++export interface Published {
++  readonly artifactId: string;
++  readonly projectId: string;
++  readonly versionId: string;
++}
++
++async function sha256(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
++  const digest = await crypto.subtle.digest("SHA-256", bytes);
++  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
++}
++
++function headers(json: boolean, key?: string): Headers {
++  const h = new Headers({ "X-CSRF-Token": readCsrfToken() });
++  if (json) h.set("Content-Type", "application/json");
++  if (key !== undefined) h.set("Idempotency-Key", key);
++  return h;
++}
++
++async function fail(response: Response): Promise<never> {
++  const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
++  throw new Error(body?.error?.message ?? `Échec (${response.status})`);
++}
++
++/**
++ * Publishes files the way the CLI and the connector do (upload plan, PUT each
++ * file, commit), with the browser session. A new page when `target` is
++ * omitted, else a new version of that page.
++ */
++export async function publishFiles(input: {
++  readonly files: readonly OutFile[];
++  readonly entryPath: string;
++  readonly projectId: string | null;
++  readonly name: string;
++  readonly tags?: readonly string[];
++  readonly target?: { readonly artifactId: string; readonly currentVersionId: string };
++}): Promise<Published> {
++  const declared = await Promise.all(input.files.map(async (file) => ({
++    mediaType: file.mediaType,
++    path: file.path,
++    sha256: await sha256(file.bytes),
++    size: file.bytes.byteLength,
++  })));
++  const planResponse = await fetch("/api/v1/uploads", {
++    body: JSON.stringify({ entryPath: input.entryPath, files: declared, ...(input.projectId === null ? {} : { projectId: input.projectId }) }),
++    credentials: "same-origin",
++    headers: headers(true),
++    method: "POST",
++  });
++  if (!planResponse.ok) await fail(planResponse);
++  const plan = (await planResponse.json()) as { commitUrl: string; files: { path: string; uploadUrl: string }[] };
++  for (const file of plan.files) {
++    const source = input.files.find((candidate) => candidate.path === file.path);
++    if (source === undefined) continue;
++    const put = await fetch(new URL(file.uploadUrl).pathname + new URL(file.uploadUrl).search, {
++      body: source.bytes,
++      credentials: "same-origin",
++      headers: (() => { const h = headers(false); h.set("Content-Type", source.mediaType); return h; })(),
++      method: "PUT",
++    });
++    if (!put.ok) await fail(put);
++  }
++  const target = input.target === undefined
++    ? { accessSetting: "account_required", kind: "new_artifact", name: input.name, tags: [...(input.tags ?? [])] }
++    : { artifactId: input.target.artifactId, expectedCurrentVersionId: input.target.currentVersionId, kind: "new_version" };
++  const commitUrl = new URL(plan.commitUrl);
++  const commit = await fetch(commitUrl.pathname + commitUrl.search, {
++    body: JSON.stringify({ target }),
++    credentials: "same-origin",
++    headers: headers(true, `dada-web-${crypto.randomUUID()}`),
++    method: "POST",
++  });
++  if (!commit.ok) await fail(commit);
++  const result = (await commit.json()) as { artifact: { id: string; projectId: string }; version: { id: string } };
++  return { artifactId: result.artifact.id, projectId: result.artifact.projectId, versionId: result.version.id };
++}
++
++export const utf8 = (text: string): Uint8Array<ArrayBuffer> => new TextEncoder().encode(text);
+-- 
+2.43.0
+

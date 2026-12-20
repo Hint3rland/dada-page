@@ -1,0 +1,1336 @@
+From 8bd46a278e85f91ed4083fa7d93041a1b46cd2ae Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 12 Dec 2026 18:18:31 +0000
+Subject: [PATCH 21/22] Dada Page: compact comment bubble and threads,
+ @mentions, intent, priority and status
+
+The page viewer's comment popover is replaced by our own bubble (host override in
+the @plannotator/ui patch, globalThis.__dadaCommentPopover): quoted passage in
+grey, one growing field, @ menu with the team's named agents first then people,
+intent chips (fix, change, question, approve) and a one-touch priority flag,
+round send button, placed beside or under the element. No 'send to agent' box:
+an @mention, or a reply in a thread the agent answered, is enough.
+The review frame has no network, so it asks the app for the mention list and
+hands the chosen intent and priority to the app.
+Side panel threads are white cards; agents show their initial in a rounded
+square; statuses from the Dada server (seen, in progress, resolved by) show
+as small pills and follow the live event stream. Softer highlights in the page.
+---
+ apps/web/src/dada/comment-bubble.css    |  36 +++
+ apps/web/src/dada/comment-bubble.tsx    | 329 ++++++++++++++++++++++++
+ apps/web/src/dada/comment-meta.ts       | 179 +++++++++++++
+ apps/web/src/dada/comments.tsx          | 161 +++++++-----
+ apps/web/src/dada/dada.css              |  49 ++++
+ apps/web/src/dada/i18n.ts               |  28 +-
+ apps/web/src/dada/mentions.ts           | 112 ++++++--
+ apps/web/src/review-frame/main.tsx      |   5 +
+ apps/web/src/review/main.tsx            |   7 +
+ apps/web/src/review/review-comments.tsx |  13 +-
+ patches/@plannotator__ui@0.31.0.patch   |  61 ++++-
+ pnpm-lock.yaml                          |   6 +-
+ 12 files changed, 892 insertions(+), 94 deletions(-)
+ create mode 100644 apps/web/src/dada/comment-bubble.css
+ create mode 100644 apps/web/src/dada/comment-bubble.tsx
+ create mode 100644 apps/web/src/dada/comment-meta.ts
+
+diff --git a/apps/web/src/dada/comment-bubble.css b/apps/web/src/dada/comment-bubble.css
+new file mode 100644
+index 0000000..2c3f68c
+--- /dev/null
++++ b/apps/web/src/dada/comment-bubble.css
+@@ -0,0 +1,36 @@
++.dc-at { color: var(--d-accent); font-weight: 500; }
++.dcb { background: var(--d-bg-raised, #fff); border-radius: 12px; box-shadow: var(--d-shadow-menu); color: var(--d-ink); font: 14px/1.45 var(--d-font); padding: 10px 12px 8px; position: fixed; width: 320px; z-index: 100; animation: dcb-in 140ms var(--d-ease, ease-out); }
++@keyframes dcb-in { from { opacity: 0; transform: translateY(3px) scale(.985); } }
++.dcb-head { align-items: flex-start; display: flex; gap: 6px; }
++.dcb-quote { color: var(--d-ink-3); display: -webkit-box; flex: 1; font-size: 12px; line-height: 1.35; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
++.dcb-x { background: none; border: 0; border-radius: 6px; color: var(--d-ink-3); cursor: pointer; display: grid; flex: none; height: 20px; margin: -2px -4px 0 0; place-items: center; width: 20px; }
++.dcb-x:hover { background: var(--d-hover); color: var(--d-ink); }
++.dcb-field { align-items: baseline; display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 6px; position: relative; }
++.dcb-input.dcb-input { background: none; border: 0; color: var(--d-ink); flex: 1 1 140px; font: inherit; min-height: 21px; outline: none; padding: 0; resize: none; }
++.dcb-input::placeholder { color: var(--d-ink-3); }
++.dcb-pill, .dc-at { background: var(--d-accent-soft); border-radius: 5px; color: var(--d-accent); font-weight: 500; padding: 0 5px; }
++.dcb-foot { align-items: center; display: flex; gap: 8px; justify-content: space-between; margin-top: 6px; min-height: 26px; }
++.dcb-agent { align-items: center; color: var(--d-ink-2); cursor: pointer; display: inline-flex; font-size: 12px; gap: 6px; user-select: none; }
++.dcb-agent input { accent-color: var(--d-accent); height: 13px; margin: 0; width: 13px; }
++.dcb-tip { color: var(--d-ink-3); font-size: 12px; }
++.dcb-send { background: var(--d-hover); border: 0; border-radius: 50%; color: var(--d-ink-3); cursor: pointer; display: grid; flex: none; height: 26px; place-items: center; transition: background-color 120ms, color 120ms; width: 26px; }
++.dcb-send:not(:disabled) { background: var(--d-accent); color: #fff; }
++.dcb-send:disabled { cursor: default; }
++.dcb-menu { background: var(--d-bg-raised, #fff); border-radius: 10px; box-shadow: var(--d-shadow-menu); left: -6px; list-style: none; margin: 0; padding: 4px; position: absolute; right: -6px; top: calc(100% + 6px); z-index: 2; }
++.dcb-menu button { align-items: center; background: none; border: 0; border-radius: 7px; color: var(--d-ink); cursor: pointer; display: flex; font: 13px/1.3 var(--d-font); gap: 8px; padding: 5px 6px; text-align: left; width: 100%; }
++.dcb-menu li[aria-selected="true"] button, .dcb-menu button:hover { background: var(--d-hover); }
++.dcb-menu__name { font-weight: 500; white-space: nowrap; }
++.dcb-menu__detail { color: var(--d-ink-3); font-size: 12px; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.dcb-avatar { align-items: center; background: var(--d-pill-bg, #f1f1ef); border-radius: 50%; color: var(--d-ink-2); display: inline-flex; flex: none; font-size: 9.5px; font-weight: 600; height: 20px; justify-content: center; letter-spacing: .02em; width: 20px; }
++.dcb-avatar.is-agent { background: var(--d-ink); color: var(--d-bg, #fff); }
++.dcb-avatar.is-agent { border-radius: 6px; font-size: 10.5px; font-weight: 700; letter-spacing: 0; }
++.dcb-chips { align-items: center; display: flex; flex-wrap: nowrap; gap: 3px; margin-top: 8px; overflow-x: auto; scrollbar-width: none; }
++.dcb-chip { align-items: center; background: none; border: 1px solid var(--d-line); border-radius: 999px; color: var(--d-ink-2); cursor: pointer; display: inline-flex; font: 500 11px/1 var(--d-font); gap: 3px; height: 21px; padding: 0 7px; white-space: nowrap; }
++.dcb-chip:hover { background: var(--d-hover); color: var(--d-ink); }
++.dcb-chip[aria-pressed="true"] { background: var(--d-ink); border-color: var(--d-ink); color: var(--d-bg, #fff); }
++.dcb-prio { padding: 0 6px; }
++.dcb-prio.is-suggestion { color: var(--d-ink); }
++.dcb-prio.is-important { border-color: #e9a23b; color: #b86e00; }
++.dcb-prio.is-blocking { background: var(--d-accent-soft); border-color: var(--d-accent); color: var(--d-accent); }
++.dcb-prio { margin-left: auto; width: 24px; justify-content: center; padding: 0; }
++.dcb-prio.is-suggestion { border-color: #8fb3e6; color: #2f6fca; }
+diff --git a/apps/web/src/dada/comment-bubble.tsx b/apps/web/src/dada/comment-bubble.tsx
+new file mode 100644
+index 0000000..aa94c2e
+--- /dev/null
++++ b/apps/web/src/dada/comment-bubble.tsx
+@@ -0,0 +1,329 @@
++import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
++
++import { filterMentionables, loadMentionables, mentionQuery, mentionText, type Mentionable } from "./mentions.ts";
++import { INTENTS, PRIORITIES, sendChoice, type Intent, type Priority } from "./comment-meta.ts";
++import { t } from "./i18n.ts";
++import "./comment-bubble.css";
++
++/**
++ * Dada Page comment bubble, shown next to what a person clicks or selects in a page.
++ * It replaces artifact-server's comment popover (see the @plannotator/ui patch:
++ * globalThis.__dadaCommentPopover). Same props, much smaller: the passage in grey,
++ * one growing field, @ for people and agents by name, a round send button.
++ */
++export interface BubbleProps {
++  readonly anchorEl?: HTMLElement;
++  readonly anchorRect?: DOMRect;
++  readonly contextText: string;
++  readonly isGlobal: boolean;
++  readonly initialText?: string;
++  readonly draftKey?: string;
++  readonly onSubmit: (text: string) => void;
++  readonly onClose: () => void;
++}
++
++const WIDTH = 320;
++
++/** The commented element's box. The viewer's anchor is a point at its top centre that carries its size. */
++function targetRect(anchorEl?: HTMLElement, anchorRect?: DOMRect): { left: number; right: number; top: number; bottom: number; width: number } | undefined {
++  if (!anchorEl) return anchorRect;
++  const point = anchorEl.getBoundingClientRect();
++  const width = Number(anchorEl.dataset["width"]);
++  const height = Number(anchorEl.dataset["height"]);
++  if (!Number.isFinite(width) || !Number.isFinite(height)) return point;
++  return { bottom: point.top + height, left: point.left - width / 2, right: point.left + width / 2, top: point.top, width };
++}
++const GAP = 10;
++const drafts = new Map<string, string>();
++
++export function DadaCommentBubble({ anchorEl, anchorRect, contextText, draftKey, initialText = "", isGlobal, onClose, onSubmit }: BubbleProps) {
++  const [style, setStyle] = useState<CSSProperties>({ left: -9999, top: 0 });
++  const [size, setSize] = useState(0);
++  const box = useRef<HTMLDivElement>(null);
++  const grew = useCallback(() => setSize((n) => n + 1), []);
++
++  // Place the bubble beside the anchor, else under it, and keep it in the window.
++  const place = useCallback(() => {
++    const rect = targetRect(anchorEl, anchorRect);
++    const el = box.current;
++    if (!el) return;
++    const height = el.offsetHeight || 140;
++    const vw = window.innerWidth;
++    const vh = window.innerHeight;
++    if (!rect || isGlobal) {
++      setStyle({ left: Math.max(12, vw - WIDTH - 24), top: 72 });
++      return;
++    }
++    // Beside the commented element when there is room, otherwise just under it
++    // (or above when it is at the bottom of the screen), never on top of it.
++    let left: number;
++    let top = rect.top;
++    if (rect.right + GAP + WIDTH <= vw - 12) left = rect.right + GAP;
++    else if (rect.left - GAP - WIDTH >= 12) left = rect.left - GAP - WIDTH;
++    else {
++      left = Math.min(Math.max(12, rect.left + rect.width / 2 - WIDTH / 2), vw - WIDTH - 12);
++      top = rect.bottom + GAP + height <= vh - 12 ? rect.bottom + GAP : rect.top - GAP - height;
++    }
++    top = Math.min(Math.max(12, top), vh - height - 12);
++    setStyle({ left, top });
++  }, [anchorEl, anchorRect, isGlobal]);
++
++  useLayoutEffect(() => {
++    place();
++    window.addEventListener("scroll", place, true);
++    window.addEventListener("resize", place);
++    return () => {
++      window.removeEventListener("scroll", place, true);
++      window.removeEventListener("resize", place);
++    };
++  }, [place, size]);
++
++  const quote = isGlobal ? t("Toute la page") : flat(contextText);
++
++  return (
++    <div
++      aria-label={t("Commentaire")}
++      className="dcb"
++      data-comment-popover="true"
++      data-popover-layer="true"
++      onKeyDown={(event) => {
++        if (event.key === "Escape" && !event.defaultPrevented) {
++          event.stopPropagation();
++          onClose();
++        }
++      }}
++      ref={box}
++      role="dialog"
++      style={style}
++    >
++      <div className="dcb-head">
++        {quote === "" ? <span className="dcb-quote">{t("Commentaire")}</span> : <span className="dcb-quote" title={contextText}>{quote}</span>}
++        <button aria-label={t("Fermer")} className="dcb-x" onClick={onClose} type="button">
++          <svg aria-hidden="true" height="12" viewBox="0 0 12 12" width="12"><path d="M2.5 2.5l7 7m0-7l-7 7" stroke="currentColor" strokeLinecap="round" strokeWidth="1.4" /></svg>
++        </button>
++      </div>
++      <CommentField
++        autoFocus
++        choices
++        draftKey={draftKey}
++        initialText={initialText}
++        onResize={grew}
++        onSubmit={(text) => {
++          onSubmit(text);
++          return true;
++        }}
++      />
++    </div>
++  );
++}
++
++export interface CommentFieldProps {
++  readonly autoFocus?: boolean;
++  /** Show the intent and priority chips (new comments, not replies). */
++  readonly choices?: boolean;
++  readonly draftKey?: string | undefined;
++  readonly initialText?: string;
++  readonly placeholder?: string;
++  /** Return true (or a promise of true) once the comment is saved: the field then empties. */
++  readonly onSubmit: (text: string) => boolean | Promise<boolean>;
++  readonly onCancel?: () => void;
++  readonly onResize?: () => void;
++}
++
++/**
++ * One comment field, used in the bubble and in the side panel: a growing text box,
++ * @ for people and agents by their name, a round send button. No "send to agent" box: an @mention, or a reply in a thread the agent answered, is enough.
++ */
++export function CommentField({ autoFocus = false, choices = false, draftKey, initialText = "", onCancel, onResize, onSubmit, placeholder }: CommentFieldProps) {
++  const [text, setText] = useState(() => (draftKey ? drafts.get(draftKey) : undefined) ?? initialText);
++  const [all, setAll] = useState<readonly Mentionable[]>([]);
++  const [mention, setMention] = useState<{ start: number; query: string } | null>(null);
++  const [active, setActive] = useState(0);
++  const [busy, setBusy] = useState(false);
++  const [intent, setIntent] = useState<Intent | null>(null);
++  const [priority, setPriority] = useState<Priority | null>(null);
++  const field = useRef<HTMLTextAreaElement>(null);
++  const caret = useRef<number | null>(null);
++
++  // After a mention is picked, put the caret right after it, before any next key lands.
++  useLayoutEffect(() => {
++    if (caret.current === null) return;
++    const at = caret.current;
++    caret.current = null;
++    field.current?.focus();
++    field.current?.setSelectionRange(at, at);
++  }, [text]);
++
++  useEffect(() => {
++    void loadMentionables().then(setAll);
++  }, []);
++
++  useEffect(() => {
++    if (draftKey) drafts.set(draftKey, text);
++  }, [draftKey, text]);
++
++  useEffect(() => {
++    if (!autoFocus) return;
++    field.current?.focus();
++    const end = field.current?.value.length ?? 0;
++    field.current?.setSelectionRange(end, end);
++  }, [autoFocus]);
++
++  // Grow with the text, up to about eight lines.
++  useLayoutEffect(() => {
++    const el = field.current;
++    if (!el) return;
++    el.style.height = "0px";
++    el.style.height = `${Math.min(el.scrollHeight, 180)}px`;
++    onResize?.();
++  }, [text, onResize]);
++
++  const suggestions = useMemo(() => (mention === null ? [] : filterMentionables(all, mention.query)), [all, mention]);
++  const body = text.trim();
++  const finalText = body;
++
++  const submit = async () => {
++    if (body === "" || busy) return;
++    setBusy(true);
++    try {
++      if (choices) sendChoice({ intent, priority });
++      const saved = await onSubmit(finalText);
++      if (saved) {
++        if (draftKey) drafts.delete(draftKey);
++        setText("");
++        setIntent(null);
++        setPriority(null);
++      }
++    } finally {
++      setBusy(false);
++    }
++  };
++
++  const pick = (item: Mentionable) => {
++    if (mention === null) return;
++    const el = field.current;
++    const end = el?.selectionStart ?? text.length;
++    const inserted = `${mentionText(item)} `;
++    const next = text.slice(0, mention.start) + inserted + text.slice(end);
++    setText(next);
++    setMention(null);
++    caret.current = mention.start + inserted.length;
++  };
++
++  return (
++    <div className="dcb-compose">
++      <div className="dcb-field">
++        <textarea
++          className="dcb-input"
++          onBlur={() => window.setTimeout(() => setMention(null), 120)}
++          onChange={(event) => {
++            const value = event.currentTarget.value;
++            setText(value);
++            setMention(mentionQuery(value, event.currentTarget.selectionStart ?? value.length));
++            setActive(0);
++          }}
++          onKeyDown={(event) => {
++            if (suggestions.length > 0) {
++              if (event.key === "ArrowDown" || event.key === "ArrowUp") {
++                event.preventDefault();
++                setActive((i) => (i + (event.key === "ArrowDown" ? 1 : suggestions.length - 1)) % suggestions.length);
++                return;
++              }
++              if (event.key === "Enter" || event.key === "Tab") {
++                event.preventDefault();
++                const item = suggestions[active];
++                if (item) pick(item);
++                return;
++              }
++              if (event.key === "Escape") {
++                event.preventDefault();
++                setMention(null);
++                return;
++              }
++            }
++            if (event.key === "Escape" && onCancel) {
++              event.preventDefault();
++              onCancel();
++              return;
++            }
++            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
++              event.preventDefault();
++              void submit();
++            }
++          }}
++          placeholder={placeholder ?? t("Ajouter un commentaire…")}
++          ref={field}
++          rows={1}
++          value={text}
++        />
++        {suggestions.length > 0 ? (
++          <ul className="dcb-menu" role="listbox">
++            {suggestions.map((item, index) => (
++              <li aria-selected={index === active} key={`${item.kind}-${item.id}`} role="option">
++                <button onMouseDown={(event) => { event.preventDefault(); pick(item); }} type="button">
++                  <Avatar item={item} />
++                  <span className="dcb-menu__name">{item.name}</span>
++                  <span className="dcb-menu__detail">{item.detail}</span>
++                </button>
++              </li>
++            ))}
++          </ul>
++        ) : null}
++      </div>
++      {choices ? (
++          <div className="dcb-chips" role="group" aria-label={t("Type de demande")}>
++            {INTENTS.map((item) => (
++              <button aria-pressed={intent === item.id} className="dcb-chip" key={item.id} onClick={() => setIntent(intent === item.id ? null : item.id)} type="button">
++                {t(item.label)}
++              </button>
++            ))}
++            <button
++              aria-label={`${t("Priorité")} : ${priority ? t(PRIORITIES.find((p) => p.id === priority)!.label) : t("aucune")}`}
++              className={`dcb-chip dcb-prio ${priority ? `is-${priority}` : ""}`}
++              onClick={() => setPriority(nextPriority(priority))}
++              title={`${t("Priorité")} : ${priority ? t(PRIORITIES.find((p) => p.id === priority)!.label) : t("aucune")} (${t("un clic pour changer")})`}
++              type="button"
++            >
++              <svg aria-hidden="true" height="11" viewBox="0 0 12 12" width="11"><path d="M3 11V1.5h6.5L8 4l1.5 2.5H3" fill={priority ? "currentColor" : "none"} stroke="currentColor" strokeLinejoin="round" strokeWidth="1.2" /></svg>
++            </button>
++          </div>
++      ) : null}
++      <div className="dcb-foot">
++        <span className="dcb-tip">{t("@ pour citer une personne ou un agent")}</span>
++        <button aria-label={t("Envoyer")} className="dcb-send" disabled={body === "" || busy} onClick={() => void submit()} title={t("Envoyer (Entrée)")} type="button">
++          <svg aria-hidden="true" height="14" viewBox="0 0 14 14" width="14"><path d="M7 11.5V2.5M3 6.5l4-4 4 4" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.6" /></svg>
++        </button>
++      </div>
++    </div>
++  );
++}
++
++/** One touch cycles: none → suggestion → important → blocking → none. */
++function nextPriority(current: Priority | null): Priority | null {
++  const order: (Priority | null)[] = [null, "suggestion", "important", "blocking"];
++  return order[(order.indexOf(current) + 1) % order.length] ?? null;
++}
++
++export function Avatar({ item }: { readonly item: Pick<Mentionable, "kind" | "name"> }) {
++  return <span className={`dcb-avatar ${item.kind === "agent" ? "is-agent" : ""}`} aria-hidden="true">{item.kind === "agent" ? agentInitial(item.name) : initials(item.name)}</span>;
++}
++
++/** An agent shows its own initial in a rounded square; people are round. */
++export function agentInitial(name: string): string {
++  return (name.trim()[0] ?? "A").toUpperCase();
++}
++
++export function initials(name: string): string {
++  const parts = name.trim().split(/\s+/u);
++  return ((parts[0]?.[0] ?? "") + (parts.length > 1 ? parts[parts.length - 1]?.[0] ?? "" : "")).toUpperCase() || "?";
++}
++
++function flat(text: string): string {
++  const one = text.replace(/\s+/gu, " ").trim();
++  return one.length > 90 ? `« ${one.slice(0, 90).trim()}… »` : one === "" ? "" : `« ${one} »`;
++}
++
++/** Plug the bubble into artifact-server's page viewer. */
++export function installCommentBubble(): void {
++  (globalThis as { __dadaCommentPopover?: unknown }).__dadaCommentPopover = DadaCommentBubble;
++}
+diff --git a/apps/web/src/dada/comment-meta.ts b/apps/web/src/dada/comment-meta.ts
+new file mode 100644
+index 0000000..e314277
+--- /dev/null
++++ b/apps/web/src/dada/comment-meta.ts
+@@ -0,0 +1,179 @@
++import { useEffect, useState } from "react";
++
++import { t } from "./i18n.ts";
++
++/**
++ * Comment statuses, intents, priorities and message roles, kept by the Dada server (core,
++ * /id/api/comments). artifact-server keeps the comments; this adds where the work stands
++ * ("Vu par Claude", "En cours · Claude"), what kind of request it is, how urgent, and who
++ * resolved it. Everything here is optional: without core, the app works as before.
++ */
++
++export type Intent = "fix" | "change" | "question" | "approve";
++export type Priority = "blocking" | "important" | "suggestion";
++export type Status = "open" | "seen" | "doing" | "resolved" | "dismissed";
++
++export interface ThreadMeta {
++  readonly status: Status;
++  readonly intent: Intent | null;
++  readonly priority: Priority | null;
++  readonly status_by: string | null;
++  readonly status_by_role: "human" | "agent" | null;
++  readonly resolved_by: string | null;
++  readonly resolved_by_role: "human" | "agent" | null;
++}
++
++export interface PageMeta {
++  readonly threads: Readonly<Record<string, ThreadMeta>>;
++  readonly messages: Readonly<Record<string, { role: "human" | "agent"; name: string }>>;
++}
++
++export const INTENTS: readonly { id: Intent; label: string }[] = [
++  { id: "fix", label: "Corriger" },
++  { id: "change", label: "Changer" },
++  { id: "question", label: "Question" },
++  { id: "approve", label: "Valider" },
++];
++export const PRIORITIES: readonly { id: Priority; label: string }[] = [
++  { id: "suggestion", label: "Suggestion" },
++  { id: "important", label: "Important" },
++  { id: "blocking", label: "Bloquant" },
++];
++
++const EMPTY: PageMeta = { messages: {}, threads: {} };
++
++// ---------- choices made in the bubble, carried to the next new comment ----------
++
++let pending: { intent: Intent | null; priority: Priority | null } | null = null;
++
++/** In the review frame: tell the app which intent and priority go with the comment about to be sent. */
++export function sendChoice(choice: { intent: Intent | null; priority: Priority | null }): void {
++  if (window.parent !== window) window.parent.postMessage({ type: "dada-comment-choice", ...choice }, window.location.origin);
++  else pending = choice;
++}
++
++/** In the app: keep what the frame chose, for recordCreated. */
++export function listenForChoices(): void {
++  window.addEventListener("message", (event: MessageEvent<unknown>) => {
++    if (event.origin !== window.location.origin) return;
++    const data = event.data as { type?: unknown; intent?: unknown; priority?: unknown } | null;
++    if (data?.type !== "dada-comment-choice") return;
++    pending = {
++      intent: INTENTS.some((i) => i.id === data.intent) ? (data.intent as Intent) : null,
++      priority: PRIORITIES.some((p) => p.id === data.priority) ? (data.priority as Priority) : null,
++    };
++  });
++}
++
++// ---------- writes ----------
++
++async function post(threadId: string, body: Record<string, unknown>): Promise<void> {
++  try {
++    await fetch(`/id/api/comments/threads/${encodeURIComponent(threadId)}`, {
++      body: JSON.stringify(body),
++      credentials: "same-origin",
++      headers: { "content-type": "application/json" },
++      method: "POST",
++    });
++  } catch {
++    // core unreachable: the comment itself is saved
++  }
++}
++
++/** A person opened a thread (artifact-server gave its id). */
++export function recordCreated(pageId: string, threadId: string): void {
++  const choice = pending;
++  pending = null;
++  void post(threadId, {
++    message_id: threadId,
++    page_id: pageId,
++    type: "created",
++    ...(choice?.intent ? { intent: choice.intent } : {}),
++    ...(choice?.priority ? { priority: choice.priority } : {}),
++  });
++}
++
++/** A person replied. */
++export function recordReply(pageId: string, threadId: string, replyId: string | null): void {
++  void post(threadId, { page_id: pageId, type: "reply", ...(replyId ? { message_id: replyId } : {}) });
++}
++
++/** A person resolved or reopened a thread. */
++export function recordState(pageId: string, threadId: string, state: "open" | "resolved"): void {
++  void post(threadId, { page_id: pageId, status: state });
++}
++
++export function setThreadChoice(pageId: string, threadId: string, patch: { intent?: Intent | null; priority?: Priority | null }): Promise<void> {
++  return post(threadId, { page_id: pageId, ...patch });
++}
++
++// ---------- reads ----------
++
++/**
++ * Statuses and roles for one page, kept fresh: reloads when the threads change and when the
++ * team's event stream says something happened on this page (an agent marked it seen, for example).
++ */
++export function usePageMeta(pageId: string | null, revision: string): PageMeta {
++  const [meta, setMeta] = useState<PageMeta>(EMPTY);
++  const [tick, setTick] = useState(0);
++
++  useEffect(() => {
++    if (pageId === null) return;
++    let alive = true;
++    void fetch(`/id/api/comments/page/${encodeURIComponent(pageId)}`, { credentials: "same-origin", headers: { accept: "application/json" } })
++      .then((res) => (res.ok ? (res.json() as Promise<PageMeta>) : EMPTY))
++      .catch(() => EMPTY)
++      .then((next) => {
++        if (alive) setMeta(next);
++      });
++    return () => {
++      alive = false;
++    };
++  }, [pageId, revision, tick]);
++
++  useEffect(() => {
++    if (pageId === null || typeof EventSource === "undefined") return;
++    let source: EventSource | null = null;
++    let timer = 0;
++    // Start from now: only what happens while the page is open.
++    void fetch("/id/api/comments/events?after=0&limit=1", { credentials: "same-origin" })
++      .then((res) => (res.ok ? (res.json() as Promise<{ last: number }>) : null))
++      .catch(() => null)
++      .then((head) => {
++        if (head === null) return;
++        source = new EventSource(`/id/api/comments/events?after=${head.last}`);
++        source.onmessage = () => undefined;
++        const onEvent = (event: MessageEvent<string>) => {
++          try {
++            const data = JSON.parse(event.data) as { page_id?: string };
++            if (data.page_id !== pageId) return;
++          } catch {
++            return;
++          }
++          window.clearTimeout(timer);
++          timer = window.setTimeout(() => setTick((n) => n + 1), 150);
++        };
++        for (const type of ["created", "reply", "update", "status.open", "status.seen", "status.doing", "status.resolved", "status.dismissed"]) {
++          source.addEventListener(type, onEvent as EventListener);
++        }
++      });
++    return () => {
++      window.clearTimeout(timer);
++      source?.close();
++    };
++  }, [pageId]);
++
++  return meta;
++}
++
++/** "Vu par Claude", "En cours · Claude", "Résolu par Léa"… or null when there is nothing to say. */
++export function statusLabel(meta: ThreadMeta | undefined, threadState: "open" | "resolved"): { text: string; tone: "seen" | "doing" | "done" } | null {
++  if (!meta) return null;
++  if (threadState === "resolved" || meta.status === "resolved" || meta.status === "dismissed") {
++    if (!meta.resolved_by) return null;
++    return { text: `${meta.status === "dismissed" ? t("Écarté par") : t("Résolu par")} ${meta.resolved_by}`, tone: "done" };
++  }
++  if (meta.status === "doing") return { text: `${t("En cours")} · ${meta.status_by ?? t("ton agent")}`, tone: "doing" };
++  if (meta.status === "seen") return { text: `${t("Vu par")} ${meta.status_by ?? t("ton agent")}`, tone: "seen" };
++  return null;
++}
+diff --git a/apps/web/src/dada/comments.tsx b/apps/web/src/dada/comments.tsx
+index 399d0e8..e3d9382 100644
+--- a/apps/web/src/dada/comments.tsx
++++ b/apps/web/src/dada/comments.tsx
+@@ -1,11 +1,10 @@
+ import { useState } from "react";
+ 
+ import type { CommentReply, CommentThread } from "@/api/client";
+-import { CommentComposer } from "@/components/comments/comment-composer";
+-import { useCommentDraft } from "@/components/comments/comment-drafts";
+-import { maximumCommentBodyCharacters } from "@/components/comments/comment-limits";
+ import { formatRelativeTime } from "@/lib/presentation";
+ import type { ReviewCommentSession } from "../review/review-comments.tsx";
++import { agentInitial, CommentField, initials } from "./comment-bubble.tsx";
++import { INTENTS, PRIORITIES, statusLabel, usePageMeta, type PageMeta } from "./comment-meta.ts";
+ import { t } from "./i18n.ts";
+ 
+ /**
+@@ -32,6 +31,8 @@ export function DadaComments({
+   const shown = view === "open" ? open : resolved;
+   const quotes = new Map(session.annotations.map((item) => [item.threadId, item.anchor?.originalText ?? ""]));
+   const now = Date.now();
++  const revision = session.threads.map((th) => `${th.id}:${th.state}:${(session.repliesByThread.get(th.id) ?? []).length}`).join(",");
++  const meta = usePageMeta(session.artifactId, revision);
+ 
+   return (
+     <div className="dc">
+@@ -58,6 +59,7 @@ export function DadaComments({
+               canComment={canComment}
+               canDeleteAny={canDeleteAny}
+               key={thread.id}
++              meta={meta}
+               now={now}
+               principalId={principalId}
+               quote={quotes.get(thread.id) ?? ""}
+@@ -73,38 +75,39 @@ export function DadaComments({
+   );
+ }
+ 
+-function NewComment({ artifactId, principalId, session, versionId }: {
++function NewComment({ artifactId, session, versionId }: {
+   readonly artifactId: string;
+   readonly principalId: string;
+   readonly session: ReviewCommentSession;
+   readonly versionId: string;
+ }) {
+-  const draft = useCommentDraft({ artifactId, principalId, threadId: null, versionId });
++  const [open, setOpen] = useState(false);
++  if (!open) {
++    return (
++      <button className="dc-new is-closed" onClick={() => setOpen(true)} type="button">
++        {t("Commenter toute la page…")}
++      </button>
++    );
++  }
+   return (
+     <div className="dc-new">
+-      <CommentComposer
+-        cancelLabel={null}
+-        draftRestored={draft.restored}
+-        initialBody={draft.initialBody}
+-        inputId={`dada-new-${versionId}`}
+-        key={`new-${versionId}-${draft.restored ? "draft" : "empty"}`}
+-        label={t("Commentaire sur toute la page")}
+-        maximumCharacters={maximumCommentBodyCharacters}
+-        onBodyChange={draft.onBodyChange}
+-        onCancel={null}
+-        onDiscardDraft={draft.onDiscard}
++      <CommentField
++        autoFocus
++        draftKey={`page-${artifactId}-${versionId}`}
++        onCancel={() => setOpen(false)}
+         onSubmit={async (body) => {
+           const saved = await session.submit(body, null, null);
+-          if (saved) draft.onPosted();
++          if (saved) setOpen(false);
+           return saved;
+         }}
+-        submitLabel={t("Publier")}
++        placeholder={t("Commenter toute la page…")}
+       />
+     </div>
+   );
+ }
+ 
+-function Thread({ canComment, canDeleteAny, now, principalId, quote, replies, selected, session, thread }: {
++function Thread({ canComment, canDeleteAny, meta, now, principalId, quote, replies, selected, session, thread }: {
++  readonly meta: PageMeta;
+   readonly canComment: boolean;
+   readonly canDeleteAny: boolean;
+   readonly now: number;
+@@ -117,56 +120,65 @@ function Thread({ canComment, canDeleteAny, now, principalId, quote, replies, se
+ }) {
+   const [replying, setReplying] = useState(false);
+   const anchored = thread.path !== null && quote !== "";
++  const showReply = canComment && thread.state === "open" && (replying || selected) && session.artifactId !== null;
+   return (
+     <li
+       aria-current={selected ? "true" : undefined}
+       className={`dc-thread ${selected ? "is-sel" : ""} ${thread.state === "resolved" ? "is-done" : ""}`}
+       onClick={(event) => {
+-        if (!anchored) return;
+-        if ((event.target as HTMLElement).closest("button, textarea, a") !== null) return;
+-        session.selectThread(thread.id);
++        if ((event.target as HTMLElement).closest("button, textarea, a, label, input") !== null) return;
++        if (anchored) session.selectThread(thread.id);
++        else setReplying(true);
+       }}
+     >
+       {quote === "" ? null : <blockquote className="dc-quote">{short(quote)}</blockquote>}
+-      <Message author={thread.author.displayName} body={thread.body} at={thread.createdAt} now={now} />
++      <Tags meta={meta} thread={thread} />
++      <Message author={thread.author.displayName} body={thread.body} at={thread.createdAt} now={now} role={meta.messages[thread.id]} />
+       {replies.map((reply) => (
+-        <Reply canDelete={canComment && (canDeleteAny || reply.author.principalId === principalId)} key={reply.id} now={now} reply={reply} session={session} />
++        <Reply canDelete={canComment && (canDeleteAny || reply.author.principalId === principalId)} key={reply.id} now={now} reply={reply} role={meta.messages[reply.id]} session={session} />
+       ))}
+-      {replying && session.artifactId !== null ? (
+-        <ReplyBox artifactId={session.artifactId} onDone={() => setReplying(false)} principalId={principalId} session={session} thread={thread} />
+-      ) : (
++      {showReply ? <ReplyBox agent={lastAgent(replies)} session={session} thread={thread} onDone={() => setReplying(false)} /> : null}
++      {canComment || anchored ? (
+         <div className="dc-actions">
+-          {canComment && thread.state === "open" ? <button onClick={() => setReplying(true)} type="button">{t("Répondre")}</button> : null}
++          {canComment && thread.state === "open" && !showReply ? (
++            <button aria-label={t("Répondre")} onClick={() => setReplying(true)} title={t("Répondre")} type="button">
++              <svg aria-hidden="true" height="14" viewBox="0 0 14 14" width="14"><path d="M5.5 3.5L2 7l3.5 3.5M2.5 7H9a3 3 0 013 3v.5" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.4" /></svg>
++            </button>
++          ) : null}
+           {canComment ? (
+-            <button onClick={() => void session.changeState(thread)} type="button">{thread.state === "open" ? t("Résoudre") : t("Rouvrir")}</button>
++            <button aria-label={thread.state === "open" ? t("Résoudre") : t("Rouvrir")} onClick={() => void session.changeState(thread)} title={thread.state === "open" ? t("Résoudre") : t("Rouvrir")} type="button">
++              {thread.state === "open"
++                ? <svg aria-hidden="true" height="14" viewBox="0 0 14 14" width="14"><path d="M2.5 7.5l3 3 6-7" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" /></svg>
++                : <svg aria-hidden="true" height="14" viewBox="0 0 14 14" width="14"><path d="M3 7a4 4 0 107-2.6M10 1.8v2.8H7.2" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.4" /></svg>}
++            </button>
+           ) : null}
+-          {anchored ? <button onClick={() => session.selectThread(thread.id)} type="button">{t("Voir dans la page")}</button> : null}
+         </div>
+-      )}
++      ) : null}
+     </li>
+   );
+ }
+ 
+-function Message({ author, at, body, now }: { readonly author: string; readonly at: string; readonly body: string; readonly now: number }) {
+-  const agent = body.startsWith("🤖");
+-  const match = agent ? /^🤖\s*([^:]{1,40}):\s*/u.exec(body) : null;
+-  const name = match?.[1]?.trim() ?? author;
++function Message({ author, at, body, now, role }: { readonly author: string; readonly at: string; readonly body: string; readonly now: number; readonly role?: { role: "human" | "agent"; name: string } | undefined }) {
++  // The role kept by the server wins; the 🤖 mark is the fallback for older replies.
++  const marked = body.startsWith("🤖");
++  const agent = role ? role.role === "agent" : marked;
++  const match = marked ? /^🤖\s*([^:]{1,40}):\s*/u.exec(body) : null;
++  const name = match?.[1]?.trim() ?? (role?.role === "agent" ? role.name : author);
+   const text = match === null ? body : body.slice(match[0].length);
+   return (
+-    <div className="dc-msg">
+-      <span className={`dc-avatar ${agent ? "is-agent" : ""}`} aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span>
+-      <div className="dc-msg__main">
+-        <div className="dc-msg__head">
+-          <strong>{name}</strong>
+-          <time dateTime={at} title={new Date(at).toLocaleString("fr-FR")}>{formatRelativeTime(at, now)}</time>
+-        </div>
+-        <p className="dc-msg__body">{highlightMentions(text)}</p>
++    <div className={`dc-msg ${agent ? "is-agent" : ""}`}>
++      <div className="dc-msg__head">
++        <span className={`dc-avatar ${agent ? "is-agent" : ""}`} aria-hidden="true" style={agent ? undefined : { background: tint(name) }}>{agent ? agentInitial(name) : initials(name)}</span>
++        <strong>{name}</strong>
++        <time dateTime={at} title={new Date(at).toLocaleString("fr-FR")}>{formatRelativeTime(at, now)}</time>
+       </div>
++      <p className="dc-msg__body">{highlightMentions(text)}</p>
+     </div>
+   );
+ }
+ 
+-function Reply({ canDelete, now, reply, session }: {
++function Reply({ canDelete, now, reply, role, session }: {
++  readonly role?: { role: "human" | "agent"; name: string } | undefined;
+   readonly canDelete: boolean;
+   readonly now: number;
+   readonly reply: CommentReply;
+@@ -174,7 +186,7 @@ function Reply({ canDelete, now, reply, session }: {
+ }) {
+   return (
+     <div className="dc-reply">
+-      <Message author={reply.author.displayName} at={reply.createdAt} body={reply.body} now={now} />
++      <Message author={reply.author.displayName} at={reply.createdAt} body={reply.body} now={now} role={role} />
+       {canDelete ? (
+         <button aria-label={t("Supprimer la réponse")} className="dc-reply__del" onClick={() => void session.deleteReply(reply)} title={t("Supprimer")} type="button">×</button>
+       ) : null}
+@@ -182,40 +194,59 @@ function Reply({ canDelete, now, reply, session }: {
+   );
+ }
+ 
+-function ReplyBox({ artifactId, onDone, principalId, session, thread }: {
+-  readonly artifactId: string;
++function ReplyBox({ agent, onDone, session, thread }: {
++  readonly agent: string | null;
+   readonly onDone: () => void;
+-  readonly principalId: string;
+   readonly session: ReviewCommentSession;
+   readonly thread: CommentThread;
+ }) {
+-  const draft = useCommentDraft({ artifactId, principalId, threadId: thread.id, versionId: null });
+   return (
+     <div className="dc-replybox">
+-      <CommentComposer
+-        cancelLabel={t("Annuler")}
+-        draftRestored={draft.restored}
+-        initialBody={draft.initialBody}
+-        inputId={`dada-reply-${thread.id}`}
+-        label={t("Répondre")}
+-        maximumCharacters={maximumCommentBodyCharacters}
+-        onBodyChange={draft.onBodyChange}
++      <CommentField
++        draftKey={`reply-${thread.id}`}
+         onCancel={onDone}
+-        onDiscardDraft={draft.onDiscard}
+-        onSubmit={async (body, key) => {
+-          const saved = await session.createReply(thread, body, key);
+-          if (saved) {
+-            draft.onPosted();
+-            onDone();
+-          }
++        onSubmit={async (body) => {
++          const saved = await session.createReply(thread, body, crypto.randomUUID());
++          if (saved) onDone();
+           return saved;
+         }}
+-        submitLabel={t("Répondre")}
++        placeholder={agent ? `${t("Répondre à")} ${agent}…` : t("Répondre…")}
+       />
+     </div>
+   );
+ }
+ 
++/** The agent who answered last in a thread: a reply there goes back to it, no @ needed. */
++function lastAgent(replies: readonly CommentReply[]): string | null {
++  const last = [...replies].reverse().find((reply) => reply.body.startsWith("🤖"));
++  return last ? (/^🤖\s*([^:]{1,40}):/u.exec(last.body)?.[1]?.trim() ?? null) : null;
++}
++
++/** Where the work stands, the kind of request and how urgent: small grey pills, red only when blocking. */
++function Tags({ meta, thread }: { readonly meta: PageMeta; readonly thread: CommentThread }) {
++  const m = meta.threads[thread.id];
++  if (!m) return null;
++  const status = statusLabel(m, thread.state);
++  const intent = INTENTS.find((i) => i.id === m.intent);
++  const priority = PRIORITIES.find((p) => p.id === m.priority);
++  if (!status && !intent && !priority) return null;
++  return (
++    <div className="dc-tags">
++      {status ? <span className={`dc-tag is-${status.tone}`}>{status.tone === "doing" ? <i aria-hidden="true" className="dc-dot" /> : null}{status.text}</span> : null}
++      {intent ? <span className="dc-tag">{t(intent.label)}</span> : null}
++      {priority ? <span className={`dc-tag is-${priority.id}`}>{t(priority.label)}</span> : null}
++    </div>
++  );
++}
++
++/** A soft, steady colour per person, so a thread reads at a glance. */
++function tint(name: string): string {
++  const palette = ["#f6d9a8", "#cfe3f5", "#d8ecd0", "#f3d3d8", "#e3dbf5", "#f5e2c8"];
++  let hash = 0;
++  for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
++  return palette[hash % palette.length] ?? palette[0]!;
++}
++
+ function short(text: string): string {
+   const flat = text.replace(/\s+/gu, " ").trim();
+   return flat.length > 140 ? `${flat.slice(0, 140)}…` : flat;
+diff --git a/apps/web/src/dada/dada.css b/apps/web/src/dada/dada.css
+index 830e7fc..b6eec75 100644
+--- a/apps/web/src/dada/dada.css
++++ b/apps/web/src/dada/dada.css
+@@ -277,3 +277,52 @@
+ .dc-actions { background: var(--d-bg); border-radius: 8px; box-shadow: var(--d-shadow-overlay, 0 0 0 1px var(--d-line)); margin: 0; min-height: 0; padding: 2px; position: absolute; right: 8px; top: 6px; }
+ .dc-thread.is-sel .dc-actions { opacity: 0; }
+ .dc-thread:hover .dc-actions, .dc-thread:focus-within .dc-actions { opacity: 1; }
++
++/* ---- Compact threads (12 Dec): same field as the bubble, icons on hover ---- */
++.dc { gap: 10px; }
++.dc-new.is-closed { background: var(--d-bg-soft); border: 0; border-radius: 8px; color: var(--d-ink-3); cursor: text; font: 13px/1.3 var(--d-font); padding: 9px 10px; text-align: left; width: 100%; }
++.dc-new.is-closed:hover { color: var(--d-ink-2); }
++.dc-new:not(.is-closed) { background: var(--d-bg-raised, #fff); border-radius: 10px; box-shadow: 0 0 0 1px var(--d-line-strong); font: 14px/1.45 var(--d-font); padding: 8px 10px 6px; }
++.dc-thread { gap: 6px; padding: 10px; }
++.dc-quote { display: -webkit-box; font-size: 12.5px; margin-left: 30px; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
++.dc-avatar { color: var(--d-ink); font-size: 9.5px; height: 22px; letter-spacing: .02em; margin-top: 0; width: 22px; }
++.dc-avatar.is-agent { background: var(--d-ink); color: var(--d-bg, #fff); }
++.dc-msg__body { font-size: 13.5px; }
++.dc-reply { margin-top: 2px; }
++.dc-replybox { background: var(--d-bg-raised, #fff); border-radius: 10px; box-shadow: 0 0 0 1px var(--d-line-strong); font: 13.5px/1.45 var(--d-font); margin: 4px 0 0 30px; padding: 6px 10px 4px; }
++.dc-replybox .dcb-foot { min-height: 24px; }
++.dc-replybox .dcb-send { height: 24px; width: 24px; }
++.dc-actions { gap: 0; }
++.dc-actions button { display: grid; height: 24px; padding: 0; place-items: center; width: 24px; }
++
++/* ---- Threads as white cards, like Claude docs (12 Dec, v3) ---- */
++.dc-list { gap: 8px; }
++.dc-thread, .dc-thread + .dc-thread, .dc-thread + .dc-thread:hover, .dc-thread + .dc-thread.is-sel {
++  background: var(--d-bg-raised, #fff); border: 1px solid var(--d-line); border-radius: 12px; box-shadow: none; gap: 10px; padding: 12px 14px; }
++.dc-thread:hover { background: var(--d-bg-raised, #fff); border-color: var(--d-line-strong); }
++.dc-thread.is-sel { background: var(--d-bg-raised, #fff); border-color: transparent; box-shadow: var(--d-shadow-menu, 0 4px 16px rgba(0,0,0,.08)), 0 0 0 1px var(--d-line); }
++.dc-quote { border: 0; color: var(--d-ink-3); display: block; font-size: 12px; line-height: 1.3; margin: 0; overflow: hidden; padding: 0 56px 0 0; text-overflow: ellipsis; white-space: nowrap; }
++.dc-msg { display: block; }
++.dc-msg__head { align-items: center; display: flex; gap: 8px; min-height: 22px; }
++.dc-msg__head strong { font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.dc-msg__head time { color: var(--d-ink-3); flex: none; font-size: 12px; }
++.dc-avatar { font-size: 9px; height: 22px; width: 22px; }
++.dc-msg__body { font-size: 14px; line-height: 1.5; margin: 6px 0 0; }
++.dc-reply { margin-top: 4px; }
++.dc-replybox { background: var(--d-bg-soft); border-radius: 10px; box-shadow: none; margin: 2px 0 0; padding: 8px 10px 6px; }
++.dc-replybox:focus-within { box-shadow: 0 0 0 1px var(--d-line-strong); background: var(--d-bg-raised, #fff); }
++.dc-replybox .dcb-send:disabled { background: none; }
++.dc-actions { background: none; box-shadow: none; right: 8px; top: 8px; }
++.dc-actions button { color: var(--d-ink-3); }
++.dc-actions button:hover { background: var(--d-hover); color: var(--d-ink); }
++.dc-new:not(.is-closed) { box-shadow: 0 0 0 1px var(--d-line); }
++.dc-avatar.is-agent { border-radius: 6px; font-size: 11px; font-weight: 700; }
++.dc-replybox .dcb-tip, .dc-new .dcb-tip { visibility: hidden; }
++.dc-tags { display: flex; flex-wrap: wrap; gap: 4px; margin: -2px 0 -2px; }
++.dc-tag { align-items: center; background: var(--d-bg-soft); border-radius: 999px; color: var(--d-ink-2); display: inline-flex; font: 500 11.5px/1 var(--d-font); gap: 5px; height: 20px; padding: 0 8px; }
++.dc-tag.is-doing { color: var(--d-ink); }
++.dc-dot { animation: dc-pulse 1.4s ease-in-out infinite; background: #e9a23b; border-radius: 50%; height: 6px; width: 6px; }
++@keyframes dc-pulse { 50% { opacity: .35; } }
++.dc-tag.is-important { color: #b86e00; }
++.dc-tag.is-blocking { background: var(--d-accent-soft); color: var(--d-accent); }
++.dc-tag.is-done { color: var(--d-ink-3); }
+diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
+index 23850f1..c349ca4 100644
+--- a/apps/web/src/dada/i18n.ts
++++ b/apps/web/src/dada/i18n.ts
+@@ -336,5 +336,31 @@ const EN: Readonly<Record<string, string>> = {
+   "Renommé en « {name} ».": "Renamed to “{name}”.",
+   "Dossier « {title} » supprimé.": "Folder “{title}” deleted.",
+   "Fichier {path} illisible.": "File {path} unreadable.",
+-  "Relis la page « {name} » sur Dada Page (version {n}).": "Review the page “{name}” on Dada Page (version {n})."
++  "Relis la page « {name} » sur Dada Page (version {n}).": "Review the page “{name}” on Dada Page (version {n}).",
++  "Toute la page": "Whole page",
++  "Ajouter un commentaire…": "Add a comment…",
++  "Envoyer à": "Send to",
++  "@ pour citer quelqu’un": "@ to mention someone",
++  "Envoyer": "Send",
++  "Envoyer (Entrée)": "Send (Enter)",
++  "Commenter toute la page…": "Comment on the whole page…",
++  "Répondre…": "Reply…",
++  "Corriger": "Fix",
++  "Changer": "Change",
++  "Question": "Question",
++  "Valider": "Approve",
++  "Suggestion": "Suggestion",
++  "Important": "Important",
++  "Bloquant": "Blocking",
++  "Type de demande": "Kind of request",
++  "Priorité": "Priority",
++  "aucune": "none",
++  "un clic pour changer": "click to change",
++  "En cours": "In progress",
++  "Vu par": "Seen by",
++  "Résolu par": "Resolved by",
++  "Écarté par": "Dismissed by",
++  "ton agent": "your agent",
++  "@ pour citer une personne ou un agent": "@ to mention a person or an agent",
++  "Répondre à": "Reply to",
+ };
+diff --git a/apps/web/src/dada/mentions.ts b/apps/web/src/dada/mentions.ts
+index 09f11c6..7178ae6 100644
+--- a/apps/web/src/dada/mentions.ts
++++ b/apps/web/src/dada/mentions.ts
+@@ -9,12 +9,27 @@
+ 
+ export interface Mentionable {
+   readonly kind: "person" | "agent";
+-  /** Person id, or agent handle. */
++  /** Person id, or agent id (agt_…) or handle. */
+   readonly id: string;
+   readonly name: string;
+   readonly detail: string;
++  /** The signed-in person's own agent. */
++  readonly mine?: boolean;
+ }
+ 
++interface AgentsResponse {
++  readonly agents?: readonly { id: string; name: string; status?: string; mine?: boolean; owner?: { name?: string } }[];
++}
++
++const getJson = async <T>(url: string): Promise<T | null> => {
++  try {
++    const response = await fetch(url, { credentials: "same-origin", headers: { accept: "application/json" } });
++    return response.ok ? await response.json() as T : null;
++  } catch {
++    return null;
++  }
++};
++
+ interface PeopleResponse {
+   readonly people?: readonly { id: string; name: string; email?: string; me?: boolean }[];
+   readonly agents?: readonly { handle: string; name: string }[];
+@@ -22,26 +37,89 @@ interface PeopleResponse {
+ 
+ let cache: Promise<readonly Mentionable[]> | null = null;
+ 
+-/** Everyone who can be mentioned in the current team, plus the agents. */
++/**
++ * Everyone who can be mentioned in the current team: the team's own agents by
++ * their name ("Claude · pour Camille", from /id/api/agents), then people.
++ * Without named agents, the generic ones core suggests (Claude, ChatGPT, Agent).
++ */
+ export function loadMentionables(): Promise<readonly Mentionable[]> {
+-  cache ??= fetch("/id/api/mentions/people?q=", { credentials: "same-origin", headers: { accept: "application/json" } })
+-    .then(async (response) => {
+-      if (!response.ok) return [];
+-      const data = await response.json() as PeopleResponse;
+-      return [
+-        ...(data.agents ?? []).map((agent): Mentionable => ({ detail: "Agent IA", id: agent.handle, kind: "agent", name: agent.name })),
+-        ...(data.people ?? []).filter((person) => person.me !== true).map((person): Mentionable => ({
+-          detail: person.email ?? "",
+-          id: person.id,
+-          kind: "person",
+-          name: person.name,
+-        })),
+-      ];
+-    })
+-    .catch(() => []);
++  cache ??= window.parent !== window ? askHost() : fetchMentionables();
+   return cache;
+ }
+ 
++/**
++ * The review frame may not call the network (its CSP has no connect-src 'self'),
++ * so inside it the list comes from the app around it.
++ */
++function askHost(): Promise<readonly Mentionable[]> {
++  return new Promise((resolve) => {
++    const timer = window.setTimeout(() => finish([]), 4000);
++    function finish(list: readonly Mentionable[]): void {
++      window.clearTimeout(timer);
++      window.removeEventListener("message", onMessage);
++      resolve(list);
++    }
++    function onMessage(event: MessageEvent<unknown>): void {
++      if (event.source !== window.parent || event.origin !== window.location.origin) return;
++      const data = event.data as { type?: unknown; items?: unknown } | null;
++      if (data?.type === "dada-mentions" && Array.isArray(data.items)) finish(data.items as Mentionable[]);
++    }
++    window.addEventListener("message", onMessage);
++    window.parent.postMessage({ type: "dada-mentions-request" }, window.location.origin);
++  });
++}
++
++/** In the app: answer the review frames that ask who can be mentioned. */
++export function serveMentionablesToFrames(): void {
++  window.addEventListener("message", (event: MessageEvent<unknown>) => {
++    if (event.origin !== window.location.origin) return;
++    const data = event.data as { type?: unknown } | null;
++    if (data?.type !== "dada-mentions-request" || !event.source) return;
++    const source = event.source as Window;
++    void loadMentionables().then((items) => source.postMessage({ type: "dada-mentions", items }, window.location.origin));
++  });
++}
++
++function fetchMentionables(): Promise<readonly Mentionable[]> {
++  return Promise.all([
++    getJson<PeopleResponse>("/id/api/mentions/people?q="),
++    getJson<AgentsResponse>("/id/api/agents"),
++  ]).then(([people, team]) => {
++    const named = (team?.agents ?? [])
++      .filter((agent) => agent.status !== "revoked")
++      .sort((a, b) => Number(b.mine === true) - Number(a.mine === true))
++      .map((agent): Mentionable => ({
++        detail: agent.owner?.name ? `pour ${agent.owner.name}` : "Agent IA",
++        id: agent.id,
++        kind: "agent",
++        mine: agent.mine === true,
++        name: agent.name,
++      }));
++    const generic = named.length > 0 ? [] : (people?.agents ?? []).map((agent): Mentionable => ({ detail: "Agent IA", id: agent.handle, kind: "agent", name: agent.name }));
++    return [
++      ...named,
++      ...generic,
++      ...(people?.people ?? []).filter((person) => person.me !== true).map((person): Mentionable => ({
++        detail: person.email ?? "",
++        id: person.id,
++        kind: "person",
++        name: person.name,
++      })),
++    ];
++  });
++}
++
++/** The agent a comment goes to by default: the person's own, else the first one. */
++export async function defaultAgent(): Promise<Mentionable | null> {
++  const agents = (await loadMentionables()).filter((item) => item.kind === "agent");
++  return agents.find((agent) => agent.mine === true) ?? agents[0] ?? null;
++}
++
++/** How a mention is written in the comment: "@Claude", "@Léa", or "@Léa Martin" kept as typed. */
++export function mentionText(item: Mentionable): string {
++  return `@${item.name}`;
++}
++
+ /** The "@word" being typed just before the caret, if any. */
+ export function mentionQuery(text: string, caret: number): { start: number; query: string } | null {
+   const before = text.slice(0, caret);
+diff --git a/apps/web/src/review-frame/main.tsx b/apps/web/src/review-frame/main.tsx
+index d882684..753a88a 100644
+--- a/apps/web/src/review-frame/main.tsx
++++ b/apps/web/src/review-frame/main.tsx
+@@ -4,7 +4,9 @@ import { setStorageBackend } from "@plannotator/ui/utils/storage";
+ import { StrictMode } from "react";
+ import { createRoot } from "react-dom/client";
+ 
++import { installCommentBubble } from "../dada/comment-bubble.tsx";
+ import { ReviewFrame } from "./review-frame.tsx";
++import "../dada-tokens.css";
+ import "./review-frame.css";
+ 
+ // The viewer's default seams persist settings in cookies, name authors from
+@@ -32,6 +34,9 @@ setIdentityProvider({
+ 
+ setSkillCatalogTransport(() => Promise.resolve([]));
+ 
++// Dada Page: our compact comment bubble replaces the viewer's popover.
++installCommentBubble();
++
+ const rootElement = document.querySelector("#review-root");
+ 
+ if (!(rootElement instanceof HTMLElement)) {
+diff --git a/apps/web/src/review/main.tsx b/apps/web/src/review/main.tsx
+index 39150d2..c70506e 100644
+--- a/apps/web/src/review/main.tsx
++++ b/apps/web/src/review/main.tsx
+@@ -2,6 +2,9 @@ import { StrictMode } from "react";
+ import { createRoot } from "react-dom/client";
+ 
+ import { installDraftGuard } from "@/components/comments/comment-drafts";
++import { installCommentBubble } from "@/dada/comment-bubble";
++import { serveMentionablesToFrames } from "@/dada/mentions";
++import { listenForChoices } from "@/dada/comment-meta";
+ 
+ import { ReviewApp } from "./review-app.tsx";
+ import "../index.css";
+@@ -11,6 +14,10 @@ import "./dada-overrides.css";
+ // Lives for the whole session, above every route: the leave prompt and the
+ // logout purge must not depend on which screen is mounted.
+ installDraftGuard();
++// Dada Page: our own small comment bubble inside pages.
++installCommentBubble();
++serveMentionablesToFrames();
++listenForChoices();
+ 
+ const initialTheme = window.localStorage.getItem("artifact-review-theme") === "moon"
+   ? "moon"
+diff --git a/apps/web/src/review/review-comments.tsx b/apps/web/src/review/review-comments.tsx
+index 46fa617..bf46ee7 100644
+--- a/apps/web/src/review/review-comments.tsx
++++ b/apps/web/src/review/review-comments.tsx
+@@ -39,6 +39,7 @@ import {
+ import {useDispatchUndo} from "@/components/dispatch/dispatch-toast";
+ import {PresenceAvatar} from "@/components/dispatch/presence-avatar";
+ import {SendToAgentControl} from "@/components/dispatch/send-to-agent-dialog";
++import { recordCreated, recordReply, recordState } from "../dada/comment-meta.ts";
+ import {
+   reviewAnchorSchema,
+   type ReviewAnchor,
+@@ -313,6 +314,7 @@ export function useReviewComments({
+           crypto.randomUUID(),
+         )
+       );
++      recordCreated(artifactId, created.thread.id);
+       if (created.thread.versionId !== versionId) {
+         onVersionChanged(created.thread.versionId);
+       } else {
+@@ -337,6 +339,7 @@ export function useReviewComments({
+           state: thread.state === "open" ? "resolved" : "open",
+         })
+       );
++      recordState(artifactId, thread.id, thread.state === "open" ? "resolved" : "open");
+       await reload();
+     } catch (caught) {
+       setError(
+@@ -353,13 +356,14 @@ export function useReviewComments({
+     if (artifactId === null || projectId === "" || thread.state !== "open") return false;
+     setError(null);
+     try {
+-      await ownership.own(() => api.createCommentReply(
++      const replied = await ownership.own(() => api.createCommentReply(
+         projectId,
+         artifactId,
+         thread.id,
+         body,
+         idempotencyKey,
+       ));
++      recordReply(artifactId, thread.id, replyIdOf(replied));
+       await reload();
+       return true;
+     } catch (caught) {
+@@ -943,3 +947,10 @@ function ReviewReply({
+     </li>
+   );
+ }
++
++/** Dada Page: the new reply's id, whatever the response shape. */
++function replyIdOf(out: unknown): string | null {
++  const o = out as { reply?: { id?: unknown }; id?: unknown } | null;
++  const id = o?.reply?.id ?? o?.id;
++  return typeof id === "string" ? id : null;
++}
+diff --git a/patches/@plannotator__ui@0.31.0.patch b/patches/@plannotator__ui@0.31.0.patch
+index e44c003..bf3d611 100644
+--- a/patches/@plannotator__ui@0.31.0.patch
++++ b/patches/@plannotator__ui@0.31.0.patch
+@@ -128,10 +128,25 @@ index 9576f2423c78501274d3f23079fe45e05b6069a8..21b38d2a4ac46b17d46c5d312085c9a3
+            {!coarsePointer && (
+              <span className="text-[10px] text-muted-foreground">{submitHint}</span>
+ diff --git a/components/html-viewer/HtmlViewer.tsx b/components/html-viewer/HtmlViewer.tsx
+-index 337065dc0d49079e806fd9e09abadf8aec4bd36e..4bd158fb1220af480bae51c2ad15e0eed572a7d7 100644
++index 337065dc0d49079e806fd9e09abadf8aec4bd36e..c5f4cb0ff85612e0ac39a7a4da15292879080dde 100644
+ --- a/components/html-viewer/HtmlViewer.tsx
+ +++ b/components/html-viewer/HtmlViewer.tsx
+-@@ -762,7 +762,7 @@ export const HtmlViewer = forwardRef<ViewerHandle, HtmlViewerProps>(
++@@ -30,6 +30,14 @@ import {
++   type CommentTargetChip,
++ } from "../CommentPopover";
++ import { VimKeyHud } from "../VimKeyHud";
+++
+++/** Dada Page: the host app may replace the comment bubble (globalThis.__dadaCommentPopover). */
+++const HostCommentPopover: typeof CommentPopover = (props) => {
+++  const Bubble = hostCommentPopover();
+++  return <Bubble {...props} />;
+++};
+++const hostCommentPopover = (): typeof CommentPopover =>
+++  ((globalThis as { __dadaCommentPopover?: typeof CommentPopover }).__dadaCommentPopover ?? CommentPopover);
++ import type { ViewerHandle } from "../Viewer";
++ import {
++   computeComposerYield,
++@@ -762,7 +770,7 @@ export const HtmlViewer = forwardRef<ViewerHandle, HtmlViewerProps>(
+                setGlobalCommentPopover({ anchorEl, contextText: "" });
+              }}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground bg-muted/50 hover:bg-muted rounded-md transition-colors cursor-pointer"
+@@ -140,8 +155,26 @@ index 337065dc0d49079e806fd9e09abadf8aec4bd36e..4bd158fb1220af480bae51c2ad15e0ee
+            >
+              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M7.5 8.25h9m-9 3H12m-9.75 1.51c0 1.6 1.123 2.994 2.707 3.227 1.087.16 2.185.283 3.293.369V21l4.076-4.076a1.526 1.526 0 011.037-.443 48.282 48.282 0 005.68-.494c1.584-.233 2.707-1.626 2.707-3.228V6.741c0-1.602-1.123-2.995-2.707-3.228A48.394 48.394 0 0012 3c-2.392 0-4.744.175-7.043.513C3.373 3.746 2.25 5.14 2.25 6.741v6.018z" />
++@@ -891,7 +899,7 @@ export const HtmlViewer = forwardRef<ViewerHandle, HtmlViewerProps>(
++         {/* Comment popover portal */}
++         {!readOnly && hook.commentPopover &&
++           createPortal(
++-            <CommentPopover
+++            <HostCommentPopover
++               anchorEl={hook.commentPopover.anchorEl}
++               contextText={hook.commentPopover.contextText}
++               initialText={hook.commentPopover.initialText}
++@@ -919,7 +927,7 @@ export const HtmlViewer = forwardRef<ViewerHandle, HtmlViewerProps>(
++         {/* Global comment popover portal */}
++         {!readOnly && globalCommentPopover &&
++           createPortal(
++-            <CommentPopover
+++            <HostCommentPopover
++               anchorEl={globalCommentPopover.anchorEl}
++               contextText={globalCommentPopover.contextText}
++               isGlobal={true}
+ diff --git a/components/html-viewer/bridge-script.ts b/components/html-viewer/bridge-script.ts
+-index 939c91888ae5d5ce64d996acc58fc497da36b599..58bab1b4bd40198e089ac698921b63d2fed92dab 100644
++index 939c91888ae5d5ce64d996acc58fc497da36b599..14c5c6efb5ee9d00eda8e317aac1bfe260b32bbe 100644
+ --- a/components/html-viewer/bridge-script.ts
+ +++ b/components/html-viewer/bridge-script.ts
+ @@ -23,7 +23,7 @@ export const ANNOTATION_HIGHLIGHT_CSS = `
+@@ -188,14 +221,14 @@ index 939c91888ae5d5ce64d996acc58fc497da36b599..58bab1b4bd40198e089ac698921b63d2
+      '.pn-layer { position: fixed; inset: 0; pointer-events: none; }',
+      '.pn-hl { position: fixed; pointer-events: none; border-radius: 2px; box-sizing: border-box; }',
+ -    '.pn-hl-comment { background: oklch(0.70 0.18 60 / 0.28); border-bottom: 2px solid var(--pn-accent, #d97757); }',
+-+    '.pn-hl-comment { background: rgb(232 71 58 / 0.10); border-bottom: 1.5px solid rgb(232 71 58 / 0.75); }',
+++    '.pn-hl-comment { background: rgb(232 71 58 / 0.05); border-bottom: 1px solid rgb(232 71 58 / 0.45); }',
+      '.pn-hl-deletion { background: oklch(from var(--pn-destructive, #c0392b) l c h / 0.28); background-image: linear-gradient(to bottom, transparent calc(50% - 1px), var(--pn-destructive, #c0392b) calc(50% - 1px), var(--pn-destructive, #c0392b) calc(50% + 1px), transparent calc(50% + 1px)); }',
+ -    '.pn-hl-focus { background: oklch(from var(--pn-focus-highlight, #4493f8) l c h / 0.35); box-shadow: 0 0 8px oklch(from var(--pn-focus-highlight, #4493f8) l c h / 0.4); }',
+ -    '.pn-hl-draft { background: oklch(from var(--pn-focus-highlight, #4493f8) l c h / 0.22); }',
+ -    '.pn-hl-hover { filter: brightness(1.25) saturate(1.1); }',
+-+    '.pn-hl-focus { background: rgb(232 71 58 / 0.20); border-bottom: 1.5px solid #e8473a; }',
+-+    '.pn-hl-draft { background: rgb(232 71 58 / 0.14); }',
+-+    '.pn-hl-hover { background: rgb(232 71 58 / 0.18); }',
+++    '.pn-hl-focus { background: rgb(232 71 58 / 0.09); border-bottom: 1.5px solid rgb(232 71 58 / 0.8); }',
+++    '.pn-hl-draft { background: rgb(232 71 58 / 0.07); }',
+++    '.pn-hl-hover { background: rgb(232 71 58 / 0.08); }',
+      '.pn-marker { position: fixed; width: 25px; height: 25px; border: 0; padding: 0; margin: 0; background: transparent; transform: translate(-50%, -50%); pointer-events: auto; cursor: pointer; display: flex; align-items: center; justify-content: center; animation: pn-marker-in 0.2s ease-out both; }',
+      '.pn-marker[data-selected="true"] { transform: translate(-50%, -50%) scale(1.08); }',
+ -    '.pn-marker-icon { pointer-events: none; display: block; position: absolute; top: 0; left: 0; width: 100%; height: 100%; filter: drop-shadow(0 1px 3px rgba(0,0,0,.3)); }',
+@@ -207,3 +240,17 @@ index 939c91888ae5d5ce64d996acc58fc497da36b599..58bab1b4bd40198e089ac698921b63d2
+      '@keyframes pn-marker-in { from { opacity: 0; } to { opacity: 1; } }',
+      '@media (prefers-reduced-motion: reduce) { .pn-marker { animation: none; } }',
+      ':host([data-pn-hittest]) .pn-marker, [data-plannotator-overlay-host][data-pn-hittest] .pn-marker { pointer-events: none !important; }',
++diff --git a/components/html-viewer/useHtmlAnnotation.ts b/components/html-viewer/useHtmlAnnotation.ts
++index 3fc2bcc010716539a6c408b651999dcb491daf26..82f4fdffe6ba53c34706347b0d7862d88a767ffb 100644
++--- a/components/html-viewer/useHtmlAnnotation.ts
+++++ b/components/html-viewer/useHtmlAnnotation.ts
++@@ -496,6 +496,9 @@ export function useHtmlAnnotation({
++       const anchor = getOrCreateAnchor();
++       anchor.style.top = `${iframeRect.top + bridgeRect.top}px`;
++       anchor.style.left = `${iframeRect.left + bridgeRect.left + bridgeRect.width / 2}px`;
+++      // Dada Page: keep the commented element's size so the host bubble can sit beside or below it.
+++      anchor.dataset.width = String(bridgeRect.width);
+++      anchor.dataset.height = String(bridgeRect.height);
++       return anchor;
++     },
++     [iframeRef, getOrCreateAnchor],
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index 1222b07..b548639 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -23,7 +23,7 @@ overrides:
+ 
+ patchedDependencies:
+   '@plannotator/ui@0.31.0':
+-    hash: 67c0c94b867803f64dc72df8f09ec18ba6b217f6a41c81af8aac8f105c8caaf5
++    hash: 0799fac9888f807e090b398d676577f30cef357c971e455b7ba36aef0f313e21
+     path: patches/@plannotator__ui@0.31.0.patch
+ 
+ importers:
+@@ -217,7 +217,7 @@ importers:
+         version: 1.1.9(react@19.2.8)
+       '@plannotator/ui':
+         specifier: 0.31.0
+-        version: 0.31.0(patch_hash=67c0c94b867803f64dc72df8f09ec18ba6b217f6a41c81af8aac8f105c8caaf5)(@codemirror/lang-css@6.3.1)(@codemirror/lang-html@6.4.12)(@lezer/markdown@1.7.2)(@shikijs/themes@4.6.1)(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(tailwindcss@4.3.3)(typescript@6.0.3)
++        version: 0.31.0(patch_hash=0799fac9888f807e090b398d676577f30cef357c971e455b7ba36aef0f313e21)(@codemirror/lang-css@6.3.1)(@codemirror/lang-html@6.4.12)(@lezer/markdown@1.7.2)(@shikijs/themes@4.6.1)(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(tailwindcss@4.3.3)(typescript@6.0.3)
+       class-variance-authority:
+         specifier: 0.7.1
+         version: 0.7.1
+@@ -11095,7 +11095,7 @@ snapshots:
+       '@codemirror/lang-yaml': 6.1.3
+       '@codemirror/legacy-modes': 6.5.3
+ 
+-  '@plannotator/ui@0.31.0(patch_hash=67c0c94b867803f64dc72df8f09ec18ba6b217f6a41c81af8aac8f105c8caaf5)(@codemirror/lang-css@6.3.1)(@codemirror/lang-html@6.4.12)(@lezer/markdown@1.7.2)(@shikijs/themes@4.6.1)(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(tailwindcss@4.3.3)(typescript@6.0.3)':
++  '@plannotator/ui@0.31.0(patch_hash=0799fac9888f807e090b398d676577f30cef357c971e455b7ba36aef0f313e21)(@codemirror/lang-css@6.3.1)(@codemirror/lang-html@6.4.12)(@lezer/markdown@1.7.2)(@shikijs/themes@4.6.1)(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(tailwindcss@4.3.3)(typescript@6.0.3)':
+     dependencies:
+       '@base-ui/react': 1.7.0(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+       '@codemirror/autocomplete': 6.20.3
+-- 
+2.43.0
+

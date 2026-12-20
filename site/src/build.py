@@ -1,0 +1,339 @@
+"""Construit le site Dada Page : accueil, une page par format, documentation, textes pour agents."""
+import re, json, html, os, markdown
+from formats import FORMATS
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+os.chdir(HERE)
+OUT = os.path.join(HERE, '..') + '/'
+# Langue : le site français est construit d'abord, puis la même chose en anglais dans site/en/.
+LANG = os.environ.get('DADA_LANG', 'fr')
+EN = {}
+if LANG == 'en':
+    OUT = os.path.join(HERE, '..', 'en') + '/'
+    from en.strings import EN
+
+
+def T(s):
+    """Le texte dans la langue du site."""
+    return EN.get(s, s) if LANG == 'en' else s
+final = open('final.svg').read()
+logo = '<svg viewBox="0 0 240 240" aria-hidden="true"><rect width="240" height="240" rx="54" fill="#17132B"/><g transform="translate(-55 -56) scale(1.45)"><path fill="#D9634C" d="M88.895 66.523L102.353 62.664A60 60 0 0 1 135.429 178.016L121.972 181.874L117.415 165.983A30 30 0 0 0 102.663 114.539Z"/><path fill="#F4F3EF" d="M102.663 114.539A30 30 0 1 0 117.415 165.983Z"/></g></svg>'
+favicon = 'data:image/svg+xml,' + logo.replace('aria-hidden="true"', 'xmlns="http://www.w3.org/2000/svg"').replace('#', '%23').replace('"', "'")
+SITE = 'https://dadapage.com/'
+# Le prix de l'offre hébergée ne vit pas dans le dépôt : il vient de l'environnement au moment de construire.
+# Tant que DADA_PUBLIC n'est pas « 1 », les moteurs de recherche n'indexent pas le site.
+ROBOTS = '' if os.environ.get('DADA_PUBLIC') == '1' else '<meta name="robots" content="noindex,nofollow">'
+PRIX_HEB = os.environ.get('DADA_PRIX_HEB', '')   # prix par personne et par mois, payé tous les 6 mois
+PRIX_1M = os.environ.get('DADA_PRIX_1M', '')     # prix au mois, sans engagement
+if LANG == 'en':  # « 7,45 $ » s'écrit « $7.45 » en anglais
+    PRIX_HEB, PRIX_1M = (re.sub(r'^(\d+),(\d+)\s*\$$', r'$\1.\2', x.strip()) for x in (PRIX_HEB, PRIX_1M))
+_of = T(os.environ.get('DADA_OFFRE', ''))
+OFFRE = f'<span class="offre">{_of}</span>' if _of else ''
+_note = T(os.environ.get('DADA_PRIX_NOTE', ''))
+if PRIX_HEB and PRIX_1M:
+    PRIX_COURT = f'<div class="prp"><b>{PRIX_HEB}</b><span>par personne<br>et par mois</span></div><p class="prs">' + (f'Or {PRIX_1M} monthly, no commitment.' if LANG == 'en' else f'Ou {PRIX_1M} au mois, sans engagement.') + '</p>'
+    PRIX_BLOC = ('<div class="prt" role="group" aria-label="Paiement"><button type="button" class="on" data-p="6">Tous les 6 mois</button><button type="button" data-p="1">Au mois</button></div>'
+                 f'<div class="prp"><b data-6="{PRIX_HEB}" data-1="{PRIX_1M}">{PRIX_HEB}</b><span>par personne<br>et par mois</span></div>'
+                 f'<p class="prs" data-6="Payé tous les 6 mois." data-1="Sans engagement.">Payé tous les 6 mois.</p>'
+                 + (f'<p class="prn">{_note}</p>' if _note else ''))
+else:
+    PRIX_COURT = '<div class="prp"><b>Bientôt</b><span>abonnement<br>par personne</span></div><p class="prs">Ouverture prochaine.</p>'
+    PRIX_BLOC = '<div class="prp"><b>Bientôt</b><span>abonnement<br>par personne</span></div><p class="prs">Ouverture prochaine.</p>'
+
+CSS = '\n'.join('<style>\n%s\n</style>' % open(f).read() for f in ['style0.css', 'style1.css', 'motion.css', 'extra.css'])
+MOTION = open('motion.js').read()
+HEADER = open('header.html').read()
+FOOTER = open('footer.html').read()
+COPYJS = open('copy.js').read()
+
+# Les vraies icônes des formats, reprises de l'interface (web/patches 0011 et 0103).
+_IP = {
+ 'web': '<path d="M 2.125 9 A 6.875 6.875 0 1 0 15.875 9 A 6.875 6.875 0 1 0 2.125 9 Z"/><path d="M 9 2.125 A 3.25 6.875 0 0 1 9 15.875 A 3.25 6.875 0 0 1 9 2.125"/><path d="M 2.125 9 H 15.875"/>',
+ 'deck': '<path d="M 4.375 5.875 H 11.625 A 2 2 0 0 1 13.625 7.875 V 13.625 A 2 2 0 0 1 11.625 15.625 H 4.375 A 2 2 0 0 1 2.375 13.625 V 7.875 A 2 2 0 0 1 4.375 5.875 Z"/><path d="M 5.375 5.875 V 3.875 A 1.5 1.5 0 0 1 6.875 2.375 H 14.125 A 1.5 1.5 0 0 1 15.625 3.875 V 11.125 A 1.5 1.5 0 0 1 14.125 12.625 H 13.625"/>',
+ 'doc': '<path d="M 5.625 2.375 L 12.375 2.375 A 2.25 2.25 0 0 1 14.625 4.625 L 14.625 13.375 A 2.25 2.25 0 0 1 12.375 15.625 L 5.625 15.625 A 2.25 2.25 0 0 1 3.375 13.375 L 3.375 4.625 A 2.25 2.25 0 0 1 5.625 2.375 Z"/><path d="M 6.375 6.25 H 11.625"/><path d="M 6.375 9 H 11.625"/><path d="M 6.375 11.75 H 9.625"/>',
+ 'canvas': '<path d="M 3.625 2.375 H 7.625 A 1.25 1.25 0 0 1 8.875 3.625 V 7.625 A 1.25 1.25 0 0 1 7.625 8.875 H 3.625 A 1.25 1.25 0 0 1 2.375 7.625 V 3.625 A 1.25 1.25 0 0 1 3.625 2.375 Z"/><path d="M 10.125 12.875 A 2.75 2.75 0 1 0 15.625 12.875 A 2.75 2.75 0 1 0 10.125 12.875 Z"/><path d="M 8.875 5.625 H 10.875 A 2 2 0 0 1 12.875 7.625 V 10.125"/>',
+ 'sheet': '<path d="M 4.625 3.375 L 13.375 3.375 A 2.25 2.25 0 0 1 15.625 5.625 L 15.625 12.375 A 2.25 2.25 0 0 1 13.375 14.625 L 4.625 14.625 A 2.25 2.25 0 0 1 2.375 12.375 L 2.375 5.625 A 2.25 2.25 0 0 1 4.625 3.375 Z"/><path d="M 2.375 6.875 H 15.625"/><path d="M 6.625 6.875 V 14.625"/><path d="M 2.375 10.75 H 15.625"/>',
+}
+def icon(k):
+    return '<svg class="ico" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">%s</svg>' % _IP[k]
+def real_icons(doc):
+    """Remplace les pastilles à lettre par les vraies icônes, et {{IC_x}} par une icône."""
+    doc = re.sub(r'(<span class="bico" style="background:var\(--(web|deck|doc|canvas|sheet)\)">)[A-Z](</span>)', lambda m: m.group(1) + icon(m.group(2)) + m.group(3), doc)
+    doc = re.sub(r'class="bico" style="background:(var\(--[a-z]+\))"', r'class="bico" style="color:\1"', doc)
+    return re.sub(r'\{\{IC_(web|deck|doc|canvas|sheet)\}\}', lambda m: icon(m.group(1)), doc)
+
+
+def _tr_text(m):
+    raw = m.group(1)
+    s = html.unescape(raw.strip())
+    if not s:
+        return m.group(0)
+    if s in EN:
+        out = EN[s]
+    elif s.startswith('« ') and s.endswith(' »') and s[2:-2] in EN:
+        out = '“' + EN[s[2:-2]] + '”'
+    else:
+        return m.group(0)
+    lead = raw[:len(raw) - len(raw.lstrip())]
+    tail = raw[len(raw.rstrip()):]
+    return '>' + lead + html.escape(out, quote=False) + tail + '<'
+
+
+def _tr_attr(m):
+    s = html.unescape(m.group(2))
+    return m.group(1) + '="' + html.escape(EN.get(s, s)) + '"' if s in EN else m.group(0)
+
+
+def _tr_json(o):
+    if isinstance(o, dict):
+        return {k: _tr_json(v) for k, v in o.items()}
+    if isinstance(o, list):
+        return [_tr_json(v) for v in o]
+    if isinstance(o, str):
+        return EN.get(o, o)
+    return o
+
+
+def localize(doc, path):
+    """Pages anglaises : traduit les textes et attributs, garde les liens dans en/, pointe les images vers ../.
+    Pages françaises : ajoute seulement le lien vers la version anglaise."""
+    depth = path.count('/')
+    if LANG != 'en':
+        alt = '../' * depth + 'en/' + path
+        sw = f'<a class="langsw" href="{alt}" hreflang="en" lang="en">EN</a>'
+        doc = doc.replace('{{LANGSW}}', sw)
+        return doc.replace('<link rel="canonical"', f'<link rel="alternate" hreflang="en" href="{SITE}en/{path.replace("index.html", "")}">\n<link rel="canonical"', 1)
+    alt = '../' * (depth + 1) + path
+    doc = doc.replace('{{LANGSW}}', f'<a class="langsw" href="{alt}" hreflang="fr" lang="fr">FR</a>')
+    head, sep, rest = doc.partition('</head>')
+    chunks = re.split(r'(?s)(<script\b.*?</script>|<style\b.*?</style>|<code\b.*?</code>|<pre\b.*?</pre>)', rest)
+    rest = ''.join(c if i % 2 else re.sub(r'>([^<>]+)<', _tr_text, '>' + c + '<')[1:-1] for i, c in enumerate(chunks))
+    doc = head + sep + rest
+    doc = re.sub(r'<title>(.*?)</title>', lambda m: '<title>' + html.escape(EN.get(html.unescape(m.group(1)), html.unescape(m.group(1))), quote=False) + '</title>', doc, count=1)
+    doc = re.sub(r'\b(alt|title|aria-label|placeholder|content|data-t|data-p|data-6|data-1|data-copy)="([^"]*)"', _tr_attr, doc)
+    doc = re.sub(r'\b(src|href)="((?:\.\./)*)(img/|llms\.txt)', lambda m: f'{m.group(1)}="../{m.group(2)}{m.group(3)}', doc)
+    doc = doc.replace('<html lang="fr">', '<html lang="en">', 1)
+    doc = doc.replace('<link rel="canonical" href="' + SITE, '<link rel="alternate" hreflang="fr" href="' + SITE + path.replace('index.html', '') + '">\n<link rel="canonical" href="' + SITE + 'en/', 1)
+    doc = doc.replace('<meta property="og:site_name"', '<meta property="og:locale" content="en_US">\n<meta property="og:site_name"', 1)
+    return doc
+
+
+def page(path, title, desc, body, script='', jsonld=None, active=''):
+    root = '../' * path.count('/')
+    hdr = HEADER
+    if active:
+        hdr = hdr.replace(f'data-nav="{active}"', f'data-nav="{active}" aria-current="page"')
+    body = body.replace('{{PRIX_COURT}}', PRIX_COURT).replace('{{PRIX_BLOC}}', PRIX_BLOC).replace('{{OFFRE}}', OFFRE)
+    body = body.replace('{{HEADER}}', hdr).replace('{{FOOTER}}', FOOTER)
+    body = body.replace('{{LOGO}}', logo).replace('{{FINALSVG}}', final).replace('{{ROOT}}', root)
+    if LANG == 'en':
+        jsonld = [_tr_json(j) for j in (jsonld or [])]
+    ld = ''.join('<script type="application/ld+json">%s</script>\n' % json.dumps(j, ensure_ascii=False) for j in (jsonld or []))
+    url = SITE + path.replace('index.html', '')
+    doc = f'''<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{ROBOTS}
+<title>{html.escape(title)}</title>
+<meta name="claude:search" content="Site de présentation de Dada Page, un espace open source où une équipe garde ce que ses agents créent. Accueil, une page par format (Web, Deck, Doc, Canvas, Sheet) et une documentation avec boutons pour copier le texte à envoyer à son agent. Style clair et sobre, fond pointillé, touches corail.">
+<meta name="description" content="{html.escape(desc)}">
+<link rel="canonical" href="{url}">
+<link rel="icon" href="{favicon}" type="image/svg+xml">
+<link rel="alternate" type="text/markdown" href="{root}docs/dada-page.md" title="Documentation pour les agents">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Dada Page">
+<meta property="og:title" content="{html.escape(title)}">
+<meta property="og:description" content="{html.escape(desc)}">
+{ld}<!-- Même système visuel que dadaland.ai (Hint3rland) : style commun, couche d'animation, puis les ajouts de Dada Page. -->
+{CSS}
+</head>
+{body}
+<script>
+{MOTION}
+{COPYJS}
+{script}
+</script>
+</body>
+</html>
+'''
+    doc = real_icons(doc)
+    doc = localize(doc, path)
+    os.makedirs(os.path.dirname(OUT + path), exist_ok=True)
+    open(OUT + path, 'w').write(doc)
+    return doc
+
+
+# ---------- Accueil ----------
+AL = {}
+exec(open('agent-logos.py').read(), AL)
+home = open('body.html').read()
+for k, v in {'CLAUDE': open('agent-Claude.html').read().replace('class="agent"', 'class="agent on"'),
+             'CHATGPT': open('agent-ChatGPT.html').read(), 'OWN': open('agent-own.html').read(),
+             'LG_CLAUDE': re.search(r'<span class="lg".*?</svg></span>', open('agent-Claude.html').read(), re.S).group(0),
+             'LG_GPT': re.search(r'<span class="lg".*?</svg></span>', open('agent-ChatGPT.html').read(), re.S).group(0),
+             'LG_GROK': AL['GROK'], 'LG_HERMES': AL['HERMES'],
+             'LG_OWN': re.search(r'<span class="lg".*?</svg></span>', open('agent-own.html').read(), re.S).group(0)}.items():
+    home = home.replace('{{%s}}' % k, v)
+SHOTS = {'web': 'web-lampe', 'deck': 'deck', 'doc': 'doc', 'canvas': 'canvas', 'sheet': 'kanban'}
+def fmt_panel():
+    """Les 5 formats en onglets : un clic montre la vraie capture et les fonctions du format."""
+    tabs = ''.join(f'<a class="fm{" on" if i == 0 else ""}" href="{{{{ROOT}}}}formats/{f['key']}.html" data-f="{f['key']}" role="tab" aria-selected="{"true" if i == 0 else "false"}"><span class="fco" style="color:{f['color']}">{{{{IC_{f['key']}}}}}</span><b>{f['name']}</b></a>' for i, f in enumerate(FORMATS))
+    panes = ''
+    for i, f in enumerate(FORMATS):
+        feats = ''.join(f'<li style="--d:{j}"><b>{t}</b><span>{x}</span></li>' for j, (t, x) in enumerate(f['feats'][:4]))
+        panes += (f'<div class="fpn{" on" if i == 0 else ""}" data-f="{f['key']}" role="tabpanel" style="--c:{f['color']}">'
+                  f'<div class="fpn-t"><h3><span class="fco" style="color:{f['color']}">{{{{IC_{f['key']}}}}}</span>{f['name']}</h3><p>{f['sub']}</p><ul>{feats}</ul>'
+                  f'<a class="more" href="{{{{ROOT}}}}formats/{f['key']}.html">Tout sur {f['name']} <span>→</span></a></div>'
+                  f'<div class="fpn-v"><img src="img/{SHOTS[f['key']]}.webp" width="1920" height="1440" alt="{f['name']} dans Dada Page" loading="lazy" decoding="async"></div></div>')
+    return f'<div class="fms" role="tablist">{tabs}</div><div class="fpns">{panes}</div>'
+home = home.replace('{{FMT_PANEL}}', fmt_panel())
+pagejs = open('page.js').read()
+home = re.sub(r'<script>\s*\{\{PAGEJS\}\}\s*</script>\s*</body>\s*</html>\s*$', '', home, flags=re.S)
+faq = json.load(open('faq.json'))
+app = {"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Dada Page",
+       "applicationCategory": "BusinessApplication", "operatingSystem": "Linux, Docker",
+       "license": "https://www.gnu.org/licenses/agpl-3.0.html", "isAccessibleForFree": True,
+       "offers": {"@type": "Offer", "price": "0", "priceCurrency": "CHF"},
+       "description": "Alternative open source aux Artifacts de Claude pour les équipes : pages, présentations, documents, canvas et tableaux créés par vos agents.",
+       "url": SITE, "codeRepository": "https://github.com/Hint3rland/dada-page"}
+VIS = {}
+VISSRC = open('formats-vis.html').read()
+for f in FORMATS:
+    m = re.search(r'(<div class="vis"><div class="bk">(?:(?!<div class="vis">).)*?)</div>\s*<h3><a class="more" href="\{\{ROOT\}\}formats/%s\.html"' % f['key'], VISSRC, re.S)
+    VIS[f['key']] = m.group(1)
+SHOT = {'web': ('web-lampe', 'une fiche presse'), 'deck': ('deck', 'un bilan en slides'), 'doc': ('doc', 'un brief de campagne'), 'canvas': ('canvas', 'des pistes visuelles'), 'sheet': ('sheet', 'un planning de tournage')}
+for k, (img, alt) in SHOT.items():
+    VIS[k] = f'<div class="win"><img src="../img/{img}.webp" width="1920" height="1440" alt="Dada Page : {alt}" loading="lazy" decoding="async"></div>'
+page('index.html', "Dada Page · L'alternative open source aux Artifacts de Claude, pour les équipes",
+     "L'alternative open source aux Artifacts de Claude, pour toute l'équipe : pages Web, présentations, documents, canvas et tableaux créés avec Claude, ChatGPT ou votre agent, sur votre domaine ou hébergés en Suisse.",
+     home, pagejs, [app, faq])
+
+
+# ---------- Formats ----------
+def copybtn(text, label='Copier'):
+    return f'<button type="button" class="copy" data-copy="{html.escape(text)}">{label}</button>'
+
+
+def tabs(cur):
+    return '<div class="ftabs" role="tablist">' + ''.join(
+        f'<a href="{f["key"]}.html" role="tab"{" aria-selected=\"true\"" if f["key"] == cur else ""}><span class="bico" style="background:{f["color"]}">{f["letter"]}</span>{f["name"]}</a>'
+        for f in FORMATS) + '</div>'
+
+
+for n, f in enumerate(FORMATS):
+    nxt = FORMATS[(n + 1) % len(FORMATS)]
+    prompts = ''.join(f'<div class="ask"><p>« {html.escape(p)} »</p>{copybtn(p)}</div>' for p in f['prompts'])
+    feats = ''.join(f'<div class="cell feat"><h3>{t}</h3><p>{x}</p></div>' for t, x in f['feats'])
+    tools = ''.join(f'<code>{t}</code>' for t in f['tools'])
+    body = f'''<body>
+{{{{HEADER}}}}
+<main id="main">
+<div class="row canvas" id="top">
+  <div class="frame">
+    {tabs(f['key'])}
+    <div class="hero">
+      <a class="pill" href="../index.html#briques"><b>{f['name']}</b> Un des cinq formats de Dada Page ›</a>
+      <h1>{f['h1']}</h1>
+      <p class="sub">{f['sub']}</p>
+      <div class="cta">
+        <a class="btn dark" href="../docs/index.html#installer">Installer gratuitement</a>
+        <a class="btn light" href="../docs/index.html#mcp">Brancher mon agent</a>
+      </div>
+    </div>
+    <div class="fvis">{VIS[f['key']]}</div>
+  </div>
+</div>
+
+<div class="row" id="demander">
+  <div class="frame">
+    <div class="head"><div class="lbl">Ce que vous pouvez demander</div><h2>Parlez à votre agent comme à un collègue.</h2><p class="hsub">Copiez une demande, collez-la dans Claude, ChatGPT ou votre agent. Il crée {f['obj']} dans votre projet et vous donne le lien.</p></div>
+    <div class="asks">{prompts}</div>
+  </div>
+</div>
+
+<div class="row gap"><div class="frame"></div></div>
+
+<div class="row">
+  <div class="frame">
+    <div class="head"><div class="lbl">Ce qu'il sait faire</div><h2>Tout ce qu'il faut, rien de plus.</h2></div>
+    <div class="cells feats">{feats}</div>
+  </div>
+</div>
+
+<div class="row gap"><div class="frame"></div></div>
+
+<div class="row">
+  <div class="frame">
+    <div class="foragent">
+      <div><div class="lbl">Pour votre agent</div><h3>Les outils MCP du format {f['name']}</h3><p>Votre agent les reçoit tout seul quand vous branchez Dada Page. Le détail est dans la documentation.</p><div class="tools">{tools}</div></div>
+      <div class="cta"><a class="btn light" href="../docs/index.html#outils">Voir tous les outils</a><a class="btn coral" href="{nxt['key']}.html">Format suivant : {nxt['name']} →</a></div>
+    </div>
+  </div>
+</div>
+</main>
+{{{{FOOTER}}}}
+'''
+    page(f'formats/{f["key"]}.html', f"Dada Page · {f['name']} : {re.sub('<br>', ' ', f['h1'])}", f['sub'], body, active='formats')
+
+
+# ---------- Documentation ----------
+md = open('en/docs.md' if LANG == 'en' else 'docs.md').read()
+sections = [x for x in re.split(r'(?m)^(?=## )', md.strip()) if x.strip()]
+INTRO = ("Here are the docs of Dada Page, the open source space where a team keeps what its agents make. "
+         "Read them, then help me step by step (install, connecting the MCP connector, or using the tools).\n\n") if LANG == 'en' else ("Voici la documentation de Dada Page, l'espace open source où une équipe garde ce que ses agents créent. "
+         "Lis-la, puis aide-moi pas à pas (installation, connexion du connecteur MCP, ou utilisation des outils).\n\n")
+full = ('# Dada Page: documentation\n\n' if LANG == 'en' else '# Dada Page : documentation\n\n') + md.strip() + '\n'
+toc, parts = [], []
+mdc = markdown.Markdown(extensions=['tables', 'fenced_code', 'attr_list'])
+for sec in sections:
+    head = re.match(r'## (.*?) \{#([\w-]+)\}', sec)
+    title, sid = head.group(1), head.group(2)
+    clean = re.sub(r' \{#[\w-]+\}', '', sec).strip()
+    h = mdc.reset().convert(sec)
+    h = re.sub(r'<h2 id="([\w-]+)">(.*?)</h2>', r'<div class="dh"><h2 id="\1">\2</h2>' + copybtn(INTRO + clean, 'Copier pour mon agent') + '</div>', h, count=1)
+    toc.append(f'<a href="#{sid}">{title}</a>')
+    parts.append(f'<section>{h}</section>')
+body = f'''<body>
+{{{{HEADER}}}}
+<main id="main">
+<div class="row">
+  <div class="frame docs">
+    <aside class="dtoc"><h6>Documentation</h6>{''.join(toc)}<hr><a href="dada-page.md">Version texte (Markdown)</a><a href="../llms.txt">llms.txt</a><a href="https://github.com/Hint3rland/dada-page">Code sur GitHub</a></aside>
+    <article class="dbody">
+      <div class="dhero">
+        <div class="lbl">Documentation open source</div>
+        <h1>Tout Dada Page, en une page.</h1>
+        <p class="sub">Installer, brancher votre agent par MCP, connaître chaque outil. Chaque partie se copie d'un clic pour l'envoyer à votre agent : il vous guidera.</p>
+        <div class="cta">{copybtn(INTRO + full, 'Copier toute la doc pour mon agent').replace('class="copy"', 'class="copy btn dark"')}<a class="btn light" href="dada-page.md">Ouvrir en Markdown</a></div>
+      </div>
+      {''.join(parts)}
+    </article>
+  </div>
+</div>
+</main>
+{{{{FOOTER}}}}
+'''
+page('prix.html', 'Dada Page · Prix : gratuit sur votre serveur, simple chez nous', "Dada Page est gratuit en self-host. L'offre hébergée en Suisse se paie par personne ; agents et invités gratuits.", open('prix.html').read(), script=pagejs, active='prix')
+page('docs/index.html', 'Dada Page · Documentation : installer, brancher votre agent (MCP), les outils',
+     "Documentation open source de Dada Page : installation sur votre serveur, connecteur MCP pour Claude, ChatGPT et les autres agents, liste des outils.",
+     body, active='docs')
+open(OUT + 'docs/dada-page.md', 'w').write(full)
+llms = f'''# Dada Page
+
+> Dada Page est l'espace open source (AGPL-3.0) où une équipe garde ce que ses agents créent : pages Web, présentations (Deck), documents (Doc), tableaux infinis (Canvas) et tableaux de données (Sheet). Les agents publient par un connecteur MCP, à l'adresse https://<app>/connect/mcp. Auto-hébergé avec Docker, ou hébergé en Suisse.
+
+## Documentation
+
+- [Documentation complète, en Markdown]({SITE}docs/dada-page.md) : installer, brancher un agent par MCP, tous les outils, règles des agents, sécurité, licence.
+- [Code source]({'https://github.com/Hint3rland/dada-page'}) : README, CONTRIBUTING, SECURITY.
+
+## Formats
+
+''' + ''.join(f"- [{f['name']}]({SITE}formats/{f['key']}.html) : {f['sub']}\n" for f in FORMATS)
+if LANG != 'en':
+    open(OUT + 'llms.txt', 'w').write(llms)
+    import subprocess, sys
+    subprocess.run([sys.executable, __file__], env=dict(os.environ, DADA_LANG='en'), check=True)
+print('ok', LANG)

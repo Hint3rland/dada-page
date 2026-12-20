@@ -1,0 +1,302 @@
+From f38a82bd5fb87b9eb5e5c51925c7f2a8fb2d0c33 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 14:10:42 +0000
+Subject: [PATCH 4/6] Dada Page: @mentions in comments (people and agents)
+
+---
+ .../components/comments/comment-composer.tsx  | 105 +++++++++++++++---
+ apps/web/src/dada/dada-shell.tsx              |  17 ++-
+ apps/web/src/dada/dada.css                    |  12 ++
+ apps/web/src/dada/mentions.ts                 |  83 ++++++++++++++
+ 4 files changed, 200 insertions(+), 17 deletions(-)
+ create mode 100644 apps/web/src/dada/mentions.ts
+
+diff --git a/apps/web/src/components/comments/comment-composer.tsx b/apps/web/src/components/comments/comment-composer.tsx
+index 7603913..e9ec8db 100644
+--- a/apps/web/src/components/comments/comment-composer.tsx
++++ b/apps/web/src/components/comments/comment-composer.tsx
+@@ -1,4 +1,6 @@
+-import { useRef, useState } from "react";
++import { useLayoutEffect, useRef, useState } from "react";
++
++import { filterMentionables, loadMentionables, mentionQuery, type Mentionable } from "@/dada/mentions";
+ 
+ import { Button } from "@/components/ui/button";
+ import { Label } from "@/components/ui/label";
+@@ -41,6 +43,39 @@ export function CommentComposer({
+   const [body, setBody] = useState(initialBody);
+   const [pending, setPending] = useState(false);
+   const attemptKey = useRef<string | null>(null);
++  const inputRef = useRef<HTMLTextAreaElement | null>(null);
++  const pendingCaret = useRef<number | null>(null);
++  const [mentionables, setMentionables] = useState<readonly Mentionable[]>([]);
++  const [mention, setMention] = useState<{ start: number; query: string } | null>(null);
++  const [active, setActive] = useState(0);
++  const suggestions = mention === null ? [] : filterMentionables(mentionables, mention.query);
++
++  const trackMention = (text: string, caret: number): void => {
++    const next = mentionQuery(text, caret);
++    setMention(next);
++    setActive(0);
++  };
++
++  const pick = (item: Mentionable): void => {
++    const input = inputRef.current;
++    if (mention === null || input === null) return;
++    const caret = input.selectionStart ?? body.length;
++    const next = `${body.slice(0, mention.start)}@${item.name} ${body.slice(caret)}`;
++    const at = mention.start + item.name.length + 2;
++    setBody(next);
++    onBodyChange?.(next);
++    setMention(null);
++    pendingCaret.current = at;
++  };
++
++  useLayoutEffect(() => {
++    const at = pendingCaret.current;
++    const input = inputRef.current;
++    if (at === null || input === null) return;
++    pendingCaret.current = null;
++    input.focus();
++    input.setSelectionRange(at, at);
++  }, [body]);
+   const trimmed = body.trim();
+   const tooLong = trimmed.length > maximumCharacters;
+ 
+@@ -84,23 +119,61 @@ export function CommentComposer({
+           </span>
+         ) : null}
+       </div>
+-      <Textarea
+-        aria-describedby={tooLong ? `${inputId}-limit` : undefined}
+-        aria-invalid={tooLong}
+-        className="as-comment-composer__input"
+-        disabled={pending}
+-        id={inputId}
+-        onChange={(event) => {
+-          setBody(event.currentTarget.value);
+-          onBodyChange?.(event.currentTarget.value);
+-        }}
+-        placeholder="Dis ce qui doit changer, et pourquoi."
+-        value={body}
+-      />
++      <div className="dada-mention-host">
++        <Textarea
++          aria-describedby={tooLong ? `${inputId}-limit` : undefined}
++          aria-invalid={tooLong}
++          className="as-comment-composer__input"
++          disabled={pending}
++          id={inputId}
++          onChange={(event) => {
++            setBody(event.currentTarget.value);
++            onBodyChange?.(event.currentTarget.value);
++            trackMention(event.currentTarget.value, event.currentTarget.selectionStart ?? event.currentTarget.value.length);
++          }}
++          onBlur={() => window.setTimeout(() => setMention(null), 150)}
++          onFocus={() => void loadMentionables().then(setMentionables)}
++          onKeyDown={(event) => {
++            if (suggestions.length === 0) return;
++            if (event.key === "ArrowDown" || event.key === "ArrowUp") {
++              event.preventDefault();
++              setActive((index) => (index + (event.key === "ArrowDown" ? 1 : suggestions.length - 1)) % suggestions.length);
++            } else if (event.key === "Enter" || event.key === "Tab") {
++              const item = suggestions[active];
++              if (item !== undefined) {
++                event.preventDefault();
++                pick(item);
++              }
++            } else if (event.key === "Escape") {
++              event.preventDefault();
++              setMention(null);
++            }
++          }}
++          placeholder={mentionables.length > 0 ? "Dis ce qui doit changer. @ pour citer quelqu’un." : "Dis ce qui doit changer, et pourquoi."}
++          ref={inputRef}
++          value={body}
++        />
++        {suggestions.length > 0 ? (
++          <ul className="dada-mention-menu" role="listbox">
++            {suggestions.map((item, index) => (
++              <li aria-selected={index === active} key={`${item.kind}-${item.id}`} role="option">
++                <button onMouseDown={(event) => { event.preventDefault(); pick(item); }} type="button">
++                  <span className={`dada-mention-avatar ${item.kind === "agent" ? "is-agent" : ""}`}>{item.name.slice(0, 1).toUpperCase()}</span>
++                  <span className="dada-mention-name">{item.name}</span>
++                  <span className="dada-mention-detail">{item.detail}</span>
++                </button>
++              </li>
++            ))}
++          </ul>
++        ) : null}
++      </div>
++      {mentionables.some((item) => item.kind === "agent") ? (
++        <p className="dada-mention-hint">@Claude pour demander à l’agent de corriger.</p>
++      ) : null}
+       {tooLong
+         ? (
+           <p className="text-xs text-destructive" id={`${inputId}-limit`}>
+-            {`A comment holds at most ${maximumCharacters} characters. Remove ${
++            {`Un commentaire fait au plus ${maximumCharacters} caractères. Retire-en ${
+               trimmed.length - maximumCharacters
+             }.`}
+           </p>
+@@ -113,7 +186,7 @@ export function CommentComposer({
+           size="xs"
+           type="button"
+         >
+-          {pending ? "Saving…" : submitLabel}
++          {pending ? "Envoi…" : submitLabel}
+         </Button>
+         {onCancel === null || cancelLabel === null
+           ? null
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index c2bcd32..c9f81ff 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -16,6 +16,7 @@ import { ReviewPreview } from "../review/review-preview.tsx";
+ import { ReviewShareControl } from "../review/review-share.tsx";
+ 
+ import { Icon, type IconName } from "./icons.tsx";
++import { notifyMentions } from "./mentions.ts";
+ import { Thumb } from "./thumb.tsx";
+ import "./dada.css";
+ 
+@@ -491,12 +492,26 @@ function PageView({
+     navigate({ artifactId, projectId, versionId: next });
+   }, [artifactId, navigate, projectId]);
+ 
+-  const comments = useReviewComments({
++  const rawComments = useReviewComments({
+     artifactId,
+     onVersionChanged: followVersion,
+     projectId,
+     versionId: shownVersionId,
+   });
++  const pageTitle = details?.artifact.name ?? "Page";
++  const comments = useMemo(() => ({
++    ...rawComments,
++    createReply: async (thread: Parameters<typeof rawComments.createReply>[0], body: string, key: string) => {
++      const saved = await rawComments.createReply(thread, body, key);
++      if (saved) void notifyMentions(body, { title: pageTitle, url: window.location.href });
++      return saved;
++    },
++    submit: async (body: string, anchor: Parameters<typeof rawComments.submit>[1], path: string | null) => {
++      const saved = await rawComments.submit(body, anchor, path);
++      if (saved) void notifyMentions(body, { title: pageTitle, url: window.location.href });
++      return saved;
++    },
++  }), [pageTitle, rawComments]);
+ 
+   const principal = session.principal;
+   const directHuman = principal.kind === "human" && principal.authorizedByPrincipalId === null;
+diff --git a/apps/web/src/dada/dada.css b/apps/web/src/dada/dada.css
+index 451d241..2abc450 100644
+--- a/apps/web/src/dada/dada.css
++++ b/apps/web/src/dada/dada.css
+@@ -132,3 +132,15 @@
+ .dada-banner--bar { border-bottom: 1px solid var(--d-line); border-radius: 0; margin: 0; padding: 6px 12px; }
+ .dada-actions { display: flex; flex-direction: column; gap: 2px; margin-bottom: 16px; }
+ .dada-actions .dada-b { justify-content: flex-start; }
++
++/* @mentions in the comment composer */
++.dada-mention-host { position: relative; }
++.dada-mention-menu { background: var(--d-bg-raised, #fff); border-radius: var(--d-radius); box-shadow: var(--d-shadow-menu); left: 0; list-style: none; margin: 4px 0 0; max-width: 320px; padding: 4px; position: absolute; top: 100%; width: 100%; z-index: 20; }
++.dada-mention-menu button { align-items: center; background: none; border: 0; border-radius: var(--d-radius-sm); color: var(--d-ink); cursor: pointer; display: flex; font: 14px/1.3 var(--d-font); gap: 8px; padding: 6px 8px; text-align: left; width: 100%; }
++.dada-mention-menu li[aria-selected="true"] button, .dada-mention-menu button:hover { background: var(--d-hover); }
++.dada-mention-avatar { align-items: center; background: var(--d-pill-bg, #f1f1ef); border-radius: 50%; color: var(--d-ink-2); display: inline-flex; flex: none; font-size: 11px; font-weight: 600; height: 20px; justify-content: center; width: 20px; }
++.dada-mention-avatar.is-agent { background: var(--d-accent); color: #fff; }
++.dada-mention-name { font-weight: 500; }
++.dada-mention-detail { color: var(--d-ink-2); font-size: 12px; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.dada-mention-hint { color: var(--d-ink-2); font-size: 12px; margin: 0; }
++.dada-panel .as-comments__agents, .dada-panel .as-comments__send-all, .dada-panel .as-comments__agent-error { display: none; }
+diff --git a/apps/web/src/dada/mentions.ts b/apps/web/src/dada/mentions.ts
+new file mode 100644
+index 0000000..09f11c6
+--- /dev/null
++++ b/apps/web/src/dada/mentions.ts
+@@ -0,0 +1,83 @@
++/**
++ * @mentions in comments, served by Dada core (/id/api/mentions).
++ *
++ * A mention is written in clear in the comment ("@Léa", "@Claude"). People
++ * get an e-mail from core after the comment is saved; agents read open
++ * comments through the connector, so nothing is sent for them. When core is
++ * not there (artifact-server alone), the list is empty and nothing is sent.
++ */
++
++export interface Mentionable {
++  readonly kind: "person" | "agent";
++  /** Person id, or agent handle. */
++  readonly id: string;
++  readonly name: string;
++  readonly detail: string;
++}
++
++interface PeopleResponse {
++  readonly people?: readonly { id: string; name: string; email?: string; me?: boolean }[];
++  readonly agents?: readonly { handle: string; name: string }[];
++}
++
++let cache: Promise<readonly Mentionable[]> | null = null;
++
++/** Everyone who can be mentioned in the current team, plus the agents. */
++export function loadMentionables(): Promise<readonly Mentionable[]> {
++  cache ??= fetch("/id/api/mentions/people?q=", { credentials: "same-origin", headers: { accept: "application/json" } })
++    .then(async (response) => {
++      if (!response.ok) return [];
++      const data = await response.json() as PeopleResponse;
++      return [
++        ...(data.agents ?? []).map((agent): Mentionable => ({ detail: "Agent IA", id: agent.handle, kind: "agent", name: agent.name })),
++        ...(data.people ?? []).filter((person) => person.me !== true).map((person): Mentionable => ({
++          detail: person.email ?? "",
++          id: person.id,
++          kind: "person",
++          name: person.name,
++        })),
++      ];
++    })
++    .catch(() => []);
++  return cache;
++}
++
++/** The "@word" being typed just before the caret, if any. */
++export function mentionQuery(text: string, caret: number): { start: number; query: string } | null {
++  const before = text.slice(0, caret);
++  const match = /(^|\s)@([\p{L}\p{N}._-]{0,40})$/u.exec(before);
++  if (match === null) return null;
++  return { query: match[2] ?? "", start: caret - (match[2]?.length ?? 0) - 1 };
++}
++
++export function filterMentionables(all: readonly Mentionable[], query: string): readonly Mentionable[] {
++  const q = query.toLocaleLowerCase("fr");
++  const name = (item: Mentionable): string => item.name.toLocaleLowerCase("fr");
++  if (q === "") return all.slice(0, 6);
++  const starts = all.filter((item) => name(item).startsWith(q) || item.detail.toLocaleLowerCase("fr").startsWith(q));
++  const contains = all.filter((item) => !starts.includes(item) && name(item).includes(q));
++  return [...starts, ...contains].slice(0, 6);
++}
++
++/** Tell core to e-mail the people a saved comment mentions. Never throws. */
++export async function notifyMentions(body: string, page: { readonly title: string; readonly url: string }): Promise<void> {
++  if (!body.includes("@")) return;
++  const all = await loadMentionables();
++  const people = all.filter((item) => item.kind === "person" && body.includes(`@${item.name}`));
++  if (people.length === 0) return;
++  try {
++    await fetch("/id/api/mentions", {
++      body: JSON.stringify({
++        excerpt: body.slice(0, 280),
++        page_title: page.title,
++        people: people.map((person) => person.id),
++        url: page.url,
++      }),
++      credentials: "same-origin",
++      headers: { "content-type": "application/json" },
++      method: "POST",
++    });
++  } catch {
++    // The comment is saved; a missed e-mail must not undo it.
++  }
++}
+-- 
+2.43.0
+

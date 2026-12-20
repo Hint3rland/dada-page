@@ -1,0 +1,166 @@
+From 3578d8faa454dc03472d7b8d20db8214288922d5 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 14:47:17 +0000
+Subject: [PATCH] Dada Page: a public page opens without an account from a
+ page link
+
+A visitor without a session who opens /review?artifact=X is sent to /artifacts/X when that page is public (the current version, no sign-in). Team pages still ask to sign in. Browser check: tests/browser/dada-public-link.ts
+---
+ apps/web/src/review/review-app.tsx | 60 ++++++++++++++++++++++++---
+ tests/browser/dada-public-link.ts  | 65 ++++++++++++++++++++++++++++++
+ 2 files changed, 120 insertions(+), 5 deletions(-)
+ create mode 100644 tests/browser/dada-public-link.ts
+
+diff --git a/apps/web/src/review/review-app.tsx b/apps/web/src/review/review-app.tsx
+index 297b7c3..8f2ec82 100644
+--- a/apps/web/src/review/review-app.tsx
++++ b/apps/web/src/review/review-app.tsx
+@@ -459,12 +459,11 @@ export function ReviewApp() {
+   if (sessionState === "unauthenticated") {
+     const returnTo = `${window.location.pathname}${window.location.search}`;
+     const signInHref = `/auth/login?returnTo=${encodeURIComponent(returnTo)}`;
+-    if (accessContextRef.current?.accessMode === "private_team") return <AutoSignIn href={signInHref} />;
+     return (
+-      <ReviewGate
+-        action={<a className="as-button as-button--primary" href={signInHref}>Se connecter</a>}
+-        description="Connecte-toi pour voir les pages de ton équipe."
+-        title="Connexion"
++      <PublicPageOrSignIn
++        artifactId={new URLSearchParams(window.location.search).get("artifact")}
++        autoSignIn={accessContextRef.current?.accessMode === "private_team"}
++        signInHref={signInHref}
+       />
+     );
+   }
+@@ -2732,6 +2731,57 @@ function InlineState({
+ }
+ 
+ /** Dada Page: go straight to sign-in instead of showing an extra screen. */
++/**
++ * A visitor without an account who opens a page link. If that page is public, send them to its
++ * public address (/artifacts/<id>, which opens the current version with no sign-in). Otherwise ask
++ * them to sign in, as before.
++ */
++function PublicPageOrSignIn({
++  artifactId,
++  autoSignIn,
++  signInHref,
++}: {
++  readonly artifactId: string | null;
++  readonly autoSignIn: boolean;
++  readonly signInHref: string;
++}) {
++  const [state, setState] = useState<"checking" | "sign-in">(
++    artifactId === null ? "sign-in" : "checking",
++  );
++  useEffect(() => {
++    if (artifactId === null) return;
++    let cancelled = false;
++    const publicHref = `/artifacts/${encodeURIComponent(artifactId)}`;
++    // A public page answers with a redirect to its content address; a private one with 401.
++    fetch(publicHref, { credentials: "omit", redirect: "manual" })
++      .then((response) => {
++        if (cancelled) return;
++        if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400)) {
++          window.location.replace(publicHref);
++        } else {
++          setState("sign-in");
++        }
++      })
++      .catch(() => {
++        if (!cancelled) setState("sign-in");
++      });
++    return () => {
++      cancelled = true;
++    };
++  }, [artifactId]);
++  if (state === "checking") {
++    return <ReviewGate description="Ouverture de la page." title="Chargement…" />;
++  }
++  if (autoSignIn) return <AutoSignIn href={signInHref} />;
++  return (
++    <ReviewGate
++      action={<a className="as-button as-button--primary" href={signInHref}>Se connecter</a>}
++      description="Connecte-toi pour voir les pages de ton équipe."
++      title="Connexion"
++    />
++  );
++}
++
+ function AutoSignIn({ href }: { readonly href: string }) {
+   useEffect(() => {
+     window.location.replace(href);
+diff --git a/tests/browser/dada-public-link.ts b/tests/browser/dada-public-link.ts
+new file mode 100644
+index 0000000..fbf1140
+--- /dev/null
++++ b/tests/browser/dada-public-link.ts
+@@ -0,0 +1,65 @@
++// Dada Page: a visitor without an account who opens a page link (/review?artifact=…)
++// lands on the page when it is public, and on the sign-in page when it is not.
++//   pnpm exec tsx tests/browser/dada-public-link.ts
++import {chromium} from "@playwright/test";
++import {Redacted} from "effect";
++import {browserLoginKinds, privateTeamBrowserAccess} from "../../src/core/browser-access.js";
++import {createOidcIdentityProvider} from "../../src/identity/oidc-identity-provider.js";
++import {createTestInstallation, removeTestInstallation, reserveLoopbackPort, startTestServer} from "../support/runtime-harness.js";
++import {publishNew} from "../support/publishing.js";
++import {startStubOidcProvider} from "../support/stub-oidc-provider.js";
++
++const clientSecret = "stub-oidc-client-secret-with-entropy";
++const installation = await createTestInstallation();
++const provider = await startStubOidcProvider({clientId: "dada-public-link", clientSecret});
++const port = await reserveLoopbackPort();
++const applicationOrigin = `http://127.0.0.1:${port}`;
++const server = await startTestServer(installation, {
++  applicationOrigin,
++  browserAccess: privateTeamBrowserAccess(browserLoginKinds.oidc),
++  interactiveIdentityProvider: createOidcIdentityProvider({
++    applicationOrigin,
++    clientId: provider.clientId,
++    clientSecret: Redacted.make(clientSecret, {label: "oidc-client-secret"}),
++    issuer: provider.issuer,
++    scopes: "openid email profile",
++  }),
++  port,
++});
++const browser = await chromium.launch({headless: true, executablePath: process.env.CHROMIUM ?? "/opt/pw-browsers/chromium"});
++let failed = false;
++// Without an account a team page either goes to the sign-in provider or shows the "Connexion" screen.
++const asksToSignIn = async (page: import("@playwright/test").Page, issuer: string): Promise<boolean> => {
++  await page.waitForTimeout(1500);
++  if (new URL(page.url()).origin === new URL(issuer).origin) return true;
++  return page.getByRole("link", {name: "Se connecter"}).isVisible();
++};
++const check = (label: string, ok: boolean, detail: string) => {
++  console.log(`${ok ? "ok  " : "FAIL"} ${label}: ${detail}`);
++  if (!ok) failed = true;
++};
++try {
++  const html = (title: string) => `<!doctype html><title>${title}</title><h1>${title}</h1>`;
++  const open = await publishNew(server, installation, {accessSetting: "public_link", content: html("Page publique"), idempotencyKey: "dada-public-link-1", name: "Page publique", tags: []});
++  const closed = await publishNew(server, installation, {accessSetting: "account_required", content: html("Page équipe"), idempotencyKey: "dada-public-link-2", name: "Page équipe", tags: []});
++  const reviewLink = (body: typeof open.body) =>
++    `${server.baseUrl}/review?project=${body.artifact.projectId}&artifact=${body.artifact.id}&version=${body.version.id}&view=focus`;
++
++  const visitor = await browser.newContext();
++  const page = await visitor.newPage();
++  await page.goto(reviewLink(open.body));
++  await page.waitForURL((url) => url.hostname.endsWith(".localhost"), {timeout: 10_000}).catch(() => {});
++  check("public page, no account", new URL(page.url()).hostname.endsWith(".localhost") && (await page.locator("h1").textContent()) === "Page publique", page.url());
++
++  await page.goto(reviewLink(closed.body));
++  check("team page, no account", await asksToSignIn(page, provider.issuer), page.url());
++
++  await page.goto(`${server.baseUrl}/review`);
++  check("library, no account", await asksToSignIn(page, provider.issuer), page.url());
++} finally {
++  await browser.close();
++  await server.stop();
++  await provider.stop();
++  await removeTestInstallation(installation);
++}
++process.exit(failed ? 1 : 0);
+-- 
+2.43.0
+

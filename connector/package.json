@@ -1,0 +1,38 @@
+{
+  "name": "@open-base/connector",
+  "version": "0.0.2",
+  "private": true,
+  "type": "module",
+  "description": "Dada Page connector: pages, decks, documents, skills and bug reports for Claude, ChatGPT and other agents.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build:ui": "vite build",
+    "start": "npm run build:ui && tsx src/main.ts",
+    "dev": "tsx src/main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/client": "^2.5.0",
+    "@modelcontextprotocol/express": "^2.0.2",
+    "@modelcontextprotocol/ext-apps": "^2.1.0",
+    "@modelcontextprotocol/node": "^2.1.2",
+    "@modelcontextprotocol/server": "^2.5.0",
+    "cors": "^2.8.6",
+    "express": "^5.3.0",
+    "jose": "^6.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vite-plugin-singlefile": "^2.3.4",
+    "vitest": "^5.1.2"
+  }
+}

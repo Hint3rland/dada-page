@@ -1,0 +1,370 @@
+From 67d190dfe925ddce99cdc70776130eb30a345515 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 19:41:23 +0000
+Subject: [PATCH 10/10] Dada Page: Nouvelle page is a small Notion-like menu,
+ one tinted icon per brick
+
+---
+ apps/web/src/dada/dada-shell.tsx | 119 +++++++++++++++++--------------
+ apps/web/src/dada/icons.tsx      |   3 +
+ apps/web/src/dada/motion.css     |  42 ++++++-----
+ apps/web/src/dada/thumb.tsx      |  14 +++-
+ 4 files changed, 104 insertions(+), 74 deletions(-)
+
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index 4d1b290..73c6425 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -20,7 +20,7 @@ import { Icon, type IconName } from "./icons.tsx";
+ import { notifyMentions } from "./mentions.ts";
+ import { DadaSettings } from "./settings.tsx";
+ import { DadaShare } from "./share.tsx";
+-import { kindOf, Thumb } from "./thumb.tsx";
++import { KindIcon, kindOf, Thumb } from "./thumb.tsx";
+ import { FolderTree } from "./folder-tree.tsx";
+ import { type EditTarget, NOTE_TAG, NoteEditor } from "./note-editor.tsx";
+ import { publishFiles } from "./publish.ts";
+@@ -114,7 +114,11 @@ export function DadaShell({
+   const [settingsPath, setSettingsPath] = useState<string | null>(() => isSettingsPath(window.location.pathname) ? window.location.pathname : null);
+   const [sideOpen, setSideOpen] = useState(() => readStored(SIDE_KEY, "1") === "1");
+   const [mobileSide, setMobileSide] = useState(false);
+-  const [newOpen, setNewOpen] = useState(false);
++  const [newOpen, setNewOpen] = useState<NewAnchor | null>(null);
++  const openNew = (event: React.MouseEvent<HTMLElement>, align: "left" | "right" = "left"): void => {
++    const rect = event.currentTarget.getBoundingClientRect();
++    setNewOpen((current) => current === null ? { align, rect } : null);
++  };
+   const [recent, setRecent] = useState<readonly LibraryItem[]>([]);
+   const [now, setNow] = useState(() => Date.now());
+   const [tree, setTree] = useState<LibraryTree | null>(cachedTree);
+@@ -128,7 +132,7 @@ export function DadaShell({
+       void refreshTree();
+     }
+     setEditing(null);
+-    setNewOpen(false);
++    setNewOpen(null);
+     navigate({ artifactId: published.artifactId, projectId: published.projectId, versionId: null });
+   // eslint-disable-next-line react-hooks/exhaustive-deps
+   }, [route.folderId, tree]);
+@@ -223,7 +227,7 @@ export function DadaShell({
+       <button className="dada-si" onClick={() => { navigate({ artifactId: null, projectId: route.projectId, versionId: null }); window.setTimeout(() => document.getElementById("dada-q")?.focus(), 0); }} type="button">
+         <Icon name="search" /><span>Rechercher</span>
+       </button>
+-      <button className="dada-si" onClick={() => setNewOpen(true)} type="button">
++      <button aria-expanded={newOpen !== null} aria-haspopup="menu" className="dada-si" onClick={(event) => openNew(event)} type="button">
+         <Icon name="plus" /><span>Nouvelle page</span>
+       </button>
+       <div className="dada-gap" />
+@@ -257,7 +261,7 @@ export function DadaShell({
+           onClick={() => navigate({ artifactId: item.artifact.id, projectId: item.artifact.projectId, versionId: null })}
+           type="button"
+         >
+-          <Icon name="page" /><span>{item.artifact.name}</span>
++          <KindIcon kind={kindOf(item.artifact.tags)} /><span>{item.artifact.name}</span>
+         </button>
+       ))}
+       <div className="dada-side__foot">
+@@ -320,7 +324,7 @@ export function DadaShell({
+             navigate={navigate}
+             now={now}
+             onMenu={() => setMobileSide(true)}
+-            onNew={() => setNewOpen(true)}
++            onNew={(event) => openNew(event, "right")}
+             onOpenSide={sideOpen ? null : toggleSide}
+             projectName={route.folderId != null ? (tree?.folders.find((folder) => folder.id === route.folderId)?.title ?? "Dossier") : route.projectId === null ? null : projectName(route.projectId)}
+             projects={route.projectId === null ? activeProjects : activeProjects.filter((project) => project.id === route.projectId)}
+@@ -328,11 +332,13 @@ export function DadaShell({
+         )}
+       </div>
+       {newOpen ? (
+-        <NewPageDialog
++        <NewPageMenu
++          anchor={newOpen}
+           folderId={route.folderId ?? null}
+-          onClose={() => setNewOpen(false)}
++          onClose={() => setNewOpen(null)}
++          onConnector={() => { setNewOpen(null); window.history.pushState(null, "", "/review/settings/mcp"); window.dispatchEvent(new PopStateEvent("popstate")); }}
+           onCreated={(published, title) => void afterCreate(published, title, "page")}
+-          onWrite={() => { setNewOpen(false); setEditing({ existing: null }); }}
++          onWrite={() => { setNewOpen(null); setEditing({ existing: null }); }}
+           projectId={currentFolderProject}
+         />
+       ) : null}
+@@ -404,7 +410,7 @@ function Library({
+   readonly onFolders: (folderId: string) => void;
+   readonly now: number;
+   readonly onMenu: () => void;
+-  readonly onNew: () => void;
++  readonly onNew: (event: React.MouseEvent<HTMLElement>) => void;
+   readonly onOpenSide: (() => void) | null;
+   readonly projectName: string | null;
+   readonly projects: readonly Project[];
+@@ -453,7 +459,7 @@ function Library({
+       <TopBar
+         onMenu={onMenu}
+         onOpenSide={onOpenSide}
+-        right={<button className="dada-b dada-b--primary" onClick={onNew} type="button"><Icon name="plus" />Nouvelle page</button>}
++        right={<button aria-haspopup="menu" className="dada-b dada-b--primary" onClick={onNew} type="button"><Icon name="plus" />Nouvelle page</button>}
+       >
+         <span className="dada-b dada-crumb__cur">{title}</span>
+       </TopBar>
+@@ -515,6 +521,7 @@ function Library({
+                   <span className="dada-card__body">
+                     <span className="dada-card__title">{item.artifact.name}</span>
+                     <span className="dada-card__meta">
++                      <KindIcon kind={kindOf(item.artifact.tags)} size={14} />
+                       <span>{formatRelativeTime(item.artifact.createdAt, now)}</span>
+                       {item.versionCount > 1 ? <span>· {plural(item.versionCount, "version", "versions")}</span> : null}
+                       <span className="dada-sp" />
+@@ -536,7 +543,7 @@ function Library({
+                         href={routeHref({ artifactId: item.artifact.id, projectId: item.artifact.projectId, versionId: null })}
+                         onClick={(event) => { event.preventDefault(); }}
+                       >
+-                        <Icon name="page" />{item.artifact.name}
++                        <KindIcon kind={kindOf(item.artifact.tags)} />{item.artifact.name}
+                       </a>
+                       {item.commentCount > 0 ? <span className="dada-pill dada-pill--sm">{plural(item.commentCount, "commentaire", "commentaires")}</span> : null}
+                     </td>
+@@ -844,30 +851,43 @@ function PageView({
+   );
+ }
+ 
+-function NewPageDialog({ folderId, onClose, onCreated, onWrite, projectId }: {
++type NewAnchor = { readonly align: "left" | "right"; readonly rect: DOMRect };
++
++function NewPageMenu({ anchor, folderId, onClose, onConnector, onCreated, onWrite, projectId }: {
++  readonly anchor: NewAnchor;
+   readonly folderId: string | null;
+   readonly onClose: () => void;
++  readonly onConnector: () => void;
+   readonly onCreated: (published: { artifactId: string; projectId: string; versionId: string }, title: string) => void;
+   readonly onWrite: () => void;
+   readonly projectId: string | null;
+ }) {
+   const fileRef = useRef<HTMLInputElement>(null);
+-  const [busy, setBusy] = useState(false);
++  const menuRef = useRef<HTMLDivElement>(null);
++  const [busy, setBusy] = useState<"deck" | "import" | null>(null);
+   const [error, setError] = useState<string | null>(null);
+   useEffect(() => {
+     const onKey = (event: KeyboardEvent): void => {
+       if (event.key === "Escape") onClose();
+     };
++    const onDown = (event: PointerEvent): void => {
++      if (busy === null && menuRef.current !== null && !menuRef.current.contains(event.target as Node)) onClose();
++    };
+     window.addEventListener("keydown", onKey);
+-    return () => window.removeEventListener("keydown", onKey);
+-  }, [onClose]);
++    window.addEventListener("pointerdown", onDown, true);
++    menuRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
++    return () => {
++      window.removeEventListener("keydown", onKey);
++      window.removeEventListener("pointerdown", onDown, true);
++    };
++  }, [busy, onClose]);
+ 
+   const importFile = async (file: File): Promise<void> => {
+     if (file.size > 25_000_000) {
+       setError("Fichier trop lourd (25 Mo au plus).");
+       return;
+     }
+-    setBusy(true);
++    setBusy("import");
+     setError(null);
+     try {
+       const name = file.name.replace(/\.[a-z0-9]+$/iu, "") || "Sans titre";
+@@ -883,12 +903,12 @@ function NewPageDialog({ folderId, onClose, onCreated, onWrite, projectId }: {
+       onCreated(published, name);
+     } catch (caught) {
+       setError(caught instanceof Error ? caught.message : "L'import n'a pas marché.");
+-      setBusy(false);
++      setBusy(null);
+     }
+   };
+ 
+   const newDeck = async (): Promise<void> => {
+-    setBusy(true);
++    setBusy("deck");
+     setError(null);
+     try {
+       const response = await fetch("/id/deck/new", {
+@@ -904,46 +924,41 @@ function NewPageDialog({ folderId, onClose, onCreated, onWrite, projectId }: {
+       window.location.assign(body.edit_url);
+     } catch (caught) {
+       setError(caught instanceof Error ? caught.message : "Le deck n'a pas pu être créé.");
+-      setBusy(false);
++      setBusy(null);
+     }
+   };
+ 
+-  const goConnector = (event: React.MouseEvent): void => {
++  const width = 248;
++  const left = Math.max(8, Math.min(anchor.align === "right" ? anchor.rect.right - width : anchor.rect.left, window.innerWidth - width - 8));
++  const style = { left, top: anchor.rect.bottom + 6, width };
++  const onArrow = (event: React.KeyboardEvent): void => {
++    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+     event.preventDefault();
+-    onClose();
+-    window.history.pushState(null, "", "/review/settings/mcp");
+-    window.dispatchEvent(new PopStateEvent("popstate"));
++    const items = [...(menuRef.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
++    const at = items.indexOf(document.activeElement as HTMLButtonElement);
++    items[(at + (event.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
+   };
+ 
+   return (
+-    <div className="dada-modal" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }} role="presentation">
+-      <div aria-label="Nouvelle page" aria-modal="true" className="dada-dialog dada-new" role="dialog">
+-        <div className="dada-dialog__head">
+-          <h2>Nouvelle page</h2>
+-          <button aria-label="Fermer" className="dada-b dada-b--icon" onClick={onClose} type="button"><Icon name="x" /></button>
+-        </div>
+-        <div className="dada-new__grid">
+-          <button className="dada-new__opt" disabled={busy} onClick={onWrite} type="button">
+-            <span className="dada-new__ico is-write"><Icon name="pen" /></span>
+-            <span><b>Écrire une page</b><small>Titre, texte, images. Tu publies quand c'est prêt.</small></span>
+-          </button>
+-          <button className="dada-new__opt" disabled={busy} onClick={() => fileRef.current?.click()} type="button">
+-            <span className="dada-new__ico is-upload"><Icon name="upload" /></span>
+-            <span><b>{busy ? "Import…" : "Importer un fichier"}</b><small>Une page HTML, une image ou un PDF.</small></span>
+-          </button>
+-          <button className="dada-new__opt" disabled={busy} onClick={() => void newDeck()} type="button">
+-            <span className="dada-new__ico is-deck"><Icon name="deck" /></span>
+-            <span><b>Deck vide</b><small>Des slides à remplir toi-même, slide par slide.</small></span>
+-          </button>
+-        </div>
+-        <input accept=".html,.htm,text/html,image/*,application/pdf" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file !== undefined) void importFile(file); event.target.value = ""; }} ref={fileRef} type="file" />
+-        {error === null ? null : <p className="dada-new__error">{error}</p>}
+-        <div className="dada-new__claude">
+-          <Icon name="spark" />
+-          <span>Pour un moodboard, un deck ou une page interactive, demande à Claude ou ChatGPT : « fais-moi … et publie-le sur Dada Page ».</span>
+-          <a className="dada-b" href="/review/settings/mcp" onClick={goConnector}>Relier</a>
+-        </div>
+-      </div>
++    <div className={`dada-newmenu is-${anchor.align}`} onKeyDown={onArrow} ref={menuRef} role="menu" style={style}>
++      <button className="dada-newmenu__it" disabled={busy !== null} onClick={onWrite} role="menuitem" type="button">
++        <KindIcon kind="write" /><span>Page</span>
++      </button>
++      <button className="dada-newmenu__it" disabled={busy !== null} onClick={() => void newDeck()} role="menuitem" type="button">
++        <KindIcon kind="deck" /><span>{busy === "deck" ? "Création…" : "Deck"}</span>
++      </button>
++      <button className="dada-newmenu__it" disabled role="menuitem" title="En préparation" type="button">
++        <KindIcon kind="board" /><span>Canvas libre</span><kbd>Bientôt</kbd>
++      </button>
++      <button className="dada-newmenu__it" disabled={busy !== null} onClick={() => fileRef.current?.click()} role="menuitem" type="button">
++        <Icon name="upload" /><span>{busy === "import" ? "Import…" : "Importer"}</span><kbd>HTML, image, PDF</kbd>
++      </button>
++      <input accept=".html,.htm,text/html,image/*,application/pdf" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file !== undefined) void importFile(file); event.target.value = ""; }} ref={fileRef} type="file" />
++      {error === null ? null : <p className="dada-newmenu__error">{error}</p>}
++      <div className="dada-newmenu__sep" />
++      <button className="dada-newmenu__it is-quiet" disabled={busy !== null} onClick={onConnector} role="menuitem" type="button">
++        <Icon name="spark" /><span>Faire avec Claude ou ChatGPT</span>
++      </button>
+     </div>
+   );
+ }
+diff --git a/apps/web/src/dada/icons.tsx b/apps/web/src/dada/icons.tsx
+index 521ea5b..81cdcd1 100644
+--- a/apps/web/src/dada/icons.tsx
++++ b/apps/web/src/dada/icons.tsx
+@@ -33,6 +33,9 @@ const paths = {
+   share: "M12 15V4M8 8l4-4 4 4M5 12v7h14v-7",
+   copy: "M9 9h10v10H9zM5 15V5h10",
+   chev: "m9 6 6 6-6 6",
++  code: "M8.5 8 4.5 12l4 4M15.5 8l4 4-4 4M13.5 5.5l-3 13",
++  board: "M3.5 3.5h7v7h-7zM13.5 3.5h7v4h-7zM13.5 10.5h7v10h-7zM3.5 13.5h7v7h-7z",
++  sheet: "M4 4.5h16v15H4zM4 9.5h16M4 14.5h16M10 4.5v15",
+ } as const;
+ 
+ export type IconName = keyof typeof paths;
+diff --git a/apps/web/src/dada/motion.css b/apps/web/src/dada/motion.css
+index fcba654..f96bcf4 100644
+--- a/apps/web/src/dada/motion.css
++++ b/apps/web/src/dada/motion.css
+@@ -158,25 +158,29 @@
+ .ds-legacy .overflow-x-auto.border, .ds-legacy [data-slot="card"], .ds-legacy section.border { border: 0 !important; border-radius: 12px !important; box-shadow: var(--d-shadow-card); }
+ .ds-legacy table { font-size: 13px; }
+ 
+-/* New page dialog */
+-.dada-new { padding: 6px 6px 8px; width: 560px; }
+-.dada-new__grid { display: grid; gap: 8px; grid-template-columns: 1fr 1fr; padding: 4px 8px 8px; }
+-.dada-new__opt { align-items: flex-start; background: var(--d-bg-raised); border: 0; border-radius: 12px; box-shadow: var(--d-shadow-card); color: var(--d-ink); cursor: pointer; display: flex; flex-direction: column; font: 14px/1.4 var(--d-font); gap: 14px; padding: 16px; text-align: left; transition: box-shadow var(--d-dur-medium) var(--d-ease-standard), translate var(--d-dur-medium) var(--d-ease-snap); }
+-.dada-new__opt:hover { box-shadow: var(--d-shadow-card-hover); translate: 0 -1px; }
+-.dada-new__opt:active { scale: 0.99; }
+-.dada-new__opt:disabled { cursor: default; opacity: .6; }
+-.dada-new__opt > span:last-child { display: flex; flex-direction: column; gap: 3px; }
+-.dada-new__opt b { font-weight: 600; }
+-.dada-new__opt small { color: var(--d-ink-2); font-size: 13px; }
+-.dada-new__ico { align-items: center; border-radius: 9px; display: inline-flex; height: 34px; justify-content: center; width: 34px; }
+-.dada-new__ico svg { height: 18px; width: 18px; }
+-.dada-new__ico.is-write { background: #fbf3dc; color: #8a6a12; }
+-.dada-new__ico.is-upload { background: #e7ecfb; color: #2f4fd8; }
+-.dada-new__claude { align-items: center; background: var(--d-bg-soft); border-radius: 10px; color: var(--d-ink-2); display: flex; font-size: 13px; gap: 10px; margin: 4px 8px 0; padding: 10px 12px; }
+-.dada-new__claude > svg { color: var(--d-accent); flex: none; }
+-.dada-new__claude span { flex: 1; }
+-.dada-new__error { color: var(--d-accent); font-size: 13px; margin: 0; padding: 0 12px 6px; }
+-@media (max-width: 600px) { .dada-new__grid { grid-template-columns: 1fr; } }
++/* One colour per brick: a tinted line icon, never a filled badge */
++.dada-kind, .dada-si > .dada-kind, .dada-newmenu__it > .dada-kind { display: inline-flex; flex: none; }
++.dada-kind.is-write { color: #c8900e; }
++.dada-kind.is-canvas { color: #e8473a; }
++.dada-kind.is-deck { color: #2f6fe0; }
++.dada-kind.is-board { color: #8b5cf6; }
++.dada-kind.is-sheet { color: #2f9e5b; }
++.dada-card__meta .dada-kind { margin-right: 2px; }
++
++/* New page menu (anchored, Notion-like) */
++.dada-newmenu { animation: d-pop-in var(--d-dur-emph) var(--d-ease-snap); background: var(--d-bg-raised, var(--d-bg)); border-radius: 10px; box-shadow: var(--d-shadow-overlay); display: flex; flex-direction: column; padding: 4px; position: fixed; transform-origin: top left; z-index: 60; }
++.dada-newmenu.is-right { transform-origin: top right; }
++.dada-newmenu__it { align-items: center; background: none; border: 0; border-radius: 6px; color: var(--d-ink); cursor: pointer; display: flex; font: 14px/1 var(--d-font); gap: 10px; height: 32px; padding: 0 8px; text-align: left; transition: background var(--d-dur-fast) var(--d-ease-standard); }
++.dada-newmenu__it:hover, .dada-newmenu__it:focus-visible { background: var(--d-hover); outline: none; }
++.dada-newmenu__it:active { scale: .99; }
++.dada-newmenu__it:disabled { cursor: default; opacity: .55; }
++.dada-newmenu__it:disabled .dada-kind { opacity: .8; }
++.dada-newmenu__it > svg { color: var(--d-ink-2); flex: none; height: 16px; width: 16px; }
++.dada-newmenu__it > span:not(.dada-kind) { flex: 1; white-space: nowrap; }
++.dada-newmenu__it kbd { color: var(--d-ink-3); font: 12px var(--d-font); }
++.dada-newmenu__it.is-quiet { color: var(--d-ink-2); font-size: 13px; }
++.dada-newmenu__sep { background: var(--d-line); height: 1px; margin: 4px 6px; }
++.dada-newmenu__error { color: var(--d-accent); font-size: 12px; line-height: 1.4; margin: 2px 8px 4px; }
+ 
+ /* Writing a page */
+ .dn { display: flex; flex-direction: column; height: 100%; min-height: 0; position: relative; }
+diff --git a/apps/web/src/dada/thumb.tsx b/apps/web/src/dada/thumb.tsx
+index 33500ab..66896e0 100644
+--- a/apps/web/src/dada/thumb.tsx
++++ b/apps/web/src/dada/thumb.tsx
+@@ -2,6 +2,12 @@ import { useEffect, useRef, useState } from "react";
+ 
+ import { api } from "@/api/client";
+ import { reviewProtocolVersion } from "@/review-frame/protocol";
++import { Icon, type IconName } from "./icons.tsx";
++
++/** One tinted line icon per brick, the same everywhere (menu, sidebar, cards, list). */
++export function KindIcon({ kind, size = 16 }: { readonly kind: ThumbKind; readonly size?: number }) {
++  return <span className={`dada-kind is-${kind}`} title={KIND_LABEL[kind]}><Icon name={KIND_ICON[kind]} size={size} /></span>;
++}
+ 
+ /**
+  * A live, scaled-down view of a page's current version. It loads only when the
+@@ -12,11 +18,13 @@ import { reviewProtocolVersion } from "@/review-frame/protocol";
+ const docCache = new Map<string, string>();
+ const MAX_CACHED = 40;
+ 
+-const KIND_LABEL: Record<ThumbKind, string> = { canvas: "Canvas", deck: "Deck", sheet: "Sheet", write: "Write" };
+-export type ThumbKind = "canvas" | "deck" | "sheet" | "write";
++const KIND_LABEL: Record<ThumbKind, string> = { board: "Canvas libre", canvas: "Canvas", deck: "Deck", sheet: "Sheet", write: "Page" };
++export type ThumbKind = "board" | "canvas" | "deck" | "sheet" | "write";
++const KIND_ICON: Record<ThumbKind, IconName> = { board: "board", canvas: "code", deck: "deck", sheet: "sheet", write: "pen" };
+ export function kindOf(tags: readonly string[]): ThumbKind {
+   if (tags.includes("deck")) return "deck";
+-  if (tags.includes("write")) return "write";
++  if (tags.includes("board")) return "board";
++  if (tags.includes("write") || tags.includes("note")) return "write";
+   if (tags.includes("sheet")) return "sheet";
+   return "canvas";
+ }
+-- 
+2.43.0
+

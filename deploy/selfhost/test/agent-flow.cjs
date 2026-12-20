@@ -1,0 +1,48 @@
+const { chromium } = require("playwright");
+const crypto = require("crypto");
+const { typeCode } = require("./mail.cjs");
+const APP = "https://app.dada.test";
+const RES = `${APP}/connect/mcp`;
+const log = (...a) => console.log("•", ...a);
+(async () => {
+  let r = await fetch(RES, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} }) });
+  log("no token:", r.status, r.headers.get("www-authenticate"));
+  const prm = await (await fetch(`${APP}/.well-known/oauth-protected-resource/connect/mcp`)).json();
+  log("resource metadata:", JSON.stringify(prm));
+  const as = await (await fetch(`${prm.authorization_servers[0]}/.well-known/openid-configuration`)).json();
+  const reg = await (await fetch(as.registration_endpoint, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ client_name: "Claude (test)", redirect_uris: ["https://claude.ai/api/mcp/auth_callback"], token_endpoint_auth_method: "none", grant_types: ["authorization_code", "refresh_token"], response_types: ["code"] }) })).json();
+  log("registered client:", reg.client_id, reg.error ?? "");
+  const verifier = crypto.randomBytes(32).toString("base64url");
+  const challenge = crypto.createHash("sha256").update(verifier).digest("base64url");
+  const url = new URL(as.authorization_endpoint);
+  Object.entries({ response_type: "code", client_id: reg.client_id, redirect_uri: "https://claude.ai/api/mcp/auth_callback", scope: "openid email profile offline_access mcp", code_challenge: challenge, code_challenge_method: "S256", state: "xyz", resource: RES, prompt: "consent" }).forEach(([k, v]) => url.searchParams.set(k, v));
+
+  const browser = await chromium.launch({ args: ["--host-resolver-rules=MAP app.dada.test 127.0.0.1"] });
+  const page = await (await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1100, height: 760 }, deviceScaleFactor: 2 })).newPage();
+  let code = null;
+  page.on("request", (r) => { if (r.url().startsWith("https://claude.ai/")) code = new URL(r.url()).searchParams.get("code") ?? code; });
+  page.on("response", (r) => { const l = r.headers()["location"]; if (l && l.startsWith("https://claude.ai/")) code = new URL(l).searchParams.get("code") ?? code; });
+  await page.route("https://claude.ai/**", (route) => route.fulfill({ body: "ok" }));
+  await page.goto(url.toString());
+  await page.fill("input[name=email]", "owner@studio.test");
+  await page.screenshot({ path: (process.env.SHOTS ?? ".") + "/agent-connexion.png" });
+  await page.click("text=Recevoir un code par e-mail");
+  await typeCode(page, "owner@studio.test");
+  await page.waitForSelector("text=Autoriser");
+  await page.screenshot({ path: (process.env.SHOTS ?? ".") + "/consent.png" });
+  await page.click("button[value=allow]");
+  await page.waitForTimeout(1500);
+  await browser.close();
+  log("code:", code ? "received" : "MISSING");
+  const tok = await (await fetch(as.token_endpoint, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ grant_type: "authorization_code", code, redirect_uri: "https://claude.ai/api/mcp/auth_callback", client_id: reg.client_id, code_verifier: verifier, resource: RES }) })).json();
+  if (!tok.access_token) { log("token error", JSON.stringify(tok)); process.exit(1); }
+  const claims = JSON.parse(Buffer.from(tok.access_token.split(".")[1], "base64url"));
+  log("access token claims:", JSON.stringify({ aud: claims.aud, sub: claims.sub, email: claims.email, ws: claims.ws, role: claims.role, plan: claims.plan }), "refresh:", Boolean(tok.refresh_token));
+  const H = { "content-type": "application/json", accept: "application/json, text/event-stream", authorization: `Bearer ${tok.access_token}` };
+  const rpc = async (method, params, id) => { const res = await fetch(RES, { method: "POST", headers: H, body: JSON.stringify({ jsonrpc: "2.0", id, method, params }) }); const t = await res.text(); const m = t.match(/data: (.*)/); return JSON.parse(m ? m[1] : t); };
+  await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } }, 1);
+  const tools = await rpc("tools/list", {}, 2);
+  log("tools:", tools.result?.tools?.map((t) => t.name).join(", ") ?? JSON.stringify(tools));
+  const pub = await rpc("tools/call", { name: "publish_page", arguments: { title: "Test self-host", html: "<!doctype html><html><body><h1>Bonjour depuis le self-host</h1></body></html>" } }, 3);
+  log("publish_page:", JSON.stringify(pub.result?.structuredContent ?? pub.result?.content ?? pub.error).slice(0, 400));
+})().catch((e) => { console.error(e); process.exit(1); });

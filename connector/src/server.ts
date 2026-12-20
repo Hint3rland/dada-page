@@ -1,0 +1,279 @@
+import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
+import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
+import fs from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { z } from "zod";
+import { ArtifactServerClient } from "./artifact-server.js";
+import { BugSink, registerBugTool, type ReportContext } from "./bug-reports.js";
+import { DECK_INSTRUCTIONS, registerDeckTools } from "./deck-tools.js";
+import { mentionsIn, registerInboxTools } from "./inbox.js";
+import { guidesInstructions, registerGuides, type Guides } from "./skills.js";
+import type { WriteBridge, WriteCaller } from "./write-bridge.js";
+import type { LibraryClient } from "./library.js";
+import { pageTheme, withPageTheme, type ThemeClient } from "./themes.js";
+import { registerThemeTools, THEME_INSTRUCTIONS } from "./theme-tools.js";
+import { KEEPER_INSTRUCTIONS } from "./reminders.js";
+import { fileAfterPublish, folderField, LIBRARY_INSTRUCTIONS, registerLibraryTools, whyCannotAdd } from "./library-tools.js";
+import { proposeChange, registerWorkTools, WORK_INSTRUCTIONS } from "./work-tools.js";
+import { LIVE_INSTRUCTIONS, registerLiveTools } from "./live-tools.js";
+import { registerSkillTools, SKILL_INSTRUCTIONS } from "./skill-tools.js";
+import { checkRules, checksField, questionField, RULE_INSTRUCTIONS, withNote } from "./rule-checks.js";
+import { registerRoleTools, ROLE_INSTRUCTIONS } from "./role-tools.js";
+import { CANVAS_INSTRUCTIONS, registerCanvasTools } from "./canvas-tools.js";
+import { registerSheetTools, SHEET_INSTRUCTIONS } from "./sheet-tools.js";
+import { MEDIATHEQUE_INSTRUCTIONS, registerMediathequeTools } from "./mediatheque-tools.js";
+import { MEDIA_INSTRUCTIONS, registerMediaTools, type MediaClient } from "./media-tools.js";
+import { registerSetupTools, SETUP_INSTRUCTIONS, type SetupClient } from "./setup-tools.js";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const UI_FILE = path.join(HERE, "..", "dist", "ui", "page-card.html");
+export const PAGE_CARD_URI = "ui://open-base/page-card.html";
+
+export interface ConnectorOptions {
+  client: ArtifactServerClient;
+  /** Where people edit a deck's text themselves, e.g. https://pages.example.com/id/deck/ */
+  deckEditorBase?: string;
+  /** Origins the page card may frame or link to, e.g. the artifact-server app origin. */
+  frameDomains?: string[];
+  /** The skills from the repository's skills/ folder. */
+  guides?: Guides;
+  /** Where report_bug sends reports. */
+  bugs?: BugSink;
+  /** Dada Write's tools, forwarded to the Write server. */
+  write?: { bridge: WriteBridge; tools: Awaited<ReturnType<WriteBridge["tools"]>> };
+  /** Projects and folders (core's library). Off when not configured. */
+  library?: LibraryClient;
+  /** Team themes (core). Off when not configured. */
+  themes?: ThemeClient;
+  /** Images, videos and sounds for pages (core). Off when not configured. */
+  media?: MediaClient;
+  /** Projects' setup: AIs, places, machines, what is blocked (core). */
+  setup?: SetupClient;
+  /** Who is calling: the assistant and, when sign-in is on, the person. */
+  caller?: WriteCaller & ReportContext;
+}
+
+const INSTRUCTIONS = `Dada Page keeps what you make with people: pages (Web), slide decks (Deck) and documents (Doc). People open them by link, comment, and you publish new versions behind the same link.
+Use publish_page to publish a finished HTML page. Send one self-contained HTML document: inline all CSS and JavaScript, use data: URLs or https images. Scripts and stylesheets from other websites (CDNs) are blocked on the published page, so do not rely on them.
+To change a page you published before, call publish_page again with its page_id: this adds a new version and keeps the same stable link.
+Use read_comments to see what people asked for on a page, then publish a new version that addresses it.
+People ask you things in comments by writing @Claude, @ChatGPT, @Agent or @IA. When the person mentions comments or asks what is waiting, call check_inbox (comments, tasks given to you, proposals decided), do each request, then answer_comment on its thread. inbox_history shows what you were asked before.`;
+
+export function createServer(options: ConnectorOptions): McpServer {
+  const { client } = options;
+  const server = new McpServer(
+    { name: "Dada Page", version: "0.0.2" },
+    {
+      instructions: [
+        guidesInstructions(options.guides ?? emptyGuides),
+        INSTRUCTIONS,
+        DECK_INSTRUCTIONS,
+        options.library ? LIBRARY_INSTRUCTIONS : "",
+        options.library ? KEEPER_INSTRUCTIONS : "",
+        options.library ? WORK_INSTRUCTIONS : "",
+        options.library ? SKILL_INSTRUCTIONS : "",
+        options.library ? RULE_INSTRUCTIONS : "",
+        options.library ? ROLE_INSTRUCTIONS : "",
+        options.themes ? THEME_INSTRUCTIONS : "",
+        options.media ? MEDIA_INSTRUCTIONS : "",
+        options.setup ? SETUP_INSTRUCTIONS : "",
+        options.library ? LIVE_INSTRUCTIONS : "",
+        options.library ? CANVAS_INSTRUCTIONS : "",
+        options.library ? SHEET_INSTRUCTIONS : "",
+        options.library ? MEDIATHEQUE_INSTRUCTIONS : "",
+        options.write?.tools.length ? WRITE_INSTRUCTIONS : "",
+        options.bugs ? BUG_INSTRUCTIONS : "",
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
+    },
+  );
+
+  registerAppTool(
+    server,
+    "publish_page",
+    {
+      title: "Publish a page",
+      description:
+        "Publish a self-contained HTML page to Dada Page (Web) and get a link to share. With page_id (a page already published), this sends a proposal: a person confirms it, then push_proposal publishes it.",
+      inputSchema: z.object({
+        title: z.string().min(1).max(200).describe("The page's name, as people will see it."),
+        html: z.string().min(1).describe("One complete, self-contained HTML document (inline CSS and JS)."),
+        page_id: z.string().optional().describe("An existing page's id, to publish a new version of it."),
+        share_by_link: z
+          .boolean()
+          .optional()
+          .describe("true: anyone with the link can open it. false or omitted: only signed-in members."),
+        folder: folderField,
+        task_id: z.string().optional().describe("The task this work is for (see list_tasks)."),
+        summary: z.string().max(500).optional().describe("With page_id: one sentence on what the change does, shown to the person who confirms."),
+        checks: checksField,
+        question_id: questionField,
+      }),
+      outputSchema: z.object({
+        page_id: z.string(),
+        version_id: z.string().optional(),
+        version_number: z.number().optional(),
+        name: z.string(),
+        access: z.string().optional(),
+        review_link: z.string(),
+        stable_link: z.string().optional(),
+        version_link: z.string().optional(),
+        proposal_id: z.string().optional(),
+        status: z.string().optional(),
+      }),
+      _meta: { ui: { resourceUri: PAGE_CARD_URI } },
+    },
+    async ({ title, html: sent, page_id, share_by_link, folder, task_id, summary, checks, question_id }): Promise<CallToolResult> => {
+      try {
+        // The team's and the project's rules for publishing: every line answered, or a person decides.
+        const ruleNote = await checkRules(options.library, { moment: "publish", title, ref: page_id, folder, task_id, checks, question_id });
+        // The team's theme goes into the page as --theme-* variables (kept as is if the page already has one).
+        const html = options.themes && !pageTheme(sent) ? await withPageTheme(sent, await options.themes.css({ folder })) : sent;
+        // A page already published changes only through a proposal a person confirms.
+        if (page_id && options.library) return withNote(await proposeChange(options.library, { kind: "page", ref: page_id, title, content: html, summary, task_id }), ruleNote);
+        const blocked = await whyCannotAdd(options.library, folder);
+        if (blocked) return { content: [{ type: "text", text: blocked }], isError: true };
+        const r = await client.publishHtml({ title, html, pageId: page_id, shareByLink: share_by_link });
+        const structured = {
+          page_id: r.pageId,
+          version_id: r.versionId,
+          version_number: r.versionNumber,
+          name: r.name,
+          access: r.access,
+          review_link: r.links.review,
+          stable_link: r.links.artifact,
+        };
+        return {
+          content: [
+            {
+              type: "text",
+              text:
+                `Published "${r.name}" (version ${r.versionNumber}, page_id ${r.pageId}). ` +
+                `Share this link: ${r.links.review}` +
+                (r.access === "public_link" ? " (anyone with the link)" : " (signed-in members only)") +
+                (await fileAfterPublish(options.library, { kind: "page", ref: r.pageId, title: r.name, url: r.links.review, folder, content: html, task_id })) +
+                ruleNote,
+            },
+          ],
+          structuredContent: structured,
+        };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "list_pages",
+    {
+      title: "List pages",
+      description: "List the most recent pages published to Dada Page, with their page_id.",
+      inputSchema: z.object({ limit: z.number().int().min(1).max(100).optional() }),
+    },
+    async ({ limit }): Promise<CallToolResult> => {
+      try {
+        const pages = await client.listPages(limit ?? 20);
+        const text = pages.length
+          ? pages.map((p) => `- ${p.name} (page_id ${p.pageId}, ${p.access})`).join("\n")
+          : "No pages yet.";
+        return { content: [{ type: "text", text }], structuredContent: { pages } };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  server.registerTool(
+    "read_comments",
+    {
+      title: "Read comments",
+      description: "Read the comments people left on a page, so you can publish a new version that answers them.",
+      inputSchema: z.object({
+        page_id: z.string(),
+        include_resolved: z.boolean().optional(),
+      }),
+    },
+    async ({ page_id, include_resolved }): Promise<CallToolResult> => {
+      try {
+        const comments = await client.listComments(page_id, include_resolved ? null : "open");
+        const text = comments.length
+          ? comments.map((c) => {
+                const on = c.quoted ? ` (on "${c.quoted.slice(0, 80)}")` : "";
+                const mentioned = mentionsIn(c.body);
+                return `- ${c.author}${on}: ${c.body} [${c.state}, version ${c.versionId}, thread_id ${c.id}${c.replyCount ? `, ${c.replyCount} replies` : ""}${mentioned.length ? `, mentions ${mentioned.join(" ")}` : ""}]`;
+              }).join("\n")
+          : "No open comments.";
+        return { content: [{ type: "text", text }], structuredContent: { comments } };
+      } catch (error) {
+        return failure(error);
+      }
+    },
+  );
+
+  registerDeckTools(server, client, PAGE_CARD_URI, { library: options.library, themes: options.themes, editorBase: options.deckEditorBase });
+  registerInboxTools(server, client, options.caller?.agent ?? "Agent", options.library);
+  if (options.library) registerWorkTools(server, client, options.library, options.deckEditorBase);
+  if (options.library) registerSkillTools(server, options.library);
+  if (options.library) registerRoleTools(server, options.library);
+  if (options.library) {
+    registerLibraryTools(server, options.library);
+    registerLiveTools(server, options.library);
+    registerCanvasTools(server, options.library);
+    registerSheetTools(server, options.library);
+    registerMediathequeTools(server, options.library);
+  }
+  if (options.themes) registerThemeTools(server, options.themes);
+  if (options.media) registerMediaTools(server, options.media);
+  if (options.setup) registerSetupTools(server, options.setup);
+  if (options.write?.tools.length) {
+    const { bridge } = options.write;
+    const caller = options.caller ?? {};
+    const library = options.library;
+    const onChange = library
+      ? async (documentId: string) => {
+          const snap = await bridge.snapshot(documentId, caller);
+          if (snap) await library.recordVersion({ kind: "write", ref: documentId, title: snap.title, content: snap.markdown, file: "doc.md" });
+        }
+      : undefined;
+    bridge.register(server, options.write.tools, caller, onChange, options.library);
+  }
+  if (options.bugs) registerBugTool(server, options.bugs, options.caller ?? {});
+  if (options.guides) registerGuides(server, options.guides);
+
+  registerAppResource(
+    server,
+    "Dada Page page card",
+    PAGE_CARD_URI,
+    { description: "Shows a published page in the conversation, with its share link." },
+    async () => ({
+      contents: [
+        {
+          uri: PAGE_CARD_URI,
+          mimeType: RESOURCE_MIME_TYPE,
+          text: await fs.readFile(UI_FILE, "utf-8"),
+          _meta: {
+            ui: {
+              csp: { frameDomains: options.frameDomains ?? [] },
+              prefersBorder: true,
+            },
+          },
+        },
+      ],
+    }),
+  );
+
+  return server;
+}
+
+const WRITE_INSTRUCTIONS = `Dada Doc is the shared text editor (list_documents, create_document, read_document, add_content, replace_block, delete_blocks, rename_document). Use it for text people will keep editing. Read a document before changing it, and prefer small edits.`;
+
+const BUG_INSTRUCTIONS = `If a tool keeps failing after you fixed what its error says, or does something clearly wrong, call report_bug (describe the problem, never paste the person's content), tell the person in one line, and carry on another way.`;
+
+const emptyGuides = { index: new Map() } as Guides;
+
+function failure(error: unknown): CallToolResult {
+  const message = error instanceof Error ? error.message : String(error);
+  return { isError: true, content: [{ type: "text", text: `Dada Page could not do this: ${message}` }] };
+}

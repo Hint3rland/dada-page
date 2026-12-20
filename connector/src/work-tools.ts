@@ -1,0 +1,238 @@
+import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
+import { z } from "zod";
+import type { Deck } from "../../deck/src/index.js";
+import { publishDeck } from "./deck-tools.js";
+import type { ArtifactServerClient } from "./artifact-server.js";
+import type { LibraryClient } from "./library.js";
+import { afterWork, pathOf, SKILL_NUDGE } from "./reminders.js";
+import { checkRules, checksField, questionField } from "./rule-checks.js";
+
+/**
+ * Projects, tasks and proposals: how agents work together without stepping on each other.
+ * Rules: take a task before working on it (one holder at a time; it frees itself after 30 minutes of
+ * silence), never change a published page or deck directly (propose; a person confirms; then push).
+ */
+export const WORK_INSTRUCTIONS = `Teams work in projects. Each project has a task board shared by people and agents.
+Before you work on something in a project, call list_tasks: if a task already covers it, take_task it (only one worker holds a task; if someone holds it, do not do the same work). If none does, create_task then take_task. Pass the task_id when you publish or edit.
+A task can be for someone (a person or an agent): do not take a task that is for someone else. Tasks marked "for you" are yours to do.
+You never change a published page or deck directly: publish_page with a page_id and edit_deck send a proposal. A person confirms it in Dada Page. Then call check_proposals and push_proposal to publish it. Tell the person the proposal link.
+When you finish, update_task to "review" (waiting for a person) or "done".
+Work done in a project without a task_id is put on its board by Dada Page anyway, and the result tells you so: take the task first instead.`;
+
+interface ProjectJson {
+  id: string;
+  name: string;
+  open_tasks: number;
+  open_proposals: number;
+  link: string;
+}
+interface TaskJson {
+  id: string;
+  title: string;
+  status: string;
+  status_label: string;
+  holder: { id: string; name: string } | null;
+  assignee?: { id: string; name: string } | null;
+  waits_for: { id: string; title: string }[];
+  link: string;
+}
+interface ProposalJson {
+  id: string;
+  kind: string;
+  ref: string;
+  title: string;
+  summary: string;
+  status: string;
+  status_label: string;
+  by: string;
+  decided_by: string | null;
+  link: string;
+}
+
+const ok = (text: string, structured?: Record<string, unknown>): CallToolResult => ({ content: [{ type: "text", text }], ...(structured ? { structuredContent: structured } : {}) });
+async function guard(fn: () => Promise<CallToolResult>): Promise<CallToolResult> {
+  try {
+    return await fn();
+  } catch (error) {
+    return { isError: true, content: [{ type: "text", text: `Dada Page could not do this: ${error instanceof Error ? error.message : String(error)}` }] };
+  }
+}
+
+/** A project by id or by name (case and accents ignored). */
+export async function findProject(library: LibraryClient, idOrName: string): Promise<ProjectJson> {
+  const { projects } = await library.core<{ projects: ProjectJson[] }>("GET", "/projects");
+  const norm = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+  const found = projects.find((p) => p.id === idOrName) ?? projects.find((p) => norm(p.name) === norm(idOrName));
+  if (!found) throw new Error(`No project "${idOrName}". Projects: ${projects.map((p) => p.name).join(", ") || "none yet"}.`);
+  return found;
+}
+
+interface Who { id: string; name: string; owner?: string }
+interface TeamMember { id: string; name: string; kind: "person" | "agent" }
+
+/** "for you" when the task is for this agent or for the person it acts for. */
+const forLabel = (t: TaskJson, you?: Who) =>
+  !t.assignee ? "" : you && (t.assignee.id === you.id || t.assignee.id === you.owner) ? " · for you" : ` · for ${t.assignee.name}`;
+
+const taskLine = (t: TaskJson, you?: Who) =>
+  `- [${t.status_label}] "${t.title}" [task_id ${t.id}]${forLabel(t, you)}${t.holder ? ` · held by ${t.holder.name}` : " · free"}${t.waits_for.length ? ` · waits for ${t.waits_for.map((w) => `"${w.title}"`).join(", ")}` : ""}`;
+
+/** Propose a change to a published page or deck instead of publishing it. */
+export async function proposeChange(
+  library: LibraryClient,
+  input: { kind: "page" | "deck"; ref: string; title: string; content: string; summary?: string; task_id?: string },
+): Promise<CallToolResult> {
+  const r = await library.core<{ proposal: ProposalJson; revised: boolean }>("POST", "/proposals", input);
+  const link = library.link(r.proposal.link);
+  const board = r.revised ? "" : await afterWork(library, { kind: "proposal", ref: r.proposal.id, title: r.proposal.title, path: await pathOf(library, input.ref), task_id: input.task_id });
+  return ok(
+    `${r.revised ? "Updated your open proposal" : "Proposed the change"} to "${r.proposal.title}" (proposal_id ${r.proposal.id}). It is not published yet: a person confirms it here: ${link} . Give them this link. Once confirmed, call push_proposal.${board}`,
+    { proposal_id: r.proposal.id, page_id: input.ref, name: r.proposal.title, status: r.proposal.status, review_link: link },
+  );
+}
+
+export function registerWorkTools(server: McpServer, client: ArtifactServerClient, library: LibraryClient, editorBase?: string): void {
+  server.registerTool(
+    "list_tasks",
+    {
+      title: "List tasks",
+      description: "The task board of a project (who holds what, what waits for what). Without project: the projects and how many tasks each has open.",
+      inputSchema: z.object({ project: z.string().optional().describe("Project name or id.") }),
+    },
+    async ({ project }) =>
+      guard(async () => {
+        if (!project) {
+          const { projects } = await library.core<{ projects: ProjectJson[] }>("GET", "/projects");
+          return ok(projects.length ? projects.map((p) => `- ${p.name} [project_id ${p.id}] · ${p.open_tasks} open task(s), ${p.open_proposals} proposal(s) waiting`).join("\n") : "No projects yet.");
+        }
+        const p = await findProject(library, project);
+        const { tasks, you } = await library.core<{ tasks: TaskJson[]; you?: Who }>("GET", `/projects/${p.id}/tasks`);
+        return ok(`Project "${p.name}":\n${tasks.length ? tasks.map((t) => taskLine(t, you)).join("\n") : "No tasks yet."}`);
+      }),
+  );
+
+  server.registerTool(
+    "create_task",
+    {
+      title: "Create a task",
+      description: "Add a task to a project's board. Pass key (a short stable name) to avoid duplicates: the same key returns the existing task.",
+      inputSchema: z.object({
+        project: z.string().describe("Project name or id."),
+        title: z.string().min(1).max(200),
+        body: z.string().max(4000).optional(),
+        depends_on: z.array(z.string()).optional().describe("task_ids that must be done first."),
+        key: z.string().max(120).optional(),
+        for: z.string().optional().describe('Who the task is for: a person\'s or an agent\'s name (or id), or "me" for yourself. Leave out for the whole team.'),
+      }),
+    },
+    async ({ project, for: forWho, ...rest }) =>
+      guard(async () => {
+        const p = await findProject(library, project);
+        let assignee: string | undefined;
+        if (forWho) {
+          const { team = [], you } = await library.core<{ team?: TeamMember[]; you?: Who }>("GET", `/projects/${p.id}/tasks`);
+          const norm = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+          const want = norm(forWho);
+          const found =
+            want === "me" || want === "moi"
+              ? you && team.find((m) => m.id === you.id)
+              : (team.find((m) => m.id === forWho) ?? team.find((m) => norm(m.name) === want) ?? team.find((m) => norm(m.name).startsWith(want)));
+          if (!found) throw new Error(`No one called "${forWho}" in the team. Team: ${team.map((m) => m.name).join(", ")}.`);
+          assignee = found.id;
+        }
+        const r = await library.core<{ task: TaskJson; existed: boolean }>("POST", `/projects/${p.id}/tasks`, { ...rest, assignee });
+        return ok(`${r.existed ? "This task already exists" : "Created"}: ${taskLine(r.task).slice(2)}`);
+      }),
+  );
+
+  server.registerTool(
+    "take_task",
+    {
+      title: "Take a task",
+      description:
+        "Take a task before working on it. Refused if someone else holds it or if it waits for another task. Taking it again renews your hold (30 minutes). The rules of the team and the project for taking a task are checked first (checks).",
+      inputSchema: z.object({ task_id: z.string(), checks: checksField, question_id: questionField }),
+    },
+    async ({ task_id, checks, question_id }) =>
+      guard(async () => {
+        const id = encodeURIComponent(task_id);
+        // Dada Page finds the task's title and project itself.
+        const ruleNote = await checkRules(library, { moment: "take", title: "", task_id, checks, question_id });
+        const r = await library.core<{ task: TaskJson }>("POST", `/tasks/${id}/claim`, {});
+        return ok(`You hold this task now: ${taskLine(r.task).slice(2)}${ruleNote}`);
+      }),
+  );
+
+  server.registerTool(
+    "update_task",
+    {
+      title: "Update a task",
+      description:
+        'Change a task\'s status ("todo", "doing", "review", "done"), leave a note for the team, or release it (release: true). Handing it back ("review" or "done") checks the rules of the team and the project first (checks).',
+      inputSchema: z.object({
+        task_id: z.string(),
+        status: z.enum(["todo", "doing", "review", "done"]).optional(),
+        note: z.string().max(2000).optional(),
+        release: z.boolean().optional(),
+        checks: checksField,
+        question_id: questionField,
+      }),
+    },
+    async ({ task_id, status, note, release, checks, question_id }) =>
+      guard(async () => {
+        const id = encodeURIComponent(task_id);
+        let ruleNote = "";
+        if (status === "review" || status === "done") ruleNote = await checkRules(library, { moment: "hand", title: "", task_id, checks, question_id });
+        if (note && !status) await library.core("POST", `/tasks/${id}/note`, { text: note });
+        if (status) await library.core("POST", `/tasks/${id}/status`, { status, note });
+        if (release) await library.core("POST", `/tasks/${id}/release`, {});
+        const r = await library.core<{ task: TaskJson }>("GET", `/tasks/${id}`);
+        return ok(taskLine(r.task).slice(2) + ruleNote + (status === "done" || status === "review" ? SKILL_NUDGE : ""));
+      }),
+  );
+
+  server.registerTool(
+    "check_proposals",
+    {
+      title: "Check my proposals",
+      description: "Your proposals and their state: waiting for a person, confirmed (push them with push_proposal), refused, or published.",
+      inputSchema: z.object({}),
+    },
+    async () =>
+      guard(async () => {
+        const { proposals } = await library.core<{ proposals: ProposalJson[] }>("GET", "/proposals?mine=1&status=open,confirmed,refused");
+        if (!proposals.length) return ok("No proposals waiting.");
+        return ok(
+          proposals
+            .map((p) => `- [${p.status_label}] "${p.title}"${p.summary ? `: ${p.summary}` : ""} [proposal_id ${p.id}]${p.status === "confirmed" ? ` · confirmed by ${p.decided_by}: call push_proposal` : ""} · ${library.link(p.link)}`)
+            .join("\n"),
+        );
+      }),
+  );
+
+  server.registerTool(
+    "push_proposal",
+    {
+      title: "Publish a confirmed proposal",
+      description: "Publish a proposal a person confirmed: the page or deck gets the new version behind the same link, and the history records who proposed and who confirmed.",
+      inputSchema: z.object({ proposal_id: z.string() }),
+    },
+    async ({ proposal_id }) =>
+      guard(async () => {
+        const id = encodeURIComponent(proposal_id);
+        const d = await library.core<{ proposal: ProposalJson; content: string | null; can_push?: boolean; why_not_push?: string | null }>("GET", `/proposals/${id}`);
+        if (d.proposal.status !== "confirmed") throw new Error(d.proposal.status === "open" ? `Not confirmed yet. Ask the person to confirm: ${library.link(d.proposal.link)}` : `This proposal is ${d.proposal.status_label.toLowerCase()}.`);
+        if (d.content === null) throw new Error("The proposal's content is missing.");
+        // Check the right to push before publishing anything, so a refusal never leaves the page published
+        // while the proposal still reads "confirmed".
+        if (d.can_push === false) throw new Error(`${d.why_not_push ?? "Not yours to push."} Nothing was published.`);
+        // Decks go through the deck publisher, so they keep their theme, fonts and editor link.
+        const r =
+          d.proposal.kind === "deck"
+            ? await publishDeck(client, d.proposal.ref, JSON.parse(d.content) as Deck, editorBase)
+            : await client.publishHtml({ title: d.proposal.title, html: d.content, pageId: d.proposal.ref });
+        await library.core("POST", `/proposals/${id}/pushed`, {});
+        return ok(`Published "${r.name}" (version ${r.versionNumber}), confirmed by ${d.proposal.decided_by}. Link: ${r.links.review}`);
+      }),
+  );
+}

@@ -1,0 +1,80 @@
+From 9e44bfe8d403602f0535ff1ee09bd33ff8968e25 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 15 Dec 2026 08:33:57 +0000
+Subject: [PATCH] Dada Page: the expand arrow moves to the right of project
+ and folder rows, with the row tools on hover; icons line up with the top
+ items
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01LJQ6meXXZQJ793tcwSqczz
+---
+ apps/web/src/dada/folder-tree.tsx | 13 ++++++-------
+ apps/web/src/dada/motion.css      |  3 +++
+ 2 files changed, 9 insertions(+), 7 deletions(-)
+
+diff --git a/apps/web/src/dada/folder-tree.tsx b/apps/web/src/dada/folder-tree.tsx
+index cd7b57a..c976253 100644
+--- a/apps/web/src/dada/folder-tree.tsx
++++ b/apps/web/src/dada/folder-tree.tsx
+@@ -136,9 +136,6 @@ export function FolderTree({
+           style={{ paddingLeft: 4 + depth * 14 }}
+           {...dropProps(folder)}
+         >
+-          <button aria-label={isOpen ? t("Replier") : t("Déplier")} className={`dada-fo__chev ${kids.length === 0 ? "is-empty" : ""} ${isOpen ? "is-open" : ""}`} onClick={() => toggle(folder.id)} type="button">
+-            <Icon name="chev" size={12} />
+-          </button>
+           {renaming === folder.id ? (
+             <NameInput
+               initial={folder.title}
+@@ -160,6 +157,11 @@ export function FolderTree({
+           <span className="dada-fo__tools">
+             <button aria-label={t("Plus d'actions")} onClick={() => setMenu(menu === folder.id ? null : folder.id)} title={t("Renommer, supprimer")} type="button"><Icon name="dots" size={14} /></button>
+             <button aria-label={t("Nouveau sous-dossier")} onClick={() => { setCreatingIn(folder.id); toggle(folder.id, true); }} title={t("Nouveau sous-dossier")} type="button"><Icon name="plus" size={14} /></button>
++            {kids.length > 0 || (depth === 0 && onTasks !== null) ? (
++              <button aria-label={isOpen ? t("Replier") : t("Déplier")} className={`dada-fo__chev ${isOpen ? "is-open" : ""}`} onClick={() => toggle(folder.id)} title={isOpen ? t("Replier") : t("Déplier")} type="button">
++                <Icon name="chev" size={12} />
++              </button>
++            ) : null}
+           </span>
+           {picking === folder.id ? (
+             <Menu onClose={() => setPicking(null)}>
+@@ -179,7 +181,6 @@ export function FolderTree({
+           <>
+             {depth === 0 && onTasks !== null ? (
+               <div className={`dada-fo dada-fo--tasks ${tasksSelected === folder.id ? "is-sel" : ""}`} style={{ paddingLeft: 4 + (depth + 1) * 14 }}>
+-                <span className="dada-fo__chev is-empty" />
+                 <button className="dada-fo__name" onClick={() => onTasks(folder.id)} type="button"><Icon name="todo" /><span>{t("Tâches")}</span></button>
+               </div>
+             ) : null}
+@@ -193,7 +194,6 @@ export function FolderTree({
+ 
+   const creator = (parentId: string | null, depth: number): React.ReactNode => (
+     <div className="dada-fo is-new" style={{ paddingLeft: 4 + depth * 14 }}>
+-      <span className="dada-fo__chev is-empty" />
+       <Icon name="folder" />
+       <NameInput
+         initial=""
+@@ -220,8 +220,7 @@ export function FolderTree({
+         <button className="dada-si dada-si--ghost" onClick={() => setCreatingIn("root")} type="button"><Icon name="plus" /><span>{t("Nouveau projet")}</span></button>
+       ) : null}
+       <div className={`dada-fo dada-fo--unfiled ${selectedId === UNFILED ? "is-sel" : ""} ${over === "root" ? "is-over" : ""}`} style={{ paddingLeft: 4 }} {...dropProps(null)}>
+-        <span className="dada-fo__chev is-empty" />
+-        <button className="dada-fo__name" onClick={() => onOpen(UNFILED)} title={t("Les pages qui ne sont dans aucun dossier. Glisse une page ici pour la sortir de son dossier.")} type="button"><Icon name="tray" /><span>{t("À ranger")}</span></button>
++          <button className="dada-fo__name" onClick={() => onOpen(UNFILED)} title={t("Les pages qui ne sont dans aucun dossier. Glisse une page ici pour la sortir de son dossier.")} type="button"><Icon name="tray" /><span>{t("À ranger")}</span></button>
+       </div>
+     </div>
+   );
+diff --git a/apps/web/src/dada/motion.css b/apps/web/src/dada/motion.css
+index a49d138..08715a8 100644
+--- a/apps/web/src/dada/motion.css
++++ b/apps/web/src/dada/motion.css
+@@ -401,3 +401,6 @@
+ .dada-pick__icon:hover { background: var(--d-hover); }
+ .dada-pick__icon[aria-pressed="true"] { background: var(--d-press); }
+ .dada-pick__icon .dada-pi { margin: 0; }
++/* Expand arrow on the right, with the row tools (shown on hover). */
++.dada-fo__tools .dada-fo__chev { height: 22px; width: 22px; }
++.dada-fo__name { padding-left: 6px; }
+-- 
+2.43.0
+

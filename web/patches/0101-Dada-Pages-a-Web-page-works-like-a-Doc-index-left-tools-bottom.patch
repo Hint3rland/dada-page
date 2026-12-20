@@ -1,0 +1,564 @@
+From aeaf2115bdcde194115f325c16b9fdee6045538a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 17 Dec 2026 18:03:00 +0000
+Subject: [PATCH] Dada Page: a Web page works like a Doc: its index on the
+ left, its tools at the bottom
+
+The index: from the page's headings (the page's dada script reports them and the
+one being read, and scrolls to one on request), the Doc's dash rail, or pinned
+open as a panel (kept on this device). The rail is centred with translate, so
+the opening animation no longer makes it jump and flicker.
+The tools: the Doc's floating bar at the bottom (versions, all comments,
+present, then Lire / Modifier / Commenter); the top bar keeps back, the tabs,
+Partager and the menu.
+---
+ apps/web/src/dada/dada-shell.tsx           |  71 ++++++-------
+ apps/web/src/dada/i18n.ts                  |   5 +
+ apps/web/src/dada/icons.tsx                |   1 +
+ apps/web/src/dada/motion.css               |  56 +++++++++-
+ apps/web/src/review-frame/dada-client.ts   |  30 ++++++
+ apps/web/src/review-frame/protocol.ts      |  17 +++
+ apps/web/src/review-frame/review-frame.tsx |  16 +++
+ apps/web/src/review/review-preview.tsx     | 114 ++++++++++++++++++++-
+ tests/browser/dada-nav-capture.ts          |  38 ++++++-
+ 9 files changed, 305 insertions(+), 43 deletions(-)
+
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index 644ded5..f6f8f62 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -1123,50 +1123,13 @@ function PageView({
+         {/* The tabs of the set this page belongs to: core's /id/nav.js draws them here, in place of the name. */}
+         <div className="dada-navslot" data-dada-nav-slot="" />
+         <span className="dada-sp" />
+-        {isHtml && canComment && !deckLive ? (
+-          <button
+-            aria-keyshortcuts="C"
+-            aria-label={t("Commenter")}
+-            aria-pressed={annotate}
+-            className={`dada-b dada-b--icon dada-b--count ${annotate || panel === "comments" ? "is-on" : ""}`}
+-            onClick={() => {
+-              // One button: comment on the page, with the comments beside it.
+-              const on = !annotate;
+-              setAnnotate(on);
+-              if (on) setPanel("comments");
+-            }}
+-            title={t("Commenter (C)")}
+-            type="button"
+-          >
+-            <Icon name="cmt" />{openCount > 0 ? <small><Swap value={String(openCount)}>{openCount}</Swap></small> : null}
+-          </button>
+-        ) : (
+-          <button aria-label={t("Commentaires")} className={`dada-b dada-b--icon dada-b--count ${panel === "comments" ? "is-on" : ""}`} onClick={() => togglePanel("comments")} title={t("Tous les commentaires")} type="button">
+-            <Icon name="cmt" />{openCount > 0 ? <small><Swap value={String(openCount)}>{openCount}</Swap></small> : null}
+-          </button>
+-        )}
+-        {details !== null && canManage && isHtml && !details.artifact.tags.includes("deck") && !isOld ? (
+-          <button
+-            aria-label={t("Modifier")}
+-            className={`dada-b dada-b--icon ${textEditing ? "is-on" : ""}`}
+-            onClick={() => {
+-              if (details.artifact.tags.includes(NOTE_TAG)) onEdit({ existing: { artifactId, currentVersionId: details.artifact.currentVersionId, name: details.artifact.name, projectId } });
+-              else { setAnnotate(false); setTextEditing((on) => !on); }
+-            }}
+-            title={t("Modifier le texte de la page")}
+-            type="button"
+-          ><Icon name="pen" /></button>
+-        ) : null}
+-        <button aria-label="Versions" className={`dada-b dada-b--icon ${panel === "versions" ? "is-on" : ""}`} onClick={() => togglePanel("versions")} title="Versions" type="button">
+-          <Icon name="clock" />
+-        </button>
+         <DadaShare
+           details={details}
+           download={download}
+           onArtifactChanged={(artifact) => setDetails((current) => current === null ? current : { ...current, artifact })}
+           version={selected}
+         />
+-        <button aria-label={t("Infos")} className={`dada-b dada-b--icon ${panel === "info" ? "is-on" : ""}`} onClick={() => togglePanel("info")} title={t("Infos, présenter, exporter, télécharger")} type="button"><Icon name="dots" /></button>
++        <button aria-label={t("Infos")} className={`dada-b dada-b--icon ${panel === "info" ? "is-on" : ""}`} onClick={() => togglePanel("info")} title={t("Infos, exporter, télécharger")} type="button"><Icon name="dots" /></button>
+       </header>
+       {isOld && selected !== null ? (
+         <div className="dada-banner dada-banner--bar">
+@@ -1179,6 +1142,37 @@ function PageView({
+       ) : null}
+       <div className={`dada-work ${panel !== null ? "has-panel" : ""}`}>
+         <div className="dada-stage">
++          {/* The page's tools, at the bottom like a Doc's (same bar, same mode switch): versions, all the
++              comments, present; then Lire / Modifier / Commenter. */}
++          {!textEditing ? (
++            <div aria-label={t("Outils")} className="dada-tools" role="toolbar">
++              <button aria-label="Versions" className={`dada-tb ${panel === "versions" ? "is-open" : ""}`} data-tip="Versions" onClick={() => togglePanel("versions")} type="button"><Icon name="clock" /></button>
++              <button aria-label={t("Commentaires")} className={`dada-tb ${panel === "comments" ? "is-open" : ""}`} data-tip={t("Tous les commentaires")} onClick={() => togglePanel("comments")} type="button">
++                <Icon name="list" />{openCount > 0 ? <small><Swap value={String(openCount)}>{openCount}</Swap></small> : null}
++              </button>
++              <button aria-label={t("Présenter")} className="dada-tb" data-tip={t("Présenter en plein écran")} onClick={present} type="button"><Icon name="play" /></button>
++              <span className="dada-tsep" />
++              <div aria-label={t("Mode")} className="dada-switch" role="radiogroup">
++                <button aria-checked={!annotate} aria-label={t("Lire")} className={!annotate ? "is-on" : ""} data-tip={t("Lire la page")} onClick={() => setAnnotate(false)} role="radio" type="button"><Icon name="pointer" /></button>
++                {details !== null && canManage && isHtml && !details.artifact.tags.includes("deck") && !isOld ? (
++                  <button
++                    aria-checked={false}
++                    aria-label={t("Modifier")}
++                    data-tip={t("Modifier le texte de la page")}
++                    onClick={() => {
++                      if (details.artifact.tags.includes(NOTE_TAG)) onEdit({ existing: { artifactId, currentVersionId: details.artifact.currentVersionId, name: details.artifact.name, projectId } });
++                      else { setAnnotate(false); setTextEditing(true); }
++                    }}
++                    role="radio"
++                    type="button"
++                  ><Icon name="pen" /></button>
++                ) : null}
++                {isHtml && canComment && !deckLive ? (
++                  <button aria-checked={annotate} aria-keyshortcuts="C" aria-label={t("Commenter")} className={annotate ? "is-on" : ""} data-tip={t("Commenter (C)")} onClick={() => setAnnotate(true)} role="radio" type="button"><Icon name="cmt" /></button>
++                ) : null}
++              </div>
++            </div>
++          ) : null}
+           {error !== null ? <div className="dada-empty"><strong>{t("Oups")}</strong>{error}</div> : null}
+           {proposals.length > 0 && !textEditing ? (
+             <ProposalCard
+@@ -1283,7 +1277,6 @@ function PageView({
+                       {coreKind === "deck" ? <a className="dada-b" download href={`/id/export/${encodeURIComponent(artifactId)}/md`}><Icon name="dl" />{t("Exporter en Markdown")}</a> : null}
+                     </>
+                   ) : deckLive ? <button className="dada-b" onClick={() => tellDeck("dada-deck:print")} type="button"><Icon name="dl" />{t("Exporter en PDF")}</button> : null}
+-                  <button className="dada-b" onClick={present} type="button"><Icon name="play" />{t("Présenter en plein écran")}</button>
+                   <button className="dada-b" onClick={() => void openAlone()} type="button"><Icon name="open" />{t("Ouvrir seule dans un onglet")}</button>
+                   {pageMedia.map((item) => (
+                     <button className="dada-b" key={item.filename + item.src.length} onClick={() => saveMedia(item)} title={item.filename} type="button">
+diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
+index e188119..17ddc51 100644
+--- a/apps/web/src/dada/i18n.ts
++++ b/apps/web/src/dada/i18n.ts
+@@ -206,6 +206,11 @@ const EN: Readonly<Record<string, string>> = {
+   "Infos, ouvrir seule, télécharger": "Info, open alone, download",
+   "Infos, présenter, exporter, télécharger": "Info, present, export, download",
+   "Commenter (C)": "Comment (C)",
++  "Infos, exporter, télécharger": "Info, export, download",
++  "Outils": "Tools",
++  "Mode": "Mode",
++  "Lire": "Read",
++  "Lire la page": "Read the page",
+   "Tous les commentaires": "All comments",
+   "Cliquer sur la page pour commenter": "Click the page to comment",
+   "Retour": "Back",
+diff --git a/apps/web/src/dada/icons.tsx b/apps/web/src/dada/icons.tsx
+index ebd8c7e..df0445d 100644
+--- a/apps/web/src/dada/icons.tsx
++++ b/apps/web/src/dada/icons.tsx
+@@ -15,6 +15,7 @@ const drawings = {
+   cmt: "<path d=\"M 4.625 3 L 13.375 3 A 2.25 2.25 0 0 1 15.625 5.25 L 15.625 10.75 A 2.25 2.25 0 0 1 13.375 13 L 9 13 A 0.625 0.625 0 0 0 8.625 13.125 L 6.5 14.75 A 0.625 0.625 0 0 1 5.5 14.375 L 5.5 13 L 4 13 A 1.5 1.5 0 0 1 2.375 11.5 L 2.375 5.25 A 2.25 2.25 0 0 1 4.625 3 Z\"/>",
+   dots: "<g fill=\"currentColor\" stroke=\"none\"><path d=\"M 3 9 A 1.25 1.25 0 1 0 5.5 9 A 1.25 1.25 0 1 0 3 9 Z\"/><path d=\"M 7.75 9 A 1.25 1.25 0 1 0 10.25 9 A 1.25 1.25 0 1 0 7.75 9 Z\"/><path d=\"M 12.5 9 A 1.25 1.25 0 1 0 15 9 A 1.25 1.25 0 1 0 12.5 9 Z\"/></g>",
+   x: "<path d=\"M 4.75 4.75 L 13.25 13.25 M 13.25 4.75 L 4.75 13.25\"/>",
++  pointer: "<path d=\"M 4.5 3.5 L 13.5 8.25 L 9.25 9.5 L 7.75 13.75 Z\"/>",
+   play: "<path d=\"M 7.375 4.375 L 13.25 7.875 A 1.25 1.25 0 0 1 13.25 10.125 L 7.375 13.625 A 1.25 1.25 0 0 1 5.5 12.5 L 5.5 5.5 A 1.25 1.25 0 0 1 7.375 4.375 Z\"/>",
+   image: "<path d=\"M 4.625 3.375 L 13.375 3.375 A 2.25 2.25 0 0 1 15.625 5.625 L 15.625 12.375 A 2.25 2.25 0 0 1 13.375 14.625 L 4.625 14.625 A 2.25 2.25 0 0 1 2.375 12.375 L 2.375 5.625 A 2.25 2.25 0 0 1 4.625 3.375 Z\"/><path d=\"M 2.375 11.25 L 5.625 8.5 A 1.25 1.25 0 0 1 7.375 8.625 L 12.75 14.625\"/><path d=\"M 10.75 7 A 1.25 1.25 0 1 0 13.25 7 A 1.25 1.25 0 1 0 10.75 7 Z\" fill=\"currentColor\" stroke=\"none\"/>",
+   upload: "<path d=\"M 9 10.75 V 2.375\"/><path d=\"M 5.5 5.875 L 8.125 3.25 A 1.25 1.25 0 0 1 9.875 3.25 L 12.5 5.875\"/><path d=\"M 2.375 11.25 L 2.375 13.375 A 2.25 2.25 0 0 0 4.625 15.625 L 13.375 15.625 A 2.25 2.25 0 0 0 15.625 13.375 L 15.625 11.25\"/>",
+diff --git a/apps/web/src/dada/motion.css b/apps/web/src/dada/motion.css
+index 77df6f4..8b45125 100644
+--- a/apps/web/src/dada/motion.css
++++ b/apps/web/src/dada/motion.css
+@@ -248,7 +248,8 @@
+ .dn-help kbd { background: var(--d-bg-soft); border-radius: 5px; color: var(--d-ink-2); font: 12px var(--d-font); padding: 3px 7px; }
+ 
+ /* Chapter rail: a dash per heading, titles on hover (like Claude's docs) */
+-.dn-toc { left: 16px; max-height: 70%; position: absolute; top: 50%; transform: translateY(-50%); z-index: 15; }
++.dn-toc { left: 8px; max-height: 70%; padding: 6px 8px; position: absolute; top: 50%; translate: 0 -50%; z-index: 15; }
++/* Centred with `translate`, not `transform`, which the opening animation sets: it made the rail jump and flicker (17 Dec). */
+ .dn-toc ol { list-style: none; margin: 0; padding: 6px 0; }
+ .dn-toc button { align-items: center; background: none; border: 0; color: var(--d-ink-2); cursor: pointer; display: flex; height: 14px; padding: 0; text-align: left; width: 100%; }
+ .dn-toc i { background: var(--d-line-strong, #d3d2ce); border-radius: 1px; display: block; height: 1.5px; transition: background-color var(--d-dur-fast), width var(--d-dur-fast) var(--d-ease-snap); width: 14px; }
+@@ -256,7 +257,7 @@
+ .dn-toc .l3 i { width: 7px; }
+ .dn-toc .is-on i { background: var(--d-ink); width: 18px; }
+ .dn-toc span { display: none; }
+-.dn-toc:hover { animation: d-pop-in var(--d-dur-medium) var(--d-ease-snap); background: var(--d-bg-raised); border-radius: 10px; box-shadow: var(--d-shadow-overlay); overflow: auto; transform-origin: left center; width: 240px; }
++.dn-toc:hover { padding: 0; animation: dn-toc-open var(--d-dur-medium) var(--d-ease-snap); background: var(--d-bg-raised); border-radius: 10px; box-shadow: var(--d-shadow-overlay); overflow: auto; transform-origin: left center; width: 240px; }
+ .dn-toc:hover ol { padding: 6px; }
+ .dn-toc:hover button { border-radius: 6px; font: 13px/1.3 var(--d-font); height: auto; padding: 5px 8px; }
+ .dn-toc:hover button:hover { background: var(--d-hover); color: var(--d-ink); }
+@@ -426,3 +427,54 @@
+ .dada-side--project .dada-gap { height: 10px; }
+ .dada-fo--page .dada-fo__name { color: var(--d-ink-2); font-weight: 400; }
+ .dada-fo--page .dada-fo__name svg { color: var(--d-ink-3); }
++/* The sommaire of a Web page: plain dark dashes, no card, like the Doc's (owner, 17 Dec). */
++.dada-ptoc:not(:hover) i { background: var(--d-ink-3); }
++.dada-ptoc:not(:hover) .is-on i { background: var(--d-ink); }
++
++/* A page's tools at the bottom: the Doc's bar and mode switch, the same sizes and motion (Write's .dw-tools, 17 Dec). */
++.dada-stage .dada-tools { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 12; display: flex; align-items: center; gap: 2px; padding: 4px; background: var(--d-bg-raised); border-radius: 12px; box-shadow: var(--d-shadow-menu); animation: dada-tools-rise 260ms cubic-bezier(.2, .9, .3, 1.2); }
++@keyframes dada-tools-rise { from { opacity: 0; transform: translate(-50%, 10px); } }
++.dada-tb { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 30px; min-width: 30px; padding: 0 7px; border: 0; border-radius: 7px; background: none; color: var(--d-ink-2); font: 500 13px/1 var(--d-font); white-space: nowrap; cursor: pointer; transition: background-color var(--d-dur-fast) var(--d-ease), color var(--d-dur-fast); }
++.dada-tb:hover, .dada-tb.is-open { background: var(--d-hover); color: var(--d-ink); }
++.dada-tb:active { scale: .96; }
++.dada-tb svg { height: 16px; width: 16px; }
++.dada-tb small { background: var(--d-accent); border-radius: 8px; color: #fff; font-size: 11px; line-height: 16px; min-width: 16px; padding: 0 4px; }
++.dada-tsep { width: 1px; height: 16px; margin: 0 4px; background: var(--d-line); flex: none; }
++.dada-switch { position: relative; display: flex; padding: 2px; border-radius: 9px; background: var(--d-bg-soft, var(--d-hover)); }
++.dada-switch button { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 7px; border: 0; border-radius: 7px; background: none; color: var(--d-ink-2); cursor: pointer; transition: color var(--d-dur-fast); }
++.dada-switch button svg { height: 16px; width: 16px; }
++.dada-switch button.is-on { color: var(--d-ink); background: var(--d-bg-raised); box-shadow: 0 1px 2px rgba(0,0,0,.08), 0 0 0 1px var(--d-line); transition: background-color 200ms cubic-bezier(.2, .9, .3, 1.2), color var(--d-dur-fast); }
++.dada-tools [data-tip]::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 10px); left: 50%; translate: -50% 3px; white-space: nowrap; padding: 5px 9px; border-radius: 7px; background: var(--d-ink); color: var(--d-bg); font: 500 12px var(--d-font); opacity: 0; pointer-events: none; transition: opacity 120ms, translate 160ms cubic-bezier(.2, .9, .3, 1.2); }
++.dada-tools [data-tip]:hover::after { opacity: 1; translate: -50% 0; transition-delay: 250ms; }
++@media print { .dada-tools { display: none; } }
++
++/* The index of a Web page, the Doc's tabs (Write's .tabs-pill, .tabs-menu, .tabs-column), same sizes. */
++.dada-pidx-folded { left: 18px; position: absolute; top: 16px; z-index: 15; }
++.dada-pidx-pill { align-items: center; background: var(--d-bg-soft); border: 0; border-radius: 10px; color: var(--d-ink); cursor: pointer; display: flex; font: 14.5px var(--d-font); gap: 8px; max-width: 260px; padding: 6px 12px 6px 10px; transition: background-color var(--d-dur-fast); }
++.dada-pidx-pill:hover, .dada-pidx-pill.on { background: var(--d-press, var(--d-line)); }
++.dada-pidx__count { background: var(--d-bg-raised); border-radius: 999px; color: var(--d-ink-2); display: grid; font-size: 11.5px; height: 20px; min-width: 20px; padding: 0 5px; place-items: center; }
++.dada-pidx__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.dada-pidx__chev { flex: none; }
++.dada-pidx-backdrop { inset: 0; position: fixed; z-index: 41; }
++.dada-pidx-menu { animation: dn-toc-open 140ms ease-out; background: var(--d-bg-raised); border-radius: var(--d-radius-lg, 16px); box-shadow: var(--d-shadow-menu); left: 0; max-height: 60vh; overflow: auto; padding: 8px; position: absolute; top: 44px; transform-origin: top left; width: 280px; z-index: 42; }
++.dada-pidx__item { align-items: center; background: none; border: 0; border-radius: 9px; color: var(--d-ink); cursor: pointer; display: flex; font: 14.5px var(--d-font); gap: 6px; padding: 7px 10px 7px 4px; text-align: left; user-select: none; width: 100%; }
++.dada-pidx__item:hover { background: var(--d-hover); }
++.dada-pidx__item.l3 .dada-pidx__text { padding-left: 12px; }
++.dada-pidx__text { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.dada-pidx__mark { color: var(--d-ink-3); flex: none; text-align: center; width: 18px; }
++.dada-pidx-menu .dada-pidx__item.current { font-weight: 500; }
++.dada-pidx__sep { background: var(--d-line); height: 1px; margin: 6px 8px; }
++.dada-pidx__toggle { align-items: center; border-radius: 9px; color: var(--d-ink); cursor: pointer; display: flex; font: 14.5px var(--d-font); gap: 10px; justify-content: space-between; padding: 8px 12px; }
++.dada-pidx__toggle:hover { background: var(--d-hover); }
++.dada-pidx__switch { appearance: none; background: var(--d-line-strong, #d3d2ce); border-radius: 999px; cursor: pointer; flex: none; height: 24px; margin: 0; position: relative; transition: background .15s; width: 40px; }
++.dada-pidx__switch::after { background: #fff; border-radius: 50%; box-shadow: 0 1px 3px rgba(0,0,0,.2); content: ""; height: 20px; left: 2px; position: absolute; top: 2px; transition: transform .15s; width: 20px; }
++.dada-pidx__switch:checked { background: var(--d-accent); }
++.dada-pidx__switch:checked::after { transform: translateX(16px); }
++.dada-pidx-column { bottom: 0; display: flex; flex-direction: column; gap: 2px; left: 0; overflow: auto; padding: 18px 12px 18px 18px; position: absolute; top: 0; width: 250px; z-index: 11; }
++.dada-pidx__head { align-items: center; background: none; border: 0; border-radius: 8px; color: var(--d-ink); cursor: pointer; display: flex; font: 15px var(--d-font); gap: 8px; margin-bottom: 10px; padding: 4px 6px; width: fit-content; }
++.dada-pidx__head:hover { background: var(--d-hover); }
++.dada-pidx-column .dada-pidx__item { color: var(--d-ink-2); }
++.dada-pidx-column .dada-pidx__item.current { background: var(--d-line); color: var(--d-ink); }
++.as-artifact-frame.is-beside-index { margin-left: 250px; width: calc(100% - 250px); }
++@media (max-width: 760px) { .dada-pidx-column { display: none; } .as-artifact-frame.is-beside-index { margin-left: 0; width: 100%; } }
++@keyframes dn-toc-open { from { opacity: 0; transform: scale(.97); } }
+diff --git a/apps/web/src/review-frame/dada-client.ts b/apps/web/src/review-frame/dada-client.ts
+index 9603ab4..d12a89c 100644
+--- a/apps/web/src/review-frame/dada-client.ts
++++ b/apps/web/src/review-frame/dada-client.ts
+@@ -124,6 +124,36 @@ export const DADA_CLIENT_SCRIPT = String.raw`(function () {
+     }
+   };
+   window.dada = dada;
++
++  // The sommaire on the left of the viewer: this page's headings, the one being read, and a jump on request.
++  if (framed) {
++    var heads = [], lastToc = "", lastActive = -2;
++    var collect = function () {
++      heads = Array.prototype.slice.call(document.querySelectorAll("h1, h2, h3")).filter(function (el) {
++        return (el.textContent || "").trim() !== "" && el.getClientRects().length > 0;
++      }).slice(0, 60);
++      var items = heads.map(function (el) { return { level: Number(el.tagName.charAt(1)), text: (el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 200) }; });
++      var key = JSON.stringify(items);
++      if (key !== lastToc) { lastToc = key; window.parent.postMessage({ __dada: 1, toc: items }, "*"); }
++      onScroll();
++    };
++    var onScroll = function () {
++      var line = window.innerHeight * 0.25, active = -1;
++      for (var k = 0; k < heads.length; k++) if (heads[k].getBoundingClientRect().top <= line) active = k;
++      if (active !== lastActive) { lastActive = active; window.parent.postMessage({ __dada: 1, tocActive: active }, "*"); }
++    };
++    window.addEventListener("scroll", onScroll, { passive: true });
++    window.addEventListener("message", function (event) {
++      var m = event.data;
++      if (event.source !== window.parent || !m || m.__dada !== 1 || typeof m.tocGo !== "number") return;
++      var el = heads[m.tocGo];
++      if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
++      else window.scrollTo({ top: 0, behavior: "smooth" });
++    });
++    // Pages draw themselves after load, and some add sections later: look again a few times.
++    [0, 400, 1500, 4000].forEach(function (ms) { setTimeout(collect, ms); });
++    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", collect);
++  }
+ })();`;
+ 
+ /** Put the `dada` script first in the page's head, before the page's own scripts. */
+diff --git a/apps/web/src/review-frame/protocol.ts b/apps/web/src/review-frame/protocol.ts
+index bd87ddd..fdc915e 100644
+--- a/apps/web/src/review-frame/protocol.ts
++++ b/apps/web/src/review-frame/protocol.ts
+@@ -96,6 +96,12 @@ export const hostMessageSchema = z.discriminatedUnion("type", [
+     type: z.literal("as-review-focus"),
+     v: versionSchema,
+   }),
++  // Dada Page: scroll the page to one of the headings it reported (the sommaire).
++  z.object({
++    index: z.number().int().min(-1).max(200),
++    type: z.literal("as-review-heading-go"),
++    v: versionSchema,
++  }),
+ ]);
+ 
+ export type HostMessage = z.infer<typeof hostMessageSchema>;
+@@ -132,6 +138,17 @@ export const frameMessageSchema = z.discriminatedUnion("type", [
+     type: z.literal("as-review-unanchored"),
+     v: versionSchema,
+   }),
++  // Dada Page: the page's headings (for the sommaire on the left) and the one being read.
++  z.object({
++    items: z.array(z.object({level: z.number().int().min(1).max(3), text: z.string().max(200)})).max(60),
++    type: z.literal("as-review-headings"),
++    v: versionSchema,
++  }),
++  z.object({
++    index: z.number().int().min(-1).max(200),
++    type: z.literal("as-review-heading-active"),
++    v: versionSchema,
++  }),
+ ]);
+ 
+ export type FrameMessage = z.infer<typeof frameMessageSchema>;
+diff --git a/apps/web/src/review-frame/review-frame.tsx b/apps/web/src/review-frame/review-frame.tsx
+index 27da0f8..ab5c3bc 100644
+--- a/apps/web/src/review-frame/review-frame.tsx
++++ b/apps/web/src/review-frame/review-frame.tsx
+@@ -14,6 +14,10 @@ import { withDadaClient } from "./dada-client.ts";
+ /** A message from the page's `dada` script (checked in full by the shell). */
+ // oxlint-disable-next-line no-underscore-dangle -- the wire marker of the page protocol
+ const pageMessageSchema = z.object({__dada: z.literal(1)}).loose();
++const tocSchema = z.union([
++  z.object({__dada: z.literal(1), toc: z.array(z.object({level: z.number().int().min(1).max(3), text: z.string().max(200)})).max(60), tocActive: z.undefined().optional()}),
++  z.object({__dada: z.literal(1), toc: z.undefined().optional(), tocActive: z.number().int().min(-1).max(200)}),
++]);
+ /** An answer or event from the shell for the page. */
+ const hostLiveSchema = z.object({payload: z.object({__dada: z.literal(1)}).loose(), type: z.literal("dada-live"), v: z.literal(1)});
+ import {
+@@ -105,6 +109,13 @@ export function ReviewFrame(): React.ReactNode {
+     const onMessage = (event: MessageEvent<unknown>): void => {
+       const fromPage = pageMessageSchema.safeParse(event.data);
+       if (fromPage.success && isOwnFrame(event.source)) {
++        // The sommaire: headings and the one being read go to the host as review messages.
++        const toc = tocSchema.safeParse(event.data);
++        if (toc.success) {
++          if (toc.data.toc !== undefined) window.parent.postMessage({items: toc.data.toc, type: "as-review-headings", v: reviewProtocolVersion}, window.location.origin);
++          else if (toc.data.tocActive !== undefined) window.parent.postMessage({index: toc.data.tocActive, type: "as-review-heading-active", v: reviewProtocolVersion}, window.location.origin);
++          return;
++        }
+         window.parent.postMessage({payload: fromPage.data, type: "dada-live", v: 1}, window.location.origin);
+         return;
+       }
+@@ -156,6 +167,11 @@ export function ReviewFrame(): React.ReactNode {
+         );
+         return;
+       }
++      if (message.type === "as-review-heading-go") {
++        // The page's own dada script scrolls to it (the page has no address of its own: a message is the only way in).
++        for (const frame of document.querySelectorAll("iframe")) frame.contentWindow?.postMessage({__dada: 1, tocGo: message.index}, "*");
++        return;
++      }
+       if (message.type === "as-review-annotate-mode") {
+         setSession((current) =>
+           current === null
+diff --git a/apps/web/src/review/review-preview.tsx b/apps/web/src/review/review-preview.tsx
+index 8bed575..07f0baf 100644
+--- a/apps/web/src/review/review-preview.tsx
++++ b/apps/web/src/review/review-preview.tsx
+@@ -227,6 +227,10 @@ function HtmlPreview({
+   const [error, setError] = useState<Error | null>(null);
+   const frameRef = useRef<HTMLIFrameElement | null>(null);
+   const initialisedRef = useRef(false);
++  // Dada Page: the page's headings, for the sommaire on the left (like a Doc's).
++  const [headings, setHeadings] = useState<readonly {readonly level: number; readonly text: string}[]>([]);
++  const [activeHeading, setActiveHeading] = useState(-1);
++  const [pinned, setPinned] = useState(() => { try { return localStorage.getItem("dada-toc-pinned") === "1"; } catch { return false; } });
+   // Living pages: the page's dada.* calls (shared data, questions to the agent).
+   const live = useLivePage(artifactId, frameRef);
+ 
+@@ -288,6 +292,14 @@ function HtmlPreview({
+         setFrameReady(true);
+         return;
+       }
++      if (message.type === "as-review-headings") {
++        setHeadings(message.items);
++        return;
++      }
++      if (message.type === "as-review-heading-active") {
++        setActiveHeading(message.index);
++        return;
++      }
+       if (message.type === "as-review-select") {
+         onSelectAnnotation(message.threadId);
+         return;
+@@ -403,16 +415,116 @@ function HtmlPreview({
+   return (
+     <>
+       <iframe
+-        className="as-artifact-frame"
++        className={`as-artifact-frame ${pinned && headings.length >= 2 ? "is-beside-index" : ""}`}
+         ref={frameRef}
+         src="/review-frame"
+         title={`${version.version.artifactId} version ${version.version.number}`}
+       />
++      {headings.length >= 2 ? (
++        <PageIndex
++          active={activeHeading}
++          go={(index) => postToFrame({index, type: "as-review-heading-go", v: reviewProtocolVersion})}
++          headings={headings}
++          onPin={(next) => { setPinned(next); try { localStorage.setItem("dada-toc-pinned", next ? "1" : "0"); } catch { /* private mode */ } }}
++          pinned={pinned}
++        />
++      ) : null}
+       <LiveConsentCard ask={live.ask} />
+     </>
+   );
+ }
+ 
++/**
++ * A Web page's index, made like a Doc's tabs and sommaire (Write's Tabs and Toc, 17 Dec):
++ * folded, a floating button "≡ 4 Ouverture ⌄" at the top left that opens the list of sections,
++ * and one dash per section on the left that opens into the titles on hover;
++ * pinned ("Afficher sur la page"), a column beside the page.
++ */
++function PageIndex({active, go, headings, onPin, pinned}: {
++  readonly active: number;
++  readonly go: (index: number) => void;
++  readonly headings: readonly {readonly level: number; readonly text: string}[];
++  readonly onPin: (value: boolean) => void;
++  readonly pinned: boolean;
++}) {
++  const [open, setOpen] = useState(false);
++  useEffect(() => {
++    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
++    addEventListener("keydown", onKey);
++    return () => removeEventListener("keydown", onKey);
++  }, []);
++  const current = active >= 0 ? active : 0;
++  const list = (onPick?: () => void) => headings.map((heading, index) => (
++    <button
++      className={`dada-pidx__item l${heading.level} ${index === current ? "current" : ""}`}
++      key={index}
++      onClick={() => { go(index); onPick?.(); }}
++      type="button"
++    >
++      <span className="dada-pidx__mark">{index === current ? "›" : ""}</span>
++      <span className="dada-pidx__text">{heading.text}</span>
++    </button>
++  ));
++  if (pinned) {
++    return (
++      <nav aria-label="Sommaire" className="dada-pidx-column">
++        <button className="dada-pidx__head" onClick={() => onPin(false)} title="Replier le sommaire" type="button">
++          <LinesIcon /> Sommaire <Chevron />
++        </button>
++        {list()}
++      </nav>
++    );
++  }
++  return (
++    <>
++      <div className="dada-pidx-folded">
++        <button aria-expanded={open} className={`dada-pidx-pill ${open ? "on" : ""}`} onClick={() => setOpen(!open)} type="button">
++          <LinesIcon />
++          <span className="dada-pidx__count">{headings.length}</span>
++          <span className="dada-pidx__title">{headings[current]?.text}</span>
++          <Chevron />
++        </button>
++        {open ? (
++          <>
++            <div className="dada-pidx-backdrop" onClick={() => setOpen(false)} />
++            <div className="dada-pidx-menu" role="menu">
++              {list(() => setOpen(false))}
++              <div className="dada-pidx__sep" />
++              <label className="dada-pidx__toggle">
++                Afficher sur la page
++                <input checked={pinned} className="dada-pidx__switch" onChange={(event) => { onPin(event.target.checked); setOpen(false); }} type="checkbox" />
++              </label>
++            </div>
++          </>
++        ) : null}
++      </div>
++      {headings.length >= 3 ? (
++        <nav aria-label="Sommaire" className="dn-toc dada-ptoc">
++          <ol>
++            {headings.map((heading, index) => (
++              <li key={index}>
++                <button className={`l${heading.level} ${active === index ? "is-on" : ""}`} onClick={() => go(index)} type="button"><i /><span>{heading.text}</span></button>
++              </li>
++            ))}
++          </ol>
++        </nav>
++      ) : null}
++    </>
++  );
++}
++
++function Chevron() {
++  return (
++    <svg className="dada-pidx__chev" fill="none" height="12" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.6" viewBox="0 0 12 12" width="12"><path d="M3 4.5 6 7.5 9 4.5" /></svg>
++  );
++}
++
++function LinesIcon() {
++  return (
++    <svg fill="none" height="18" stroke="currentColor" strokeLinecap="round" strokeWidth="1.6" viewBox="0 0 18 18" width="18"><path d="M3 5h12M3 9h9M3 13h12" /></svg>
++  );
++}
++
+ function documentBaseUrl(versionBaseUrl: string, entryPath: string): string {
+   const entryUrl = new URL(
+     entryPath.split("/").map(encodeURIComponent).join("/"),
+diff --git a/tests/browser/dada-nav-capture.ts b/tests/browser/dada-nav-capture.ts
+index 793fcc8..75b7be2 100644
+--- a/tests/browser/dada-nav-capture.ts
++++ b/tests/browser/dada-nav-capture.ts
+@@ -43,7 +43,7 @@ try {
+   await mkdir(out, {recursive: true});
+   const html = (title: string, body: string) => `<!doctype html><title>${title}</title><body style="margin:0;font:17px/1.6 Georgia,serif;color:#222;background:#fff"><div style="max-width:720px;margin:0 auto;padding:40px 24px"><h1 style="font-weight:500;font-size:40px;margin:0 0 12px">${title}</h1>${body}</div></body>`;
+   const reader = await publishNew(server, installation, {accessSetting: "account_required", content: html("Lecteur du film", "<p>Le film en entier, plan par plan, avec la voix off.</p><div style='height:360px;background:#111;border-radius:8px'></div>"), idempotencyKey: "dada-nav-capture-key-1", name: "Film Nord · Lecteur", tags: []});
+-  const cut = await publishNew(server, installation, {accessSetting: "account_required", content: html("Découpage complet", "<p>27 plans, 5 séquences, 110,7 secondes.</p>" + "<div style='display:flex;gap:12px;margin:18px 0'><div style='flex:1;height:120px;background:#e8e3da'></div><div style='flex:1;height:120px;background:#d7cfc2'></div><div style='flex:1;height:120px;background:#c9bfae'></div></div>".repeat(3)), idempotencyKey: "dada-nav-capture-key-2", name: "Film Nord · Découpage complet", tags: []});
++  const cut = await publishNew(server, installation, {accessSetting: "account_required", content: html("Découpage complet", "<p>27 plans, 5 séquences, 110,7 secondes.</p>" + ["Ouverture", "La forge", "Le marché", "Final"].map((title) => `<h2 style='font-weight:500;margin:36px 0 8px'>${title}</h2><div style='display:flex;gap:12px;margin:12px 0'><div style='flex:1;height:120px;background:#e8e3da'></div><div style='flex:1;height:120px;background:#d7cfc2'></div><div style='flex:1;height:120px;background:#c9bfae'></div></div>`).join("")), idempotencyKey: "dada-nav-capture-key-2", name: "Film Nord · Découpage complet", tags: []});
+   const refs = await publishNew(server, installation, {accessSetting: "account_required", content: html("Références client", "<p>Les images envoyées par Film Nord's.</p>"), idempotencyKey: "dada-nav-capture-key-3", name: "Film Nord · Références client", tags: []});
+   const file = (ref: string, title: string, kind = "page") => api("POST", "/id/api/library/items", {kind, ref, title, url: `/review?artifact=${ref}&project=${reader.body.artifact.projectId ?? ""}&version=x&view=focus`, folder_id: info.set});
+   const iReader = await file(reader.body.artifact.id, "Film Nord · Lecteur");
+@@ -88,6 +88,31 @@ try {
+     await page.locator("dada-nav .tab", {hasText: "Plans de caméra"}).hover();
+     await page.waitForTimeout(400);
+     await page.screenshot({path: `${out}/10-detacher-${n}.png`, clip: {x: 0, y: 0, width: 1440, height: 120}});
++    // The page's sommaire on the left (from its headings), open under the mouse.
++    await page.locator(".dada-ptoc").waitFor({timeout: 10000});
++    await page.locator(".dada-ptoc").hover();
++    await page.waitForTimeout(500);
++    // It stays open under the mouse (it used to jump away and flicker).
++    for (let i = 0; i < 5; i++) {
++      if (await page.locator(".dada-ptoc:hover").count() !== 1) throw new Error("sommaire closed under the mouse");
++      await page.waitForTimeout(120);
++    }
++    await page.screenshot({path: `${out}/12-sommaire-${n}.png`});
++    await page.locator(".dada-ptoc button", {hasText: "Le marché"}).click();
++    await page.waitForTimeout(1200);
++    await page.mouse.move(1000, 600);
++    await page.waitForTimeout(500);
++    await page.screenshot({path: `${out}/13-sommaire-lu-${n}.png`});
++    // The floating name at the top left opens the list of sections, like a Doc's tabs.
++    await page.locator(".dada-pidx-pill").click();
++    await page.waitForTimeout(400);
++    await page.screenshot({path: `${out}/13b-menu-sections-${n}.png`});
++    // Pinned ("Afficher sur la page"): a column beside the page; then folded again for the next shots.
++    await page.locator(".dada-pidx__toggle").click();
++    await page.mouse.move(1000, 600);
++    await page.waitForTimeout(500);
++    await page.screenshot({path: `${out}/14-sommaire-epingle-${n}.png`});
++    await page.locator(".dada-pidx__head").click();
+     // Back goes to the folder that holds the page.
+     await page.getByRole("button", {name: /Retour à Découpage du film/}).click();
+     await page.waitForURL(/folder=/);
+@@ -119,6 +144,17 @@ try {
+     if (await page.locator("dada-nav .tab", {hasText: "Budget"}).count() !== 0) throw new Error("Budget still a tab after Détacher");
+     await page.context().close();
+   }
++  // Many tabs on a narrow window: Partager stays at the right edge, the tabs scroll under a fade.
++  {
++    const page = await newPage("light", 800, 560);
++    await page.goto(`${server.baseUrl}/review?artifact=${cut.body.artifact.id}&project=${cut.body.artifact.projectId ?? ""}`);
++    await page.locator("dada-nav").waitFor({state: "attached", timeout: 15000});
++    await page.waitForTimeout(800);
++    await shot(page, "15-beaucoup-onglets");
++    await page.mouse.move(300, 22); await page.mouse.wheel(0, 400); await page.waitForTimeout(500);
++    await shot(page, "16-onglets-defiles");
++    await page.context().close();
++  }
+   const phone = await newPage("light", 390, 844);
+   await phone.goto(`${core}/id/sheet/${info.sheet}`);
+   await phone.locator("dada-nav").waitFor({state: "attached", timeout: 15000});
+-- 
+2.43.0
+

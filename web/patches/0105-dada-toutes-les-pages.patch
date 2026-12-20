@@ -1,0 +1,283 @@
+From 0a758915c17b0a1449d986386b0cee41bb4b7595 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 17 Dec 2026 22:50:05 +0000
+Subject: [PATCH] =?UTF-8?q?Dada:=20=C2=AB=20Dossiers=20et=20pages=20=C2=BB?=
+ =?UTF-8?q?=20en=20titre,=20pastille=20de=20notification,=20pages=20hors?=
+ =?UTF-8?q?=20dossier=20seulement,=20vue=20Feed?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/web/src/dada/dada-shell.tsx  | 85 +++++++++++++++++++++++++++----
+ apps/web/src/dada/folder-tree.tsx |  3 +-
+ apps/web/src/dada/folders.ts      |  4 +-
+ apps/web/src/dada/motion.css      | 15 ++++++
+ tests/browser/dada-nav-capture.ts | 20 ++++++++
+ 5 files changed, 115 insertions(+), 12 deletions(-)
+
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index 197b222..a0be758 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -44,7 +44,7 @@ import { Empty, type Jump, JumpChip, KeySheet, PickBox, ProposalCard, QuickLook,
+ installPond();
+ 
+ type Panel = "comments" | "versions" | "info";
+-type Layout = "grid" | "list";
++type Layout = "grid" | "list" | "feed";
+ 
+ interface Route {
+   readonly folderId?: string | null;
+@@ -307,7 +307,7 @@ export function DadaShell({
+       {hasCore ? (
+         <>
+           <button className={`dada-si ${corePath?.startsWith("/id/inbox") ? "is-sel" : ""}`} onClick={() => openCore("/id/inbox")} type="button">
+-            <Icon name="inbox" /><span>{t("Boîte de réception")}</span>{unread > 0 ? <span className="dada-count">{unread > 99 ? "99+" : unread}</span> : null}
++            <Icon name="inbox" /><span>{t("Boîte de réception")}</span>{unread > 0 ? <span className="dada-count dada-count--badge">{unread > 99 ? "99+" : unread}</span> : null}
+           </button>
+           <button className={`dada-si ${coreTab === "" ? "is-sel" : ""}`} onClick={() => openCore(`/id/projects/${encodeURIComponent(sideProject.id)}`)} type="button">
+             <Icon name="todo" /><span>{t("Tâches")}</span>
+@@ -354,7 +354,7 @@ export function DadaShell({
+       </button>
+       {hasCore ? (
+         <button className={`dada-si ${corePath?.startsWith("/id/inbox") ? "is-sel" : ""}`} onClick={() => openCore("/id/inbox")} type="button">
+-          <Icon name="inbox" /><span>{t("Boîte de réception")}</span>{unread > 0 ? <span className="dada-count">{unread > 99 ? "99+" : unread}</span> : null}
++          <Icon name="inbox" /><span>{t("Boîte de réception")}</span>{unread > 0 ? <span className="dada-count dada-count--badge">{unread > 99 ? "99+" : unread}</span> : null}
+         </button>
+       ) : null}
+       <button aria-expanded={newOpen !== null} aria-haspopup="menu" aria-keyshortcuts="N" className="dada-si" data-new-page="" onClick={(event) => openNew(event)} type="button">
+@@ -562,7 +562,15 @@ function Library({
+   });
+   const allItems = loadedItems !== null && loadedItems.key === cacheKey ? loadedItems.list : libraryCache.get(cacheKey) ?? null;
+   const unfiled = folder?.id === UNFILED;
+-  const filed = useMemo(() => folder === null ? null : unfiled ? filedAnywhere(folder.tree) : pagesIn(folder.tree, folder.id), [folder, unfiled]);
++  const [layout, setLayout] = useState<Layout>(() => {
++    const stored = readStored(LAYOUT_KEY, "grid");
++    return stored === "list" || stored === "feed" ? stored : "grid";
++  });
++  // Galerie and Liste show the pages kept right here (the rest is in the folders above);
++  // Feed shows every page inside, newest first, without the folders (owner, 18 Dec).
++  const feed = layout === "feed";
++  const filed = useMemo(() => folder === null ? null : unfiled ? filedAnywhere(folder.tree) : feed ? pagesIn(folder.tree, folder.id)
++    : new Set(folder.tree.items.filter((entry) => entry.folder_id === folder.id).map((entry) => entry.ref)), [feed, folder, unfiled]);
+   const items = allItems === null || filed === null ? allItems : allItems.filter((item) => unfiled ? !filed.has(item.artifact.id) : filed.has(item.artifact.id));
+   const [query, setQuery] = useState("");
+   const [libTree, setLibTree] = useState<LibraryTree | null>(() => cachedTree());
+@@ -578,9 +586,9 @@ function Library({
+     const inside = folder === null || unfiled ? null : subtree(tree, folder.id);
+     const needle = query.trim().toLowerCase();
+     return tree.items.filter((entry) => (entry.kind === "write" || entry.kind === "board" || entry.kind === "sheet") && !known.has(entry.ref)
+-      && (unfiled ? entry.folder_id === null : inside === null || (entry.folder_id !== null && inside.has(entry.folder_id)))
++      && (unfiled ? entry.folder_id === null : inside === null || (entry.folder_id !== null && (feed ? inside.has(entry.folder_id) : entry.folder_id === folder?.id)))
+       && (needle === "" || entry.title.toLowerCase().includes(needle)));
+-  }, [allItems, folder, libTree, query, unfiled]);
++  }, [allItems, feed, folder, libTree, query, unfiled]);
+   // Covers: everything the team can see gets one, found in the background and saved for all.
+   const coverTasks = useMemo(() => {
+     const tasks = new Map<string, CoverTask>();
+@@ -599,11 +607,10 @@ function Library({
+   }, [coverTasks]);
+   // Home shows the projects as folder cards; a folder shows its sub-folders.
+   const cardTree = folder?.tree ?? libTree;
+-  const subfolders = cardTree === null || unfiled ? [] : cardTree.folders.filter((entry) => entry.parent_id === (folder?.id ?? null) && (folder !== null || entry.archived !== true)).sort((a, b) => a.title.localeCompare(b.title, "fr"));
++  const subfolders = cardTree === null || unfiled || feed ? [] : cardTree.folders.filter((entry) => entry.parent_id === (folder?.id ?? null) && (folder !== null || entry.archived !== true)).sort((a, b) => a.title.localeCompare(b.title, "fr"));
+   const projectsRef = useRef(projects);
+   projectsRef.current = projects;
+   const [error, setError] = useState<string | null>(null);
+-  const [layout, setLayout] = useState<Layout>(() => readStored(LAYOUT_KEY, "grid") === "list" ? "list" : "grid");
+ 
+   useEffect(() => {
+     let current = true;
+@@ -746,11 +753,12 @@ function Library({
+         <div className="dada-wide dada-wide--full">
+           <div className="dada-views">
+             {/* The count sits on the line of the views (owner, 17 Dec). */}
+-            <span className="dada-pill">{items === null ? "…" : plural(items.length + writeDocs.length, "page", "pages")}</span>
++            <span className="dada-pill">{items === null ? "…" : plural(folder !== null && !unfiled && !feed ? pagesIn(folder.tree, folder.id).size : items.length + writeDocs.length, "page", "pages")}</span>
+             {open > 0 ? <span className="dada-pill"><Icon name="cmt" size={13} />{plural(open, "commentaire", "commentaires")}</span> : null}
+             <span className="dada-views__sep" aria-hidden="true" />
+             <button className={`dada-b ${layout === "grid" ? "is-sel" : ""}`} onClick={() => chooseLayout("grid")} type="button"><Icon name="all" />{t("Galerie")}</button>
+             <button className={`dada-b ${layout === "list" ? "is-sel" : ""}`} onClick={() => chooseLayout("list")} type="button"><Icon name="list" />{t("Liste")}</button>
++            <button className={`dada-b ${layout === "feed" ? "is-sel" : ""}`} onClick={() => chooseLayout("feed")} title={t("Toutes les pages, de la plus récente à la plus ancienne")} type="button"><Icon name="clock" />{t("Feed")}</button>
+           </div>
+           {subfolders.length > 0 ? (
+             <div className="dada-subfolders">
+@@ -767,7 +775,7 @@ function Library({
+                 <span className="dada-card dada-skel" key={index}><span className="dada-thumb" /><span className="dada-card__body"><span className="dada-skel__line" /><span className="dada-skel__line is-short" /></span></span>
+               ) : <span className="dada-skel__row" key={index} />)}
+             </div>
+-          ) : items.length === 0 && writeDocs.length === 0 ? (
++          ) : items.length === 0 && writeDocs.length === 0 && subfolders.length > 0 && query === "" ? null : items.length === 0 && writeDocs.length === 0 ? (
+             query !== "" ? (
+               <Empty art="search" text={t("Essaie un autre mot, ou cherche dans toutes les pages.")} title={t("Aucune page ne correspond à « {q} »", { q: query })} />
+             ) : folder !== null ? (
+@@ -785,6 +793,8 @@ function Library({
+                 title={t("Aucune page ici pour l'instant")}
+               />
+             )
++          ) : feed ? (
++            <FeedList items={items} now={now} tree={cardTree} writeDocs={writeDocs} hereId={folder === null || unfiled ? null : folder.id} onOpen={(item) => navigate({ artifactId: item.artifact.id, projectId: item.artifact.projectId, versionId: null })} />
+           ) : layout === "grid" ? (
+             <div className={`dada-grid ${picked.active ? "d-picking" : ""}`}>
+               {writeDocs.map((entry) => (
+@@ -1680,3 +1690,58 @@ function ProjectSwitch({ current, onChanged, onHome, onPick, tree }: {
+     </div>
+   );
+ }
++
++/** Feed: every page inside, newest first, one line each, with the folder it lives in (owner, 18 Dec). */
++function FeedList({ hereId, items, now, onOpen, tree, writeDocs }: {
++  readonly hereId: string | null;
++  readonly items: readonly LibraryItem[];
++  readonly now: number;
++  readonly onOpen: (item: LibraryItem) => void;
++  readonly tree: LibraryTree | null;
++  readonly writeDocs: readonly { readonly id: string; readonly kind: string; readonly ref: string; readonly title: string; readonly folder_id: string | null; readonly updated_at?: string | undefined }[];
++}) {
++  const byRef = new Map((tree?.items ?? []).map((entry) => [entry.ref, entry]));
++  const folderName = (id: string | null | undefined): string => {
++    if (id == null || id === hereId || tree === null) return "";
++    const names: string[] = [];
++    let at = tree.folders.find((entry) => entry.id === id);
++    while (at !== undefined && at.id !== hereId && at.parent_id !== null) {
++      names.unshift(at.title);
++      at = tree.folders.find((entry) => entry.id === at!.parent_id);
++    }
++    return names.join(" / ");
++  };
++  const rows = [
++    ...writeDocs.map((entry) => ({ entry, item: null as LibraryItem | null, when: entry.updated_at ?? "" })),
++    ...items.map((item) => ({ entry: byRef.get(item.artifact.id) ?? null, item, when: byRef.get(item.artifact.id)?.updated_at ?? item.artifact.createdAt })),
++  ].sort((a, b) => b.when.localeCompare(a.when));
++  return (
++    <div className="dada-feed">
++      {rows.map(({ entry, item }) => {
++        const where = folderName(entry?.folder_id);
++        if (item === null && entry !== null) {
++          const kind = coreKind(entry.kind);
++          return (
++            <a className="dada-feed__row" href={`/id/library/go/${encodeURIComponent(entry.id)}`} key={entry.id}>
++              <KindIcon kind={kind} />
++              <span className="dada-feed__title">{entry.title || t("Sans titre")}</span>
++              {where === "" ? null : <span className="dada-feed__where"><Icon name="folder" size={13} />{where}</span>}
++              <span className="dada-feed__meta"><CardMeta kind={kind} now={now} source={{ kind, ref: entry.ref }} /></span>
++            </a>
++          );
++        }
++        if (item === null) return null;
++        const kind = kindOf(item.artifact.tags);
++        return (
++          <a className="dada-feed__row" href={routeHref({ artifactId: item.artifact.id, projectId: item.artifact.projectId, versionId: null })} key={item.artifact.id}
++            onClick={(event) => { if (event.metaKey || event.ctrlKey || event.shiftKey) return; event.preventDefault(); onOpen(item); }}>
++            <KindIcon kind={kind} />
++            <span className="dada-feed__title">{item.artifact.name}</span>
++            {where === "" ? null : <span className="dada-feed__where"><Icon name="folder" size={13} />{where}</span>}
++            <span className="dada-feed__meta"><CardMeta kind={kind} now={now} source={{ createdAt: item.artifact.createdAt, kind: "page", projectId: item.artifact.projectId, ref: item.artifact.id, versionCount: item.versionCount, versionId: item.artifact.currentVersionId }} versions={item.versionCount} /></span>
++          </a>
++        );
++      })}
++    </div>
++  );
++}
+diff --git a/apps/web/src/dada/folder-tree.tsx b/apps/web/src/dada/folder-tree.tsx
+index ea469bb..c1dca42 100644
+--- a/apps/web/src/dada/folder-tree.tsx
++++ b/apps/web/src/dada/folder-tree.tsx
+@@ -241,8 +241,9 @@ export function FolderTree({
+     const folders = children(projectId);
+     return (
+       <div className="dada-folders">
++        {/* The section title opens every folder and page of the project (owner, 17 Dec). */}
+         <div className={`dada-sh4 dada-sh4--tools ${selectedId === projectId ? "is-sel" : ""}`}>
+-          {onOpenRoot ? <a className="dada-sh4__link" href="#" onClick={(event) => { event.preventDefault(); onOpenRoot(); }}>{t("Dossiers")}</a> : <span>{t("Dossiers")}</span>}
++          {onOpenRoot ? <a className="dada-sh4__link" href="#" onClick={(event) => { event.preventDefault(); onOpenRoot(); }} title={t("Voir tous les dossiers et pages")}>{t("Dossiers et pages")}</a> : <span>{t("Dossiers et pages")}</span>}
+           <button aria-label={t("Nouveau dossier")} onClick={() => setCreatingIn(projectId)} title={t("Nouveau dossier")} type="button"><Icon name="plus" size={14} /></button>
+         </div>
+         {folders.map((folder) => row(folder, 0))}
+diff --git a/apps/web/src/dada/folders.ts b/apps/web/src/dada/folders.ts
+index ea12c53..dc21850 100644
+--- a/apps/web/src/dada/folders.ts
++++ b/apps/web/src/dada/folders.ts
+@@ -26,6 +26,8 @@ export interface LibraryFiled {
+   readonly title: string;
+   readonly folder_id: string | null;
+   readonly url?: string | undefined;
++  /** When the library entry last changed (for the Feed view's order). */
++  readonly updated_at?: string | undefined;
+ }
+ 
+ export interface LibraryTree {
+@@ -52,7 +54,7 @@ export async function loadTree(): Promise<LibraryTree | null> {
+     const body = (await response.json()) as LibraryTree;
+     cached = {
+       folders: body.folders.map((folder) => ({ archived: folder.archived === true, icon: folder.icon ?? null, id: folder.id, parent_id: folder.parent_id, set: folder.set === true, tabs: folder.tabs ?? [], title: folder.title })),
+-      items: body.items.map((item) => ({ folder_id: item.folder_id, id: item.id, kind: item.kind, ref: item.ref, title: item.title, url: item.url })),
++      items: body.items.map((item) => ({ folder_id: item.folder_id, id: item.id, kind: item.kind, ref: item.ref, title: item.title, updated_at: item.updated_at, url: item.url })),
+     };
+     return cached;
+   } catch {
+diff --git a/apps/web/src/dada/motion.css b/apps/web/src/dada/motion.css
+index 41697ef..7e0a64d 100644
+--- a/apps/web/src/dada/motion.css
++++ b/apps/web/src/dada/motion.css
+@@ -512,3 +512,18 @@
+ .dada-archived-tag { align-items: center; background: var(--d-hover); border: 0; border-radius: 999px; color: var(--d-ink-2); cursor: pointer; display: inline-flex; font: inherit; font-size: 12px; gap: 6px; height: 24px; margin-left: 10px; padding: 0 10px; }
+ .dada-archived-tag b { color: var(--d-ink); font-weight: 500; }
+ .dada-archived-tag:hover b { text-decoration: underline; }
++.dada-sh4--tools .dada-sh4__link { border-radius: 4px; margin-left: -4px; padding: 2px 4px; }
++.dada-sh4--tools .dada-sh4__link:hover { background: var(--d-hover); }
++.dada-sh4--tools.is-sel .dada-sh4__link { color: var(--d-ink); font-weight: 600; }
++/* Notification counts: a filled round in colour (owner, 17 Dec). Page counts stay plain grey. */
++.dada-count.dada-count--badge { align-items: center; background: var(--d-accent, #3b6fd9); border-radius: 999px; color: #fff; display: inline-flex; font-size: 11px; font-weight: 600; height: 18px; justify-content: center; line-height: 1; margin-left: auto; min-width: 18px; padding: 0 5px; }
++/* Feed view (18 Dec): every page inside, newest first, one line each. */
++.dada-feed { display: flex; flex-direction: column; margin-top: 6px; }
++.dada-feed__row { align-items: center; border-bottom: 1px solid var(--d-line); color: var(--d-ink); display: flex; gap: 10px; min-height: 44px; padding: 0 8px; text-decoration: none; }
++.dada-feed__row:hover { background: var(--d-hover); }
++.dada-feed__title { font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.dada-feed__where { align-items: center; color: var(--d-ink-3); display: inline-flex; flex: none; font-size: 13px; gap: 5px; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.dada-feed__meta { align-items: center; color: var(--d-ink-3); display: flex; flex: none; font-size: 13px; gap: 8px; margin-left: auto; }
++.dada-feed__meta .dada-sp { display: none; }
++@media (max-width: 760px) { .dada-feed__where { display: none; } }
++.dada-feed__meta .dada-card__kind { display: none; }
+diff --git a/tests/browser/dada-nav-capture.ts b/tests/browser/dada-nav-capture.ts
+index dbcda16..cc17be6 100644
+--- a/tests/browser/dada-nav-capture.ts
++++ b/tests/browser/dada-nav-capture.ts
+@@ -70,6 +70,10 @@ try {
+     await page.locator(".dada-fo__name", {hasText: "Film Nord"}).click();
+     await page.locator(".dada-side--project").waitFor();
+     await shot(page, `2-projet-${n}`);
++    await page.locator(".dada-views .dada-b", {hasText: "Feed"}).click();
++    await page.locator(".dada-feed").waitFor();
++    await shot(page, `2b-feed-${n}`);
++    await page.locator(".dada-views .dada-b", {hasText: "Galerie"}).click();
+     await page.locator(".dada-pswitch__btn").click();
+     await shot(page, `3-changer-de-projet-${n}`);
+     await page.keyboard.press("Escape");
+@@ -197,6 +201,22 @@ try {
+     await page.locator(".dada-archived-tag").waitFor({state: "detached", timeout: 15000});
+     await page.context().close();
+   }
++  // The theme follows the system live: flip it with a page open, no reload.
++  {
++    const page = await newPage("light");
++    await page.goto(`${server.baseUrl}/review?artifact=${cut.body.artifact.id}&project=${cut.body.artifact.projectId ?? ""}`);
++    await page.locator("dada-nav").waitFor({state: "attached", timeout: 15000});
++    await page.waitForTimeout(1200);
++    await page.emulateMedia({colorScheme: "dark"});
++    await page.waitForTimeout(1200);
++    await shot(page, "23-theme-suit-page");
++    await page.goto(`${core}/id/sheet/${info.sheet}`);
++    await page.locator("dada-nav").waitFor({state: "attached", timeout: 15000});
++    await page.emulateMedia({colorScheme: "light"});
++    await page.waitForTimeout(1200);
++    await shot(page, "24-theme-suit-sheet");
++    await page.context().close();
++  }
+   const phone = await newPage("light", 390, 844);
+   await phone.goto(`${core}/id/sheet/${info.sheet}`);
+   await phone.locator("dada-nav").waitFor({state: "attached", timeout: 15000});
+-- 
+2.43.0
+

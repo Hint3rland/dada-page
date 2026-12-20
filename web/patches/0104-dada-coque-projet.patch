@@ -1,0 +1,868 @@
+From 1b9166dc59e5e2740fd7b2636b94311985e35e89 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 17 Dec 2026 20:52:46 +0000
+Subject: [PATCH] Dada: coque unique du projet (barre du haut commune, crayon
+ projet, Propositions)
+
+---
+ apps/web/src/dada/core-pages.tsx    |  35 ++++++++--
+ apps/web/src/dada/dada-shell.tsx    | 101 +++++++++++++++++++---------
+ apps/web/src/dada/dada.css          |   6 +-
+ apps/web/src/dada/folder-tree.tsx   |  32 ++++++++-
+ apps/web/src/dada/folders.ts        |   9 ++-
+ apps/web/src/dada/icons.tsx         |   1 +
+ apps/web/src/dada/motion.css        |  50 +++++++++++---
+ apps/web/src/dada/project-icons.tsx |  84 ++++++++++++++++++++---
+ apps/web/src/dada/settings.tsx      |  23 +++++--
+ apps/web/src/dada/theme-mode.ts     |  34 ++++++++++
+ apps/web/src/review/main.tsx        |   5 +-
+ apps/web/src/review/review-app.tsx  |  14 +++-
+ tests/browser/dada-nav-capture.ts   |  42 ++++++++++++
+ 13 files changed, 365 insertions(+), 71 deletions(-)
+ create mode 100644 apps/web/src/dada/theme-mode.ts
+
+diff --git a/apps/web/src/dada/core-pages.tsx b/apps/web/src/dada/core-pages.tsx
+index f8c62b6..f774796 100644
+--- a/apps/web/src/dada/core-pages.tsx
++++ b/apps/web/src/dada/core-pages.tsx
+@@ -1,6 +1,7 @@
+ import { useCallback, useEffect, useRef, useState } from "react";
+ 
+-import { Icon } from "./icons.tsx";
++import { Icon, type IconName } from "./icons.tsx";
++import { ProjectIcon } from "./project-icons.tsx";
+ import { t } from "./i18n.ts";
+ 
+ /**
+@@ -95,12 +96,19 @@ export function CoreView({
+   path,
+   onBack,
+   onMenu,
++  onNew,
+   onOpenSide,
+   onPath,
++  onSearch,
++  project,
+   theme,
+ }: {
+   readonly path: string;
+   readonly onBack: (() => void) | null;
++  /** Inside a project: the same Chercher and Nouveau as its folders (owner, 17 Dec). */
++  readonly onNew?: (event: React.MouseEvent<HTMLElement>) => void;
++  readonly onSearch?: () => void;
++  readonly project?: { readonly id: string; readonly title: string; readonly icon?: string | null } | null;
+   readonly onMenu: () => void;
+   readonly onOpenSide: (() => void) | null;
+   readonly onPath: (path: string) => void;
+@@ -129,7 +137,7 @@ export function CoreView({
+     if (win === null || win === undefined || doc === null || doc === undefined) return;
+     // Core sent the frame to a place of the app itself (e.g. /id/agents → Réglages > Agents): go there.
+     if (win.location.pathname.startsWith("/review")) { window.location.assign(win.location.href); return; }
+-    setTitle(doc.title.replace(/ · .*$/, "") || t("Projets"));
++    setTitle(doc.title || t("Projets"));
+     const crumbs = [...doc.querySelectorAll<HTMLAnchorElement>(".crumbs a[href]")];
+     setUp(doc.querySelector('link[rel="up"]')?.getAttribute("href") ?? crumbs.at(-1)?.getAttribute("href") ?? null);
+     matchScheme();
+@@ -151,14 +159,33 @@ export function CoreView({
+     if (isCorePage(target)) onPath(target);
+     else window.location.assign(target);
+   };
++  const inProject = project !== undefined && project !== null && path.startsWith(`/id/projects/${encodeURIComponent(project.id)}`);
++  const part = title.split(" · ")[1] ?? "";
++  const section: { readonly icon: IconName; readonly label: string } =
++    part === "Tâches" || part === "" ? { icon: "todo", label: t("Tâches") }
++      : part === "Propositions" ? { icon: "tray", label: t("Propositions") }
++        : part === "Membres" || part === "Rôles" ? { icon: "users", label: t("Membres") }
++          : { icon: "gear", label: t("Réglages du projet") };
+   return (
+     <>
+       <header className="dada-top">
+         <button aria-label={t("Menu")} className="dada-b dada-b--icon dada-mobile" onClick={onMenu} type="button"><Icon name="side" /></button>
+         {onOpenSide !== null ? <button aria-label={t("Déplier la barre latérale")} className="dada-b dada-b--icon dada-desktop" onClick={onOpenSide} type="button"><Icon name="side" /></button> : null}
+-        {up !== null || onBack !== null ? <button aria-label={t("Retour")} className="dada-b dada-b--icon" onClick={goBack} title={t("Retour")} type="button"><Icon name="back" /></button> : null}
+-        <span className="dada-pagename">{title}</span>
++        {!inProject && (up !== null || onBack !== null) ? <button aria-label={t("Retour")} className="dada-b dada-b--icon" onClick={goBack} title={t("Retour")} type="button"><Icon name="back" /></button> : null}
++        {inProject ? (
++          // One top bar for the whole project: what this page is, then the project, its icon and colour.
++          <span className="dada-pagename dada-pagename--project">
++            <Icon name={section.icon} /><span>{section.label}</span>
++            <small>· <ProjectIcon folder={project!} size={14} />{project!.title}</small>
++          </span>
++        ) : <span className="dada-pagename">{title.replace(/ · .*$/, "")}</span>}
+         <span className="dada-sp" />
++        {inProject && onSearch !== undefined ? (
++          <button className="dada-find dada-find--top dada-find--button" style={{ marginLeft: "auto" }} onClick={onSearch} type="button"><Icon name="search" /><span>{t("Chercher")}</span></button>
++        ) : null}
++        {inProject && onNew !== undefined ? (
++          <button aria-haspopup="menu" className="dada-b dada-b--primary" data-new-page="" onClick={onNew} title="Nouveau (N)" type="button"><Icon name="plus" />{t("Nouveau")}<Icon name="down" size={12} /></button>
++        ) : null}
+       </header>
+       <iframe className="dada-core-frame" key={path} onLoad={onLoad} ref={ref} src={src} title={title} />
+     </>
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index 4797db5..197b222 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -31,8 +31,8 @@ import { type EditTarget, NOTE_TAG, NoteEditor } from "./note-editor.tsx";
+ import { TextEditMode } from "./text-edit.tsx";
+ import { publishFiles } from "./publish.ts";
+ import { findPageMedia, mediaHref, type PageMedia } from "./page-media.ts";
+-import { cachedTree, createFolder, filedAnywhere, type LibraryFolder, type LibraryTree, loadTree, PAGE_DRAG_TYPE, pagesIn, projectOf, subtree, UNFILED } from "./folders.ts";
+-import { ProjectIcon } from "./project-icons.tsx";
++import { archiveProject, cachedTree, createFolder, filedAnywhere, type LibraryFolder, type LibraryTree, loadTree, PAGE_DRAG_TYPE, pagesIn, projectOf, renameFolder, setFolderIcon, subtree, UNFILED } from "./folders.ts";
++import { ProjectIcon, ProjectLookPicker } from "./project-icons.tsx";
+ import "./dada.css";
+ import "./motion.css";
+ import "./pond.css";
+@@ -297,33 +297,24 @@ export function DadaShell({
+   const sidebar = sideProject !== null && tree !== null ? (
+     <aside className="dada-side dada-side--project" aria-label={t("Navigation du projet")}>
+       <div className="dada-ws dada-ws--project">
+-        <button aria-label={t("Retour à l'accueil")} className="dada-b dada-b--icon" onClick={goHome} title={t("Retour à l'accueil")} type="button"><Icon name="left" /></button>
+-        <ProjectSwitch current={sideProject} onHome={goHome} onPick={(id) => navigate({ artifactId: null, folderId: id, projectId: null, versionId: null })} tree={tree} />
++        <ProjectSwitch current={sideProject} onChanged={refreshTree} onHome={goHome} onPick={(id) => navigate({ artifactId: null, folderId: id, projectId: null, versionId: null })} tree={tree} />
+         <span className="dada-sp" />
+         <button aria-label={t("Replier la barre latérale")} className="dada-b dada-b--icon dada-desktop" onClick={toggleSide} title={t("Replier (Ctrl ou Cmd + \\)")} type="button">
+           <Icon name="side" />
+         </button>
+       </div>
+-      <button aria-keyshortcuts="Meta+K Control+K" className="dada-si" onClick={() => focusSearchRef.current()} type="button">
+-        <Icon name="search" /><span>{t("Rechercher")}</span><Kbd keys={["mod", "K"]} />
+-      </button>
+-      {hasCore ? (
+-        <button className={`dada-si ${corePath?.startsWith("/id/inbox") ? "is-sel" : ""}`} onClick={() => openCore("/id/inbox")} type="button">
+-          <Icon name="inbox" /><span>{t("Boîte de réception")}</span>{unread > 0 ? <span className="dada-count">{unread > 99 ? "99+" : unread}</span> : null}
+-        </button>
+-      ) : null}
+-      <button aria-expanded={newOpen !== null} aria-haspopup="menu" aria-keyshortcuts="N" className="dada-si" data-new-page="" onClick={(event) => openNew(event)} type="button">
+-        <Icon name="plus" /><span>{t("Nouvelle page")}</span><Kbd keys={["N"]} />
+-      </button>
+-      <div className="dada-gap" />
+-      <button className={`dada-si ${onLibraryView && route.folderId === sideProject.id ? "is-sel" : ""}`} onClick={() => navigate({ artifactId: null, folderId: sideProject.id, projectId: null, versionId: null })} type="button">
+-        <Icon name="home" /><span>{t("Accueil du projet")}</span>
+-      </button>
++      {/* Chercher and Nouveau live in the top bar; the inbox sits with the project's own entries (owner, 17 Dec). */}
+       {hasCore ? (
+         <>
++          <button className={`dada-si ${corePath?.startsWith("/id/inbox") ? "is-sel" : ""}`} onClick={() => openCore("/id/inbox")} type="button">
++            <Icon name="inbox" /><span>{t("Boîte de réception")}</span>{unread > 0 ? <span className="dada-count">{unread > 99 ? "99+" : unread}</span> : null}
++          </button>
+           <button className={`dada-si ${coreTab === "" ? "is-sel" : ""}`} onClick={() => openCore(`/id/projects/${encodeURIComponent(sideProject.id)}`)} type="button">
+             <Icon name="todo" /><span>{t("Tâches")}</span>
+           </button>
++          <button className={`dada-si ${coreTab === "/proposals" ? "is-sel" : ""}`} onClick={() => openCore(`/id/projects/${encodeURIComponent(sideProject.id)}/proposals`)} type="button">
++            <Icon name="tray" /><span>{t("Propositions")}</span>
++          </button>
+           <button className={`dada-si ${coreTab === "/members" ? "is-sel" : ""}`} onClick={() => openCore(`/id/projects/${encodeURIComponent(sideProject.id)}/members`)} type="button">
+             <Icon name="users" /><span>{t("Membres")}</span>
+           </button>
+@@ -333,6 +324,7 @@ export function DadaShell({
+         onChanged={refreshTree}
+         onOpen={(folderId) => navigate({ artifactId: null, folderId, projectId: null, versionId: null })}
+         onOpenItem={(item) => window.location.assign(`/id/library/go/${encodeURIComponent(item.id)}`)}
++        onOpenRoot={() => navigate({ artifactId: null, folderId: sideProject.id, projectId: null, versionId: null })}
+         onToast={setToast}
+         projectId={sideProject.id}
+         selectedId={onLibraryView ? route.folderId ?? null : null}
+@@ -340,11 +332,8 @@ export function DadaShell({
+       />
+       <div className="dada-side__foot">
+         {hasCore ? (
+-          <button className={`dada-si ${coreTab !== null && coreTab !== "" && coreTab !== "/members" ? "is-sel" : ""}`} onClick={() => openCore(`/id/projects/${encodeURIComponent(sideProject.id)}/rules`)} type="button"><Icon name="gear" /><span>{t("Réglages du projet")}</span></button>
++          <button className={`dada-si ${coreTab !== null && coreTab !== "" && coreTab !== "/members" && coreTab !== "/proposals" ? "is-sel" : ""}`} onClick={() => openCore(`/id/projects/${encodeURIComponent(sideProject.id)}/rules`)} type="button"><Icon name="gear" /><span>{t("Réglages du projet")}</span></button>
+         ) : null}
+-        <button className="dada-si" onClick={onThemeChange} type="button">
+-          <Icon name="moon" /><span>{theme === "moon" ? t("Thème clair") : t("Thème sombre")}</span>
+-        </button>
+       </div>
+     </aside>
+   ) : (
+@@ -394,9 +383,6 @@ export function DadaShell({
+       ))}
+       <div className="dada-side__foot">
+         <button className={`dada-si ${settingsPath !== null ? "is-sel" : ""}`} onClick={() => openSettings("/review/settings/profile")} type="button"><Icon name="gear" /><span>{t("Réglages")}</span></button>
+-        <button className="dada-si" onClick={onThemeChange} type="button">
+-          <Icon name="moon" /><span>{theme === "moon" ? t("Thème clair") : t("Thème sombre")}</span>
+-        </button>
+         <button className="dada-si" onClick={() => void api.logout().finally(() => window.location.assign("/review"))} type="button">
+           <Icon name="out" /><span>{t("Se déconnecter")}</span>
+         </button>
+@@ -420,6 +406,9 @@ export function DadaShell({
+         ) : corePath !== null ? (
+           <CoreView
+             onBack={window.history.length > 1 ? () => window.history.back() : null}
++            onNew={(event) => openNew(event, "right")}
++            onSearch={() => focusSearchRef.current()}
++            project={sideProject}
+             onMenu={() => setMobileSide(true)}
+             onOpenSide={sideOpen ? null : toggleSide}
+             onPath={(next) => { window.history.replaceState(null, "", coreHref(next)); setCorePath(next); }}
+@@ -610,7 +599,7 @@ function Library({
+   }, [coverTasks]);
+   // Home shows the projects as folder cards; a folder shows its sub-folders.
+   const cardTree = folder?.tree ?? libTree;
+-  const subfolders = cardTree === null || unfiled ? [] : cardTree.folders.filter((entry) => entry.parent_id === (folder?.id ?? null)).sort((a, b) => a.title.localeCompare(b.title, "fr"));
++  const subfolders = cardTree === null || unfiled ? [] : cardTree.folders.filter((entry) => entry.parent_id === (folder?.id ?? null) && (folder !== null || entry.archived !== true)).sort((a, b) => a.title.localeCompare(b.title, "fr"));
+   const projectsRef = useRef(projects);
+   projectsRef.current = projects;
+   const [error, setError] = useState<string | null>(null);
+@@ -709,6 +698,7 @@ function Library({
+     return () => window.removeEventListener("keydown", onKey);
+   }, [look, order]);
+   const lookItem = look === null ? undefined : (items ?? []).find((item) => item.artifact.id === look.id);
++  const here = folder === null || unfiled ? undefined : folder.tree.folders.find((entry) => entry.id === folder.id);
+   // The path above this folder, so the top bar says where you are (Aube / Scène 2 / …).
+   const ancestors = useMemo(() => {
+     if (folder === null || unfiled) return [];
+@@ -735,7 +725,7 @@ function Library({
+               <Icon name="search" />
+               <input aria-label={t("Chercher une page")} id="dada-q" onChange={(event) => setQuery(event.target.value)} placeholder={t("Chercher")} type="search" value={query} />
+             </label>
+-            <button aria-haspopup="menu" aria-keyshortcuts="N" className="dada-b dada-b--primary" data-new-page="" onClick={onNew} title="Nouvelle page (N)" type="button"><Icon name="plus" />{t("Nouvelle page")}</button>
++            <button aria-haspopup="menu" aria-keyshortcuts="N" className="dada-b dada-b--primary" data-new-page="" onClick={onNew} title="Nouveau (N)" type="button"><Icon name="plus" />{t("Nouveau")}<Icon name="down" size={12} /></button>
+           </>
+         }
+       >
+@@ -744,11 +734,16 @@ function Library({
+             <button className="dada-b" onClick={() => onFolders(entry.id)} type="button">{entry.title}</button><i>/</i>
+           </span>
+         ))}
+-        <span className="dada-b dada-crumb__cur">{title}</span>
++        <span className="dada-b dada-crumb__cur">{here === undefined ? null : here.parent_id === null ? <ProjectIcon folder={here} /> : <Icon name="folder" />}{title}</span>
++        {here?.parent_id === null && here.archived === true ? (
++          <button className="dada-archived-tag" onClick={() => { void archiveProject(here.id, false).then(onTreeChanged); }} title={t("Remettre le projet dans la liste")} type="button">
++            <Icon name="archive" size={13} /><span>{t("Archivé")}</span><b>{t("Restaurer")}</b>
++          </button>
++        ) : null}
+       </TopBar>
+       <div className="dada-scroll">
+-        <div className="dada-wide">
+-          <h1 className="dada-title">{title}</h1>
++        {/* Edge to edge, like Tâches; the name lives in the top bar only (owner, 17 Dec). */}
++        <div className="dada-wide dada-wide--full">
+           <div className="dada-views">
+             {/* The count sits on the line of the views (owner, 17 Dec). */}
+             <span className="dada-pill">{items === null ? "…" : plural(items.length + writeDocs.length, "page", "pages")}</span>
+@@ -1593,12 +1588,24 @@ function NewPageMenu({ anchor, folderId, onClose, onConnector, onCreated, onFold
+ }
+ 
+ /** The project's name at the top of its sidebar; a click lists the other projects. */
+-function ProjectSwitch({ current, onHome, onPick, tree }: {
++function ProjectSwitch({ current, onChanged, onHome, onPick, tree }: {
++  readonly onChanged: () => void;
+   readonly current: LibraryFolder;
+   readonly onHome: () => void;
+   readonly onPick: (id: string) => void;
+   readonly tree: LibraryTree;
+ }) {
++  const [editing, setEditing] = useState(false);
++  const [editAt, setEditAt] = useState({ left: 8, top: 8 });
++  const editRef = useRef<HTMLDivElement>(null);
++  useEffect(() => {
++    if (!editing) return;
++    const onDown = (event: MouseEvent): void => { if (!editRef.current?.contains(event.target as Node)) setEditing(false); };
++    const onKey = (event: KeyboardEvent): void => { if (event.key === "Escape") setEditing(false); };
++    const id = window.setTimeout(() => window.addEventListener("mousedown", onDown));
++    window.addEventListener("keydown", onKey);
++    return () => { window.clearTimeout(id); window.removeEventListener("mousedown", onDown); window.removeEventListener("keydown", onKey); };
++  }, [editing]);
+   const [open, setOpen] = useState(false);
+   const [at, setAt] = useState<{ readonly left: number; readonly top: number }>({ left: 8, top: 44 });
+   const ref = useRef<HTMLDivElement>(null);
+@@ -1614,7 +1621,7 @@ function ProjectSwitch({ current, onHome, onPick, tree }: {
+     window.addEventListener("keydown", onKey);
+     return () => { window.removeEventListener("mousedown", onDown); window.removeEventListener("keydown", onKey); };
+   }, [open]);
+-  const projects = tree.folders.filter((folder) => folder.parent_id === null).slice().sort((a, b) => a.title.localeCompare(b.title, "fr", { numeric: true }));
++  const projects = tree.folders.filter((folder) => folder.parent_id === null && (folder.archived !== true || folder.id === current.id)).slice().sort((a, b) => a.title.localeCompare(b.title, "fr", { numeric: true }));
+   const pick = (run: () => void): void => { setOpen(false); run(); };
+   return (
+     <div className="dada-pswitch" ref={ref}>
+@@ -1626,6 +1633,34 @@ function ProjectSwitch({ current, onHome, onPick, tree }: {
+       }} title={t("Changer de projet")} type="button">
+         <ProjectIcon folder={current} /><span>{current.title}</span><Icon name="down" size={12} />
+       </button>
++      {/* On hover: change the project's icon, colour and name (owner, 17 Dec). */}
++      <button aria-label={t("Modifier le projet")} className="dada-b dada-b--icon dada-pswitch__edit" onClick={(event) => {
++        const box = event.currentTarget.getBoundingClientRect();
++        setEditAt({ left: Math.max(8, box.left - 120), top: box.bottom + 6 });
++        setEditing(!editing);
++      }} title={t("Icône, couleur et nom")} type="button"><Icon name="pen" size={14} /></button>
++      {editing ? createPortal(
++        <div className="dada-pswitch__menu dada-pedit" ref={editRef} style={{ left: editAt.left, top: editAt.top }}>
++          <form className="dada-pedit__name" onSubmit={(event) => {
++            event.preventDefault();
++            const name = String(new FormData(event.currentTarget).get("name") ?? "").trim();
++            if (name === "" || name === current.title) { setEditing(false); return; }
++            void renameFolder(current.id, name).then(onChanged).finally(() => setEditing(false));
++          }}>
++            <ProjectIcon folder={current} size={18} />
++            {/* eslint-disable-next-line jsx-a11y/no-autofocus */}
++            <input aria-label={t("Nom du projet")} autoFocus defaultValue={current.title} name="name" />
++          </form>
++          <ProjectLookPicker folder={current} onPick={(value) => { void setFolderIcon(current.id, value).then(onChanged); }} />
++          <div className="dada-pswitch__sep" />
++          {/* Archive: the project leaves the lists, nothing is deleted, and it comes back from « Archivés ». */}
++          <button className="dada-pedit__archive" onClick={() => {
++            const archived = current.archived !== true;
++            void archiveProject(current.id, archived).then(onChanged).finally(() => { setEditing(false); if (archived) onHome(); });
++          }} type="button"><Icon name="archive" /><span>{current.archived === true ? t("Restaurer le projet") : t("Archiver le projet")}</span></button>
++        </div>,
++        document.body,
++      ) : null}
+       {open ? createPortal(
+         <div className="dada-pswitch__menu" ref={menuRef} role="menu" style={{ left: at.left, top: at.top }}>
+           <div className="dada-pswitch__label">{t("Changer de projet")}</div>
+diff --git a/apps/web/src/dada/dada.css b/apps/web/src/dada/dada.css
+index 1fae704..1ffeade 100644
+--- a/apps/web/src/dada/dada.css
++++ b/apps/web/src/dada/dada.css
+@@ -354,7 +354,11 @@
+    already shows where you are, so the top bar drops the folder path (the folder's name is the page title). */
+ .dada-views .dada-pill { background: none; color: var(--d-ink-3); padding: 0 6px 0 0; }
+ .dada-views__sep { align-self: center; background: var(--d-line); height: 16px; margin: 0 6px 0 2px; width: 1px; }
+-@media (min-width: 761px) { .dada-app:not(.is-closed) .dada-crumb > * { display: none; } }
++@media (min-width: 761px) { .dada-app:not(.is-closed) .dada-crumb > .dada-crumb__step { display: none; } }
++.dada-crumb__cur { align-items: center; display: inline-flex !important; gap: 7px; }
++.dada-crumb__cur > svg, .dada-crumb__cur > .dada-pi { color: var(--d-ink-2); flex: none; }
++.dada-wide.dada-wide--full { max-width: none; padding: 0 20px; }
++.dada-wide--full > .dada-views:first-child { margin-top: 12px; }
+ .dada-find--top { margin-right: 6px; }
+ .dada-find--top input { width: 120px; }
+ @media (max-width: 760px) { .dada-find--top input { width: 90px; } .dada-find--top .dada-kbd, .dada-find--top kbd { display: none; } }
+diff --git a/apps/web/src/dada/folder-tree.tsx b/apps/web/src/dada/folder-tree.tsx
+index aa142e2..ea469bb 100644
+--- a/apps/web/src/dada/folder-tree.tsx
++++ b/apps/web/src/dada/folder-tree.tsx
+@@ -12,6 +12,7 @@ import {
+   type LibraryTree,
+   moveFolder,
+   PAGE_DRAG_TYPE,
++  archiveProject,
+   setFolderIcon,
+   UNFILED,
+   renameFolder,
+@@ -40,6 +41,7 @@ export function FolderTree({
+   onChanged,
+   onOpen,
+   onOpenItem,
++  onOpenRoot,
+   onToast,
+   projectId,
+   selectedId,
+@@ -49,6 +51,8 @@ export function FolderTree({
+   readonly onOpen: (folderId: string) => void;
+   /** Opens a page of a set. */
+   readonly onOpenItem: (item: LibraryFiled) => void;
++  /** Opens the project itself (its folders and pages). */
++  readonly onOpenRoot?: () => void;
+   readonly onToast: (text: string, action?: ToastAction) => void;
+   /** The project the sidebar belongs to, or null at home. */
+   readonly projectId: string | null;
+@@ -62,6 +66,7 @@ export function FolderTree({
+   const [menu, setMenu] = useState<string | null>(null);
+   const [picking, setPicking] = useState<string | null>(null);
+   const [over, setOver] = useState<string | null>(null);
++  const [showArchived, setShowArchived] = useState(false);
+ 
+   const toggle = (id: string, force?: boolean): void => {
+     setOpen((current) => {
+@@ -184,6 +189,17 @@ export function FolderTree({
+             <Menu onClose={() => setMenu(null)}>
+               <button onClick={() => { setMenu(null); setRenaming(folder.id); }} type="button">{t("Renommer")}</button>
+               {isProject ? <button onClick={() => { setMenu(null); setPicking(folder.id); }} type="button">{t("Icône et couleur")}</button> : null}
++              {isProject ? (
++                <button onClick={() => {
++                  setMenu(null);
++                  const archived = folder.archived !== true;
++                  void run(
++                    () => archiveProject(folder.id, archived),
++                    archived ? t("« {title} » archivé.", { title: folder.title }) : t("« {title} » restauré.", { title: folder.title }),
++                    () => archiveProject(folder.id, !archived),
++                  );
++                }} type="button">{folder.archived === true ? t("Restaurer le projet") : t("Archiver le projet")}</button>
++              ) : null}
+               {flat ? null : <button onClick={() => { setMenu(null); setCreatingIn(folder.id); toggle(folder.id, true); }} type="button">{t("Nouveau sous-dossier")}</button>}
+               {/* Every page of the folder in its format (Word, Excel, PowerPoint, Markdown…), as one .zip made by core. */}
+               <button onClick={() => { setMenu(null); window.location.assign(`/id/export/${encodeURIComponent(folder.id)}/zip`); }} type="button">{isProject ? t("Exporter le projet (.zip)") : t("Exporter le dossier (.zip)")}</button>
+@@ -225,8 +241,8 @@ export function FolderTree({
+     const folders = children(projectId);
+     return (
+       <div className="dada-folders">
+-        <div className="dada-sh4 dada-sh4--tools">
+-          <span>{t("Dossiers")}</span>
++        <div className={`dada-sh4 dada-sh4--tools ${selectedId === projectId ? "is-sel" : ""}`}>
++          {onOpenRoot ? <a className="dada-sh4__link" href="#" onClick={(event) => { event.preventDefault(); onOpenRoot(); }}>{t("Dossiers")}</a> : <span>{t("Dossiers")}</span>}
+           <button aria-label={t("Nouveau dossier")} onClick={() => setCreatingIn(projectId)} title={t("Nouveau dossier")} type="button"><Icon name="plus" size={14} /></button>
+         </div>
+         {folders.map((folder) => row(folder, 0))}
+@@ -238,7 +254,9 @@ export function FolderTree({
+     );
+   }
+ 
+-  const roots = children(null);
++  const all = children(null);
++  const roots = all.filter((folder) => folder.archived !== true);
++  const archived = all.filter((folder) => folder.archived === true);
+   return (
+     <div className="dada-folders">
+       <div className="dada-sh4 dada-sh4--tools">
+@@ -250,6 +268,14 @@ export function FolderTree({
+       {roots.length === 0 && creatingIn !== "root" ? (
+         <button className="dada-si dada-si--ghost" onClick={() => setCreatingIn("root")} type="button"><Icon name="plus" /><span>{t("Nouveau projet")}</span></button>
+       ) : null}
++      {archived.length > 0 ? (
++        <>
++          <button aria-expanded={showArchived} className="dada-sh4 dada-sh4--archived" onClick={() => setShowArchived(!showArchived)} type="button">
++            <span>{t("Archivés")}</span><span className="dada-count">{archived.length}</span><Icon name="chev" size={12} />
++          </button>
++          {showArchived ? archived.map((folder) => row(folder, 0)) : null}
++        </>
++      ) : null}
+       <div className={`dada-fo dada-fo--unfiled ${selectedId === UNFILED ? "is-sel" : ""} ${over === "root" ? "is-over" : ""}`} style={{ paddingLeft: 4 }} {...dropProps(null)}>
+           <button className="dada-fo__name" onClick={() => onOpen(UNFILED)} title={t("Les pages qui ne sont dans aucun dossier. Glisse une page ici pour la sortir de son dossier.")} type="button"><Icon name="tray" /><span>{t("À ranger")}</span></button>
+       </div>
+diff --git a/apps/web/src/dada/folders.ts b/apps/web/src/dada/folders.ts
+index 3e09f6f..ea12c53 100644
+--- a/apps/web/src/dada/folders.ts
++++ b/apps/web/src/dada/folders.ts
+@@ -11,6 +11,8 @@ export interface LibraryFolder {
+   readonly title: string;
+   readonly parent_id: string | null;
+   readonly icon?: string | null;
++  /** A project put away: hidden from the project lists, nothing deleted. */
++  readonly archived?: boolean;
+   /** The folder is a set: its pages share one floating tab bar. */
+   readonly set?: boolean;
+   /** A set's tabs, in order, with their short labels. */
+@@ -49,7 +51,7 @@ export async function loadTree(): Promise<LibraryTree | null> {
+     if (!response.ok) return cached;
+     const body = (await response.json()) as LibraryTree;
+     cached = {
+-      folders: body.folders.map((folder) => ({ icon: folder.icon ?? null, id: folder.id, parent_id: folder.parent_id, set: folder.set === true, tabs: folder.tabs ?? [], title: folder.title })),
++      folders: body.folders.map((folder) => ({ archived: folder.archived === true, icon: folder.icon ?? null, id: folder.id, parent_id: folder.parent_id, set: folder.set === true, tabs: folder.tabs ?? [], title: folder.title })),
+       items: body.items.map((item) => ({ folder_id: item.folder_id, id: item.id, kind: item.kind, ref: item.ref, title: item.title, url: item.url })),
+     };
+     return cached;
+@@ -93,6 +95,11 @@ export function setFolderIcon(id: string, icon: string): Promise<unknown> {
+   return send("PATCH", `/folders/${encodeURIComponent(id)}`, { icon });
+ }
+ 
++/** Archives a project, or brings it back. Nothing is deleted. */
++export function archiveProject(id: string, archived: boolean): Promise<unknown> {
++  return send("PATCH", `/folders/${encodeURIComponent(id)}`, { archived });
++}
++
+ export function deleteFolder(id: string): Promise<unknown> {
+   return send("DELETE", `/folders/${encodeURIComponent(id)}`);
+ }
+diff --git a/apps/web/src/dada/icons.tsx b/apps/web/src/dada/icons.tsx
+index 975b144..9ecfa5e 100644
+--- a/apps/web/src/dada/icons.tsx
++++ b/apps/web/src/dada/icons.tsx
+@@ -26,6 +26,7 @@ const drawings = {
+   key: "<path d=\"M 2.375 12.25 A 3.375 3.375 0 1 0 9.125 12.25 A 3.375 3.375 0 1 0 2.375 12.25 Z\"/><path d=\"M 8.125 9.875 L 14.75 3.25\"/><path d=\"M 14 4 L 15.25 5.125\"/><path d=\"M 12.125 5.875 L 13.125 7\"/>",
+   ext: "<path d=\"M 7.25 2.375 L 4.625 2.375 A 2.25 2.25 0 0 0 2.375 4.625 L 2.375 13.375 A 2.25 2.25 0 0 0 4.625 15.625 L 13.375 15.625 A 2.25 2.25 0 0 0 15.625 13.375 L 15.625 10.75\"/><path d=\"M 8.375 9.625 L 15.625 2.375\"/><path d=\"M 11.375 2.375 L 14.625 2.375 A 1 1 0 0 1 15.625 3.375 L 15.625 6.625\"/>",
+   home: "<path d=\"M 2.875 8.125 L 9 3 L 15.125 8.125\"/><path d=\"M 4.375 7 V 14.375 A 1.25 1.25 0 0 0 5.625 15.625 H 12.375 A 1.25 1.25 0 0 0 13.625 14.375 V 7\"/><path d=\"M 7.375 15.625 V 11.25 H 10.625 V 15.625\"/>",
++  archive: "<rect x=\"2.375\" y=\"3.375\" width=\"13.25\" height=\"3.5\" rx=\"1\"/><path d=\"M 3.625 6.875 V 13.875 A 1.25 1.25 0 0 0 4.875 15.125 H 13.125 A 1.25 1.25 0 0 0 14.375 13.875 V 6.875\"/><path d=\"M 7.375 9.875 H 10.625\"/>",
+   tray: "<path d=\"M 2.375 10.375 H 6.125 L 7.125 12.125 H 10.875 L 11.875 10.375 H 15.625\"/><path d=\"M 2.375 10.375 V 14.375 A 1.25 1.25 0 0 0 3.625 15.625 H 14.375 A 1.25 1.25 0 0 0 15.625 14.375 V 10.375\"/><path d=\"M 5.125 7.375 H 12.875\"/><path d=\"M 6.375 4.375 H 11.625\"/>",
+   tabs: "<path d=\"M 2.375 6.375 H 15.625 V 13.375 A 2.25 2.25 0 0 1 13.375 15.625 H 4.625 A 2.25 2.25 0 0 1 2.375 13.375 Z\"/><path d=\"M 2.375 6.375 V 4.625 A 2.25 2.25 0 0 1 4.625 2.375 H 7.375 V 6.375\"/><path d=\"M 7.375 2.375 H 11.125 V 6.375\"/>",
+   down: "<path d=\"M 4.875 7 L 8.125 10.25 A 1.25 1.25 0 0 0 9.875 10.25 L 13.125 7\"/>",
+diff --git a/apps/web/src/dada/motion.css b/apps/web/src/dada/motion.css
+index 8b45125..41697ef 100644
+--- a/apps/web/src/dada/motion.css
++++ b/apps/web/src/dada/motion.css
+@@ -395,14 +395,21 @@
+ .dada-pi { display: inline-block; flex: none; margin: 0 8px 0 3px; vertical-align: middle; }
+ .dada-pi--emoji { line-height: 1; text-align: center; }
+ .dada-fo__name .dada-pi { margin: 0 0 0 1px; }
+-.dada-pick { display: flex; flex-direction: column; gap: 10px; padding: 6px; width: 212px; }
+-.dada-pick__colors { display: flex; gap: 6px; justify-content: space-between; }
+-.dada-pick__color { border: 0; border-radius: 50%; cursor: pointer; height: 18px; padding: 0; width: 18px; }
+-.dada-pick__color[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--d-bg-raised), 0 0 0 3.5px currentColor; color: var(--d-ink-2); }
+-.dada-pick__icons { display: grid; gap: 2px; grid-template-columns: repeat(6, 1fr); }
+-.dada-pick__icon { align-items: center; background: none; border: 0; border-radius: var(--d-radius-sm); cursor: pointer; display: inline-flex; height: 30px; justify-content: center; padding: 0; }
+-.dada-pick__icon:hover { background: var(--d-hover); }
+-.dada-pick__icon[aria-pressed="true"] { background: var(--d-press); }
++.dada-pick { display: flex; flex-direction: column; gap: 10px; padding: 8px; width: 300px; }
++.dada-pick .dada-pick__colors { align-items: center; border-bottom: 1px solid var(--d-line); display: flex; gap: 0; justify-content: space-between; padding: 4px 4px 12px; }
++.dada-pick button.dada-pick__color { border: 0; border-radius: 50%; cursor: pointer; flex: none; height: 22px; min-height: 0; padding: 0; width: 22px; }
++.dada-pick button.dada-pick__color[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--d-bg-raised), 0 0 0 3.5px var(--d-ink); }
++.dada-pick__icons { display: grid; gap: 2px; grid-template-columns: repeat(8, 1fr); }
++.dada-pick__search { align-items: center; border: 1px solid var(--d-line); border-radius: var(--d-radius-sm); color: var(--d-ink-3); display: flex; gap: 8px; height: 34px; padding: 0 10px; }
++.dada-pick__search:focus-within { border-color: var(--d-accent, #3b6fd9); box-shadow: 0 0 0 3px rgb(59 111 217 / 0.15); }
++.dada-pick__search input { background: none; border: 0; color: var(--d-ink); flex: 1; font: inherit; font-size: 14px; min-width: 0; outline: 0; }
++.dada-pick__scroll { margin: 0 -4px; max-height: 272px; overflow-y: auto; padding: 0 4px; }
++.dada-pick__none { color: var(--d-ink-3); font-size: 13px; padding: 16px 4px; text-align: center; }
++.dada-pick button.dada-pick__reset { align-items: center; background: none; border: 0; border-radius: var(--d-radius-sm); border-top: 1px solid var(--d-line); color: var(--d-ink-2); cursor: pointer; display: flex; font: inherit; font-size: 13px; gap: 8px; justify-content: center; padding: 10px 8px 4px; width: 100%; }
++.dada-pick button.dada-pick__reset:hover { color: var(--d-ink); }
++.dada-pick button.dada-pick__icon { align-items: center; width: auto; background: none; border: 0; border-radius: var(--d-radius-sm); cursor: pointer; display: inline-flex; height: 30px; justify-content: center; padding: 0; }
++.dada-pick button.dada-pick__icon:hover { background: var(--d-hover); }
++.dada-pick button.dada-pick__icon[aria-pressed="true"] { background: var(--d-press); }
+ .dada-pick__icon .dada-pi { margin: 0; }
+ /* Expand arrow on the right, with the row tools (shown on hover). */
+ .dada-fo__tools .dada-fo__chev { height: 22px; width: 22px; }
+@@ -478,3 +485,30 @@
+ .as-artifact-frame.is-beside-index { margin-left: 250px; width: calc(100% - 250px); }
+ @media (max-width: 760px) { .dada-pidx-column { display: none; } .as-artifact-frame.is-beside-index { margin-left: 0; width: 100%; } }
+ @keyframes dn-toc-open { from { opacity: 0; transform: scale(.97); } }
++/* One top bar for a project's own pages (Tâches, Propositions, Membres, Réglages), like its folders. */
++.dada-pagename--project { align-items: center; display: inline-flex; gap: 7px; min-width: 0; }
++.dada-pagename--project > svg { color: var(--d-ink-2); flex: none; }
++.dada-pagename--project small { align-items: center; color: var(--d-ink-3); display: inline-flex; font-size: 14px; font-weight: 400; gap: 5px; white-space: nowrap; }
++.dada-find--button { background: none; border: 0; color: var(--d-ink-3); cursor: pointer; font: 14px var(--d-font); }
++/* The pencil beside the project's name: icon, colour and name in one small panel. */
++.dada-pswitch { position: relative; }
++.dada-pswitch__edit { opacity: 0; transition: opacity var(--d-dur-fast); }
++.dada-ws--project:hover .dada-pswitch__edit, .dada-pswitch__edit:focus-visible { opacity: 1; }
++.dada-pswitch__edit svg { color: var(--d-ink-3); }
++.dada-pedit { padding: 8px; width: 316px; }
++.dada-pedit__name { align-items: center; display: flex; gap: 8px; margin-bottom: 8px; }
++.dada-pedit__name input { background: var(--d-bg-soft, var(--d-hover)); border: 0; border-radius: 7px; color: var(--d-ink); flex: 1; font: 500 14px var(--d-font); height: 32px; min-width: 0; padding: 0 10px; }
++.dada-pedit .dada-pick { box-shadow: none; padding: 0; position: static; width: auto; }
++.dada-ws--project .dada-pswitch { align-items: center; display: flex; gap: 2px; }
++.dada-sh4__link { color: inherit; text-decoration: none; }
++.dada-sh4__link:hover, .dada-sh4--tools.is-sel .dada-sh4__link { color: var(--d-ink); }
++/* Archived projects (17 Dec): a quiet section at the bottom of the list, a tag in the top bar. */
++.dada-sh4--archived { align-items: center; background: none; border: 0; border-radius: var(--d-radius-sm); color: var(--d-ink-3); cursor: pointer; display: flex; font: inherit; gap: 6px; height: 24px; margin: 14px 0 2px; padding: 0 8px; text-align: left; width: 100%; }
++.dada-sh4--archived:hover { background: var(--d-hover); color: var(--d-ink-2); }
++.dada-sh4--archived .dada-count { margin-left: auto; }
++.dada-sh4--archived[aria-expanded="true"] svg { transform: rotate(90deg); }
++.dada-pedit__archive { align-items: center; background: none; border: 0; border-radius: var(--d-radius-sm); color: var(--d-ink-2); cursor: pointer; display: flex; font: inherit; font-size: 13px; gap: 8px; padding: 6px 8px; width: 100%; }
++.dada-pedit__archive:hover { background: var(--d-hover); color: var(--d-ink); }
++.dada-archived-tag { align-items: center; background: var(--d-hover); border: 0; border-radius: 999px; color: var(--d-ink-2); cursor: pointer; display: inline-flex; font: inherit; font-size: 12px; gap: 6px; height: 24px; margin-left: 10px; padding: 0 10px; }
++.dada-archived-tag b { color: var(--d-ink); font-weight: 500; }
++.dada-archived-tag:hover b { text-decoration: underline; }
+diff --git a/apps/web/src/dada/project-icons.tsx b/apps/web/src/dada/project-icons.tsx
+index b53edce..50e04ee 100644
+--- a/apps/web/src/dada/project-icons.tsx
++++ b/apps/web/src/dada/project-icons.tsx
+@@ -30,8 +30,64 @@ const P: Record<string, string> = {
+   flag: "M3.6 15.6V2.8M3.6 3.2H13.6L11.6 6.4L13.6 9.6H3.6",
+   pin: "M9 15.6C9 15.6 3.6 10.8 3.6 7.2A5.4 5.4 0 0 1 14.4 7.2C14.4 10.8 9 15.6 9 15.6ZM7 7.2A2 2 0 1 0 11 7.2A2 2 0 1 0 7 7.2Z",
+   cup: "M3 6H13V10.4A4 4 0 0 1 9 14.4H7A4 4 0 0 1 3 10.4ZM13 7.4H14A1.8 1.8 0 0 1 14 11H12.6M6 2.4V3.8M9 2.4V3.8",
++  pen: "M11.8 3.2L14.8 6.2L6.4 14.6H3.4V11.6ZM10.2 4.8L13.2 7.8",
++  brush: "M15.2 2.8L8.4 9.6M10.4 11.6L8.4 9.6M8.4 9.6C6.2 9.2 4.4 10.6 4.4 12.6C4.4 13.8 3.6 14.6 2.6 14.8C5.8 16.4 10.4 15.4 10.4 11.6",
++  mic: "M6.6 4.6A2.4 2.4 0 0 1 11.4 4.6V8.8A2.4 2.4 0 0 1 6.6 8.8ZM4 8.6A5 5 0 0 0 14 8.6M9 13.6V15.8M6.6 15.8H11.4",
++  image: "M3.8 3H14.2A1.2 1.2 0 0 1 15.4 4.2V13.8A1.2 1.2 0 0 1 14.2 15H3.8A1.2 1.2 0 0 1 2.6 13.8V4.2A1.2 1.2 0 0 1 3.8 3ZM2.6 12.4L6.4 8.6L10.6 12.8M9.8 12L12 9.8L15.4 13.2M10.6 6.2H10.61",
++  type: "M3.4 4.4V3H14.6V4.4M9 3V15M6.8 15H11.2",
++  layers: "M9 2.6L15.6 6L9 9.4L2.4 6ZM2.4 9L9 12.4L15.6 9M2.4 12L9 15.4L15.6 12",
++  scissors: "M2.4 4.6A2.2 2.2 0 1 0 6.8 4.6A2.2 2.2 0 1 0 2.4 4.6ZM2.4 13.4A2.2 2.2 0 1 0 6.8 13.4A2.2 2.2 0 1 0 2.4 13.4ZM6.4 5.8L15.4 13.2M6.4 12.2L15.4 4.8",
++  headphones: "M2.8 12.4V9.6A6.2 6.2 0 0 1 15.2 9.6V12.4M2.8 11H4.6A1 1 0 0 1 5.6 12V14.4A1 1 0 0 1 4.6 15.4H3.8A1 1 0 0 1 2.8 14.4ZM15.2 11H13.4A1 1 0 0 0 12.4 12V14.4A1 1 0 0 0 13.4 15.4H14.2A1 1 0 0 0 15.2 14.4Z",
++  chart: "M2.6 15.4H15.4M4.6 13.2V9.6M7.8 13.2V5.4M11 13.2V7.8M14.2 13.2V3.6",
++  target: "M2.4 9A6.6 6.6 0 1 0 15.6 9A6.6 6.6 0 1 0 2.4 9ZM5.4 9A3.6 3.6 0 1 0 12.6 9A3.6 3.6 0 1 0 5.4 9ZM8.4 9A.6.6 0 1 0 9.6 9A.6.6 0 1 0 8.4 9Z",
++  rocket: "M9 2.2C11.8 3.6 12.8 6.6 12 10.6H6C5.2 6.6 6.2 3.6 9 2.2ZM6 10.6L3.8 12.8L4.4 14.8L6.8 12.6M12 10.6L14.2 12.8L13.6 14.8L11.2 12.6M7.6 14.6H10.4M9 6.2H9.01",
++  bulb: "M6.6 12.6C6.6 11 4.4 10 4.4 7.2A4.6 4.6 0 0 1 13.6 7.2C13.6 10 11.4 11 11.4 12.6ZM6.8 14.6H11.2M7.6 16.2H10.4",
++  calendar: "M3.8 3.8H14.2A1.2 1.2 0 0 1 15.4 5V14.2A1.2 1.2 0 0 1 14.2 15.4H3.8A1.2 1.2 0 0 1 2.6 14.2V5A1.2 1.2 0 0 1 3.8 3.8ZM2.6 7.4H15.4M6 2.2V5M12 2.2V5",
++  clipboard: "M6.4 3.4H4.6A1.2 1.2 0 0 0 3.4 4.6V14.6A1.2 1.2 0 0 0 4.6 15.8H13.4A1.2 1.2 0 0 0 14.6 14.6V4.6A1.2 1.2 0 0 0 13.4 3.4H11.6M7.2 2.2H10.8A.8.8 0 0 1 11.6 3V3.8A.8.8 0 0 1 10.8 4.6H7.2A.8.8 0 0 1 6.4 3.8V3A.8.8 0 0 1 7.2 2.2ZM6.4 8.6H11.6M6.4 11.6H10",
++  building: "M3.4 15.6V3.6A1 1 0 0 1 4.4 2.6H10.6A1 1 0 0 1 11.6 3.6V15.6M11.6 7H14A1 1 0 0 1 15 8V15.6M2.2 15.6H15.8M6 5.6H6.01M9 5.6H9.01M6 8.6H6.01M9 8.6H9.01M6 11.6H6.01M9 11.6H9.01",
++  users: "M4 15.4V14.2A3 3 0 0 1 7 11.2H8.6A3 3 0 0 1 11.6 14.2V15.4M5.4 6.4A2.4 2.4 0 1 0 10.2 6.4A2.4 2.4 0 1 0 5.4 6.4ZM12.4 4.2A2.2 2.2 0 0 1 12.4 8.6M13.6 11.4A2.8 2.8 0 0 1 15.6 14.2V15.4",
++  chat: "M3.6 3.2H14.4A1.2 1.2 0 0 1 15.6 4.4V11.2A1.2 1.2 0 0 1 14.4 12.4H8L4.6 15V12.4H3.6A1.2 1.2 0 0 1 2.4 11.2V4.4A1.2 1.2 0 0 1 3.6 3.2Z",
++  mail: "M3.4 4H14.6A1 1 0 0 1 15.6 5V13A1 1 0 0 1 14.6 14H3.4A1 1 0 0 1 2.4 13V5A1 1 0 0 1 3.4 4ZM2.6 4.6L9 9.6L15.4 4.6",
++  cart: "M1.8 2.6H4L5.8 11.4H13.8L15.6 5H4.8M5.8 14.6A.9.9 0 1 0 7.6 14.6A.9.9 0 1 0 5.8 14.6ZM12 14.6A.9.9 0 1 0 13.8 14.6A.9.9 0 1 0 12 14.6Z",
++  tag: "M2.6 2.6H8.4L15.4 9.6L9.6 15.4L2.6 8.4ZM5.6 5.6H5.61",
++  code: "M6 5L2 9L6 13M12 5L16 9L12 13M10.4 3.2L7.6 14.8",
++  laptop: "M3.8 4H14.2A.8.8 0 0 1 15 4.8V11.6H3V4.8A.8.8 0 0 1 3.8 4ZM1.6 11.6H16.4L15.6 13.6H2.4Z",
++  phone: "M5.8 1.8H12.2A1.2 1.2 0 0 1 13.4 3V15A1.2 1.2 0 0 1 12.2 16.2H5.8A1.2 1.2 0 0 1 4.6 15V3A1.2 1.2 0 0 1 5.8 1.8ZM8 13.8H10",
++  database: "M3.4 4.4A5.6 2 0 1 0 14.6 4.4A5.6 2 0 1 0 3.4 4.4ZM3.4 4.4V13.6A5.6 2 0 0 0 14.6 13.6V4.4M3.4 9A5.6 2 0 0 0 14.6 9",
++  cloud: "M5 14.2A3.4 3.4 0 0 1 4.6 7.4A4.6 4.6 0 0 1 13.4 6.6A3.8 3.8 0 0 1 13.2 14.2Z",
++  bolt: "M10.2 1.8L3.8 10.2H9L7.8 16.2L14.2 7.8H9Z",
++  sliders: "M3 5H9M12.6 5H15M3 13H5.4M9 13H15M9 3.4V6.6M5.4 11.4V14.6",
++  lock: "M4.6 8H13.4A1 1 0 0 1 14.4 9V14.6A1 1 0 0 1 13.4 15.6H4.6A1 1 0 0 1 3.6 14.6V9A1 1 0 0 1 4.6 8ZM6 8V5.6A3 3 0 0 1 12 5.6V8",
++  key: "M2.6 11.6A3 3 0 1 0 8.6 11.6A3 3 0 1 0 2.6 11.6ZM7.8 9.4L14.6 2.6M12.4 4.8L14.2 6.6M10.6 6.6L12 8",
++  map: "M2.4 4.6L6.6 3L11.4 4.8L15.6 3.2V13.4L11.4 15L6.6 13.2L2.4 14.8ZM6.6 3V13.2M11.4 4.8V15",
++  globe: "M2.4 9A6.6 6.6 0 1 0 15.6 9A6.6 6.6 0 1 0 2.4 9ZM2.4 9H15.6M9 2.4C10.8 4.2 11.6 6.6 11.6 9C11.6 11.4 10.8 13.8 9 15.6C7.2 13.8 6.4 11.4 6.4 9C6.4 6.6 7.2 4.2 9 2.4Z",
++  home: "M2.6 8L9 2.8L15.4 8M4.2 6.8V14.6A1 1 0 0 0 5.2 15.6H12.8A1 1 0 0 0 13.8 14.6V6.8M7.4 15.6V11H10.6V15.6",
++  plane: "M16 2L8.2 9.8M16 2L11 16L8.2 9.8L2 7Z",
++  car: "M3.2 12.6V9.2L4.8 5.2A1 1 0 0 1 5.8 4.6H12.2A1 1 0 0 1 13.2 5.2L14.8 9.2V12.6ZM3.2 9.2H14.8M3.2 12.6V14.2H5.4V12.6M12.6 12.6V14.2H14.8V12.6M5.6 10.8H5.61M12.4 10.8H12.41",
++  mountain: "M1.8 14.8L6.6 6.6L9.4 11.2L11.4 8.2L16.2 14.8ZM11.4 3.4A1.4 1.4 0 1 0 14.2 3.4A1.4 1.4 0 1 0 11.4 3.4Z",
++  tree: "M9 2.2L13.6 8.8H11.2L14 12.2H4L6.8 8.8H4.4ZM9 12.2V15.8",
++  sun: "M5.8 9A3.2 3.2 0 1 0 12.2 9A3.2 3.2 0 1 0 5.8 9ZM9 1.8V3.2M9 14.8V16.2M1.8 9H3.2M14.8 9H16.2M3.9 3.9L4.9 4.9M13.1 13.1L14.1 14.1M3.9 14.1L4.9 13.1M13.1 4.9L14.1 3.9",
++  moon: "M15 10.6A6.4 6.4 0 1 1 7.4 3A5 5 0 0 0 15 10.6Z",
++  gift: "M2.8 6.2H15.2V8.8H2.8ZM3.8 8.8V15H14.2V8.8M9 6.2V15M9 6.2C7.6 6.2 5.6 5.6 5.6 4.2C5.6 2.6 8 2.8 9 6.2C10 2.8 12.4 2.6 12.4 4.2C12.4 5.6 10.4 6.2 9 6.2Z",
++  drop: "M9 2.2C9 2.2 4.2 7.6 4.2 10.8A4.8 4.8 0 0 0 13.8 10.8C13.8 7.6 9 2.2 9 2.2Z",
++  fire: "M9 15.8A4.6 4.6 0 0 0 13.6 11.2C13.6 7.2 9.8 5.4 9.4 2.2C7 4 6.4 6.6 6.8 8.4C5.8 8 5.2 7 5 6.2C4.6 7.4 4.4 9.6 4.4 11.2A4.6 4.6 0 0 0 9 15.8Z",
++  graduation: "M9 3.4L16.2 6.8L9 10.2L1.8 6.8ZM4.6 8.2V12C4.6 13.6 13.4 13.6 13.4 12V8.2M16.2 6.8V11",
++  flask: "M7 2.4H11M7.6 2.4V7L3.4 14.2A1 1 0 0 0 4.3 15.6H13.7A1 1 0 0 0 14.6 14.2L10.4 7V2.4M5.4 11H12.6",
++  compass: "M2.4 9A6.6 6.6 0 1 0 15.6 9A6.6 6.6 0 1 0 2.4 9ZM11.8 6.2L10.2 10.2L6.2 11.8L7.8 7.8Z",
+ };
+ 
++/** The first twenty: projects without a choice get one of these, so their look stays the same. */
++const AUTO_ICONS = ["heart", "bowl", "grid", "video", "sunrise", "browser", "smile", "scales", "film", "camera", "book", "palette", "music", "leaf", "briefcase", "megaphone", "cube", "flag", "pin", "cup"];
++
++/** The picker's icons by theme, with the French words the search box knows them by. */
++const GROUPS: readonly { readonly label: string; readonly icons: readonly (readonly [string, string])[] }[] = [
++  { label: "Création", icons: [["palette", "couleur peinture art design"], ["pen", "crayon écrire dessin"], ["brush", "pinceau peinture"], ["type", "texte typo police lettre"], ["image", "photo illustration"], ["camera", "photo appareil shooting"], ["video", "vidéo caméra tournage"], ["film", "cinéma clap tournage"], ["music", "musique note son"], ["mic", "micro voix podcast son"], ["headphones", "casque son audio mixage"], ["layers", "calques maquette"], ["scissors", "ciseaux montage couture"]] },
++  { label: "Travail", icons: [["briefcase", "mallette client travail"], ["building", "bureau entreprise immeuble"], ["chart", "graphique chiffres stats"], ["target", "cible objectif"], ["rocket", "fusée lancement"], ["bulb", "ampoule idée"], ["calendar", "calendrier date planning"], ["clipboard", "liste tâches"], ["megaphone", "annonce communication presse"], ["scales", "balance juridique légal contrat"], ["flag", "drapeau étape"], ["users", "équipe personnes"], ["chat", "bulle discussion message"], ["mail", "courrier email lettre"], ["cart", "panier vente boutique"], ["tag", "étiquette prix"]] },
++  { label: "Outils", icons: [["grid", "grille kit modules"], ["browser", "site web navigateur"], ["code", "code développement"], ["laptop", "ordinateur portable"], ["phone", "téléphone mobile app"], ["database", "base données"], ["cloud", "nuage stockage"], ["cube", "cube 3d objet produit"], ["bolt", "éclair énergie rapide"], ["sliders", "réglages"], ["lock", "cadenas privé sécurité"], ["key", "clé accès"]] },
++  { label: "Lieux", icons: [["pin", "lieu repérage adresse"], ["map", "carte plan"], ["globe", "monde international"], ["home", "maison"], ["plane", "avion voyage envoi"], ["car", "voiture route"], ["mountain", "montagne nature"], ["tree", "arbre sapin forêt"], ["sun", "soleil été"], ["moon", "lune nuit"], ["sunrise", "lever coucher soleil"]] },
++  { label: "Vie", icons: [["heart", "cœur coeur amour"], ["smile", "sourire visage"], ["cup", "café tasse"], ["bowl", "bol cuisine repas"], ["leaf", "feuille nature bio"], ["gift", "cadeau fête"], ["drop", "goutte eau"], ["fire", "feu flamme"], ["book", "livre lecture histoire"], ["graduation", "école formation cours"], ["flask", "labo expérience science"], ["compass", "boussole exploration"]] },
++];
++
+ export const PROJECT_ICONS = Object.keys(P);
+ 
+ export const PROJECT_COLORS: Record<string, string> = {
+@@ -80,7 +136,7 @@ export function projectLook(folder: { readonly id: string; readonly title: strin
+     chosen: false,
+     color: AUTO_COLORS[h % AUTO_COLORS.length] ?? "coral",
+     emoji: raw !== "" && m === null ? raw : null,
+-    icon: guessed ?? PROJECT_ICONS[(h >>> 8) % PROJECT_ICONS.length] ?? "grid",
++    icon: guessed ?? AUTO_ICONS[(h >>> 8) % AUTO_ICONS.length] ?? "grid",
+   };
+ }
+ 
+@@ -100,23 +156,33 @@ export function ProjectIcon({ folder, size = 16 }: { readonly folder: { readonly
+   return <ProjectGlyph color={look.color} icon={look.icon} size={size} />;
+ }
+ 
+-/** The small "Icône et couleur" popover of a project row. */
++/** The "Icône et couleur" popover: round colours, then the icons by theme, with a search box. */
+ export function ProjectLookPicker({ folder, onPick }: { readonly folder: { readonly id: string; readonly title: string; readonly icon?: string | null }; readonly onPick: (value: string) => void }): ReactElement {
+   const look = projectLook(folder);
++  // Round colours on top, then one grid of icons that scrolls, no search box (owner, 17 Dec).
++  const icons = GROUPS.flatMap((group) => group.icons.map(([name]) => name));
+   return (
+     <div className="dada-pick" role="dialog" aria-label={t("Icône et couleur")}>
+       <div className="dada-pick__colors">
+         {COLOR_KEYS.map((key) => (
+-          <button aria-label={key} aria-pressed={key === look.color} className="dada-pick__color" key={key} onClick={() => onPick(encodeLook(look.icon, key))} style={{ background: PROJECT_COLORS[key] }} type="button" />
++          <button aria-label={key} aria-pressed={look.chosen && key === look.color} className="dada-pick__color" key={key} onClick={() => onPick(encodeLook(look.icon, key))} style={{ background: PROJECT_COLORS[key] }} type="button" />
+         ))}
+       </div>
+-      <div className="dada-pick__icons">
+-        {PROJECT_ICONS.map((name) => (
+-          <button aria-label={name} aria-pressed={name === look.icon} className="dada-pick__icon" key={name} onClick={() => onPick(encodeLook(name, look.color))} type="button">
+-            <ProjectGlyph color={look.color} icon={name} size={18} />
+-          </button>
+-        ))}
++      <div className="dada-pick__scroll">
++        <div className="dada-pick__icons">
++          {icons.map((name) => (
++            <button aria-label={name} aria-pressed={look.chosen && name === look.icon} className="dada-pick__icon" key={name} onClick={() => onPick(encodeLook(name, look.color))} title={name} type="button">
++              <ProjectGlyph color={look.color} icon={name} size={18} />
++            </button>
++          ))}
++        </div>
+       </div>
++      {look.chosen ? (
++        <button className="dada-pick__reset" onClick={() => onPick("")} type="button">
++          <svg aria-hidden="true" fill="none" height="15" stroke="currentColor" strokeLinecap="round" strokeWidth="1.4" viewBox="0 0 18 18" width="15"><path d="M2.6 9A6.4 6.4 0 1 0 15.4 9A6.4 6.4 0 1 0 2.6 9ZM4.5 4.5L13.5 13.5" /></svg>
++          <span>{t("Réinitialiser l'icône et la couleur")}</span>
++        </button>
++      ) : null}
+     </div>
+   );
+ }
+diff --git a/apps/web/src/dada/settings.tsx b/apps/web/src/dada/settings.tsx
+index 4e8c2ad..4a35a94 100644
+--- a/apps/web/src/dada/settings.tsx
++++ b/apps/web/src/dada/settings.tsx
+@@ -12,6 +12,7 @@ import { type Lang, lang, setLang, t } from "./i18n.ts";
+ import { KeysScreen } from "./settings-keys.tsx";
+ import { AgentsScreen } from "./settings-agents.tsx";
+ import { agentContext, CopyForAgent } from "./agent-copy.tsx";
++import { setThemeMode, themeMode, type ThemeMode } from "./theme-mode.ts";
+ 
+ type SectionId = "profile" | "team" | "agents" | "members" | "public" | "projects" | "mcp" | "apiKeys" | "themes";
+ interface Section {
+@@ -237,12 +238,7 @@ function ProfileScreen({ onThemeChange, session, theme }: {
+         <Row description={t("Ce que tu peux faire dans l'espace.")} title={t("Rôle")}><span className="ds-tag">{role}</span></Row>
+       </Group>
+       <Group title={t("Apparence")}>
+-        <Row description={t("Clair le jour, sombre le soir. Le choix reste sur cet appareil.")} title={t("Thème")}>
+-          <div className="ds-seg" role="radiogroup">
+-            <button aria-checked={theme === "dawn"} onClick={() => { if (theme !== "dawn") onThemeChange(); }} role="radio" type="button">{t("Clair")}</button>
+-            <button aria-checked={theme === "moon"} onClick={() => { if (theme !== "moon") onThemeChange(); }} role="radio" type="button">{t("Sombre")}</button>
+-          </div>
+-        </Row>
++        <ThemeRow />
+         <MotionRow />
+         <AccentRow />
+         <LangRow />
+@@ -493,3 +489,18 @@ function CoreFrame({ open, src, title }: { readonly open: (path: string) => void
+   };
+   return <iframe className="ds-frame ds-frame--core" onLoad={onLoad} ref={ref} src={src} style={height === null ? undefined : { height }} title={title} />;
+ }
++
++/** Système (default), Clair or Sombre; kept on this device. */
++function ThemeRow() {
++  const [mode, setMode] = useState<ThemeMode>(themeMode);
++  const pick = (next: ThemeMode): void => { setMode(next); setThemeMode(next); };
++  return (
++    <Row description={t("Par défaut, suit le réglage de l'ordinateur. Le choix reste sur cet appareil.")} title={t("Thème")}>
++      <div className="ds-seg" role="radiogroup">
++        <button aria-checked={mode === "system"} onClick={() => pick("system")} role="radio" type="button">{t("Système")}</button>
++        <button aria-checked={mode === "dawn"} onClick={() => pick("dawn")} role="radio" type="button">{t("Clair")}</button>
++        <button aria-checked={mode === "moon"} onClick={() => pick("moon")} role="radio" type="button">{t("Sombre")}</button>
++      </div>
++    </Row>
++  );
++}
+diff --git a/apps/web/src/dada/theme-mode.ts b/apps/web/src/dada/theme-mode.ts
+new file mode 100644
+index 0000000..99d44dd
+--- /dev/null
++++ b/apps/web/src/dada/theme-mode.ts
+@@ -0,0 +1,34 @@
++/**
++ * Dada Page: the theme follows the system unless the person picks Clair or Sombre
++ * in Réglages > Profil (owner, 17 Dec: no theme button in the sidebars).
++ */
++export type ThemeMode = "system" | "dawn" | "moon";
++
++const KEY = "dada-theme-mode";
++export const THEME_MODE_EVENT = "dada-theme-mode";
++
++export function themeMode(): ThemeMode {
++  try {
++    const value = window.localStorage.getItem(KEY);
++    return value === "dawn" || value === "moon" ? value : "system";
++  } catch {
++    return "system";
++  }
++}
++
++export function systemTheme(): "dawn" | "moon" {
++  return window.matchMedia?.("(prefers-color-scheme: dark)").matches === true ? "moon" : "dawn";
++}
++
++/** The theme to show now: the person's choice, or the system's. */
++export function resolvedTheme(): "dawn" | "moon" {
++  const mode = themeMode();
++  return mode === "system" ? systemTheme() : mode;
++}
++
++export function setThemeMode(mode: ThemeMode): void {
++  try {
++    if (mode === "system") window.localStorage.removeItem(KEY); else window.localStorage.setItem(KEY, mode);
++  } catch { /* this visit only */ }
++  window.dispatchEvent(new CustomEvent(THEME_MODE_EVENT));
++}
+diff --git a/apps/web/src/review/main.tsx b/apps/web/src/review/main.tsx
+index c70506e..cd23253 100644
+--- a/apps/web/src/review/main.tsx
++++ b/apps/web/src/review/main.tsx
+@@ -10,6 +10,7 @@ import { ReviewApp } from "./review-app.tsx";
+ import "../index.css";
+ import "./review.css";
+ import "./dada-overrides.css";
++import { resolvedTheme } from "../dada/theme-mode.ts";
+ 
+ // Lives for the whole session, above every route: the leave prompt and the
+ // logout purge must not depend on which screen is mounted.
+@@ -19,9 +20,7 @@ installCommentBubble();
+ serveMentionablesToFrames();
+ listenForChoices();
+ 
+-const initialTheme = window.localStorage.getItem("artifact-review-theme") === "moon"
+-  ? "moon"
+-  : "dawn";
++const initialTheme = resolvedTheme();
+ document.documentElement.dataset["reviewTheme"] = initialTheme;
+ document.documentElement.classList.toggle("dark", initialTheme === "moon");
+ 
+diff --git a/apps/web/src/review/review-app.tsx b/apps/web/src/review/review-app.tsx
+index d7366b3..30a15e5 100644
+--- a/apps/web/src/review/review-app.tsx
++++ b/apps/web/src/review/review-app.tsx
+@@ -78,6 +78,7 @@ import {AgentLogos, ReviewShareControl} from "./review-share.tsx";
+ import {useReviewPanelMotion} from "./use-review-panel-motion.ts";
+ import {useReviewResizablePanel} from "./use-review-resizable-panel.ts";
+ import {useWebmcp, type WebmcpBindings} from "./webmcp.tsx";
++import { resolvedTheme, THEME_MODE_EVENT } from "../dada/theme-mode.ts";
+ 
+ type ReviewTheme = "dawn" | "moon";
+ type InspectorTab = "activity" | "comments" | "compare" | "details" | "files" | "versions";
+@@ -439,6 +440,15 @@ export function ReviewApp() {
+     window.localStorage.setItem("artifact-review-theme", theme);
+   }, [theme]);
+ 
++  // Follow the system, or the choice made in Réglages > Profil.
++  useEffect(() => {
++    const sync = (): void => setTheme(resolvedTheme());
++    const media = window.matchMedia?.("(prefers-color-scheme: dark)");
++    media?.addEventListener("change", sync);
++    window.addEventListener(THEME_MODE_EVENT, sync);
++    return () => { media?.removeEventListener("change", sync); window.removeEventListener(THEME_MODE_EVENT, sync); };
++  }, []);
++
+   const createProject = useCallback(async (name: string): Promise<Project> => {
+     const created = await api.createProject(name);
+     setProjects((current) => [
+@@ -2814,9 +2824,7 @@ function ReviewGate({
+ }
+ 
+ function readInitialTheme(): ReviewTheme {
+-  return window.localStorage.getItem("artifact-review-theme") === "moon"
+-    ? "moon"
+-    : "dawn";
++  return resolvedTheme();
+ }
+ 
+ function readInitialInspectorOpen(): boolean {
+diff --git a/tests/browser/dada-nav-capture.ts b/tests/browser/dada-nav-capture.ts
+index 75b7be2..dbcda16 100644
+--- a/tests/browser/dada-nav-capture.ts
++++ b/tests/browser/dada-nav-capture.ts
+@@ -73,9 +73,30 @@ try {
+     await page.locator(".dada-pswitch__btn").click();
+     await shot(page, `3-changer-de-projet-${n}`);
+     await page.keyboard.press("Escape");
++    // The pencil beside the project's name: icon, colour and name.
++    await page.locator(".dada-ws--project").hover();
++    await page.locator(".dada-pswitch__edit").click();
++    await page.locator(".dada-pedit").waitFor();
++    await page.waitForTimeout(300);
++    await shot(page, `17-modifier-projet-${n}`);
++    await page.keyboard.press("Escape");
++    // Tâches and Réglages du projet sit in the same frame as the folders: one top bar, no second header.
++    await page.locator(".dada-si", {hasText: "Tâches"}).click();
++    await page.frameLocator(".dada-core-frame").locator(".board").waitFor({timeout: 15000});
++    await page.waitForTimeout(500);
++    await shot(page, `18-taches-${n}`);
++    await page.locator(".dada-si", {hasText: "Réglages du projet"}).click();
++    await page.frameLocator(".dada-core-frame").locator(".ptabs").waitFor({timeout: 15000});
++    await page.waitForTimeout(500);
++    await shot(page, `19-reglages-${n}`);
++    await page.locator(".dada-sh4__link").click();
++    await page.waitForTimeout(500);
+     await page.locator(".dada-fo__name", {hasText: "3 · Scènes"}).click();
+     await page.locator(".dada-fo__name", {hasText: "Découpage du film"}).click();
+     await shot(page, `4-dossier-ensemble-${n}`);
++    await page.locator('.dada-find--top ~ [data-new-page], [data-new-page]').last().click(); await page.waitForSelector('.dada-newmenu'); await page.waitForTimeout(400);
++    await page.screenshot({path: `${out}/4b-nouveau-${n}.png`, fullPage: false});
++    await page.keyboard.press('Escape');
+     await page.goto(`${server.baseUrl}/review?artifact=${cut.body.artifact.id}&project=${cut.body.artifact.projectId ?? ""}`);
+     await page.locator("dada-nav").waitFor({state: "attached", timeout: 15000});
+     await shot(page, `5-page-web-${n}`);
+@@ -155,6 +176,27 @@ try {
+     await shot(page, "16-onglets-defiles");
+     await page.context().close();
+   }
++  // Archive the project from the pencil: it leaves the list and waits under « Archivés »; then restore it.
++  {
++    const page = await newPage("light");
++    await page.goto(`${server.baseUrl}/review`);
++    await page.locator(".dada-fo__name", {hasText: "Film Nord"}).click();
++    await page.locator(".dada-side--project").waitFor();
++    await page.locator(".dada-ws--project").hover();
++    await page.locator(".dada-pswitch__edit").click();
++    await page.locator(".dada-pedit").waitFor();
++    await shot(page, "20-archiver");
++    await page.locator(".dada-pedit__archive").click();
++    await page.locator(".dada-sh4--archived").waitFor({timeout: 15000});
++    await page.locator(".dada-sh4--archived").click();
++    await shot(page, "21-archives");
++    await page.locator(".dada-fo__name", {hasText: "Film Nord"}).click();
++    await page.locator(".dada-archived-tag").waitFor({timeout: 15000});
++    await shot(page, "22-projet-archive");
++    await page.locator(".dada-archived-tag").click();
++    await page.locator(".dada-archived-tag").waitFor({state: "detached", timeout: 15000});
++    await page.context().close();
++  }
+   const phone = await newPage("light", 390, 844);
+   await phone.goto(`${core}/id/sheet/${info.sheet}`);
+   await phone.locator("dada-nav").waitFor({state: "attached", timeout: 15000});
+-- 
+2.43.0
+

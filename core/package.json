@@ -1,0 +1,46 @@
+{
+  "name": "@dada-pages/core",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Dada Page core: accounts, team, invitations and the sign-in (OpenID Connect) server shared by every brick.",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning --import tsx src/main.ts",
+    "dev": "node --disable-warning=ExperimentalWarning --watch --import tsx src/main.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
+    "@dicebear/bottts-neutral": "9.4.3",
+    "@dicebear/core": "9.4.3",
+    "@fontsource-variable/inter": "^5.3.1",
+    "@fontsource-variable/source-serif-4": "^5.3.2",
+    "docx": "^9.17.0",
+    "exceljs": "^4.4.0",
+    "express": "^5.3.0",
+    "fflate": "^0.8.4",
+    "jose": "^6.3.1",
+    "marked": "^16.4.2",
+    "nodemailer": "^10.6.6",
+    "oidc-provider": "^9.16.1",
+    "pptxgenjs": "^4.0.1",
+    "stripe": "^23.3.0",
+    "tsx": "^4.23.15"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^22.20.8",
+    "@types/nodemailer": "^8.0.2",
+    "@types/oidc-provider": "^9.16.1",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "image-size": "^2.0.3",
+    "unzipper": "^0.12.5"
+  }
+}

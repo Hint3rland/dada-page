@@ -1,0 +1,186 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { ArtifactServerBridge } from "../src/artifact-server.ts";
+import { createApp } from "../src/app.ts";
+import { loadConfig } from "../src/config.ts";
+import { Store } from "../src/db.ts";
+import { LogMailer } from "../src/mail.ts";
+import { Library } from "../src/library.ts";
+import { lineDiff } from "../src/work-routes.ts";
+import { Work } from "../src/work.ts";
+import { Browser, connectAgent, fakeBridge, signInWithCode } from "./helpers.ts";
+
+const PORT = 4994;
+
+describe("task board rules (from Hermes' Kanban)", () => {
+  const store = new Store(":memory:");
+  const work = new Work(store.db);
+  const claude = { id: "agt_aaaaaaaaaaaaaaaa", name: "Claude · pour Camille" };
+  const gpt = { id: "agt_bbbbbbbbbbbbbbbb", name: "ChatGPT · pour Nora" };
+
+  it("lets one worker hold a task at a time, and waits for dependencies", () => {
+    const text = work.createTask({ workspaceId: "ws", projectId: "p1", title: "Écrire le texte", by: claude }).task;
+    const deck = work.createTask({ workspaceId: "ws", projectId: "p1", title: "Faire le deck", dependsOn: [text.id], by: claude }).task;
+    expect(work.claim(text.id, claude).holder).toBe(claude.id);
+    expect(() => work.claim(text.id, gpt)).toThrow(/already on this task/);
+    expect(() => work.claim(deck.id, gpt)).toThrow(/waits for/);
+    work.setStatus(text.id, "done", claude);
+    expect(work.claim(deck.id, gpt).status).toBe("doing");
+  });
+
+  it("frees a task whose holder went silent", () => {
+    const t = work.createTask({ workspaceId: "ws", projectId: "p2", title: "Moodboard", by: claude }).task;
+    work.claim(t.id, claude);
+    store.db.prepare("UPDATE tasks SET lease_until = ? WHERE id = ?").run(new Date(Date.now() - 1000).toISOString(), t.id);
+    expect(work.task(t.id)!.status).toBe("todo");
+    expect(work.claim(t.id, gpt).holder).toBe(gpt.id);
+    expect(work.events(t.id).some((e) => e.kind === "freed")).toBe(true);
+  });
+
+  it("returns the same task for the same key instead of a duplicate", () => {
+    const a = work.createTask({ workspaceId: "ws", projectId: "p3", title: "Intro", key: "intro", by: claude });
+    const b = work.createTask({ workspaceId: "ws", projectId: "p3", title: "Intro again", key: "intro", by: gpt });
+    expect(b.existed).toBe(true);
+    expect(b.task.id).toBe(a.task.id);
+  });
+
+  it("keeps an assigned task for its assignee and the agents acting for them", () => {
+    const camille = { id: "usr_camille", name: "Camille" };
+    const forGpt = work.createTask({ workspaceId: "ws", projectId: "p4", title: "Résumé", assignee: gpt, by: camille }).task;
+    expect(forGpt.assignee).toBe(gpt.id);
+    expect(() => work.claim(forGpt.id, claude)).toThrow(/assigned to ChatGPT/);
+    expect(work.claim(forGpt.id, gpt).holder).toBe(gpt.id);
+    const forPerson = work.createTask({ workspaceId: "ws", projectId: "p4", title: "Relire", assignee: camille, by: camille }).task;
+    expect(work.claim(forPerson.id, { ...claude, owner: camille.id }).holder).toBe(claude.id);
+    const t = work.assign(forPerson.id, null, camille);
+    expect(t.assignee).toBeNull();
+    expect(work.events(forPerson.id).some((e) => e.kind === "assigned")).toBe(true);
+  });
+});
+
+describe("line diff", () => {
+  it("marks added and removed lines", () => {
+    const d = lineDiff("a\nb\nc", "a\nB\nc");
+    expect(d.filter((x) => x.kind === "del").map((x) => x.text)).toEqual(["b"]);
+    expect(d.filter((x) => x.kind === "add").map((x) => x.text)).toEqual(["B"]);
+  });
+});
+
+describe("an agent proposes, a person confirms, the agent pushes", () => {
+  const config = loadConfig({ DADA_PUBLIC_URL: `http://localhost:${PORT}`, DADA_DATA_DIR: ":memory:", DADA_INTERNAL_SECRET: "s3cret" });
+  const store = new Store(":memory:");
+  const mailer = new LogMailer();
+  const base = `http://localhost:${PORT}`;
+  const owner = new Browser(() => base);
+  const partner = new Browser(() => base);
+  let close: () => void;
+  let token = "";
+  let projectId = "";
+  const call = (path: string, body?: unknown, method = body ? "POST" : "GET") =>
+    fetch(`${base}${path}`, { method, headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+
+  beforeAll(async () => {
+    const { app } = await createApp(config, store, { mailer, bridge: fakeBridge() as unknown as ArtifactServerBridge, social: [] });
+    const server = app.listen(PORT);
+    await new Promise((r) => server.once("listening", r));
+    close = () => server.close();
+    const ws = store.createWorkspace("Studio", "selfhost");
+    const a = store.createUser("camille@studio.test", "Camille");
+    const b = store.createUser("nora@studio.test", "Nora");
+    store.addMember(ws.id, a.id, "owner");
+    store.addMember(ws.id, b.id, "member");
+    const lib = new Library(store.db);
+    const viewer = { userId: a.id, workspaceId: ws.id, role: "owner" as const };
+    const project = lib.ensurePath(viewer, "Nuit Blanche/Repérages");
+    projectId = lib.pathOf(project.id)[0]!.id;
+    lib.upsertItem(viewer, { kind: "page", ref: "art_note", title: "Note de projet", folderId: project.id });
+    await signInWithCode(owner, mailer, "camille@studio.test");
+    await signInWithCode(partner, mailer, "nora@studio.test");
+    token = await connectAgent(base, owner, config.connectorResource!, "Claude Studio");
+  });
+  afterAll(() => close());
+
+  it("shows the project with its folders, and the agent takes a task", async () => {
+    const list = (await (await call("/id/api/projects")).json()) as { projects: { id: string; name: string }[] };
+    expect(list.projects.map((p) => p.name)).toEqual(["Nuit Blanche"]);
+    const created = (await (await call(`/id/api/projects/${projectId}/tasks`, { title: "Réécrire la note", key: "note" })).json()) as { task: { id: string } };
+    const claimed = (await (await call(`/id/api/tasks/${created.task.id}/claim`, {})).json()) as { task: { holder: { name: string } } };
+    expect(claimed.task.holder.name).toBe("Claude Studio · pour Camille");
+    const board = await (await owner.get(`/id/projects/${projectId}`)).text();
+    expect(board).toContain("Réécrire la note");
+    expect(board).toContain("Pris");
+  });
+
+  it("publishes a new page directly, then must propose for the next version", async () => {
+    expect((await call("/id/api/versions", { kind: "page", ref: "art_note", title: "Note de projet", content: "<h1>Note</h1>\n<p>Version 1</p>" })).status).toBe(201);
+    expect((await call("/id/api/versions", { kind: "page", ref: "art_note", title: "Note", content: "<h1>Note</h1>\n<p>Version 2</p>" })).status).toBe(409);
+  });
+
+  it("goes from proposal to published, signed by both", async () => {
+    const tasks = (await (await call(`/id/api/projects/${projectId}/tasks`)).json()) as { tasks: { id: string }[] };
+    const taskId = tasks.tasks[0]!.id;
+    const made = await call("/id/api/proposals", { kind: "page", ref: "art_note", content: "<h1>Note</h1>\n<p>Version 2, plus claire</p>", summary: "Intro plus claire", task_id: taskId });
+    expect(made.status).toBe(201);
+    const { proposal } = (await made.json()) as { proposal: { id: string; status: string; by: string } };
+    expect(proposal).toMatchObject({ status: "open", by: "Claude Studio · pour Camille" });
+    // A second call revises the same proposal instead of making a new one.
+    const again = (await (await call("/id/api/proposals", { kind: "page", ref: "art_note", content: "<h1>Note</h1>\n<p>Version 2, encore plus claire</p>", task_id: taskId })).json()) as { proposal: { id: string }; revised: boolean };
+    expect(again).toMatchObject({ revised: true, proposal: { id: proposal.id } });
+
+    // Not yet confirmed: the agent cannot push, nor confirm itself.
+    expect((await call(`/id/api/proposals/${proposal.id}/pushed`, {})).status).toBe(409);
+    expect((await call(`/id/api/proposals/${proposal.id}/confirm`, {})).status).toBe(403);
+
+    const view = await (await partner.get(`/id/proposals/${proposal.id}`)).text();
+    expect(view).toContain("Confirmer");
+    expect(view).toContain("encore plus claire");
+    // Inside the app, the view links keep "embed=1" last, so the app can strip it without breaking the id.
+    const inApp = await (await partner.get(`/id/proposals/${proposal.id}?embed=1`)).text();
+    expect(inApp).toContain(`/id/proposals/${proposal.id}?view=before&embed=1`);
+    expect((await partner.post(`/id/proposals/${proposal.id}/confirm`, {})).status).toBe(302);
+
+    const detail = (await (await call(`/id/api/proposals/${proposal.id}`)).json()) as { content: string; published: string };
+    expect(detail.content).toContain("encore plus claire");
+    expect(detail.published).toContain("Version 1");
+    const pushed = (await (await call(`/id/api/proposals/${proposal.id}/pushed`, {})).json()) as { proposal: { status: string; decided_by: string } };
+    expect(pushed.proposal).toMatchObject({ status: "pushed", decided_by: "Nora" });
+
+    const task = (await (await call(`/id/api/tasks/${taskId}`)).json()) as { task: { status: string } };
+    expect(task.task.status).toBe("done");
+    const versions = (await (await owner.get("/id/api/versions/page/art_note")).json()) as { versions: { label: string }[] };
+    expect(versions.versions.map((v) => v.label)).toEqual(["Claude Studio · pour Camille", "Claude Studio · pour Camille"]);
+    const timeline = await (await owner.get("/id/versions/page/art_note")).text();
+    expect(timeline).toContain("Actuelle");
+  });
+
+  it("gives a task to a person or an agent, from the API and the board", async () => {
+    const team = (await (await owner.get("/id/api/agents")).json()) as { agents: { id: string }[] };
+    const agentId = team.agents[0]!.id;
+    const made = (await (await call(`/id/api/projects/${projectId}/tasks`, { title: "Choisir les photos", assignee: agentId })).json()) as { task: { id: string; assignee: { name: string } } };
+    expect(made.task.assignee.name).toBe("Claude Studio · pour Camille");
+    const face = await fetch(`${base}/id/avatars/${agentId}.svg`);
+    expect(face.headers.get("content-type")).toContain("image/svg+xml");
+    expect(await face.text()).toContain("<svg");
+    expect((await fetch(`${base}/id/avatars/usr_x.svg`)).status).toBe(404);
+    expect((await call(`/id/api/projects/${projectId}/tasks`, { title: "X", assignee: "usr_nobody" })).status).toBe(400);
+    const list = (await (await call(`/id/api/projects/${projectId}/tasks`)).json()) as { you: { id: string } };
+    expect(list.you.id).toBe(agentId);
+    // On the task page, a person gives it to Nora: the agent can no longer take it.
+    const page = await (await owner.get(`/id/tasks/${made.task.id}`)).text();
+    expect(page).toContain("Tout le projet");
+    expect(page).toContain('rel="up"');
+    const noraId = /value="(usr_[^"]+)"[^>]*>Nora</.exec(page)?.[1];
+    expect(noraId).toBeTruthy();
+    expect((await owner.post(`/id/tasks/${made.task.id}/assign`, { assignee: noraId! })).status).toBe(302);
+    expect((await call(`/id/api/tasks/${made.task.id}/claim`, {})).status).toBe(409);
+    const board = await (await owner.get(`/id/projects/${projectId}`)).text();
+    expect(board).toContain("Choisir les photos");
+    expect(board).toContain('class="addtask"');
+  });
+
+  it("lets only leads confirm when the project says so", async () => {
+    await owner.post(`/id/projects/${projectId}/rules`, { publish: "direct", confirm: "leads" });
+    const made = (await (await call("/id/api/proposals", { kind: "page", ref: "art_note", content: "<h1>Note</h1>\n<p>Version 3</p>" })).json()) as { proposal: { id: string } };
+    expect((await partner.post(`/id/proposals/${made.proposal.id}/confirm`, {})).status).toBe(403);
+    expect((await owner.post(`/id/proposals/${made.proposal.id}/refuse`, {})).status).toBe(302);
+  });
+});

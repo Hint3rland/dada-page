@@ -1,0 +1,290 @@
+From dc85b4c2c2ab3248d9830ea4a72547dafe72c44c Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 14 Dec 2026 22:06:51 +0000
+Subject: [PATCH 31/31] Dada Page: page links, new tabs and downloads work;
+ Infos downloads the video glued in a page
+
+The page frame keeps an opaque origin but now allows popups, downloads,
+dialogs and forms. A one-file HTML page lists the videos, sounds and
+download links it carries, so the video itself can be saved.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01LJQ6meXXZQJ793tcwSqczz
+---
+ apps/web/src/dada/dada-shell.tsx      | 38 +++++++++++-
+ apps/web/src/dada/i18n.ts             |  5 ++
+ apps/web/src/dada/page-media.ts       | 89 +++++++++++++++++++++++++++
+ patches/@plannotator__ui@0.31.0.patch | 24 ++++++--
+ pnpm-lock.yaml                        |  6 +-
+ 5 files changed, 153 insertions(+), 9 deletions(-)
+ create mode 100644 apps/web/src/dada/page-media.ts
+
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index b4a0a91..1244b78 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -26,6 +26,7 @@ import { FolderTree } from "./folder-tree.tsx";
+ import { type EditTarget, NOTE_TAG, NoteEditor } from "./note-editor.tsx";
+ import { TextEditMode } from "./text-edit.tsx";
+ import { publishFiles } from "./publish.ts";
++import { findPageMedia, mediaHref, type PageMedia } from "./page-media.ts";
+ import { cachedTree, filedAnywhere, type LibraryTree, loadTree, PAGE_DRAG_TYPE, pagesIn, subtree, UNFILED } from "./folders.ts";
+ import "./dada.css";
+ import "./motion.css";
+@@ -989,6 +990,36 @@ function PageView({
+     : api.versionArchiveUrl(projectId, artifactId, selected.version.id);
+ 
+   const name = details?.artifact.name ?? "Page";
++
++  // Files glued inside a one-file HTML page (video, zip…), read when Infos opens.
++  const singleHtml = selected !== null && selected.manifest.entries.length === 1 &&
++    (selected.manifest.entries[0]?.mediaType.startsWith("text/html") ?? false);
++  const [media, setMedia] = useState<{ key: string; items: PageMedia[] } | null>(null);
++  const mediaKey = selected === null ? "" : `${artifactId}:${selected.version.id}`;
++  useEffect(() => {
++    if (panel !== "info" || !singleHtml || selected === null || media?.key === mediaKey) return;
++    const path = selected.manifest.entries[0]?.path;
++    if (path === undefined) return;
++    let gone = false;
++    const base = name.replace(/[\\/:*?"<>|]+/g, " ").trim() || "page";
++    void api.versionFile(projectId, artifactId, selected.version.id, path)
++      .then((html) => { if (!gone) setMedia({ key: mediaKey, items: findPageMedia(html, base) }); })
++      .catch(() => { if (!gone) setMedia({ key: mediaKey, items: [] }); });
++    return () => { gone = true; };
++  }, [panel, singleHtml, selected, mediaKey, media?.key, projectId, artifactId, name]);
++  const pageMedia = media !== null && media.key === mediaKey ? media.items : [];
++  const saveMedia = (item: PageMedia): void => {
++    let href: string;
++    try { href = mediaHref(item.src); } catch { toast(t("Ce fichier ne se télécharge pas.")); return; }
++    const a = document.createElement("a");
++    a.href = href;
++    a.download = item.filename;
++    if (!item.src.startsWith("data:")) { a.target = "_blank"; a.rel = "noopener noreferrer"; }
++    document.body.append(a);
++    a.click();
++    a.remove();
++    if (href.startsWith("blob:")) setTimeout(() => URL.revokeObjectURL(href), 60_000);
++  };
+   const folder = projectName === "Default" ? t("Général") : projectName;
+ 
+   const present = (): void => {
+@@ -1143,7 +1174,12 @@ function PageView({
+                 <div className="dada-actions">
+                   {deckLive ? <button className="dada-b" onClick={() => tellDeck("dada-deck:print")} type="button"><Icon name="dl" />{t("Exporter en PDF")}</button> : null}
+                   <button className="dada-b" onClick={() => void openAlone()} type="button"><Icon name="open" />{t("Ouvrir seule dans un onglet")}</button>
+-                  {download !== null ? <a className="dada-b" download href={download}><Icon name="dl" />{t("Télécharger")}</a> : null}
++                  {pageMedia.map((item) => (
++                    <button className="dada-b" key={item.filename + item.src.length} onClick={() => saveMedia(item)} title={item.filename} type="button">
++                      <Icon name="dl" />{item.kind === "file" ? t("Télécharger {name}", { name: item.label }) : t("Télécharger {name}", { name: t(item.label) })}
++                    </button>
++                  ))}
++                  {download !== null ? <a className="dada-b" download href={download}><Icon name="dl" />{singleHtml && pageMedia.length > 0 ? t("Télécharger la page (HTML)") : t("Télécharger")}</a> : null}
+                 </div>
+                 <dl className="dada-dl">
+                   <dt>{t("Modifiée")}</dt><dd>{details === null ? "…" : formatRelativeTime(versions[0]?.version.createdAt ?? details.artifact.createdAt, now)}</dd>
+diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
+index f7e6144..bd5738a 100644
+--- a/apps/web/src/dada/i18n.ts
++++ b/apps/web/src/dada/i18n.ts
+@@ -132,6 +132,11 @@ const EN: Readonly<Record<string, string>> = {
+   "Chaque publication crée une version. Rien n'est jamais écrasé.": "Every publish creates a version. Nothing is ever overwritten.",
+   "Ouvrir seule dans un onglet": "Open alone in a tab",
+   "Télécharger": "Download",
++  "Télécharger {name}": "Download {name}",
++  "Télécharger la page (HTML)": "Download the page (HTML)",
++  "la vidéo": "the video",
++  "le son": "the audio",
++  "Ce fichier ne se télécharge pas.": "This file can't be downloaded.",
+   "Modifiée": "Modified",
+   "Dossier": "Folder",
+   "Fichiers": "Files",
+diff --git a/apps/web/src/dada/page-media.ts b/apps/web/src/dada/page-media.ts
+new file mode 100644
+index 0000000..c4fb5ca
+--- /dev/null
++++ b/apps/web/src/dada/page-media.ts
+@@ -0,0 +1,89 @@
++/**
++ * Dada Page: files an agent glued inside a single HTML page (a video in
++ * data:, a zip behind a download link…). The Infos panel offers them one by
++ * one, so "Télécharger" gives the video itself, not the 4 MB HTML around it.
++ */
++
++export interface PageMedia {
++  readonly kind: "video" | "audio" | "file";
++  readonly label: string;
++  readonly filename: string;
++  /** data: or https: address, as written in the page. */
++  readonly src: string;
++}
++
++const EXT: Record<string, string> = {
++  "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov",
++  "audio/mpeg": "mp3", "audio/mp4": "m4a", "audio/wav": "wav", "audio/ogg": "ogg",
++  "application/zip": "zip", "application/pdf": "pdf",
++};
++
++function typeOf(src: string): string {
++  const m = /^data:([^;,]+)/i.exec(src);
++  return m?.[1]?.toLowerCase() ?? "";
++}
++
++function nameFrom(src: string, fallback: string): string {
++  if (src.startsWith("data:")) {
++    const ext = EXT[typeOf(src)] ?? typeOf(src).split("/")[1] ?? "bin";
++    return `${fallback}.${ext}`;
++  }
++  try {
++    const last = new URL(src).pathname.split("/").filter(Boolean).at(-1);
++    return last !== undefined && last !== "" ? decodeURIComponent(last) : fallback;
++  } catch { return fallback; }
++}
++
++/** Accents removed: some browsers drop a download name they cannot encode. */
++const plain = (name: string): string =>
++  name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w .()+-]+/g, "-").trim() || "fichier";
++
++const usable = (src: string | null): src is string =>
++  src !== null && (src.startsWith("data:") || src.startsWith("https://"));
++
++export function findPageMedia(html: string, baseName: string): PageMedia[] {
++  const doc = new DOMParser().parseFromString(html, "text/html");
++  const out: PageMedia[] = [];
++  const seen = new Set<string>();
++  const add = (item: PageMedia): void => {
++    const key = item.src.length > 200 ? `${item.src.slice(0, 120)}…${item.src.length}` : item.src;
++    if (seen.has(key)) return;
++    seen.add(key);
++    out.push(item);
++  };
++  doc.querySelectorAll("video, audio").forEach((el, index) => {
++    const kind = el.tagName === "VIDEO" ? "video" : "audio";
++    const sources = [el.getAttribute("src"), ...Array.from(el.querySelectorAll("source")).map((s) => s.getAttribute("src"))];
++    const src = sources.find(usable);
++    if (src === undefined) return;
++    const fallback = index === 0 ? baseName : `${baseName}-${index + 1}`;
++    add({ kind, label: kind === "video" ? "la vidéo" : "le son", filename: plain(nameFrom(src, fallback)), src });
++  });
++  doc.querySelectorAll("a[download]").forEach((a) => {
++    const src = a.getAttribute("href");
++    if (!usable(src)) return;
++    const wanted = a.getAttribute("download")?.trim();
++    const filename = plain(wanted !== undefined && wanted !== "" ? wanted : nameFrom(src, baseName));
++    const text = (a.textContent ?? "").replace(/[↓↗]/g, "").trim();
++    add({ kind: "file", label: text !== "" ? text : filename, filename, src });
++  });
++  return out;
++}
++
++/** A data: address becomes a blob the browser can save under its own name. */
++export function mediaHref(src: string): string {
++  if (!src.startsWith("data:")) return src;
++  const comma = src.indexOf(",");
++  const head = src.slice(5, comma);
++  const body = src.slice(comma + 1);
++  const type = head.split(";")[0] ?? "application/octet-stream";
++  let bytes: Uint8Array<ArrayBuffer>;
++  if (/;base64/i.test(head)) {
++    const raw = atob(body);
++    bytes = new Uint8Array(raw.length);
++    for (let i = 0; i < raw.length; i += 1) bytes[i] = raw.charCodeAt(i);
++  } else {
++    bytes = new Uint8Array(new TextEncoder().encode(decodeURIComponent(body)));
++  }
++  return URL.createObjectURL(new Blob([bytes], { type }));
++}
+diff --git a/patches/@plannotator__ui@0.31.0.patch b/patches/@plannotator__ui@0.31.0.patch
+index bf3d611..946dc8d 100644
+--- a/patches/@plannotator__ui@0.31.0.patch
++++ b/patches/@plannotator__ui@0.31.0.patch
+@@ -128,10 +128,10 @@ index 9576f2423c78501274d3f23079fe45e05b6069a8..21b38d2a4ac46b17d46c5d312085c9a3
+            {!coarsePointer && (
+              <span className="text-[10px] text-muted-foreground">{submitHint}</span>
+ diff --git a/components/html-viewer/HtmlViewer.tsx b/components/html-viewer/HtmlViewer.tsx
+-index 337065dc0d49079e806fd9e09abadf8aec4bd36e..c5f4cb0ff85612e0ac39a7a4da15292879080dde 100644
++index 337065dc0d49079e806fd9e09abadf8aec4bd36e..d2dd4e093c70414d105b81e25fd5b89df1bd063e 100644
+ --- a/components/html-viewer/HtmlViewer.tsx
+ +++ b/components/html-viewer/HtmlViewer.tsx
+-@@ -30,6 +30,14 @@ import {
++@@ -30,6 +30,19 @@ import {
+    type CommentTargetChip,
+  } from "../CommentPopover";
+  import { VimKeyHud } from "../VimKeyHud";
+@@ -143,10 +143,15 @@ index 337065dc0d49079e806fd9e09abadf8aec4bd36e..c5f4cb0ff85612e0ac39a7a4da152928
+ +};
+ +const hostCommentPopover = (): typeof CommentPopover =>
+ +  ((globalThis as { __dadaCommentPopover?: typeof CommentPopover }).__dadaCommentPopover ?? CommentPopover);
+++/**
+++ * Dada Page: published pages keep an opaque origin (no allow-same-origin) but
+++ * their own links, downloads, new tabs, dialogs and forms work.
+++ */
+++const PAGE_SANDBOX = "allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals allow-forms";
+  import type { ViewerHandle } from "../Viewer";
+  import {
+    computeComposerYield,
+-@@ -762,7 +770,7 @@ export const HtmlViewer = forwardRef<ViewerHandle, HtmlViewerProps>(
++@@ -762,7 +775,7 @@ export const HtmlViewer = forwardRef<ViewerHandle, HtmlViewerProps>(
+                setGlobalCommentPopover({ anchorEl, contextText: "" });
+              }}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground bg-muted/50 hover:bg-muted rounded-md transition-colors cursor-pointer"
+@@ -155,7 +160,16 @@ index 337065dc0d49079e806fd9e09abadf8aec4bd36e..c5f4cb0ff85612e0ac39a7a4da152928
+            >
+              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M7.5 8.25h9m-9 3H12m-9.75 1.51c0 1.6 1.123 2.994 2.707 3.227 1.087.16 2.185.283 3.293.369V21l4.076-4.076a1.526 1.526 0 011.037-.443 48.282 48.282 0 005.68-.494c1.584-.233 2.707-1.626 2.707-3.228V6.741c0-1.602-1.123-2.995-2.707-3.228A48.394 48.394 0 0012 3c-2.392 0-4.744.175-7.043.513C3.373 3.746 2.25 5.14 2.25 6.741v6.018z" />
+-@@ -891,7 +899,7 @@ export const HtmlViewer = forwardRef<ViewerHandle, HtmlViewerProps>(
++@@ -820,7 +833,7 @@ export const HtmlViewer = forwardRef<ViewerHandle, HtmlViewerProps>(
++                 same-origin XHR) and no srcdoc. Srcdoc mode is unchanged. */}
++             <iframe
++               ref={iframeRef}
++-              {...(src ? { src } : { srcDoc: srcdoc, sandbox: "allow-scripts" })}
+++              {...(src ? { src } : { srcDoc: srcdoc, sandbox: PAGE_SANDBOX })}
++               style={{
++                 width: "100%",
++                 height: fullViewport ? "100%" : `${iframeHeight}px`,
++@@ -891,7 +904,7 @@ export const HtmlViewer = forwardRef<ViewerHandle, HtmlViewerProps>(
+          {/* Comment popover portal */}
+          {!readOnly && hook.commentPopover &&
+            createPortal(
+@@ -164,7 +178,7 @@ index 337065dc0d49079e806fd9e09abadf8aec4bd36e..c5f4cb0ff85612e0ac39a7a4da152928
+                anchorEl={hook.commentPopover.anchorEl}
+                contextText={hook.commentPopover.contextText}
+                initialText={hook.commentPopover.initialText}
+-@@ -919,7 +927,7 @@ export const HtmlViewer = forwardRef<ViewerHandle, HtmlViewerProps>(
++@@ -919,7 +932,7 @@ export const HtmlViewer = forwardRef<ViewerHandle, HtmlViewerProps>(
+          {/* Global comment popover portal */}
+          {!readOnly && globalCommentPopover &&
+            createPortal(
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index b548639..eb2d077 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -23,7 +23,7 @@ overrides:
+ 
+ patchedDependencies:
+   '@plannotator/ui@0.31.0':
+-    hash: 0799fac9888f807e090b398d676577f30cef357c971e455b7ba36aef0f313e21
++    hash: 1c7a223b0d44e657846400297d3c0b1f715f82f871ba20c6bb4a3a7aa84ead09
+     path: patches/@plannotator__ui@0.31.0.patch
+ 
+ importers:
+@@ -217,7 +217,7 @@ importers:
+         version: 1.1.9(react@19.2.8)
+       '@plannotator/ui':
+         specifier: 0.31.0
+-        version: 0.31.0(patch_hash=0799fac9888f807e090b398d676577f30cef357c971e455b7ba36aef0f313e21)(@codemirror/lang-css@6.3.1)(@codemirror/lang-html@6.4.12)(@lezer/markdown@1.7.2)(@shikijs/themes@4.6.1)(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(tailwindcss@4.3.3)(typescript@6.0.3)
++        version: 0.31.0(patch_hash=1c7a223b0d44e657846400297d3c0b1f715f82f871ba20c6bb4a3a7aa84ead09)(@codemirror/lang-css@6.3.1)(@codemirror/lang-html@6.4.12)(@lezer/markdown@1.7.2)(@shikijs/themes@4.6.1)(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(tailwindcss@4.3.3)(typescript@6.0.3)
+       class-variance-authority:
+         specifier: 0.7.1
+         version: 0.7.1
+@@ -11095,7 +11095,7 @@ snapshots:
+       '@codemirror/lang-yaml': 6.1.3
+       '@codemirror/legacy-modes': 6.5.3
+ 
+-  '@plannotator/ui@0.31.0(patch_hash=0799fac9888f807e090b398d676577f30cef357c971e455b7ba36aef0f313e21)(@codemirror/lang-css@6.3.1)(@codemirror/lang-html@6.4.12)(@lezer/markdown@1.7.2)(@shikijs/themes@4.6.1)(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(tailwindcss@4.3.3)(typescript@6.0.3)':
++  '@plannotator/ui@0.31.0(patch_hash=1c7a223b0d44e657846400297d3c0b1f715f82f871ba20c6bb4a3a7aa84ead09)(@codemirror/lang-css@6.3.1)(@codemirror/lang-html@6.4.12)(@lezer/markdown@1.7.2)(@shikijs/themes@4.6.1)(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(tailwindcss@4.3.3)(typescript@6.0.3)':
+     dependencies:
+       '@base-ui/react': 1.7.0(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+       '@codemirror/autocomplete': 6.20.3
+-- 
+2.43.0
+

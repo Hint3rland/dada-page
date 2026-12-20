@@ -1,0 +1,169 @@
+/* Dadaland site — shared motion and finishing layer.
+   Loaded by every page after its own <style>, so equal-specificity rules here win.
+   Motion stays quiet: transform + opacity only, under a second, once per element.
+   Everything degrades to "visible, no motion" without JS or with reduced motion. */
+
+/* ── Page-to-page: the header stays put, the page cross-fades ─────────────── */
+@view-transition{navigation:auto}
+header{view-transition-name:site-header}
+::view-transition-old(root),::view-transition-new(root){animation-duration:.22s;animation-timing-function:cubic-bezier(.2,.7,.2,1)}
+
+/* ── Header: lifts off the page once you scroll ──────────────────────────── */
+header{transition:box-shadow .3s ease,border-color .3s ease,background-color .3s ease}
+header.mo-scrolled{border-bottom-color:transparent;box-shadow:0 1px 0 rgba(0,0,0,.06),0 10px 30px -18px rgba(0,0,0,.22)}
+header nav a{transition:background-color .15s ease,color .15s ease}
+
+/* The full nav needs ~875 px; below that it pushed the page sideways
+   (tablet portrait scrolled ~230 px horizontally). Fold it into the menu. */
+@media (max-width:920px){
+  header nav{display:none}
+  .mnav{display:block}
+}
+.mnav[open] .mpanel{animation:mo-pop .2s cubic-bezier(.2,.7,.2,1)}
+.mnav summary{transition:background-color .15s ease}
+.mnav summary:hover{background:var(--soft,#f7f7f7)}
+
+/* ── Buttons: a hair of lift, a press you can feel ───────────────────────── */
+.btn{transition:background-color .15s ease,box-shadow .2s ease,transform .2s cubic-bezier(.2,.7,.2,1)}
+@media (hover:hover){
+  .btn:hover{transform:translateY(-1px)}
+  .btn.dark:hover{box-shadow:inset 0 1px 0 rgba(255,255,255,.12),0 6px 16px -6px rgba(0,0,0,.45)}
+  .btn.light:hover{box-shadow:0 0 0 1px rgba(0,0,0,.1),0 6px 14px -8px rgba(0,0,0,.25),inset 0 -1px 0 rgba(0,0,0,.04)}
+}
+.btn:active{transform:translateY(0) scale(.97);transition-duration:.08s}
+/* Keyboard shortcuts mean nothing on a phone. */
+@media (hover:none){.btn kbd{display:none}.btn{padding-right:12px}}
+
+/* Visible keyboard focus everywhere, never on mouse click. */
+a:focus-visible,button:focus-visible,summary:focus-visible,[tabindex]:focus-visible{outline:2px solid #8f8af0;outline-offset:2px;border-radius:8px}
+
+/* ── Cards: gentle lift on hover (pointer devices only) ──────────────────── */
+@media (hover:hover){
+  .cell,.acard,.plan,.pack,.pillar,.mmc,.founder{transition:transform .35s cubic-bezier(.2,.7,.2,1),box-shadow .35s ease}
+  .cell:hover,.acard:hover,.plan:hover,.pillar:hover,.mmc:hover,.founder:hover{transform:translateY(-3px);box-shadow:0 0 0 1px var(--line,#ececec),0 18px 40px -24px rgba(0,0,0,.28)}
+  .job{transition:transform .35s cubic-bezier(.2,.7,.2,1),box-shadow .35s ease}
+  .job:hover{transform:translateY(-3px);box-shadow:0 0 0 1px var(--line,#ececec),0 22px 44px -24px rgba(0,0,0,.4)}
+  .gal figure{transition:transform .35s cubic-bezier(.2,.7,.2,1),box-shadow .35s ease}
+  .gal figure:hover{transform:translateY(-2px);box-shadow:0 16px 30px -20px rgba(0,0,0,.35)}
+}
+
+/* ── Scroll reveals. Only elements motion.js tagged are ever hidden. ─────── */
+html.mo [data-mo]{opacity:0;transform:translate3d(0,18px,0)}
+html.mo [data-mo].mo-in{opacity:1;transform:none;transition:opacity .7s cubic-bezier(.2,.7,.2,1) var(--mo-d,0s),transform .8s cubic-bezier(.2,.7,.2,1) var(--mo-d,0s)}
+
+@keyframes mo-pop{from{opacity:0;transform:translateY(-4px) scale(.98)}to{opacity:1;transform:none}}
+
+/* ── Fixes for things that were broken ───────────────────────────────────── */
+
+
+/* Connector card (truncation + step states ship in the page's own polish block). */
+.url button{transition:background-color .15s ease,color .15s ease}
+.url button:hover{background:var(--soft,#f7f7f7)}
+.url button.mo-copied{background:var(--ok,#1f7a46);color:#fff;box-shadow:none}
+/* At 3 columns below ~1240 px the steps wrap and the « connected » badge fell on the card edge. */
+@media (min-width:981px) and (max-width:1240px){.ag3 .vis{height:318px}}
+
+/* Hero « Nouveau » pill wrapped out of its fixed 28 px height on phones. */
+.pill{max-width:100%;transition:box-shadow .2s ease}
+.pill:hover{box-shadow:0 0 0 1px rgba(0,0,0,.14)}
+@media (max-width:480px){.pill{font-size:12px;gap:6px;white-space:nowrap;padding-right:9px}.pill b{padding:3px 7px}}
+
+/* Model list: long rows (« Les nouveaux modèles dès leur sortie ») ran out of the card. */
+.mlist .plus .nm{white-space:normal;line-height:1.25}
+
+
+/* Agent status chip keeps its width when the label changes (Crée / Connecté). */
+.agent .st{flex:none;white-space:nowrap}
+
+/* Before / after: vertical scrolling on phones kept working only off the image. */
+.ba{touch-action:pan-y}
+.ba .knob::after{transition:transform .2s ease}
+.ba:hover .knob::after,.ba:focus-visible .knob::after{transform:scale(1.12)}
+
+/* Mobile job carousel (scrolls sideways under 760 px): cards off to the right
+   never cross the viewport vertically, so the page's reveal left them blank. */
+@media (max-width:760px){.js-rvl .jobs .job.rvl{opacity:1;transform:none;transition:none}}
+
+/* ── Reduced motion: no movement, content simply present ─────────────────── */
+@media (prefers-reduced-motion:reduce){
+  ::view-transition-old(root),::view-transition-new(root){animation:none}
+  html.mo [data-mo],html.mo [data-mo].mo-in{opacity:1;transform:none;transition:none}
+  .btn,.cell,.acard,.plan,.pillar,.mmc,.founder,.job,.gal figure{transition:none}
+  .btn:hover,.btn:active,.cell:hover,.acard:hover,.plan:hover,.pillar:hover,.mmc:hover,.founder:hover,.job:hover,.gal figure:hover{transform:none}
+  .mnav[open] .mpanel{animation:none}
+}
+
+/* ── Text entrance ─────────────────────────────────────────────────────────
+   Page title: words rise one after the other (motion.js splits them); the
+   line above it and the lines below follow. Section titles do the same when
+   they scroll into view. Without JS the title simply appears after 0.9 s. */
+@media (prefers-reduced-motion:no-preference){
+  @keyframes mo-rise{from{opacity:0;transform:translate3d(0,14px,0);filter:blur(4px)}}
+  @keyframes mo-hold{from{opacity:0}}
+  :is(.hero,.phero,.arthead,.nf)>*{animation:mo-rise .8s cubic-bezier(.2,.7,.2,1) both}
+  :is(.hero,.phero,.arthead,.nf)>h1~*{animation-delay:.45s}
+  :is(.hero,.phero,.arthead,.nf)>h1~*~*{animation-delay:.58s}
+  :is(.hero,.phero,.arthead,.nf)>h1~*~*~*{animation-delay:.7s}
+  html:not(.mo-t) :is(.hero,.phero,.arthead,.nf)>h1{animation:mo-hold 0s .9s both}
+  html.mo-t :is(.hero,.phero,.arthead,.nf)>h1{animation:none}
+  .mo-split .mo-w{display:inline-block;opacity:0;transform:translate3d(0,.45em,0);filter:blur(8px);
+    transition:opacity .7s ease,transform .9s cubic-bezier(.2,.7,.2,1),filter .7s ease;transition-delay:var(--wd,0s)}
+  .mo-split.mo-tin .mo-w{opacity:1;transform:none;filter:none}
+}
+@media print{.mo-split .mo-w{opacity:1!important;transform:none!important;filter:none!important}}
+
+/* ── Mobile: shorter pages ────────────────────────────────────────────────
+   Card grids become swipe rows (one card and the edge of the next), with
+   dots under them; the models list goes to two compact columns; the example
+   canvas shows its three inputs side by side. */
+.mo-dots{display:none}
+@media (max-width:760px){
+  .cells,.mm,.plans,.pillars,.founders,.csteps{display:flex!important;overflow-x:auto;scroll-snap-type:x mandatory;
+    gap:12px!important;margin-left:-24px!important;margin-right:-24px!important;padding:4px 24px 10px!important;
+    scroll-padding:0 24px;scrollbar-width:none;align-items:stretch;overscroll-behavior-x:contain}
+  :is(.cells,.mm,.plans,.pillars,.founders,.csteps)::-webkit-scrollbar{display:none}
+  :is(.cells,.mm,.plans,.pillars,.founders)>*{flex:0 0 84%;min-width:0;scroll-snap-align:center}
+  .csteps>*{flex:0 0 74%;min-width:0;scroll-snap-align:start}
+  /* cards in a swipe row are shown as they are, not one by one on scroll */
+  :is(.cells,.mm,.plans,.pillars,.founders,.csteps,.jobs)>:is([data-mo],.rvl){opacity:1!important;transform:none!important;transition:none!important}
+  .mo-dots{display:flex;justify-content:center;gap:6px;margin:6px 0 2px}
+  .mo-dots i{width:6px;height:6px;border-radius:3px;background:#d9d8d4;transition:width .3s cubic-bezier(.2,.7,.2,1),background .3s}
+  .mo-dots i.on{width:18px;background:var(--ink,#111)}
+
+  /* Models page: two compact columns, no tier names */
+  .mcats{gap:28px}
+  .mcat .n{display:none}
+  .mcat .mfams{display:grid;grid-template-columns:1fr 1fr;gap:12px 14px}
+  .mcat .mrow{gap:9px}
+  .mcat .mrow .nm{font-size:14.5px;white-space:normal;overflow:visible;line-height:1.25}
+  .mcat .mrow .vr{display:none}
+  .mcat .mi{transform:scale(.85);transform-origin:left center;flex:none}
+
+  /* Example canvas: the three photos in one row, text and result below */
+  .exin{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  .exin .node{width:auto!important;min-width:0}
+  .exin .node img{height:88px;width:100%;object-fit:cover}
+  .exin .node.p{grid-column:1/-1}
+  .exres img{max-height:320px;width:100%;object-fit:cover}
+  .exin .node .hd em{display:none}
+
+  /* Home model list: two compact columns too */
+  .mlist{grid-template-columns:1fr 1fr!important;gap:14px 14px!important;padding:22px 20px!important}
+  .mlist .mrow{gap:9px}
+  .mlist .nm{font-size:14.5px!important;line-height:1.25}
+  .mlist .vr{display:none}
+  .mlist .mi{transform:scale(.85);transform-origin:left center;flex:none}
+  .mlist .plus{grid-column:1/-1}
+
+  /* Agent card: room for the names in a narrower card */
+  .ag3 .agent{padding-left:10px;padding-right:10px}
+  .ag3 .agent .st{font-size:11px}
+  .ag3 .agents{inset:14px 14px}
+  .ag3 .agent{gap:10px}
+  .ag3 .agent .nm{white-space:nowrap;font-size:13px}
+  .ag3 .agent .by{white-space:nowrap;font-size:11.5px}
+  .ag3 .agent .st{gap:4px}
+  .ag3>*{flex-basis:88%!important}
+  .ag3 .agent.own .st i{display:none}
+  .ag3 .vis{height:300px!important}
+}

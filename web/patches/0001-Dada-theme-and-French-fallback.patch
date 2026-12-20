@@ -1,0 +1,3247 @@
+From 75a3796a732069a5de813385013734542584fed0 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 10:59:29 +0000
+Subject: [PATCH 1/6] Dada theme and French (fallback)
+
+---
+ apps/web/package.json                         |   6 +-
+ apps/web/review.html                          |   4 +-
+ .../components/comments/comment-composer.tsx  |   6 +-
+ .../components/dispatch/presence-avatar.tsx   |   2 +-
+ .../dispatch/send-to-agent-dialog.tsx         |  10 +-
+ apps/web/src/components/product.tsx           |   2 +-
+ apps/web/src/dada-tokens.css                  |  84 +++++
+ apps/web/src/lib/presentation.ts              |   6 +-
+ apps/web/src/review-frame/review-frame.css    |   5 +
+ apps/web/src/review/dada-overrides.css        |  36 +++
+ apps/web/src/review/main.tsx                  |   7 +-
+ apps/web/src/review/review-app.tsx            | 304 +++++++++---------
+ apps/web/src/review/review-comments.tsx       |  28 +-
+ apps/web/src/review/review-preview.tsx        |  22 +-
+ apps/web/src/review/review-project-picker.tsx |  22 +-
+ apps/web/src/review/review-settings.tsx       |  24 +-
+ apps/web/src/review/review-share.tsx          |  82 ++---
+ apps/web/src/review/review.css                | 104 +++---
+ apps/web/src/review/settings-api-keys.tsx     |  50 +--
+ apps/web/src/review/settings-mcp.tsx          |   2 +-
+ apps/web/src/review/settings-members.tsx      |  50 +--
+ apps/web/src/review/settings-projects.tsx     |  42 +--
+ apps/web/src/review/settings-public-links.tsx |  28 +-
+ apps/web/src/theme-tokens.css                 | 128 ++++----
+ pnpm-lock.yaml                                |  19 +-
+ src/http/sign-in-denied-page.ts               |  42 +--
+ tests/browser/dada-capture.ts                 |  35 ++
+ tests/browser/dada-probe.ts                   |  14 +
+ .../auth-034-unadmitted-sign-in.test.ts       |   4 +-
+ 29 files changed, 685 insertions(+), 483 deletions(-)
+ create mode 100644 apps/web/src/dada-tokens.css
+ create mode 100644 apps/web/src/review/dada-overrides.css
+ create mode 100644 tests/browser/dada-capture.ts
+ create mode 100644 tests/browser/dada-probe.ts
+
+diff --git a/apps/web/package.json b/apps/web/package.json
+index 14cfe23..245cac7 100644
+--- a/apps/web/package.json
++++ b/apps/web/package.json
+@@ -10,10 +10,12 @@
+   },
+   "dependencies": {
+     "@base-ui/react": "1.7.0",
+-    "@fontsource/atkinson-hyperlegible-mono": "5.3.0",
+-    "@fontsource/atkinson-hyperlegible-next": "5.3.0",
+     "@fontsource-variable/geist": "5.3.0",
++    "@fontsource-variable/inter": "5.2.8",
+     "@fontsource-variable/noto-sans": "5.3.0",
++    "@fontsource-variable/source-serif-4": "5.2.9",
++    "@fontsource/atkinson-hyperlegible-mono": "5.3.0",
++    "@fontsource/atkinson-hyperlegible-next": "5.3.0",
+     "@hugeicons/core-free-icons": "4.2.3",
+     "@hugeicons/react": "1.1.9",
+     "@plannotator/ui": "0.31.0",
+diff --git a/apps/web/review.html b/apps/web/review.html
+index 64cd73a..4e4f99a 100644
+--- a/apps/web/review.html
++++ b/apps/web/review.html
+@@ -1,11 +1,11 @@
+ <!doctype html>
+-<html lang="en" data-review-theme="moon">
++<html lang="fr" data-review-theme="dawn">
+   <head>
+     <meta charset="UTF-8" />
+     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+     <meta name="color-scheme" content="dark light" />
+     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+-    <title>Artifact Server</title>
++    <title>Dada Page</title>
+   </head>
+   <body>
+     <div id="review-root"></div>
+diff --git a/apps/web/src/components/comments/comment-composer.tsx b/apps/web/src/components/comments/comment-composer.tsx
+index dbf4b94..7603913 100644
+--- a/apps/web/src/components/comments/comment-composer.tsx
++++ b/apps/web/src/components/comments/comment-composer.tsx
+@@ -70,7 +70,7 @@ export function CommentComposer({
+         {draftRestored && trimmed !== "" ? (
+           <span className="flex items-baseline gap-2">
+             <span className="text-xs text-muted-foreground" data-draft-marker>
+-              Draft
++              Brouillon
+             </span>
+             {onDiscardDraft === undefined ? null : (
+               <button
+@@ -78,7 +78,7 @@ export function CommentComposer({
+                 onClick={discardDraft}
+                 type="button"
+               >
+-                Discard
++                Effacer
+               </button>
+             )}
+           </span>
+@@ -94,7 +94,7 @@ export function CommentComposer({
+           setBody(event.currentTarget.value);
+           onBodyChange?.(event.currentTarget.value);
+         }}
+-        placeholder="Describe what should change and why."
++        placeholder="Dis ce qui doit changer, et pourquoi."
+         value={body}
+       />
+       {tooLong
+diff --git a/apps/web/src/components/dispatch/presence-avatar.tsx b/apps/web/src/components/dispatch/presence-avatar.tsx
+index 897a505..f164597 100644
+--- a/apps/web/src/components/dispatch/presence-avatar.tsx
++++ b/apps/web/src/components/dispatch/presence-avatar.tsx
+@@ -251,7 +251,7 @@ export function PresenceAvatar({
+           </div>
+           <div className="flex justify-between gap-3">
+             <dt className="shrink-0 font-semibold tracking-wide uppercase">
+-              Last seen
++              Vu
+             </dt>
+             <dd>{formatRelativeTime(agent.lastSeenAt, now)}</dd>
+           </div>
+diff --git a/apps/web/src/components/dispatch/send-to-agent-dialog.tsx b/apps/web/src/components/dispatch/send-to-agent-dialog.tsx
+index 135f5c5..40fa96b 100644
+--- a/apps/web/src/components/dispatch/send-to-agent-dialog.tsx
++++ b/apps/web/src/components/dispatch/send-to-agent-dialog.tsx
+@@ -442,7 +442,7 @@ export function SendToAgentControl({
+               }}
+               type="button"
+             >
+-              Send with a note…
++              Envoyer avec une note…
+             </button>
+           </PopoverContent>
+         </Popover>
+@@ -456,7 +456,7 @@ export function SendToAgentControl({
+       <Dialog onOpenChange={changeNoteOpen} open={noteOpen}>
+         <DialogContent>
+           <DialogHeader>
+-            <DialogTitle>Send with a note</DialogTitle>
++            <DialogTitle>Envoyer avec une note</DialogTitle>
+             <DialogDescription>
+               The annotations in this send leave the open list when it succeeds.
+               Undo can call them back while the agent has not completed the send.
+@@ -477,7 +477,7 @@ export function SendToAgentControl({
+             <>
+               <fieldset className="grid gap-2">
+                 <legend className="mb-2 text-xs font-semibold tracking-wide uppercase">
+-                  Connected agents
++                  Agents reliés
+                 </legend>
+                 {dialogAgents.map((agent) => (
+                   <label className="flex items-start gap-3 border p-3" key={agent.id}>
+@@ -516,7 +516,7 @@ export function SendToAgentControl({
+               </fieldset>
+ 
+               <div className="grid gap-2">
+-                <Label htmlFor={`${dialogId}-note`}>Note for the agent</Label>
++                <Label htmlFor={`${dialogId}-note`}>Note pour l'agent</Label>
+                 <Textarea
+                   aria-describedby={noteTooLong ? `${dialogId}-note-limit` : undefined}
+                   aria-invalid={noteTooLong}
+@@ -539,7 +539,7 @@ export function SendToAgentControl({
+ 
+           <DialogFooter>
+             <DialogClose render={<Button type="button" variant="ghost" />}>
+-              Cancel
++              Annuler
+             </DialogClose>
+             {connectedDialogAgents.length === 0 ? null : (
+               <Button
+diff --git a/apps/web/src/components/product.tsx b/apps/web/src/components/product.tsx
+index dd80b3b..da0cab2 100644
+--- a/apps/web/src/components/product.tsx
++++ b/apps/web/src/components/product.tsx
+@@ -87,7 +87,7 @@ export function ErrorPanel({
+         ? undefined
+         : (
+           <Button onClick={onRetry} type="button" variant="outline">
+-            {conflict ? "Reload artifact" : "Try again"}
++            {conflict ? "Reload artifact" : "Réessayer"}
+           </Button>
+         )}
+       description={errorMessage(error)}
+diff --git a/apps/web/src/dada-tokens.css b/apps/web/src/dada-tokens.css
+new file mode 100644
+index 0000000..330875c
+--- /dev/null
++++ b/apps/web/src/dada-tokens.css
+@@ -0,0 +1,84 @@
++/* Dada design tokens, v0.1 (11 Dec 2026)
++   One file shared by every Dada brick: Pages (library + canvas), Deck, Write, Sheet.
++   Calm, Notion-like: white ground, warm near-black ink, serif titles + sans text,
++   grey meta pills, one accent, generous space, chrome that stays out of the way.
++   Copy this file (or @import it) and use only these variables in components. */
++
++:root{
++  color-scheme:light dark;
++
++  /* Ground and surfaces */
++  --d-bg:            light-dark(#ffffff, #191919);   /* page */
++  --d-bg-side:       light-dark(#f7f7f5, #202020);   /* sidebar, panels */
++  --d-bg-soft:       light-dark(#f1f1ef, #262626);   /* code, wells, selected row */
++  --d-bg-raised:     light-dark(#ffffff, #252525);   /* menus, dialogs, cards */
++  --d-hover:         light-dark(rgba(55,53,47,.06), rgba(255,255,255,.055));
++  --d-press:         light-dark(rgba(55,53,47,.11), rgba(255,255,255,.09));
++
++  /* Ink */
++  --d-ink:           light-dark(#1f1e1c, #ecebe8);   /* main text */
++  --d-ink-2:         light-dark(#73726e, #9b9b98);   /* secondary text, icons */
++  --d-ink-3:         light-dark(#a6a5a1, #6f6f6c);   /* placeholders, hints */
++  --d-line:          light-dark(#ebeae6, #2f2f2f);   /* dividers, borders */
++  --d-line-strong:   light-dark(#dcdbd7, #3d3d3d);
++
++  /* One accent: Dada red. Brand mark, comment pins, focus, selected state. Never big areas. */
++  --d-accent:        #e8473a;
++  --d-accent-soft:   light-dark(#fdecea, #3a2220);
++  --d-on-accent:     #ffffff;
++
++  /* Primary action = ink button (black on light, white on dark) */
++  --d-primary:       light-dark(#1f1e1c, #ecebe8);
++  --d-on-primary:    light-dark(#ffffff, #191919);
++
++  /* Brick tints, quiet: only for small icons and tags */
++  --d-canvas:        light-dark(#d4493c, #ff7b6e);  --d-canvas-soft: light-dark(#fbeceb, #3a2422);
++  --d-deck:          light-dark(#2e6fd8, #6ea2f5);  --d-deck-soft:   light-dark(#e8f0fc, #1e2b40);
++  --d-write:         light-dark(#b07d12, #e2b552);  --d-write-soft:  light-dark(#fbf3df, #3a3020);
++  --d-sheet:         light-dark(#2f8a5b, #6cc797);  --d-sheet-soft:  light-dark(#e6f4ec, #1f3328);
++
++  /* Status */
++  --d-ok:            light-dark(#2f8a5b, #6cc797);
++  --d-highlight:     light-dark(#fbf3db, #3f3a22);   /* commented text, like a marker */
++
++  /* Type: one family, system first so self-hosted installs need no font server */
++  --d-font:  Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", Helvetica, Arial, sans-serif;
++  --d-display: "Source Serif 4", "Iowan Old Style", ui-serif, Georgia, serif;   /* page titles and headings */
++  --d-mono:  "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
++
++  --d-text-xs: 12px;   /* meta, badges */
++  --d-text-sm: 14px;   /* interface: sidebar, buttons, menus */
++  --d-text:    16px;   /* reading text */
++  --d-text-lg: 20px;   /* heading 3 */
++  --d-text-xl: 24px;   /* heading 2 */
++  --d-text-2xl:30px;   /* heading 1 */
++  --d-title:   44px;   /* page title, serif */
++  --d-leading: 1.6;
++  --d-leading-tight: 1.2;
++
++  /* Space: 4px steps */
++  --d-1:4px; --d-2:8px; --d-3:12px; --d-4:16px; --d-5:24px; --d-6:32px; --d-7:48px; --d-8:64px; --d-9:96px;
++
++  /* Shape and depth */
++  --d-radius-sm: 4px;   /* rows, inputs, buttons */
++  --d-radius:    6px;   /* cards */
++  --d-radius-lg: 10px;  /* dialogs, menus */
++  --d-shadow-menu: 0 0 0 1px light-dark(rgba(15,15,15,.05), rgba(255,255,255,.07)), 0 3px 6px light-dark(rgba(15,15,15,.08), rgba(0,0,0,.3)), 0 9px 24px light-dark(rgba(15,15,15,.14), rgba(0,0,0,.4));
++  --d-shadow-card: 0 0 0 1px var(--d-line);
++
++  /* Meta pills under a title: date, author, type */
++  --d-pill-bg:   var(--d-bg-soft);
++  --d-pill-ink:  var(--d-ink-2);
++
++  /* Layout */
++  --d-sidebar: 248px;
++  --d-topbar:  44px;
++  --d-page-max: 760px;     /* reading column (Write, page header) */
++  --d-page-wide: 1100px;   /* full width pages (Canvas, Deck, Sheet, library) */
++  --d-panel:   380px;      /* comments / versions side panel */
++
++  --d-ease: cubic-bezier(.2,0,0,1);
++  --d-fast: 120ms;
++}
++:root[data-theme=light]{color-scheme:light}
++:root[data-theme=dark]{color-scheme:dark}
+diff --git a/apps/web/src/lib/presentation.ts b/apps/web/src/lib/presentation.ts
+index a60b931..c90f3b5 100644
+--- a/apps/web/src/lib/presentation.ts
++++ b/apps/web/src/lib/presentation.ts
+@@ -5,7 +5,7 @@ export function formatTimestamp(value: string): string {
+   const date = new Date(value);
+   return Number.isNaN(date.getTime())
+     ? value
+-    : new Intl.DateTimeFormat(undefined, {
++    : new Intl.DateTimeFormat("fr-FR", {
+       dateStyle: "medium",
+       timeStyle: "short",
+     }).format(date);
+@@ -25,7 +25,7 @@ export function formatRelativeTime(value: string, now: number): string {
+   const date = new Date(value);
+   if (Number.isNaN(date.getTime())) return value;
+   const elapsed = date.getTime() - now;
+-  const formatter = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
++  const formatter = new Intl.RelativeTimeFormat("fr-FR", { numeric: "auto" });
+   for (const [unit, milliseconds] of relativeUnits) {
+     if (Math.abs(elapsed) >= milliseconds) {
+       return formatter.format(Math.round(elapsed / milliseconds), unit);
+@@ -67,7 +67,7 @@ export function errorMessage(error: Error): string {
+ 
+ /** Converts an access-setting value into the product's visible term. */
+ export function accessSettingLabel(value: "account_required" | "public_link"): string {
+-  return value === "account_required" ? "Account required" : "Public link";
++  return value === "account_required" ? "Account required" : "Lien public";
+ }
+ 
+ /** Converts one action kind into compact action-history text. */
+diff --git a/apps/web/src/review-frame/review-frame.css b/apps/web/src/review-frame/review-frame.css
+index 8395a00..89aac99 100644
+--- a/apps/web/src/review-frame/review-frame.css
++++ b/apps/web/src/review-frame/review-frame.css
+@@ -29,3 +29,8 @@ body {
+ [data-comment-popover] button[aria-label="Attachments"] {
+   display: none;
+ }
++
++/* Dada Page: a quiet hint that clicks add comments, instead of a heavy frame. */
++.pointer-events-none.absolute.inset-0.z-10 {
++  box-shadow: inset 0 0 0 1px color-mix(in srgb, #e8473a 35%, transparent) !important;
++}
+diff --git a/apps/web/src/review/dada-overrides.css b/apps/web/src/review/dada-overrides.css
+new file mode 100644
+index 0000000..7c1abe3
+--- /dev/null
++++ b/apps/web/src/review/dada-overrides.css
+@@ -0,0 +1,36 @@
++@import "@fontsource-variable/inter";
++@import "@fontsource-variable/source-serif-4";
++/* Dada Page look (design/tokens.css). Loaded after review.css. */
++:root { --d-font: "Inter Variable", Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; --d-display: "Source Serif 4 Variable", "Source Serif 4", ui-serif, Georgia, serif; }
++:root,
++.dark {
++  --as-iris: var(--d-ink);
++  --as-iris-soft: var(--d-hover);
++  --as-gap: 0px;
++  --as-header-height: 2.75rem;
++  --as-canvas: var(--d-bg);
++  --as-surface: var(--d-bg);
++  --as-surface-raised: var(--d-bg-soft);
++  --as-text: var(--d-ink);
++  --as-subtle: var(--d-ink-2);
++  --as-muted: var(--d-ink-2);
++  --as-border: var(--d-line);
++  --as-action: var(--d-primary);
++  --as-on-action: var(--d-on-primary);
++}
++body { font-size: 14px; }
++.as-catalog { background: var(--d-bg-side); }
++.as-catalog .as-pane-header { background: transparent; border-bottom: 0; }
++.as-workspace { padding: 0; }
++.as-preview-panel,
++.as-inspector { border: 0; border-radius: 0; }
++.as-inspector { border-left: 1px solid var(--d-line); }
++.as-preview-header .as-title,
++.as-preview-header h1,
++.as-preview-header h2 { font-family: var(--d-display); font-weight: 500; font-size: 1.15rem; }
++.as-pill,
++.as-tag { font-size: 0.72rem; border-radius: var(--d-radius); background: var(--d-pill-bg); color: var(--d-pill-ink); }
++.as-pill[data-access="public_link"] { background: var(--d-pill-bg); color: var(--d-pill-ink); }
++.as-gate > section { border: 0; box-shadow: none; text-align: left; }
++.as-gate h1,
++.as-gate h2 { font-family: var(--d-display); font-weight: 500; font-size: 2rem; letter-spacing: -0.01em; }
+diff --git a/apps/web/src/review/main.tsx b/apps/web/src/review/main.tsx
+index dd61566..39150d2 100644
+--- a/apps/web/src/review/main.tsx
++++ b/apps/web/src/review/main.tsx
+@@ -6,14 +6,15 @@ import { installDraftGuard } from "@/components/comments/comment-drafts";
+ import { ReviewApp } from "./review-app.tsx";
+ import "../index.css";
+ import "./review.css";
++import "./dada-overrides.css";
+ 
+ // Lives for the whole session, above every route: the leave prompt and the
+ // logout purge must not depend on which screen is mounted.
+ installDraftGuard();
+ 
+-const initialTheme = window.localStorage.getItem("artifact-review-theme") === "dawn"
+-  ? "dawn"
+-  : "moon";
++const initialTheme = window.localStorage.getItem("artifact-review-theme") === "moon"
++  ? "moon"
++  : "dawn";
+ document.documentElement.dataset["reviewTheme"] = initialTheme;
+ document.documentElement.classList.toggle("dark", initialTheme === "moon");
+ 
+diff --git a/apps/web/src/review/review-app.tsx b/apps/web/src/review/review-app.tsx
+index 18e2f10..1d3bd19 100644
+--- a/apps/web/src/review/review-app.tsx
++++ b/apps/web/src/review/review-app.tsx
+@@ -162,7 +162,7 @@ function CatalogFilters({
+   readonly tagFilters: readonly string[];
+ }) {
+   const activeFilterCount = Number(commentFilter !== "all") + tagFilters.length;
+-  let triggerLabel = "All artifacts";
++  let triggerLabel = "Toutes les pages";
+   if (commentFilter === "all" && tagFilters.length === 1) {
+     triggerLabel = tagFilters[0] ?? "1 tag";
+   } else if (commentFilter === "all" && tagFilters.length > 1) {
+@@ -208,7 +208,7 @@ function CatalogFilters({
+           className="as-catalog-filter-positioner"
+           sideOffset={6}
+         >
+-          <Popover.Popup aria-label="Filter artifacts" className="as-catalog-filter-popover">
++          <Popover.Popup aria-label="Filtrer les pages" className="as-catalog-filter-popover">
+             {activeFilterCount === 0 ? null : (
+               <div className="as-catalog-filter-popover__actions">
+                 <button
+@@ -219,16 +219,16 @@ function CatalogFilters({
+                   }}
+                   type="button"
+                 >
+-                  Clear filters
++                  Effacer les filtres
+                 </button>
+               </div>
+             )}
+             <fieldset>
+-              <legend>Comments</legend>
++              <legend>Commentaires</legend>
+               {([
+-                ["all", "All artifacts"],
+-                ["with", "With comments"],
+-                ["without", "No comments"],
++                ["all", "Toutes les pages"],
++                ["with", "Avec commentaires"],
++                ["without", "Sans commentaire"],
+               ] as const).map(([value, label]) => (
+                 <label className="as-catalog-filter-option" data-selected={commentFilter === value} key={value}>
+                   <input
+@@ -246,7 +246,7 @@ function CatalogFilters({
+               ))}
+             </fieldset>
+             <fieldset>
+-              <legend>Tags</legend>
++              <legend>Étiquettes</legend>
+               <button
+                 aria-pressed={tagFilters.length === 0}
+                 className="as-catalog-filter-option"
+@@ -254,13 +254,13 @@ function CatalogFilters({
+                 onClick={() => onTagFiltersChange([])}
+                 type="button"
+               >
+-                <span>Any tag</span>
++                <span>Toutes les étiquettes</span>
+                 {tagFilters.length === 0 ? (
+                   <HugeiconsIcon aria-hidden="true" icon={Tick02Icon} strokeWidth={2} />
+                 ) : null}
+               </button>
+               {tags.length === 0 ? (
+-                <p className="as-catalog-filter-popover__empty">No tags in the loaded catalog.</p>
++                <p className="as-catalog-filter-popover__empty">Aucune étiquette.</p>
+               ) : tags.map((tag) => (
+                 <label className="as-catalog-filter-option" data-selected={tagFilters.includes(tag)} key={tag}>
+                   <input
+@@ -290,9 +290,9 @@ function ReviewKeyboardShortcuts() {
+       <Popover.Trigger
+         render={(
+           <button
+-            aria-label="Keyboard shortcuts"
++            aria-label="Raccourcis clavier"
+             className="as-keyboard-shortcuts__trigger"
+-            title="Keyboard shortcuts"
++            title="Raccourcis clavier"
+             type="button"
+           />
+         )}
+@@ -308,42 +308,42 @@ function ReviewKeyboardShortcuts() {
+         >
+           <Popover.Popup className="as-keyboard-shortcuts">
+             <Popover.Title className="as-keyboard-shortcuts__title">
+-              Keyboard shortcuts
++              Raccourcis clavier
+             </Popover.Title>
+             <section aria-labelledby="review-shortcuts-navigation">
+-              <h3 id="review-shortcuts-navigation">Navigate</h3>
++              <h3 id="review-shortcuts-navigation">Naviguer</h3>
+               <dl>
+                 <div>
+-                  <dt>Previous artifact</dt>
++                  <dt>Page précédente</dt>
+                   <dd><kbd>K</kbd><span>or</span><kbd>↑</kbd></dd>
+                 </div>
+                 <div>
+-                  <dt>Next artifact</dt>
++                  <dt>Page suivante</dt>
+                   <dd><kbd>J</kbd><span>or</span><kbd>↓</kbd></dd>
+                 </div>
+               </dl>
+             </section>
+             <section aria-labelledby="review-shortcuts-layout">
+-              <h3 id="review-shortcuts-layout">Layout</h3>
++              <h3 id="review-shortcuts-layout">Affichage</h3>
+               <dl>
+                 <div>
+-                  <dt>Artifact catalog</dt>
++                  <dt>Liste des pages</dt>
+                   <dd><kbd>[</kbd></dd>
+                 </div>
+                 <div>
+-                  <dt>Inspector or comments</dt>
++                  <dt>Panneau ou commentaires</dt>
+                   <dd><kbd>]</kbd></dd>
+                 </div>
+                 <div>
+-                  <dt>Full screen</dt>
++                  <dt>Plein écran</dt>
+                   <dd><kbd>F</kbd></dd>
+                 </div>
+                 <div>
+-                  <dt>Back or close current layer</dt>
++                  <dt>Retour ou fermer</dt>
+                   <dd><kbd>Esc</kbd></dd>
+                 </div>
+                 <div>
+-                  <dt>Reveal hidden viewer controls</dt>
++                  <dt>Afficher les commandes</dt>
+                   <dd><kbd>⌘ / Ctrl</kbd><span>+</span><kbd>\</kbd></dd>
+                 </div>
+               </dl>
+@@ -453,28 +453,26 @@ export function ReviewApp() {
+   }, []);
+ 
+   if (sessionState === "loading") {
+-    return <ReviewGate description="Opening the local artifact catalog." title="Loading Artifact Server" />;
++    return <ReviewGate description="Ouverture de tes pages." title="Chargement de Dada Page" />;
+   }
+   if (sessionState === "unauthenticated") {
+     const returnTo = `${window.location.pathname}${window.location.search}`;
++    const signInHref = `/auth/login?returnTo=${encodeURIComponent(returnTo)}`;
++    if (accessContextRef.current?.accessMode === "private_team") return <AutoSignIn href={signInHref} />;
+     return (
+       <ReviewGate
+-        action={(
+-          <a className="as-button as-button--primary" href={`/auth/login?returnTo=${encodeURIComponent(returnTo)}`}>
+-            Sign in
+-          </a>
+-        )}
+-        description="This installation requires an authenticated browser session."
+-        title="Sign in required"
++        action={<a className="as-button as-button--primary" href={signInHref}>Se connecter</a>}
++        description="Connecte-toi pour voir les pages de ton équipe."
++        title="Connexion"
+       />
+     );
+   }
+   if (error !== null) {
+     return (
+       <ReviewGate
+-        action={<button className="as-button" onClick={() => void bootstrap()} type="button">Try again</button>}
++        action={<button className="as-button" onClick={() => void bootstrap()} type="button">Réessayer</button>}
+         description={error.message}
+-        title="Artifact Server unavailable"
++        title="Dada Page est indisponible"
+       />
+     );
+   }
+@@ -1301,13 +1299,13 @@ function ArtifactReview({
+       data-inspector-open={inspectorOpen}
+       data-panel-resizing={catalogResize.isDragging || inspectorResize.isDragging}
+     >
+-      <a className="as-skip-link" href="#review-preview">Skip to artifact preview</a>
++      <a className="as-skip-link" href="#review-preview">Aller à la page</a>
+ 
+       <Dialog.Root onOpenChange={setHomeOpen} open={homeOpen}>
+         <Dialog.Portal>
+           <Dialog.Backdrop className="as-home-overlay__backdrop" />
+           <Dialog.Popup className="as-home-overlay">
+-            <Dialog.Title className="as-visually-hidden">Artifact Server home</Dialog.Title>
++            <Dialog.Title className="as-visually-hidden">Accueil Dada Page</Dialog.Title>
+             <Dialog.Close
+               aria-label="Close Artifact Server home"
+               className="as-icon-button as-home-overlay__close"
+@@ -1382,7 +1380,7 @@ function ArtifactReview({
+                     <AgentLogos />
+                   </span>
+                   <span className="as-home-resources__identity">
+-                    <strong>Connect agents</strong>
++                    <strong>Relier des agents</strong>
+                     <span>MCP and client setup</span>
+                   </span>
+                   <HugeiconsIcon aria-hidden="true" icon={ExternalLinkIcon} strokeWidth={1.8} />
+@@ -1401,18 +1399,18 @@ function ArtifactReview({
+             style={{width: catalogMotion.outerWidth}}
+           >
+             <motion.aside
+-              aria-label="Artifact catalog"
++              aria-label="Liste des pages"
+               className="as-catalog"
+               style={{width: catalogMotion.width}}
+             >
+         <header className="as-pane-header as-catalog__header">
+           <div className="as-catalog__context">
+             <a
+-              aria-label="Artifact Server"
++              aria-label="Dada Page"
+               className="as-catalog__brand"
+               href="/review"
+               onClick={returnHome}
+-              title="Artifact Server"
++              title="Dada Page"
+             >
+               <ArtifactMark className="as-catalog__brand-mark" />
+             </a>
+@@ -1432,20 +1430,20 @@ function ArtifactReview({
+               <HugeiconsIcon icon={theme === "moon" ? Sun03Icon : Moon02Icon} strokeWidth={1.8} />
+             </IconButton>
+             <a
+-              aria-label="Open settings"
++              aria-label="Ouvrir les réglages"
+               className="as-icon-button"
+               href={selectedProject === null
+                 ? "/review/settings/projects"
+                 : `/review/settings/projects/${encodeURIComponent(selectedProject.id)}`}
+-              title="Open settings"
++              title="Ouvrir les réglages"
+             >
+               <HugeiconsIcon icon={Settings02Icon} strokeWidth={1.8} />
+             </a>
+             <IconButton
+               keyShortcuts="["
+-              label="Collapse artifact catalog"
++              label="Replier la liste"
+               onClick={() => setCatalogOpen(false)}
+-              title="Collapse artifact catalog ([)"
++              title="Replier la liste ([)"
+             >
+               <HugeiconsIcon icon={LayoutLeftIcon} strokeWidth={1.8} />
+             </IconButton>
+@@ -1455,16 +1453,16 @@ function ArtifactReview({
+         <div className="as-catalog__tools">
+           <div className="as-search-group">
+             <label className="as-search">
+-              <span className="as-visually-hidden">Search artifacts</span>
++              <span className="as-visually-hidden">Chercher une page</span>
+               <HugeiconsIcon aria-hidden="true" icon={Search01Icon} strokeWidth={1.8} />
+               <input
+                 onChange={(event) => setQuery(event.currentTarget.value)}
+-                placeholder="Search artifacts…"
++                placeholder="Chercher une page…"
+                 type="search"
+                 value={query}
+               />
+               {query === "" ? null : (
+-                <button aria-label="Clear search" onClick={() => setQuery("")} type="button">
++                <button aria-label="Effacer" onClick={() => setQuery("")} type="button">
+                   <HugeiconsIcon icon={Cancel01Icon} strokeWidth={1.8} />
+                 </button>
+               )}
+@@ -1478,17 +1476,17 @@ function ArtifactReview({
+                 tagFilters={catalogTagFilters}
+               />
+               <label>
+-                <span className="as-visually-hidden">Sort artifacts</span>
++                <span className="as-visually-hidden">Trier les pages</span>
+                 <select
+-                  aria-label="Sort artifacts"
++                  aria-label="Trier les pages"
+                   onChange={(event) => {
+                     const value = event.currentTarget.value;
+                     if (value === "comments" || value === "newest") setCatalogSort(value);
+                   }}
+                   value={catalogSort}
+                 >
+-                  <option value="newest">Newest first</option>
+-                  <option value="comments">Most comments</option>
++                  <option value="newest">Plus récentes</option>
++                  <option value="comments">Plus commentées</option>
+                 </select>
+               </label>
+             </div>
+@@ -1497,10 +1495,10 @@ function ArtifactReview({
+ 
+         <div className="as-catalog__list">
+           {listError === null ? null : (
+-            <InlineState description={listError.message} title="Catalog unavailable" tone="error" />
++            <InlineState description={listError.message} title="Liste indisponible" tone="error" />
+           )}
+           {listLoading && items.length === 0 ? (
+-            <InlineState description="Reading this project." title="Loading artifacts" />
++            <InlineState description="Lecture du dossier." title="Chargement des pages" />
+           ) : null}
+           {!listLoading && listError === null && catalogItems.length === 0 ? (
+             <InlineState
+@@ -1542,7 +1540,7 @@ function ArtifactReview({
+                   <span className="as-artifact-card__counts">
+                     <span>
+                       <HugeiconsIcon aria-hidden="true" icon={Comment01Icon} strokeWidth={1.8} />
+-                      {displayedCommentCount} comment{displayedCommentCount === 1 ? "" : "s"}
++                      {displayedCommentCount} commentaire{displayedCommentCount === 1 ? "" : "s"}
+                     </span>
+                   </span>
+                 </span>
+@@ -1573,7 +1571,7 @@ function ArtifactReview({
+                 ? "Refreshing…"
+                 : catalogRefreshState === "complete"
+                   ? "Refreshed"
+-                  : "Refresh"}
++                  : "Actualiser"}
+             </span>
+           </button>
+           <span aria-live="polite" className="as-visually-hidden">
+@@ -1637,8 +1635,8 @@ function ArtifactReview({
+                       data-active={htmlAnnotateModeActive}
+                       onClick={() => setHtmlAnnotateModeActive((active) => !active)}
+                       title={htmlAnnotateModeActive
+-                        ? "Annotate mode: click an element or select text to comment. Press Escape to interact."
+-                        : "Interact mode: links and controls work normally. Select text or turn annotation mode back on to comment."}
++                        ? "Mode commentaire : clique sur un élément ou sélectionne du texte. Échap pour revenir à la page."
++                        : "Mode lecture : les liens et boutons marchent. Sélectionne du texte ou réactive le mode commentaire pour commenter."}
+                       type="button"
+                     >
+                       <HugeiconsIcon aria-hidden="true" icon={Edit02Icon} strokeWidth={1.8} />
+@@ -1653,11 +1651,11 @@ function ArtifactReview({
+                     data-active={focusCommentsOpen}
+                     onClick={() => setFocusCommentsOpen((current) => !current)}
+                     ref={focusCommentsButtonRef}
+-                    title="Toggle comments (])"
++                    title="Commentaires (])"
+                     type="button"
+                   >
+                     <HugeiconsIcon aria-hidden="true" icon={Comment01Icon} strokeWidth={1.8} />
+-                    Comments
++                    Commentaires
+                     <span className="as-focus-controls__count">{openCommentCount}</span>
+                   </button>
+                   <ReviewShareControl
+@@ -1676,17 +1674,17 @@ function ArtifactReview({
+                     aria-keyshortcuts="F"
+                     className="as-button as-focus-controls__button"
+                     onClick={exitFocusMode}
+-                    title="Exit full screen (F)"
++                    title="Quitter le plein écran (F)"
+                     type="button"
+                   >
+                     <HugeiconsIcon aria-hidden="true" icon={ArrowShrinkIcon} strokeWidth={1.8} />
+-                    Exit full screen
++                    Quitter le plein écran
+                   </button>
+                   <button
+-                    aria-label="Hide viewer controls"
++                    aria-label="Masquer les commandes"
+                     className="as-icon-button as-focus-controls__collapse"
+                     onClick={hideFocusControls}
+-                    title="Hide viewer controls"
++                    title="Masquer les commandes"
+                     type="button"
+                   >
+                     <HugeiconsIcon aria-hidden="true" icon={ArrowRight01Icon} strokeWidth={1.8} />
+@@ -1695,7 +1693,7 @@ function ArtifactReview({
+                 <button
+                   aria-hidden={!focusControlsCollapsed}
+                   aria-keyshortcuts="Meta+\\ Control+\\"
+-                  aria-label="Show viewer controls"
++                  aria-label="Afficher les commandes"
+                   className="as-focus-controls__restore"
+                   onClick={showFocusControls}
+                   ref={focusControlsRestoreRef}
+@@ -1717,14 +1715,14 @@ function ArtifactReview({
+                 <header className="as-focus-comments__header">
+                   <div>
+                     <HugeiconsIcon aria-hidden="true" icon={Comment01Icon} strokeWidth={1.8} />
+-                    <h2 id="review-focus-comments-title">Comments</h2>
++                    <h2 id="review-focus-comments-title">Commentaires</h2>
+                     <span>{openCommentCount}</span>
+                   </div>
+                   <IconButton
+                     keyShortcuts="] Escape"
+-                    label="Close comments"
++                    label="Fermer les commentaires"
+                     onClick={() => setFocusCommentsOpen(false)}
+-                    title="Close comments (] or Esc)"
++                    title="Fermer les commentaires (] ou Échap)"
+                   >
+                     <HugeiconsIcon icon={Cancel01Icon} strokeWidth={1.8} />
+                   </IconButton>
+@@ -1747,29 +1745,29 @@ function ArtifactReview({
+               {!catalogOpen ? (
+                 <IconButton
+                   keyShortcuts="["
+-                  label="Open artifact catalog"
++                  label="Ouvrir la liste"
+                   onClick={() => setCatalogOpen(true)}
+-                  title="Open artifact catalog ([)"
++                  title="Ouvrir la liste ([)"
+                 >
+                   <HugeiconsIcon icon={LayoutLeftIcon} strokeWidth={1.8} />
+                 </IconButton>
+               ) : null}
+-              <h1>{details?.artifact.name ?? selectedItem?.artifact.name ?? "Artifact Server"}</h1>
++              <h1>{details?.artifact.name ?? selectedItem?.artifact.name ?? "Dada Page"}</h1>
+             </div>
+             <div className="as-preview-header__actions">
+               {previewKind === "html" && canComment ? (
+                 <IconButton
+                   active={htmlAnnotateModeActive}
+                   label={htmlAnnotateModeActive
+-                    ? "Annotate mode: click an element or select text to comment. Press Escape to interact."
+-                    : "Interact mode: links and controls work normally. Select text or turn annotation mode back on to comment."}
++                    ? "Mode commentaire : clique sur un élément ou sélectionne du texte. Échap pour revenir à la page."
++                    : "Mode lecture : les liens et boutons marchent. Sélectionne du texte ou réactive le mode commentaire pour commenter."}
+                   onClick={() => setHtmlAnnotateModeActive((active) => !active)}
+                 >
+                   <HugeiconsIcon icon={Edit02Icon} strokeWidth={1.8} />
+                 </IconButton>
+               ) : null}
+               <button
+-                aria-label={opening ? "Opening raw artifact" : "Open raw artifact"}
++                aria-label={opening ? "Opening raw artifact" : "Ouvrir seule"}
+                 className="as-button as-button--secondary as-preview-header__raw"
+                 disabled={selectedVersionId === null || opening}
+                 onClick={() => void openRawArtifact()}
+@@ -1777,7 +1775,7 @@ function ArtifactReview({
+               >
+                 <HugeiconsIcon aria-hidden="true" icon={ExternalLinkIcon} strokeWidth={1.8} />
+                 <span className="as-button__label">
+-                  {opening ? "Opening…" : "Open raw artifact"}
++                  {opening ? "Opening…" : "Ouvrir seule"}
+                 </span>
+               </button>
+               <ReviewShareControl
+@@ -1793,23 +1791,23 @@ function ArtifactReview({
+                 download={download}
+               />
+               <button
+-                aria-label="Full screen"
++                aria-label="Plein écran"
+                 aria-keyshortcuts="F"
+                 className="as-button as-button--primary"
+                 disabled={selectedVersionId === null}
+                 onClick={enterFocusMode}
+-                title="Full screen (F)"
++                title="Plein écran (F)"
+                 type="button"
+               >
+                 <HugeiconsIcon aria-hidden="true" icon={FullScreenIcon} strokeWidth={1.8} />
+-                <span className="as-button__label">Full screen</span>
++                <span className="as-button__label">Plein écran</span>
+               </button>
+               {!inspectorOpen ? (
+                 <IconButton
+                   keyShortcuts="]"
+-                  label="Open inspector"
++                  label="Ouvrir le panneau"
+                   onClick={() => setInspectorOpen(true)}
+-                  title="Open inspector (])"
++                  title="Ouvrir le panneau (])"
+                 >
+                   <HugeiconsIcon icon={PanelRightIcon} strokeWidth={1.8} />
+                 </IconButton>
+@@ -1824,18 +1822,18 @@ function ArtifactReview({
+             {selectedArtifactId === null ? (
+               <PreviewWelcome />
+             ) : detailLoading && details === null ? (
+-              <PreviewWelcome description="Loading artifact metadata and immutable history." title="Reading artifact" />
++              <PreviewWelcome description="Loading artifact metadata and immutable history." title="Lecture de la page" />
+             ) : detailError !== null && selectedVersion === null ? (
+               <PreviewWelcome
+-                description="The project, artifact, or version named by this Review URL is unavailable."
+-                title="Review target unavailable"
++                description="Cette page ou cette version n'existe pas, ou tu n'y as pas accès."
++                title="Page introuvable"
+               />
+             ) : (
+               <ReviewPreview
+                 annotateModeActive={htmlAnnotateModeActive}
+                 annotations={comments.annotations}
+                 artifactId={selectedArtifactId}
+-                artifactName={details?.artifact.name ?? selectedItem?.artifact.name ?? "Artifact"}
++                artifactName={details?.artifact.name ?? selectedItem?.artifact.name ?? "Page"}
+                 isLight={theme === "dawn"}
+                 onOpenRawArtifact={() => void openRawArtifact()}
+                 onAnnotateModeChange={setHtmlAnnotateModeActive}
+@@ -1886,14 +1884,14 @@ function ArtifactReview({
+               <IconButton
+                 disabled={selectedIndex <= 0}
+                 keyShortcuts="K ArrowUp"
+-                label="Previous artifact"
++                label="Page précédente"
+                 onClick={() => {
+                   const previous = catalogItems[selectedIndex - 1];
+                   if (previous !== undefined) {
+                     selectArtifact(previous.artifact.id, previous.artifact.currentVersionId);
+                   }
+                 }}
+-                title="Previous artifact (K or ↑)"
++                title="Page précédente (K ou ↑)"
+               >
+                 <HugeiconsIcon icon={ArrowLeft01Icon} strokeWidth={1.8} />
+               </IconButton>
+@@ -1903,14 +1901,14 @@ function ArtifactReview({
+               <IconButton
+                 disabled={selectedIndex < 0 || selectedIndex >= catalogItems.length - 1}
+                 keyShortcuts="J ArrowDown"
+-                label="Next artifact"
++                label="Page suivante"
+                 onClick={() => {
+                   const next = catalogItems[selectedIndex + 1];
+                   if (next !== undefined) {
+                     selectArtifact(next.artifact.id, next.artifact.currentVersionId);
+                   }
+                 }}
+-                title="Next artifact (J or ↓)"
++                title="Page suivante (J ou ↓)"
+               >
+                 <HugeiconsIcon icon={ArrowRight01Icon} strokeWidth={1.8} />
+               </IconButton>
+@@ -1919,7 +1917,7 @@ function ArtifactReview({
+               <span className="as-preview-footer__metadata">
+                 {selectedVersion === null
+                   ? "No version selected"
+-                  : `${selectedVersion.manifest.entries.length} file${selectedVersion.manifest.entries.length === 1 ? "" : "s"} · ${selectedVersion.version.routingMode.toUpperCase()}`}
++                  : `${selectedVersion.manifest.entries.length} fichier${selectedVersion.manifest.entries.length === 1 ? "" : "s"}`}
+               </span>
+               <button
+                 className="as-button as-preview-footer__reload"
+@@ -1930,7 +1928,7 @@ function ArtifactReview({
+                 type="button"
+               >
+                 <HugeiconsIcon aria-hidden="true" icon={RefreshIcon} strokeWidth={1.8} />
+-                {comments.loading ? "Loading…" : "Reload"}
++                {comments.loading ? "Loading…" : "Recharger"}
+               </button>
+             </div>
+           </footer>
+@@ -1952,26 +1950,26 @@ function ArtifactReview({
+               style={{width: inspectorMotion.outerWidth}}
+             >
+               <motion.aside
+-                aria-label="Artifact inspector"
++                aria-label="Panneau de la page"
+                 className="as-inspector"
+                 style={{width: inspectorMotion.width}}
+               >
+           <header className="as-pane-header as-inspector__header">
+-            <div aria-label="Artifact inspector" className="as-tabs" role="tablist">
+-              <InspectorTabButton active={inspectorTab === "comments"} count={openCommentCount} label="Comments" onClick={() => setInspectorTab("comments")} tab="comments" />
+-              <InspectorTabButton active={inspectorTab === "details"} label="Details" onClick={() => setInspectorTab("details")} tab="details" />
+-              <InspectorTabButton active={inspectorTab === "files"} count={selectedVersion?.manifest.entries.length ?? 0} label="Files" onClick={() => setInspectorTab("files")} tab="files" />
++            <div aria-label="Panneau de la page" className="as-tabs" role="tablist">
++              <InspectorTabButton active={inspectorTab === "comments"} count={openCommentCount} label="Commentaires" onClick={() => setInspectorTab("comments")} tab="comments" />
++              <InspectorTabButton active={inspectorTab === "details"} label="Infos" onClick={() => setInspectorTab("details")} tab="details" />
++              <InspectorTabButton active={inspectorTab === "files"} count={selectedVersion?.manifest.entries.length ?? 0} label="Fichiers" onClick={() => setInspectorTab("files")} tab="files" />
+               <InspectorTabButton active={inspectorTab === "versions"} count={versions.length} label="Versions" onClick={() => setInspectorTab("versions")} tab="versions" />
+-              <InspectorTabButton active={inspectorTab === "activity"} label="Activity" onClick={() => setInspectorTab("activity")} tab="activity" />
++              <InspectorTabButton active={inspectorTab === "activity"} label="Activité" onClick={() => setInspectorTab("activity")} tab="activity" />
+               {comparison === null ? null : (
+-                <InspectorTabButton active={inspectorTab === "compare"} label="Compare" onClick={() => setInspectorTab("compare")} tab="compare" />
++                <InspectorTabButton active={inspectorTab === "compare"} label="Comparer" onClick={() => setInspectorTab("compare")} tab="compare" />
+               )}
+             </div>
+             <IconButton
+               keyShortcuts="]"
+-              label="Close inspector"
++              label="Fermer le panneau"
+               onClick={() => setInspectorOpen(false)}
+-              title="Close inspector (])"
++              title="Fermer le panneau (])"
+             >
+               <HugeiconsIcon icon={Cancel01Icon} strokeWidth={1.8} />
+             </IconButton>
+@@ -1983,7 +1981,7 @@ function ArtifactReview({
+             role="tabpanel"
+           >
+             {details === null || selectedVersion === null ? (
+-              <InlineState description="Select an artifact to inspect its immutable record." title="Nothing selected" />
++              <InlineState description="Choisis une page dans la liste." title="Aucune page choisie" />
+             ) : inspectorTab === "details" ? (
+               <DetailsInspector
+                 canManage={canManageArtifacts}
+@@ -2080,22 +2078,22 @@ function ReviewDownloadControl({
+ }) {
+   if (download === null) {
+     return (
+-      <button aria-label="Download" className={className} disabled type="button">
++      <button aria-label="Télécharger" className={className} disabled type="button">
+         <HugeiconsIcon aria-hidden="true" icon={Download04Icon} strokeWidth={1.8} />
+-        <span className="as-button__label">Download</span>
++        <span className="as-button__label">Télécharger</span>
+       </button>
+     );
+   }
+   return (
+     <a
+-      aria-label="Download"
++      aria-label="Télécharger"
+       className={className}
+       download
+       href={download.href}
+       title={download.title}
+     >
+       <HugeiconsIcon aria-hidden="true" icon={Download04Icon} strokeWidth={1.8} />
+-      <span className="as-button__label">Download</span>
++      <span className="as-button__label">Télécharger</span>
+     </a>
+   );
+ }
+@@ -2124,22 +2122,22 @@ function DetailsInspector({
+     : sourceDriftDescription(details.sourceBinding.status, "captured");
+   return (
+     <div className="as-inspector-stack">
+-      <InspectorSection count={5} title="Artifact">
+-        <InspectorRow label="name" title={details.artifact.name} value={details.artifact.name} />
++      <InspectorSection count={5} title="Page">
++        <InspectorRow label="nom" title={details.artifact.name} value={details.artifact.name} />
+         <InspectorRow
+-          label="access"
++          label="accès"
+           value={<AccessPill access={details.artifact.accessSetting} />}
+         />
+-        <InspectorRow label="created" title={formatTimestamp(details.artifact.createdAt)} value={formatTimestamp(details.artifact.createdAt)} />
+-        <InspectorRow label="artifact id" mono title={details.artifact.id} value={details.artifact.id} />
+-        <InspectorRow label="project id" mono title={details.artifact.projectId} value={details.artifact.projectId} />
++        <InspectorRow label="créée" title={formatTimestamp(details.artifact.createdAt)} value={formatTimestamp(details.artifact.createdAt)} />
++        <InspectorRow label="id de la page" mono title={details.artifact.id} value={details.artifact.id} />
++        <InspectorRow label="id du dossier" mono title={details.artifact.projectId} value={details.artifact.projectId} />
+       </InspectorSection>
+       <InspectorSection count={5} title="Version">
+-        <InspectorRow label="number" title={String(version.version.number)} value={String(version.version.number)} />
+-        <InspectorRow label="saved" title={formatTimestamp(version.version.createdAt)} value={formatTimestamp(version.version.createdAt)} />
+-        <InspectorRow label="entry" mono title={version.manifest.entryPath} value={version.manifest.entryPath} />
+-        <InspectorRow label="routing" title={version.version.routingMode} value={version.version.routingMode} />
+-        <InspectorRow label="version id" mono title={version.version.id} value={version.version.id} />
++        <InspectorRow label="numéro" title={String(version.version.number)} value={String(version.version.number)} />
++        <InspectorRow label="publiée" title={formatTimestamp(version.version.createdAt)} value={formatTimestamp(version.version.createdAt)} />
++        <InspectorRow label="fichier d'entrée" mono title={version.manifest.entryPath} value={version.manifest.entryPath} />
++        <InspectorRow label="routage" title={version.version.routingMode} value={version.version.routingMode} />
++        <InspectorRow label="id de version" mono title={version.version.id} value={version.version.id} />
+       </InspectorSection>
+       <TagsInspector
+         artifact={details.artifact}
+@@ -2148,8 +2146,8 @@ function DetailsInspector({
+       />
+       {details.sourceBinding === undefined ? null : (
+         <InspectorSection count={2} title="Linked source">
+-          <InspectorRow label="state" value={sourceFreshnessLabel(details.sourceBinding.status)} />
+-          <InspectorRow label="path" mono value={details.sourceBinding.path} />
++          <InspectorRow label="état" value={sourceFreshnessLabel(details.sourceBinding.status)} />
++          <InspectorRow label="chemin" mono value={details.sourceBinding.path} />
+           {linkedDriftDescription === null ? null : (
+             <p className="as-inspector-empty">{linkedDriftDescription}</p>
+           )}
+@@ -2161,14 +2159,14 @@ function DetailsInspector({
+             ) : null}
+             {linkedArtifacts && details.links.live !== undefined ? (
+               <button className="as-button" onClick={() => void onOpenLive()} type="button">
+-                Open live file
++                Ouvrir le fichier
+               </button>
+             ) : null}
+           </div>
+         </InspectorSection>
+       )}
+       {canManage ? (
+-        <InspectorSection count={0} title="Danger zone">
++        <InspectorSection count={0} title="Zone sensible">
+           <TombstoneArtifactControl artifact={details.artifact} onConfirm={onTombstone} />
+         </InspectorSection>
+       ) : null}
+@@ -2220,11 +2218,11 @@ function TagsInspector({
+           onClick={() => setEditing(true)}
+           type="button"
+         >
+-          Edit tags
++          Modifier les étiquettes
+         </button>
+       )}
+       count={artifact.tags.length}
+-      title="Tags"
++      title="Étiquettes"
+     >
+       {editing ? (
+         <form
+@@ -2235,7 +2233,7 @@ function TagsInspector({
+           }}
+         >
+           <label className="as-visually-hidden" htmlFor={`review-tags-${artifact.id}`}>
+-            Tags
++            Étiquettes
+           </label>
+           <input
+             autoFocus
+@@ -2245,7 +2243,7 @@ function TagsInspector({
+             placeholder="prototype, approved"
+             value={value}
+           />
+-          <p>Separate tags with commas. Saving replaces the complete set.</p>
++          <p>Sépare les étiquettes par des virgules.</p>
+           {error === null ? null : (
+             <p className="as-tag-editor__error" role="alert">{error.message}</p>
+           )}
+@@ -2254,12 +2252,12 @@ function TagsInspector({
+               {pending ? "Saving…" : "Save tags"}
+             </button>
+             <button className="as-button" disabled={pending} onClick={cancel} type="button">
+-              Cancel
++              Annuler
+             </button>
+           </div>
+         </form>
+       ) : artifact.tags.length === 0 ? (
+-        <p className="as-inspector-empty">No tags on this artifact.</p>
++        <p className="as-inspector-empty">Aucune étiquette sur cette page.</p>
+       ) : artifact.tags.map((tag) => (
+         <span className="as-tag" key={tag}>{tag}</span>
+       ))}
+@@ -2332,7 +2330,7 @@ function VersionsInspector({
+   return (
+     <div className="as-inspector-stack">
+       {versions.length < 2 ? null : (
+-        <InspectorSection count={2} title="Compare versions">
++        <InspectorSection count={2} title="Comparer des versions">
+           <form
+             className="as-compare-form"
+             onSubmit={(event) => {
+@@ -2341,19 +2339,19 @@ function VersionsInspector({
+             }}
+           >
+             <label>
+-              <span>From</span>
++              <span>De</span>
+               <select onChange={(event) => setFromVersionId(event.currentTarget.value)} value={fromVersionId}>
+                 {versions.map(({version}) => <option key={version.id} value={version.id}>Version {version.number}</option>)}
+               </select>
+             </label>
+             <label>
+-              <span>To</span>
++              <span>À</span>
+               <select onChange={(event) => setToVersionId(event.currentTarget.value)} value={toVersionId}>
+                 {versions.map(({version}) => <option key={version.id} value={version.id}>Version {version.number}</option>)}
+               </select>
+             </label>
+             <button className="as-button" disabled={comparisonLoading || fromVersionId === toVersionId} type="submit">
+-              {comparisonLoading ? "Comparing…" : "Compare"}
++              {comparisonLoading ? "Comparing…" : "Comparer"}
+             </button>
+           </form>
+         </InspectorSection>
+@@ -2411,8 +2409,8 @@ function ActivityInspector({
+     <div className="as-inspector-stack">
+       <InspectorSection count={actions.length} title="Artifact activity">
+         {error === null ? null : <p className="as-inspector-error" role="alert">{error.message}</p>}
+-        {actions.length === 0 && loading ? <p className="as-inspector-empty">Loading activity…</p> : null}
+-        {actions.length === 0 && !loading ? <p className="as-inspector-empty">No activity recorded.</p> : null}
++        {actions.length === 0 && loading ? <p className="as-inspector-empty">Chargement de l'activité…</p> : null}
++        {actions.length === 0 && !loading ? <p className="as-inspector-empty">Aucune activité.</p> : null}
+         <ol className="as-activity-list">
+           {actions.map((action) => (
+             <li key={action.id}>
+@@ -2439,8 +2437,8 @@ function ComparisonInspector({
+   readonly comparison: ArtifactComparison | null;
+   readonly error: Error | null;
+ }) {
+-  if (error !== null) return <InlineState description={error.message} title="Comparison unavailable" />;
+-  if (comparison === null) return <InlineState description="Choose two versions from Versions." title="No comparison" />;
++  if (error !== null) return <InlineState description={error.message} title="Comparaison indisponible" />;
++  if (comparison === null) return <InlineState description="Choisis deux versions dans Versions." title="Aucune comparaison" />;
+   const changedEntries = [
+     ...comparison.added.map((entry) => ({kind: "Added", path: entry.path})),
+     ...comparison.changed.map((entry) => ({kind: "Changed", path: entry.after.path})),
+@@ -2458,8 +2456,8 @@ function ComparisonInspector({
+           <span>{comparison.unchangedCount} unchanged</span>
+         </div>
+       </InspectorSection>
+-      <InspectorSection count={changedEntries.length} title="Changed files">
+-        {changedEntries.length === 0 ? <p className="as-inspector-empty">These versions have the same files.</p> : (
++      <InspectorSection count={changedEntries.length} title="Fichiers modifiés">
++        {changedEntries.length === 0 ? <p className="as-inspector-empty">Ces versions ont les mêmes fichiers.</p> : (
+           <ol className="as-comparison-list">
+             {changedEntries.map((entry) => (
+               <li key={`${entry.kind}-${entry.path}`}><span>{entry.kind}</span><code>{entry.path}</code></li>
+@@ -2493,22 +2491,22 @@ function TombstoneArtifactControl({
+       setOpen(nextOpen);
+       if (!nextOpen) setValue("");
+     }} open={open}>
+-      <Dialog.Trigger className="as-button as-button--danger">Delete artifact</Dialog.Trigger>
++      <Dialog.Trigger className="as-button as-button--danger">Supprimer la page</Dialog.Trigger>
+       <Dialog.Portal>
+         <Dialog.Backdrop className="as-confirm-dialog__backdrop" />
+         <Dialog.Popup className="as-confirm-dialog">
+           <Dialog.Title>Delete {artifact.name}?</Dialog.Title>
+           <Dialog.Description>
+-            This removes the artifact from normal use but retains its immutable version records. Type the artifact name to confirm.
++            La page disparaît de la liste, mais ses versions restent archivées. Écris son nom pour confirmer.
+           </Dialog.Description>
+           <label>
+-            <span className="as-visually-hidden">Artifact name</span>
++            <span className="as-visually-hidden">Nom de la page</span>
+             <input autoFocus onChange={(event) => setValue(event.currentTarget.value)} value={value} />
+           </label>
+           <div className="as-confirm-dialog__actions">
+-            <Dialog.Close className="as-button">Cancel</Dialog.Close>
++            <Dialog.Close className="as-button">Annuler</Dialog.Close>
+             <button className="as-button as-button--danger" disabled={pending || value !== artifact.name} onClick={() => void confirm()} type="button">
+-              {pending ? "Deleting…" : "Delete artifact"}
++              {pending ? "Deleting…" : "Supprimer la page"}
+             </button>
+           </div>
+         </Dialog.Popup>
+@@ -2540,7 +2538,7 @@ function MakeCurrentControl({
+   return (
+     <Dialog.Root onOpenChange={setOpen} open={open}>
+       <Dialog.Trigger className="as-version-list__make-current">
+-        Make current
++        Rétablir cette version
+       </Dialog.Trigger>
+       <Dialog.Portal>
+         <Dialog.Backdrop className="as-confirm-dialog__backdrop" />
+@@ -2550,14 +2548,14 @@ function MakeCurrentControl({
+             The stable artifact link will point to Version {version.number}. No saved version is changed or duplicated.
+           </Dialog.Description>
+           <div className="as-confirm-dialog__actions">
+-            <Dialog.Close className="as-button" disabled={pending}>Cancel</Dialog.Close>
++            <Dialog.Close className="as-button" disabled={pending}>Annuler</Dialog.Close>
+             <button
+               className="as-button as-button--primary"
+               disabled={pending}
+               onClick={() => void confirm()}
+               type="button"
+             >
+-              {pending ? "Making current…" : "Make current"}
++              {pending ? "Making current…" : "Rétablir cette version"}
+             </button>
+           </div>
+         </Dialog.Popup>
+@@ -2680,7 +2678,7 @@ function IconButton({
+ function AccessPill({access}: {readonly access: ArtifactDetails["artifact"]["accessSetting"]}) {
+   return (
+     <span className="as-pill" data-access={access}>
+-      {access === "public_link" ? "public" : "private"}
++      {access === "public_link" ? "lien public" : "privé"}
+     </span>
+   );
+ }
+@@ -2719,6 +2717,20 @@ function InlineState({
+   );
+ }
+ 
++/** Dada Page: go straight to sign-in instead of showing an extra screen. */
++function AutoSignIn({ href }: { readonly href: string }) {
++  useEffect(() => {
++    window.location.replace(href);
++  }, [href]);
++  return (
++    <ReviewGate
++      action={<a className="as-button as-button--primary" href={href}>Se connecter</a>}
++      description="On t'emmène vers la page de connexion."
++      title="Connexion…"
++    />
++  );
++}
++
+ function ReviewGate({
+   action,
+   description,
+@@ -2731,8 +2743,8 @@ function ReviewGate({
+   return (
+     <main className="as-gate">
+       <section>
+-        <span aria-hidden="true" className="as-gate__mark">A</span>
+-        <p>Artifact Server</p>
++        <span aria-hidden="true" className="as-gate__mark">D</span>
++        <p>Dada Page</p>
+         <h1>{title}</h1>
+         <small>{description}</small>
+         {action}
+@@ -2742,9 +2754,9 @@ function ReviewGate({
+ }
+ 
+ function readInitialTheme(): ReviewTheme {
+-  return window.localStorage.getItem("artifact-review-theme") === "dawn"
+-    ? "dawn"
+-    : "moon";
++  return window.localStorage.getItem("artifact-review-theme") === "moon"
++    ? "moon"
++    : "dawn";
+ }
+ 
+ function readInitialInspectorOpen(): boolean {
+diff --git a/apps/web/src/review/review-comments.tsx b/apps/web/src/review/review-comments.tsx
+index c8529e1..b4aae37 100644
+--- a/apps/web/src/review/review-comments.tsx
++++ b/apps/web/src/review/review-comments.tsx
+@@ -458,7 +458,7 @@ function NewThreadComposer({
+         initialBody={draft.initialBody}
+         inputId={`review-new-thread-${versionId}`}
+         key={`new-thread-${versionId}-${draft.restored ? "draft" : "empty"}`}
+-        label="Add a comment"
++        label="Ajouter un commentaire"
+         maximumCharacters={maximumCommentBodyCharacters}
+         onBodyChange={draft.onBodyChange}
+         onCancel={null}
+@@ -503,7 +503,7 @@ function ReplyComposer({
+           onClick={() => setExpanded(true)}
+           type="button"
+         >
+-          Reply
++          Répondre
+         </button>
+       </div>
+     );
+@@ -512,11 +512,11 @@ function ReplyComposer({
+   return (
+     <div className="as-comment-reply-composer" data-expanded="true">
+       <CommentComposer
+-        cancelLabel="Cancel"
++        cancelLabel="Annuler"
+         draftRestored={draft.restored}
+         initialBody={replyBody}
+         inputId={`review-reply-${thread.id}`}
+-        label="Reply"
++        label="Répondre"
+         maximumCharacters={maximumCommentBodyCharacters}
+         onBodyChange={(body) => {
+           setReplyBody(body);
+@@ -698,7 +698,7 @@ export const ReviewCommentsInspector = forwardRef<ReviewCommentsInspectorHandle,
+       ) : null}
+       {canComment ? null : (
+         <p className="as-comments__read-only">
+-          Comments are read-only for this account or archived project.
++          Commentaires en lecture seule pour ce compte ou ce dossier archivé.
+         </p>
+       )}
+       {session.error === null ? null : (
+@@ -707,7 +707,7 @@ export const ReviewCommentsInspector = forwardRef<ReviewCommentsInspectorHandle,
+       {sentError === null ? null : (
+         <p className="as-comments__error" role="alert">{sentError.message}</p>
+       )}
+-      <nav aria-label="Comment filters" className="as-comments__filters">
++      <nav aria-label="Filtres des commentaires" className="as-comments__filters">
+         {(["open", "all", "resolved", "sent"] as const).map((candidate) => (
+           <button
+             aria-pressed={view === candidate}
+@@ -734,7 +734,7 @@ export const ReviewCommentsInspector = forwardRef<ReviewCommentsInspectorHandle,
+         />
+       ) : null}
+       {loadingVisible && visibleThreads.length === 0 ? (
+-        <p className="as-inspector-empty">Loading comments…</p>
++        <p className="as-inspector-empty">Chargement des commentaires…</p>
+       ) : null}
+       {!loadingVisible && visibleThreads.length === 0 ? (
+         <p className="as-inspector-empty">
+@@ -769,7 +769,7 @@ export const ReviewCommentsInspector = forwardRef<ReviewCommentsInspectorHandle,
+                   <footer>
+                     <div className="as-comment-card__meta">
+                       <span>
+-                        Updated <time dateTime={thread.updatedAt}>
++                        Modifié <time dateTime={thread.updatedAt}>
+                           {formatTimestamp(thread.updatedAt)}
+                         </time>
+                       </span>
+@@ -780,7 +780,7 @@ export const ReviewCommentsInspector = forwardRef<ReviewCommentsInspectorHandle,
+                       </span>
+                     </div>
+                     {view !== "sent" && unanchored.has(thread.id) ? (
+-                      <small>Location unavailable in this version</small>
++                      <small>Emplacement absent de cette version</small>
+                     ) : null}
+                     <div className="as-comment-card__actions">
+                       {view === "sent" ? (
+@@ -801,7 +801,7 @@ export const ReviewCommentsInspector = forwardRef<ReviewCommentsInspectorHandle,
+                               buttonSize="xs"
+                               buttonVariant="outline"
+                               feedback={dispatchUndo.feedback}
+-                              label="Send…"
++                              label="Envoyer…"
+                               onSent={onSent}
+                               oneAgentLabel={(name) => `Send to ${name}`}
+                               openCount={1}
+@@ -817,7 +817,7 @@ export const ReviewCommentsInspector = forwardRef<ReviewCommentsInspectorHandle,
+                               onClick={() => session.selectThread(thread.id)}
+                               type="button"
+                             >
+-                              Show in page
++                              Voir dans la page
+                             </button>
+                           )}
+                           {canComment ? (
+@@ -907,10 +907,10 @@ function ReviewReply({
+       </header>
+       {editing ? (
+         <CommentComposer
+-          cancelLabel="Cancel"
++          cancelLabel="Annuler"
+           initialBody={reply.body}
+           inputId={editorId}
+-          label="Edit reply"
++          label="Modifier la réponse"
+           maximumCharacters={maximumCommentBodyCharacters}
+           onCancel={() => setEditing(false)}
+           onSubmit={async (body) => {
+@@ -925,7 +925,7 @@ function ReviewReply({
+         <div className="as-comment-reply__actions">
+           {ownReply ? (
+             <button className="as-button" onClick={() => setEditing(true)} type="button">
+-              Edit
++              Modifier
+             </button>
+           ) : null}
+           <button
+diff --git a/apps/web/src/review/review-preview.tsx b/apps/web/src/review/review-preview.tsx
+index 0c89ddb..e6a3bdc 100644
+--- a/apps/web/src/review/review-preview.tsx
++++ b/apps/web/src/review/review-preview.tsx
+@@ -77,7 +77,7 @@ export function ReviewPreview({
+     return (
+       <PreviewState
+         description="Reading the selected immutable version."
+-        title="Loading preview"
++        title="Chargement de l'aperçu"
+       />
+     );
+   }
+@@ -100,7 +100,7 @@ export function ReviewPreview({
+         mediaType="unknown"
+         path={path}
+         size={null}
+-        title="File not found"
++        title="Fichier introuvable"
+       />
+     );
+   }
+@@ -180,7 +180,7 @@ export function ReviewPreview({
+       mediaType={entry.mediaType}
+       path={entry.path}
+       size={entry.size}
+-      title="Preview not supported"
++      title="Aperçu impossible"
+     />
+   );
+ }
+@@ -381,7 +381,7 @@ function HtmlPreview({
+     return (
+       <PreviewState
+         description={`Reading ${entry.path} from the selected version.`}
+-        title="Loading preview"
++        title="Chargement de l'aperçu"
+       />
+     );
+   }
+@@ -393,7 +393,7 @@ function HtmlPreview({
+         mediaType={entry.mediaType}
+         path={entry.path}
+         size={entry.size}
+-        title="Preview unavailable"
++        title="Aperçu indisponible"
+       />
+     );
+   }
+@@ -505,7 +505,7 @@ function NativeMediaPreview({
+       {status === "loading" ? (
+         <div className="as-media-preview__loading" role="status">
+           <span aria-hidden="true" className="as-preview-state__mark" />
+-          <strong>Loading preview</strong>
++          <strong>Chargement de l'aperçu</strong>
+           <small>{entry.path}</small>
+         </div>
+       ) : null}
+@@ -575,15 +575,15 @@ function TerminalPreviewState({
+       <h3>{title}</h3>
+       <p>{description}</p>
+       <dl className="as-preview-state__details">
+-        <div><dt>Path</dt><dd><code>{path}</code></dd></div>
++        <div><dt>Chemin</dt><dd><code>{path}</code></dd></div>
+         <div><dt>Type</dt><dd><code>{mediaType}</code></dd></div>
+         {size === null ? null : (
+-          <div><dt>Size</dt><dd>{formatBytes(size)}</dd></div>
++          <div><dt>Taille</dt><dd>{formatBytes(size)}</dd></div>
+         )}
+       </dl>
+       <div className="as-preview-state__actions">
+         {onRetry === undefined ? null : (
+-          <button className="as-button" onClick={onRetry} type="button">Retry preview</button>
++          <button className="as-button" onClick={onRetry} type="button">Réessayer</button>
+         )}
+         <button
+           className="as-button as-button--primary"
+@@ -592,10 +592,10 @@ function TerminalPreviewState({
+           type="button"
+         >
+           <HugeiconsIcon aria-hidden="true" icon={ExternalLinkIcon} strokeWidth={1.8} />
+-          {actions.opening ? "Opening…" : "Open raw artifact"}
++          {actions.opening ? "Opening…" : "Ouvrir seule"}
+         </button>
+         {actions.downloadUrl === null ? null : (
+-          <a className="as-button" download href={actions.downloadUrl}>Download file</a>
++          <a className="as-button" download href={actions.downloadUrl}>Télécharger le fichier</a>
+         )}
+       </div>
+     </div>
+diff --git a/apps/web/src/review/review-project-picker.tsx b/apps/web/src/review/review-project-picker.tsx
+index ae13d8a..631e256 100644
+--- a/apps/web/src/review/review-project-picker.tsx
++++ b/apps/web/src/review/review-project-picker.tsx
+@@ -112,8 +112,8 @@ export function ReviewProjectPicker({
+         {pickerScreen === "projects"
+           ? (
+             <>
+-              <PopoverTitle className="sr-only">Projects</PopoverTitle>
+-              <div aria-label="Projects" className="as-project-list" role="listbox">
++              <PopoverTitle className="sr-only">Dossiers</PopoverTitle>
++              <div aria-label="Dossiers" className="as-project-list" role="listbox">
+                 {orderedProjects.map((project) => {
+                   const selected = project.id === selectedProjectId;
+                   return (
+@@ -129,7 +129,7 @@ export function ReviewProjectPicker({
+                         <span>{project.name}</span>
+                         {project.archivedAt === null
+                           ? null
+-                          : <span className="as-project-option__status">Archived</span>}
++                          : <span className="as-project-option__status">Archivé</span>}
+                       </span>
+                       {selected
+                         ? <HugeiconsIcon aria-hidden="true" icon={Tick02Icon} strokeWidth={2} />
+@@ -149,7 +149,7 @@ export function ReviewProjectPicker({
+                         onClick={() => setPickerOpen(false)}
+                       >
+                         <HugeiconsIcon aria-hidden="true" icon={Settings02Icon} strokeWidth={2} />
+-                        <span>Project settings</span>
++                        <span>Réglages du dossier</span>
+                       </a>
+                     )}
+                     <a
+@@ -158,7 +158,7 @@ export function ReviewProjectPicker({
+                       onClick={() => setPickerOpen(false)}
+                     >
+                       <HugeiconsIcon aria-hidden="true" icon={FolderManagementIcon} strokeWidth={2} />
+-                      <span>Manage projects</span>
++                      <span>Gérer les dossiers</span>
+                     </a>
+                     <button
+                       className="as-project-action as-project-action--create"
+@@ -166,7 +166,7 @@ export function ReviewProjectPicker({
+                       type="button"
+                     >
+                       <HugeiconsIcon aria-hidden="true" icon={Add01Icon} strokeWidth={2} />
+-                      <span>New project</span>
++                      <span>Nouveau dossier</span>
+                     </button>
+                   </div>
+                 </>
+@@ -175,7 +175,7 @@ export function ReviewProjectPicker({
+           )
+           : (
+             <form className="flex flex-col gap-4" onSubmit={(event) => void createProject(event)}>
+-              <PopoverTitle className="as-visually-hidden">Create project</PopoverTitle>
++              <PopoverTitle className="as-visually-hidden">Créer le dossier</PopoverTitle>
+               {error === null
+                 ? null
+                 : (
+@@ -189,7 +189,7 @@ export function ReviewProjectPicker({
+                     className="as-visually-hidden"
+                     htmlFor="review-new-project-name"
+                   >
+-                    Project name
++                    Nom du dossier
+                   </FieldLabel>
+                   <Input
+                     aria-invalid={error !== null}
+@@ -198,7 +198,7 @@ export function ReviewProjectPicker({
+                     id="review-new-project-name"
+                     maxLength={120}
+                     onChange={(event) => setName(event.currentTarget.value)}
+-                    placeholder="Project name"
++                    placeholder="Nom du dossier"
+                     value={name}
+                   />
+                   <FieldError>
+@@ -218,10 +218,10 @@ export function ReviewProjectPicker({
+                   type="button"
+                   variant="outline"
+                 >
+-                  Back
++                  Retour
+                 </Button>
+                 <Button disabled={creating || name.trim() === ""} size="sm" type="submit">
+-                  {creating ? "Creating…" : "Create project"}
++                  {creating ? "Creating…" : "Créer le dossier"}
+                 </Button>
+               </div>
+             </form>
+diff --git a/apps/web/src/review/review-settings.tsx b/apps/web/src/review/review-settings.tsx
+index 75393a2..167b2b0 100644
+--- a/apps/web/src/review/review-settings.tsx
++++ b/apps/web/src/review/review-settings.tsx
+@@ -43,11 +43,11 @@ export function ReviewSettings({
+     <div className="as-settings">
+       <header className="as-settings__header">
+         <div className="as-settings__header-inner">
+-          <a aria-label="Artifact Server" className="as-settings__brand" href={reviewHref}>
++          <a aria-label="Dada Page" className="as-settings__brand" href={reviewHref}>
+             <span className="as-settings__brand-mark">
+               <ArtifactMark className="as-settings__mark" />
+             </span>
+-            <span className="as-settings__brand-label">Settings</span>
++            <span className="as-settings__brand-label">Réglages</span>
+           </a>
+           <div className="as-settings__header-actions">
+             <button
+@@ -61,24 +61,24 @@ export function ReviewSettings({
+             </button>
+             <ButtonLink href={reviewHref} size="sm" variant="outline">
+               <HugeiconsIcon data-icon="inline-start" icon={ArrowLeft01Icon} strokeWidth={1.8} />
+-              Back to review
++              Retour aux pages
+             </ButtonLink>
+             <Button
+               onClick={() => void api.logout().finally(() => window.location.assign("/review"))}
+               size="sm"
+               variant="ghost"
+             >
+-              Sign out
++              Se déconnecter
+             </Button>
+           </div>
+         </div>
+       </header>
+       <div className="as-settings__layout">
+-        <nav aria-label="Settings" className="as-settings__nav">
+-          <p>Settings</p>
++        <nav aria-label="Réglages" className="as-settings__nav">
++          <p>Réglages</p>
+           {canManageProjects ? (
+             <SettingsLink active={route.kind === "projects" || route.kind === "project"} href="/review/settings/projects">
+-              Projects
++              Dossiers
+             </SettingsLink>
+           ) : null}
+           <SettingsLink active={route.kind === "mcp"} href="/review/settings/mcp">
+@@ -89,9 +89,9 @@ export function ReviewSettings({
+           </SettingsLink>
+           {administrator ? (
+             <>
+-              <SettingsLink active={route.kind === "members"} href="/review/settings/members">Members</SettingsLink>
+-              <SettingsLink active={route.kind === "apiKeys"} href="/review/settings/api-keys">API keys</SettingsLink>
+-              <SettingsLink active={route.kind === "publicLinks"} href="/review/settings/public-links">Public links</SettingsLink>
++              <SettingsLink active={route.kind === "members"} href="/review/settings/members">Membres</SettingsLink>
++              <SettingsLink active={route.kind === "apiKeys"} href="/review/settings/api-keys">Clés API</SettingsLink>
++              <SettingsLink active={route.kind === "publicLinks"} href="/review/settings/public-links">Liens publics</SettingsLink>
+             </>
+           ) : null}
+         </nav>
+@@ -133,11 +133,11 @@ function SettingsContent({
+       <StatePanel
+         action={(
+           <ButtonLink href="/review/settings/projects" variant="outline">
+-            View settings
++            Voir les réglages
+           </ButtonLink>
+         )}
+         description="This Artifact Server settings route does not exist."
+-        title="Page not found"
++        title="Page introuvable"
+       />
+     );
+   }
+diff --git a/apps/web/src/review/review-share.tsx b/apps/web/src/review/review-share.tsx
+index 744d526..f2cf9bd 100644
+--- a/apps/web/src/review/review-share.tsx
++++ b/apps/web/src/review/review-share.tsx
+@@ -117,7 +117,7 @@ export function ReviewShareControl({
+     await copyText(
+       reviewLink,
+       "review-link",
+-      "The exact Review link could not be copied.",
++      "Le lien n'a pas pu être copié.",
+     );
+   };
+ 
+@@ -126,7 +126,7 @@ export function ReviewShareControl({
+     await copyText(
+       buildAgentReviewPrompt(details, selectedVersion, reviewLink),
+       "agent-prompt",
+-      "The agent review prompt could not be copied.",
++      "La consigne n'a pas pu être copiée.",
+     );
+   };
+ 
+@@ -159,14 +159,14 @@ export function ReviewShareControl({
+       setNotice(
+         changed.warning ?? (
+           selectedAccess === "public_link"
+-            ? "The current version can now be opened without signing in."
+-            : "This artifact now requires an admitted account."
++            ? "La version actuelle s'ouvre maintenant sans connexion."
++            : "Il faut maintenant un compte de l'équipe pour ouvrir cette page."
+         ),
+       );
+       setScreen("overview");
+     } catch (caught) {
+       setFailure(
+-        caught instanceof Error ? caught.message : "Artifact access could not be changed.",
++        caught instanceof Error ? caught.message : "L'accès n'a pas pu être modifié.",
+       );
+     } finally {
+       setPending(false);
+@@ -182,7 +182,7 @@ export function ReviewShareControl({
+       <Popover.Trigger
+         render={(
+           <button
+-            aria-label="Share"
++            aria-label="Partager"
+             className={triggerClassName}
+             disabled={details === null || selectedVersion === null}
+             type="button"
+@@ -190,23 +190,23 @@ export function ReviewShareControl({
+         )}
+       >
+         <HugeiconsIcon aria-hidden="true" icon={Share01Icon} strokeWidth={1.8} />
+-        <span className="as-button__label">Share</span>
++        <span className="as-button__label">Partager</span>
+       </Popover.Trigger>
+       <Popover.Portal>
+         <Popover.Backdrop className="as-share-backdrop" />
+         <Popover.Positioner align="end" className="as-share-positioner" sideOffset={8}>
+-          <Popover.Popup aria-label="Share artifact" className="as-share-popover">
++          <Popover.Popup aria-label="Partager la page" className="as-share-popover">
+             {screen === "overview" ? (
+               <header className="as-share-popover__header as-share-popover__header--artifact">
+                 <span aria-hidden="true" className="as-share-destination__icon">
+                   <HugeiconsIcon icon={File01Icon} strokeWidth={1.8} />
+                 </span>
+                 <div>
+-                  <h2>{details?.artifact.name ?? "Artifact"}</h2>
+-                  <p>Exact version · Version {selectedVersion?.version.number ?? "—"}</p>
++                  <h2>{details?.artifact.name ?? "Page"}</h2>
++                  <p>Version {selectedVersion?.version.number ?? "—"}</p>
+                 </div>
+                 <button
+-                  aria-label="Close Share"
++                  aria-label="Fermer"
+                   className="as-icon-button"
+                   disabled={pending}
+                   onClick={() => updateOpen(false)}
+@@ -218,7 +218,7 @@ export function ReviewShareControl({
+             ) : (
+               <header className="as-share-popover__header">
+                 <button
+-                  aria-label="Back to Share"
++                  aria-label="Retour"
+                   className="as-icon-button"
+                   disabled={pending}
+                   onClick={() => setScreen("overview")}
+@@ -227,11 +227,11 @@ export function ReviewShareControl({
+                   <HugeiconsIcon aria-hidden="true" icon={ArrowLeft01Icon} strokeWidth={1.8} />
+                 </button>
+                 <div>
+-                  <h2>{screen === "access" ? "Artifact access" : "Connect MCP"}</h2>
+-                  <p>{details?.artifact.name ?? "No artifact selected"}</p>
++                  <h2>{screen === "access" ? "Accès à la page" : "Relier un agent (MCP)"}</h2>
++                  <p>{details?.artifact.name ?? "Aucune page choisie"}</p>
+                 </div>
+                 <button
+-                  aria-label="Close Share"
++                  aria-label="Fermer"
+                   className="as-icon-button"
+                   disabled={pending}
+                   onClick={() => updateOpen(false)}
+@@ -245,7 +245,7 @@ export function ReviewShareControl({
+             {screen === "overview" ? (
+               <div className="as-share-overview">
+                 <section aria-labelledby="as-share-link-heading" className="as-share-link">
+-                  <h3 id="as-share-link-heading">Review and comment</h3>
++                  <h3 id="as-share-link-heading">Relire et commenter</h3>
+                   <div>
+                     <code title={reviewLink ?? undefined}>{reviewLink ?? ""}</code>
+                     <button
+@@ -259,7 +259,7 @@ export function ReviewShareControl({
+                         icon={copiedTarget === "review-link" ? Tick02Icon : Copy01Icon}
+                         strokeWidth={1.8}
+                       />
+-                      {copiedTarget === "review-link" ? "Copied" : "Copy Review link"}
++                      {copiedTarget === "review-link" ? "Copié" : "Copier le lien"}
+                     </button>
+                   </div>
+                 </section>
+@@ -271,8 +271,8 @@ export function ReviewShareControl({
+                     strokeWidth={1.8}
+                   />
+                   <p>
+-                    People with access to this Artifact Server can review this exact version.
+-                    {publicArtifact ? " The latest raw artifact is public." : ""}
++                    Les membres de l'équipe peuvent relire cette version précise.
++                    {publicArtifact ? " La dernière version est publique." : ""}
+                   </p>
+                   <button
+                     className="as-button"
+@@ -280,16 +280,16 @@ export function ReviewShareControl({
+                     onClick={openAccess}
+                     type="button"
+                   >
+-                    Manage access
++                    Gérer l'accès
+                   </button>
+                 </div>
+ 
+                 <section aria-labelledby="as-share-secondary-heading" className="as-share-secondary">
+-                  <h3 id="as-share-secondary-heading">Other links</h3>
++                  <h3 id="as-share-secondary-heading">Autres liens</h3>
+                   <ShareSecondaryLink
+                     copied={copiedTarget === "latest-link"}
+-                    description="Moves when a new version is published"
+-                    label="Latest"
++                    description="Suit chaque nouvelle version"
++                    label="Dernière version"
+                     onCopy={() => {
+                       if (details !== null) {
+                         void copyText(
+@@ -303,8 +303,8 @@ export function ReviewShareControl({
+                   />
+                   <ShareSecondaryLink
+                     copied={copiedTarget === "raw-link"}
+-                    description="Exact version without Review controls"
+-                    label="Raw"
++                    description="Cette version, sans les outils de relecture"
++                    label="Brut"
+                     onCopy={() => {
+                       if (selectedVersion !== null) {
+                         void copyText(
+@@ -319,8 +319,8 @@ export function ReviewShareControl({
+                 </section>
+ 
+                 <section aria-labelledby="as-share-agent-heading" className="as-share-agent">
+-                  <h3 id="as-share-agent-heading">Review with an AI agent</h3>
+-                  <p>Copy one complete prompt into Claude, Codex, Cursor, GitHub Copilot, Pi, or OpenCode.</p>
++                  <h3 id="as-share-agent-heading">Relire avec un agent IA</h3>
++                  <p>Copie une consigne complète à coller dans Claude, ChatGPT, Codex ou Cursor.</p>
+                   <div className="as-share-agent__actions">
+                     <button
+                       className="as-share-agent__prompt"
+@@ -330,7 +330,7 @@ export function ReviewShareControl({
+                     >
+                       <AgentLogos />
+                       <span>
+-                        {copiedTarget === "agent-prompt" ? "Prompt copied" : "Copy review prompt"}
++                        {copiedTarget === "agent-prompt" ? "Consigne copiée" : "Copier la consigne"}
+                       </span>
+                       <HugeiconsIcon
+                         aria-hidden="true"
+@@ -347,7 +347,7 @@ export function ReviewShareControl({
+                       }}
+                       type="button"
+                     >
+-                      Connect MCP
++                      Relier un agent
+                       <HugeiconsIcon aria-hidden="true" icon={ArrowRight01Icon} strokeWidth={1.8} />
+                     </button>
+                   </div>
+@@ -390,7 +390,7 @@ export function ReviewShareControl({
+                   <p>Add this server address to the agent. Compatible deployments open browser sign-in; other self-hosted deployments use an administrator-issued scoped key.</p>
+                   <CopyableAgentValue
+                     copied={copiedTarget === "mcp-address"}
+-                    label="Copy MCP server address"
++                    label="Copier l'adresse du serveur MCP"
+                     onCopy={() => void copyText(
+                       mcpAddress,
+                       "mcp-address",
+@@ -414,22 +414,22 @@ export function ReviewShareControl({
+               </div>
+             ) : (
+               <div className="as-share-access-editor">
+-                <p>Choose who can open the current version from the stable artifact link.</p>
++                <p>Choisis qui peut ouvrir la version actuelle avec le lien de la page.</p>
+                 <fieldset>
+-                  <legend className="as-visually-hidden">Who can open this artifact</legend>
++                  <legend className="as-visually-hidden">Qui peut ouvrir cette page</legend>
+                   <ShareAccessOption
+                     checked={selectedAccess === "account_required"}
+-                    description="An admitted installation account is required."
++                    description="Il faut un compte dans l'équipe."
+                     disabled={pending}
+-                    label="Private"
++                    label="Privé"
+                     onChange={() => setSelectedAccess("account_required")}
+                     value="account_required"
+                   />
+                   <ShareAccessOption
+                     checked={selectedAccess === "public_link"}
+-                    description="No sign-in. Anyone who can reach this server and has the link can open the current version."
++                    description="Sans connexion. Toute personne qui a le lien peut ouvrir la version actuelle."
+                     disabled={pending}
+-                    label="Public link"
++                    label="Lien public"
+                     onChange={() => setSelectedAccess("public_link")}
+                     value="public_link"
+                   />
+@@ -440,8 +440,8 @@ export function ReviewShareControl({
+                 {selectedAccess !== details?.artifact.accessSetting ? (
+                   <p className="as-share-access-warning">
+                     {selectedAccess === "public_link"
+-                      ? "The link can be redistributed. Earlier versions and history stay account-required."
+-                      : "Downloaded or externally cached copies cannot be recalled."}
++                      ? "Le lien peut circuler. Les anciennes versions restent réservées à l'équipe."
++                      : "Les copies déjà téléchargées ne peuvent pas être rappelées."}
+                   </p>
+                 ) : null}
+                 {failure === null ? null : (
+@@ -454,7 +454,7 @@ export function ReviewShareControl({
+                     onClick={() => setScreen("overview")}
+                     type="button"
+                   >
+-                    Cancel
++                    Annuler
+                   </button>
+                   <button
+                     className="as-button as-button--primary"
+@@ -466,7 +466,7 @@ export function ReviewShareControl({
+                     onClick={() => void saveAccess()}
+                     type="button"
+                   >
+-                    {pending ? "Saving…" : "Save"}
++                    {pending ? "Enregistrement…" : "Enregistrer"}
+                   </button>
+                 </div>
+               </div>
+@@ -474,7 +474,7 @@ export function ReviewShareControl({
+ 
+             {screen === "overview" ? (
+               <footer className="as-share-popover__footer">
+-                This Review link stays pinned to Version {selectedVersion?.version.number ?? "—"}
++                Ce lien pointe toujours vers la version {selectedVersion?.version.number ?? "—"}
+                 {selectedPath === null ? "." : ` and ${selectedPath}.`}
+               </footer>
+             ) : null}
+diff --git a/apps/web/src/review/review.css b/apps/web/src/review/review.css
+index 9441c24..83dfefa 100644
+--- a/apps/web/src/review/review.css
++++ b/apps/web/src/review/review.css
+@@ -10,7 +10,7 @@
+   --as-gap: 0.75rem;
+   --as-footer-height: 2.5rem;
+   --as-header-height: 3rem;
+-  --as-radius: 0;
++  --as-radius: 6px;
+   --as-canvas: var(--background);
+   --as-surface: var(--background);
+   --as-surface-raised: var(--secondary);
+@@ -24,8 +24,8 @@
+   --as-on-action: var(--primary-foreground);
+   --as-love: var(--destructive);
+   --as-gold: var(--chart-2);
+-  color-scheme: dark;
+-  font-family: "Atkinson Hyperlegible Next", ui-sans-serif, system-ui, sans-serif;
++  color-scheme: light;
++  font-family: var(--d-font);
+   font-synthesis: none;
+   text-rendering: optimizeLegibility;
+   -webkit-font-smoothing: antialiased;
+@@ -426,7 +426,7 @@ select:focus-visible {
+   background: var(--as-surface-raised);
+   border: 1px solid var(--as-border);
+   color: var(--as-subtle);
+-  font-family: "Atkinson Hyperlegible Mono", monospace;
++  font-family: var(--d-font);
+   font-size: 0.68rem;
+   line-height: 1;
+   padding: 0.45rem 0.55rem;
+@@ -659,10 +659,10 @@ select:focus-visible {
+ 
+ .as-project-option__status {
+   color: var(--as-subtle);
+-  font-family: "Atkinson Hyperlegible Mono", monospace;
++  font-family: var(--d-font);
+   font-size: 0.65rem;
+-  letter-spacing: 0.08em;
+-  text-transform: uppercase;
++  letter-spacing: normal;
++  text-transform: none;
+ }
+ 
+ .as-project-option > svg {
+@@ -705,7 +705,7 @@ select:focus-visible {
+   border-radius: 0;
+   color: var(--as-muted);
+   color-scheme: inherit;
+-  font-family: "Atkinson Hyperlegible Mono", monospace;
++  font-family: var(--d-font);
+   font-size: 0.66rem;
+   min-height: 1.85rem;
+   padding: 0.28rem 0.45rem;
+@@ -820,11 +820,11 @@ select:focus-visible {
+ 
+ .as-catalog-filter-popover legend {
+   color: var(--as-subtle);
+-  font-family: "Atkinson Hyperlegible Mono", monospace;
++  font-family: var(--d-font);
+   font-size: 0.61rem;
+-  letter-spacing: 0.08em;
++  letter-spacing: normal;
+   padding: 0.1rem 0.15rem 0.35rem;
+-  text-transform: uppercase;
++  text-transform: none;
+ }
+ 
+ .as-catalog-filter-option {
+@@ -969,7 +969,7 @@ select:focus-visible {
+ .as-search input {
+   background: transparent;
+   border: 0;
+-  font-family: "Atkinson Hyperlegible Mono", monospace;
++  font-family: var(--d-font);
+   font-size: 0.8rem;
+   min-height: 2.15rem;
+   min-width: 0;
+@@ -1090,7 +1090,7 @@ select:focus-visible {
+ .as-mono,
+ .as-tabular,
+ .as-file-list code {
+-  font-family: "Atkinson Hyperlegible Mono", ui-monospace, monospace;
++  font-family: var(--d-mono);
+ }
+ 
+ .as-tabular,
+@@ -1103,7 +1103,7 @@ select:focus-visible {
+ .as-tag {
+   border-radius: var(--as-radius);
+   display: inline-flex;
+-  font-family: "Atkinson Hyperlegible Mono", monospace;
++  font-family: var(--d-font);
+   font-size: 0.64rem;
+   line-height: 1;
+   padding: 0.27rem 0.45rem;
+@@ -1124,7 +1124,7 @@ select:focus-visible {
+   align-items: center;
+   color: var(--as-muted);
+   display: flex;
+-  font-family: "Atkinson Hyperlegible Mono", monospace;
++  font-family: var(--d-font);
+   font-size: 0.72rem;
+   min-height: var(--as-footer-height);
+ }
+@@ -1228,12 +1228,12 @@ select:focus-visible {
+ 
+ .as-keyboard-shortcuts h3 {
+   color: var(--as-subtle);
+-  font-family: "Atkinson Hyperlegible Mono", monospace;
++  font-family: var(--d-font);
+   font-size: 0.6rem;
+   font-weight: 500;
+-  letter-spacing: 0.08em;
++  letter-spacing: normal;
+   margin: 0 0 0.35rem;
+-  text-transform: uppercase;
++  text-transform: none;
+ }
+ 
+ .as-keyboard-shortcuts dl {
+@@ -1276,7 +1276,7 @@ select:focus-visible {
+   box-shadow: 0 1px 0 color-mix(in oklab, var(--as-text) 10%, transparent);
+   color: var(--as-text);
+   display: inline-flex;
+-  font-family: "Atkinson Hyperlegible Mono", monospace;
++  font-family: var(--d-font);
+   font-size: 0.64rem;
+   justify-content: center;
+   min-height: 1.35rem;
+@@ -1400,7 +1400,7 @@ select:focus-visible {
+   background: var(--as-iris-soft);
+   color: var(--as-iris);
+   display: inline-flex;
+-  font-family: "Atkinson Hyperlegible Mono", monospace;
++  font-family: var(--d-font);
+   font-size: 0.6rem;
+   justify-content: center;
+   min-height: 1.1rem;
+@@ -1521,7 +1521,7 @@ select:focus-visible {
+ .as-focus-comments__header span {
+   background: var(--as-iris-soft);
+   color: var(--as-iris);
+-  font-family: "Atkinson Hyperlegible Mono", monospace;
++  font-family: var(--d-font);
+   font-size: 0.6rem;
+   min-width: 1.15rem;
+   padding: 0.13rem 0.35rem;
+@@ -1683,9 +1683,9 @@ select:focus-visible {
+   color: color-mix(in oklab, var(--as-subtle) 80%, var(--as-text));
+   font-size: 0.65rem;
+   font-weight: 600;
+-  letter-spacing: 0.08em;
++  letter-spacing: normal;
+   margin: 0;
+-  text-transform: uppercase;
++  text-transform: none;
+ }
+ 
+ .as-share-link > div {
+@@ -1699,7 +1699,7 @@ select:focus-visible {
+   background: color-mix(in oklab, var(--as-surface-raised) 60%, transparent);
+   border: 1px solid var(--as-border);
+   color: var(--as-subtle);
+-  font-family: "Atkinson Hyperlegible Mono", monospace;
++  font-family: var(--d-font);
+   font-size: 0.68rem;
+   min-width: 0;
+   overflow: hidden;
+@@ -1740,9 +1740,9 @@ select:focus-visible {
+   color: color-mix(in oklab, var(--as-muted) 82%, var(--as-text));
+   font-size: 0.65rem;
+   font-weight: 600;
+-  letter-spacing: 0.08em;
++  letter-spacing: normal;
+   margin: 0 0 0.35rem;
+-  text-transform: uppercase;
++  text-transform: none;
+ }
+ 
+ .as-share-secondary__row {
+@@ -1771,7 +1771,7 @@ select:focus-visible {
+ 
+ .as-share-secondary__row code {
+   color: var(--as-subtle);
+-  font-family: "Atkinson Hyperlegible Mono", monospace;
++  font-family: var(--d-font);
+   font-size: 0.65rem;
+   min-width: 0;
+   overflow: hidden;
+@@ -1939,7 +1939,7 @@ select:focus-visible {
+ 
+ .as-share-agent-setup section > header span {
+   color: var(--as-iris);
+-  font-family: "Atkinson Hyperlegible Mono", monospace;
++  font-family: var(--d-font);
+   font-size: 0.64rem;
+ }
+ 
+@@ -1960,7 +1960,7 @@ select:focus-visible {
+   background: color-mix(in oklab, var(--as-surface-raised) 60%, transparent);
+   border: 1px solid var(--as-border);
+   color: var(--as-text);
+-  font-family: "Atkinson Hyperlegible Mono", monospace;
++  font-family: var(--d-font);
+   font-size: 0.68rem;
+   min-width: 0;
+   overflow: hidden;
+@@ -2312,7 +2312,7 @@ select:focus-visible {
+ .as-tab > span {
+   background: var(--as-iris-soft);
+   border-radius: var(--as-radius);
+-  font-family: "Atkinson Hyperlegible Mono", monospace;
++  font-family: var(--d-font);
+   font-size: 0.62rem;
+   min-width: 1.15rem;
+   padding: 0.15rem 0.32rem;
+@@ -2355,7 +2355,7 @@ select:focus-visible {
+   background: var(--as-iris-soft);
+   border-radius: var(--as-radius);
+   color: var(--as-subtle);
+-  font-family: "Atkinson Hyperlegible Mono", monospace;
++  font-family: var(--d-font);
+   font-size: 0.6rem;
+   min-width: 1.15rem;
+   padding: 0.13rem 0.35rem;
+@@ -2452,7 +2452,7 @@ select:focus-visible {
+   border: 1px solid var(--as-border);
+   border-radius: var(--as-radius);
+   color: var(--as-text);
+-  font: 0.78rem/1.4 "Atkinson Hyperlegible Mono", monospace;
++  font: 0.78rem/1.4 var(--d-font);
+   min-height: 2.3rem;
+   outline: none;
+   padding: 0.4rem 0.55rem;
+@@ -2704,11 +2704,11 @@ select:focus-visible {
+ .as-comment-card > header span {
+   background: var(--as-iris-soft);
+   color: var(--as-iris);
+-  font-family: "Atkinson Hyperlegible Mono", monospace;
++  font-family: var(--d-font);
+   font-size: 0.58rem;
+-  letter-spacing: 0.05em;
++  letter-spacing: normal;
+   padding: 0.15rem 0.35rem;
+-  text-transform: uppercase;
++  text-transform: none;
+ }
+ 
+ .as-comment-card > header span[data-state="resolved"] {
+@@ -3060,7 +3060,7 @@ select:focus-visible {
+ .as-version-list time,
+ .as-version-list__state {
+   color: var(--as-muted);
+-  font-family: "Atkinson Hyperlegible Mono", monospace;
++  font-family: var(--d-font);
+   font-size: 0.65rem;
+ }
+ 
+@@ -3077,8 +3077,8 @@ select:focus-visible {
+ .as-compare-form label > span {
+   color: var(--as-muted);
+   font-size: 0.66rem;
+-  letter-spacing: 0.08em;
+-  text-transform: uppercase;
++  letter-spacing: normal;
++  text-transform: none;
+ }
+ 
+ .as-compare-form select,
+@@ -3088,7 +3088,7 @@ select:focus-visible {
+   border: 1px solid var(--as-border);
+   border-radius: var(--as-radius);
+   color: var(--as-text);
+-  font: 0.75rem/1.4 "Atkinson Hyperlegible Mono", monospace;
++  font: 0.75rem/1.4 var(--d-font);
+   min-height: 2.25rem;
+   padding: 0.4rem 0.55rem;
+   width: 100%;
+@@ -3182,11 +3182,11 @@ select:focus-visible {
+ 
+ .as-preview-welcome p {
+   color: var(--as-iris);
+-  font-family: "Atkinson Hyperlegible Mono", monospace;
++  font-family: var(--d-font);
+   font-size: 0.65rem;
+-  letter-spacing: 0.1em;
++  letter-spacing: normal;
+   margin: 1rem 0 0;
+-  text-transform: uppercase;
++  text-transform: none;
+ }
+ 
+ .as-preview-welcome h2,
+@@ -3269,7 +3269,7 @@ select:focus-visible {
+ 
+ .as-media-preview__loading small {
+   color: var(--as-subtle);
+-  font-family: "Atkinson Hyperlegible Mono", monospace;
++  font-family: var(--d-font);
+   font-size: 0.68rem;
+   max-width: 100%;
+   overflow: hidden;
+@@ -3310,7 +3310,7 @@ select:focus-visible {
+ }
+ 
+ .as-preview-state__details code {
+-  font-family: "Atkinson Hyperlegible Mono", monospace;
++  font-family: var(--d-font);
+ }
+ 
+ .as-preview-state__actions {
+@@ -3370,7 +3370,7 @@ select:focus-visible {
+   border-radius: var(--as-radius);
+   color: var(--as-on-action);
+   display: flex;
+-  font-family: "Atkinson Hyperlegible Mono", monospace;
++  font-family: var(--d-font);
+   font-weight: 600;
+   height: 2.5rem;
+   justify-content: center;
+@@ -3379,11 +3379,11 @@ select:focus-visible {
+ 
+ .as-gate p {
+   color: var(--as-iris);
+-  font-family: "Atkinson Hyperlegible Mono", monospace;
++  font-family: var(--d-font);
+   font-size: 0.7rem;
+-  letter-spacing: 0.08em;
++  letter-spacing: normal;
+   margin: 1.25rem 0 0;
+-  text-transform: uppercase;
++  text-transform: none;
+ }
+ 
+ .as-gate h1 {
+@@ -3573,11 +3573,11 @@ body:has(.as-settings) [data-slot="dialog-trigger"]:active:not(:disabled) {
+ 
+ .as-settings__nav > p {
+   color: var(--as-subtle);
+-  font-family: "Atkinson Hyperlegible Mono", ui-monospace, monospace;
++  font-family: var(--d-mono);
+   font-size: 0.68rem;
+-  letter-spacing: 0.15em;
++  letter-spacing: normal;
+   margin: 0 0 0.55rem;
+-  text-transform: uppercase;
++  text-transform: none;
+ }
+ 
+ .as-settings__nav > a {
+@@ -3679,7 +3679,7 @@ body:has(.as-settings) [data-slot="dialog-trigger"]:active:not(:disabled) {
+ .as-public-links-table__url {
+   color: var(--as-settings-accent);
+   display: block;
+-  font-family: "Atkinson Hyperlegible Mono", ui-monospace, monospace;
++  font-family: var(--d-mono);
+   font-size: 0.72rem;
+   line-height: 1.35;
+   min-width: 0;
+diff --git a/apps/web/src/review/settings-api-keys.tsx b/apps/web/src/review/settings-api-keys.tsx
+index 0309c93..693c7d5 100644
+--- a/apps/web/src/review/settings-api-keys.tsx
++++ b/apps/web/src/review/settings-api-keys.tsx
+@@ -29,14 +29,14 @@ const capabilities: readonly {
+   readonly label: string;
+   readonly value: PrincipalCapability;
+ }[] = [
+-  { description: "List and read artifact metadata.", label: "Read artifacts", value: "artifact:read" },
+-  { description: "Create new artifacts.", label: "Create artifacts", value: "artifact:create" },
+-  { description: "Publish new immutable versions.", label: "Publish versions", value: "artifact:publish:any" },
+-  { description: "Restore, change tags and access, or tombstone.", label: "Manage artifacts", value: "artifact:manage:any" },
++  { description: "List and read artifact metadata.", label: "Lire les pages", value: "artifact:read" },
++  { description: "Create new artifacts.", label: "Créer des pages", value: "artifact:create" },
++  { description: "Publish new immutable versions.", label: "Publier des versions", value: "artifact:publish:any" },
++  { description: "Restore, change tags and access, or tombstone.", label: "Gérer les pages", value: "artifact:manage:any" },
+   { description: "Open account-required artifact content.", label: "Issue content sessions", value: "content-session:issue" },
+-  { description: "Create, rename, archive, and unarchive projects.", label: "Manage projects", value: "project:manage" },
+-  { description: "Register a coding agent and claim dispatched annotations.", label: "Connect agents", value: "agent:connect" },
+-  { description: "Read, reply to, and resolve review comments.", label: "Manage comments", value: "comment:write" },
++  { description: "Create, rename, archive, and unarchive projects.", label: "Gérer les dossiers", value: "project:manage" },
++  { description: "Register a coding agent and claim dispatched annotations.", label: "Relier des agents", value: "agent:connect" },
++  { description: "Read, reply to, and resolve review comments.", label: "Gérer les commentaires", value: "comment:write" },
+ ];
+ 
+ /** Format one instant as the browser's local wall-clock minute value. */
+@@ -144,10 +144,10 @@ export function ApiKeysScreen() {
+       <PageHeader
+         actions={(
+           <Dialog onOpenChange={setIssueOpen} open={issueOpen}>
+-            <DialogTrigger render={<Button type="button" />}>Issue API key</DialogTrigger>
++            <DialogTrigger render={<Button type="button" />}>Créer une clé API</DialogTrigger>
+             <DialogContent className="sm:max-w-xl">
+               <DialogHeader>
+-                <DialogTitle>Issue API key</DialogTitle>
++                <DialogTitle>Créer une clé API</DialogTitle>
+                 <DialogDescription>
+                   The secret appears once. Give the key only the capabilities it needs and choose
+                   a future expiration.
+@@ -155,7 +155,7 @@ export function ApiKeysScreen() {
+               </DialogHeader>
+               <div className="grid max-h-[60svh] gap-5 overflow-y-auto pr-1">
+                 <div className="grid gap-2">
+-                  <Label htmlFor="api-key-name">Name</Label>
++                  <Label htmlFor="api-key-name">Nom</Label>
+                   <Input
+                     id="api-key-name"
+                     maxLength={200}
+@@ -164,7 +164,7 @@ export function ApiKeysScreen() {
+                   />
+                 </div>
+                 <div className="grid gap-2">
+-                  <Label htmlFor="api-key-expiration">Expires at</Label>
++                  <Label htmlFor="api-key-expiration">Expire le</Label>
+                   <Input
+                     id="api-key-expiration"
+                     min={formatDatetimeLocalMinimum(new Date())}
+@@ -174,7 +174,7 @@ export function ApiKeysScreen() {
+                   />
+                 </div>
+                 <div className="grid gap-2">
+-                  <Label htmlFor="api-key-owner">Owner</Label>
++                  <Label htmlFor="api-key-owner">Propriétaire</Label>
+                   <NativeSelect
+                     className="w-full"
+                     id="api-key-owner"
+@@ -190,7 +190,7 @@ export function ApiKeysScreen() {
+                   </NativeSelect>
+                 </div>
+                 <fieldset className="grid gap-3">
+-                  <legend className="text-sm font-medium">Capabilities</legend>
++                  <legend className="text-sm font-medium">Droits</legend>
+                   {capabilities.map((capability) => {
+                     const checked = selectedCapabilities.includes(capability.value);
+                     return (
+@@ -222,28 +222,28 @@ export function ApiKeysScreen() {
+                   onClick={() => void issue()}
+                   type="button"
+                 >
+-                  {pending ? "Issuing…" : "Issue API key"}
++                  {pending ? "Issuing…" : "Créer une clé API"}
+                 </Button>
+               </DialogFooter>
+             </DialogContent>
+           </Dialog>
+         )}
+-        description="Managed API keys have explicit capabilities, a required expiration, and revocation. Secrets are never shown again."
++        description="Chaque clé API a des droits précis, une date d'expiration et peut être révoquée. Le secret ne s'affiche qu'une fois."
+         eyebrow="Administration"
+-        title="API keys"
++        title="Clés API"
+       />
+ 
+       <SecretDialog issued={issued} onDiscard={() => setIssued(null)} />
+       {error === null ? null : <ErrorPanel error={error} onRetry={() => void load()} />}
+       {loading && apiKeys.length === 0
+         ? (
+-          <StatePanel description="Loading managed API keys." title="Loading API keys" />
++          <StatePanel description="Chargement des clés API." title="Chargement des clés API" />
+         )
+         : apiKeys.length === 0
+           ? (
+             <StatePanel
+-              description="Issue a scoped key for automation or a compatible self-hosted MCP client."
+-              title="No managed API keys"
++              description="Crée une clé limitée pour un script ou un client MCP."
++              title="Aucune clé API"
+             />
+           )
+           : (
+@@ -279,15 +279,15 @@ export function ApiKeysScreen() {
+                           type="button"
+                           variant="outline"
+                         >
+-                          Rotate
++                          Renouveler
+                         </Button>
+                         <Dialog>
+                           <DialogTrigger render={<Button size="xs" type="button" variant="ghost" />}>
+-                            Revoke
++                            Révoquer
+                           </DialogTrigger>
+                           <DialogContent>
+                             <DialogHeader>
+-                              <DialogTitle>Revoke API key</DialogTitle>
++                              <DialogTitle>Révoquer la clé API</DialogTitle>
+                               <DialogDescription>
+                                 Requests using {apiKey.name} will stop immediately. Revocation does
+                                 not remove prior action attribution.
+@@ -300,7 +300,7 @@ export function ApiKeysScreen() {
+                                 type="button"
+                                 variant="destructive"
+                               >
+-                                {pending ? "Revoking…" : "Revoke API key"}
++                                {pending ? "Revoking…" : "Révoquer la clé API"}
+                               </Button>
+                             </DialogFooter>
+                           </DialogContent>
+@@ -337,7 +337,7 @@ function SecretDialog({
+     >
+       <DialogContent>
+         <DialogHeader>
+-          <DialogTitle>Copy API key now</DialogTitle>
++          <DialogTitle>Copie la clé maintenant</DialogTitle>
+           <DialogDescription>
+             This secret is displayed once. Store it in the intended client's secret input or a
+             deployment secret manager. Artifact Server cannot show it again.
+@@ -356,7 +356,7 @@ function SecretDialog({
+             {copied ? "Copied" : "Copy API key"}
+           </Button>
+           <Button onClick={onDiscard} type="button" variant="outline">
+-            I stored it
++            Je l'ai gardée
+           </Button>
+         </DialogFooter>
+       </DialogContent>
+diff --git a/apps/web/src/review/settings-mcp.tsx b/apps/web/src/review/settings-mcp.tsx
+index 55dd67f..8d9d640 100644
+--- a/apps/web/src/review/settings-mcp.tsx
++++ b/apps/web/src/review/settings-mcp.tsx
+@@ -78,7 +78,7 @@ export function McpScreen({administrator}: {readonly administrator: boolean}) {
+         >
+           <CopyableValue
+             copied={copiedTarget === "remote"}
+-            label="Copy MCP server address"
++            label="Copier l'adresse du serveur MCP"
+             onCopy={() => void copy(mcpAddress, "remote")}
+             value={mcpAddress}
+           />
+diff --git a/apps/web/src/review/settings-members.tsx b/apps/web/src/review/settings-members.tsx
+index d1258a2..9bc9e7c 100644
+--- a/apps/web/src/review/settings-members.tsx
++++ b/apps/web/src/review/settings-members.tsx
+@@ -125,10 +125,10 @@ export function MembersScreen({viewerId}: {viewerId: string}) {
+       <PageHeader
+         actions={(
+           <Dialog>
+-            <DialogTrigger render={<Button type="button" />}>Admit member</DialogTrigger>
++            <DialogTrigger render={<Button type="button" />}>Ajouter un membre</DialogTrigger>
+             <DialogContent>
+               <DialogHeader>
+-                <DialogTitle>Admit member</DialogTitle>
++                <DialogTitle>Ajouter un membre</DialogTitle>
+                 <DialogDescription>
+                   Admit one person to this installation. Every active member can manage artifacts
+                   in every project.
+@@ -136,7 +136,7 @@ export function MembersScreen({viewerId}: {viewerId: string}) {
+               </DialogHeader>
+               <div className="grid gap-4">
+                 <div className="grid gap-2">
+-                  <Label htmlFor="member-name">Display name</Label>
++                  <Label htmlFor="member-name">Nom affiché</Label>
+                   <Input
+                     id="member-name"
+                     maxLength={200}
+@@ -145,7 +145,7 @@ export function MembersScreen({viewerId}: {viewerId: string}) {
+                   />
+                 </div>
+                 <div className="grid gap-2">
+-                  <Label htmlFor="member-email">Email</Label>
++                  <Label htmlFor="member-email">E-mail</Label>
+                   <Input
+                     id="member-email"
+                     maxLength={320}
+@@ -155,7 +155,7 @@ export function MembersScreen({viewerId}: {viewerId: string}) {
+                   />
+                 </div>
+                 <div className="grid gap-2">
+-                  <Label htmlFor="member-role">Role</Label>
++                  <Label htmlFor="member-role">Rôle</Label>
+                   <NativeSelect
+                     className="w-full"
+                     id="member-role"
+@@ -166,9 +166,9 @@ export function MembersScreen({viewerId}: {viewerId: string}) {
+                     }}
+                     value={role}
+                   >
+-                    <NativeSelectOption value="member">Member</NativeSelectOption>
++                    <NativeSelectOption value="member">Membre</NativeSelectOption>
+                     <NativeSelectOption value="administrator">
+-                      Administrator
++                      Administrateur
+                     </NativeSelectOption>
+                   </NativeSelect>
+                 </div>
+@@ -179,7 +179,7 @@ export function MembersScreen({viewerId}: {viewerId: string}) {
+                   onClick={() => void admit()}
+                   type="button"
+                 >
+-                  {pending ? "Admitting…" : "Admit member"}
++                  {pending ? "Admitting…" : "Ajouter un membre"}
+                 </Button>
+               </DialogFooter>
+             </DialogContent>
+@@ -187,15 +187,15 @@ export function MembersScreen({viewerId}: {viewerId: string}) {
+         )}
+         description="One installation has one closed member group. There is no public sign-up or project-specific membership."
+         eyebrow="Administration"
+-        title="Members"
++        title="Membres"
+       />
+ 
+       {error === null ? null : <ErrorPanel error={error} onRetry={() => void load()} />}
+       {loading && members.length === 0
+         ? (
+           <StatePanel
+-            description="Loading installation members."
+-            title="Loading members"
++            description="Chargement des membres."
++            title="Chargement des membres"
+           />
+         )
+         : (
+@@ -203,10 +203,10 @@ export function MembersScreen({viewerId}: {viewerId: string}) {
+             <table className="w-full min-w-3xl text-left text-sm">
+               <thead className="border-b bg-muted/50 text-xs tracking-widest text-muted-foreground uppercase">
+                 <tr>
+-                  <th className="px-4 py-3 font-semibold">Member</th>
+-                  <th className="px-4 py-3 font-semibold">Role</th>
+-                  <th className="px-4 py-3 font-semibold">Status</th>
+-                  <th className="px-4 py-3 font-semibold">Admitted</th>
++                  <th className="px-4 py-3 font-semibold">Membre</th>
++                  <th className="px-4 py-3 font-semibold">Rôle</th>
++                  <th className="px-4 py-3 font-semibold">Statut</th>
++                  <th className="px-4 py-3 font-semibold">Admis</th>
+                   <th className="px-4 py-3 text-right font-semibold">Actions</th>
+                 </tr>
+               </thead>
+@@ -233,7 +233,7 @@ export function MembersScreen({viewerId}: {viewerId: string}) {
+                                 size="xs"
+                                 type="button"
+                               >
+-                                Save
++                                Enregistrer
+                               </Button>
+                               <Button
+                                 onClick={() => setEditingId(null)}
+@@ -241,7 +241,7 @@ export function MembersScreen({viewerId}: {viewerId: string}) {
+                                 type="button"
+                                 variant="ghost"
+                               >
+-                                Cancel
++                                Annuler
+                               </Button>
+                             </div>
+                           )
+@@ -259,7 +259,7 @@ export function MembersScreen({viewerId}: {viewerId: string}) {
+                                     type="button"
+                                     variant="ghost"
+                                   >
+-                                    Rename
++                                    Renommer
+                                   </Button>
+                                 )
+                                 : null}
+@@ -281,9 +281,9 @@ export function MembersScreen({viewerId}: {viewerId: string}) {
+                               )}
+                               value={member.role}
+                             >
+-                              <NativeSelectOption value="member">Member</NativeSelectOption>
++                              <NativeSelectOption value="member">Membre</NativeSelectOption>
+                               <NativeSelectOption value="administrator">
+-                                Administrator
++                                Administrateur
+                               </NativeSelectOption>
+                             </NativeSelect>
+                           )
+@@ -291,14 +291,14 @@ export function MembersScreen({viewerId}: {viewerId: string}) {
+                         {isSelf
+                           ? (
+                             <p className="mt-1 text-xs text-muted-foreground">
+-                              Your own role cannot change here.
++                              Tu ne peux pas changer ton propre rôle ici.
+                             </p>
+                           )
+                           : null}
+                         {isLastActiveAdministrator && !isSelf
+                           ? (
+                             <p className="mt-1 text-xs text-muted-foreground">
+-                              The installation keeps one active administrator.
++                              Il faut garder au moins un administrateur.
+                             </p>
+                           )
+                           : null}
+@@ -328,11 +328,11 @@ export function MembersScreen({viewerId}: {viewerId: string}) {
+                               <DialogTrigger
+                                 render={<Button size="xs" type="button" variant="ghost" />}
+                               >
+-                                Deactivate
++                                Désactiver
+                               </DialogTrigger>
+                               <DialogContent>
+                                 <DialogHeader>
+-                                  <DialogTitle>Deactivate member</DialogTitle>
++                                  <DialogTitle>Désactiver le membre</DialogTitle>
+                                   <DialogDescription>
+                                     {member.displayName} will lose new browser sessions and API access.
+                                     Existing artifact records and attribution remain unchanged.
+@@ -345,7 +345,7 @@ export function MembersScreen({viewerId}: {viewerId: string}) {
+                                     type="button"
+                                     variant="destructive"
+                                   >
+-                                    {pending ? "Deactivating…" : "Deactivate member"}
++                                    {pending ? "Deactivating…" : "Désactiver le membre"}
+                                   </Button>
+                                 </DialogFooter>
+                               </DialogContent>
+diff --git a/apps/web/src/review/settings-projects.tsx b/apps/web/src/review/settings-projects.tsx
+index 594cf81..db131eb 100644
+--- a/apps/web/src/review/settings-projects.tsx
++++ b/apps/web/src/review/settings-projects.tsx
+@@ -75,56 +75,56 @@ export function SettingsProjects({
+             }}
+             open={createOpen}
+           >
+-            <DialogTrigger render={<Button type="button" />}>New project</DialogTrigger>
++            <DialogTrigger render={<Button type="button" />}>Nouveau dossier</DialogTrigger>
+             <DialogContent>
+               <DialogHeader>
+-                <DialogTitle>New project</DialogTitle>
++                <DialogTitle>Nouveau dossier</DialogTitle>
+                 <DialogDescription>
+-                  Create a place for related artifacts. Every installation member can use it.
++                  Un endroit pour ranger des pages liées. Tous les membres y ont accès.
+                 </DialogDescription>
+               </DialogHeader>
+               {error === null ? null : (
+                 <p className="text-sm text-destructive" role="alert">{error.message}</p>
+               )}
+               <div className="grid gap-2">
+-                <Label className="sr-only" htmlFor="settings-project-name">Project name</Label>
++                <Label className="sr-only" htmlFor="settings-project-name">Nom du dossier</Label>
+                 <Input
+                   autoFocus
+                   id="settings-project-name"
+                   maxLength={120}
+                   onChange={(event) => setName(event.currentTarget.value)}
+-                  placeholder="Project name"
++                  placeholder="Nom du dossier"
+                   value={name}
+                 />
+               </div>
+               <DialogFooter>
+                 <Button disabled={pending} onClick={() => setCreateOpen(false)} type="button" variant="outline">
+-                  Cancel
++                  Annuler
+                 </Button>
+                 <Button disabled={pending || name.trim() === ""} onClick={() => void createProject()} type="button">
+-                  {pending ? "Creating…" : "Create project"}
++                  {pending ? "Creating…" : "Créer le dossier"}
+                 </Button>
+               </DialogFooter>
+             </DialogContent>
+           </Dialog>
+         ) : undefined}
+         description="Create projects, open their artifacts, or manage their lifecycle."
+-        title="Projects"
++        title="Dossiers"
+       />
+ 
+       {orderedProjects.length === 0 ? (
+         <StatePanel
+           description="Create a project to begin organizing artifacts in this installation."
+-          title="No projects"
++          title="Aucun dossier"
+         />
+       ) : (
+         <div className="overflow-x-auto border">
+           <table className="w-full min-w-2xl text-left text-sm">
+             <thead className="border-b bg-muted/50 text-xs tracking-widest text-muted-foreground uppercase">
+               <tr>
+-                <th className="px-4 py-3 font-semibold">Project</th>
+-                <th className="px-4 py-3 font-semibold">State</th>
+-                <th className="px-4 py-3 font-semibold">Created</th>
++                <th className="px-4 py-3 font-semibold">Dossier</th>
++                <th className="px-4 py-3 font-semibold">État</th>
++                <th className="px-4 py-3 font-semibold">Créé</th>
+                 <th className="px-4 py-3 text-right font-semibold">Actions</th>
+               </tr>
+             </thead>
+@@ -141,7 +141,7 @@ export function SettingsProjects({
+                   </td>
+                   <td className="px-4 py-4">
+                     <StatusBadge tone={project.archivedAt === null ? "primary" : "neutral"}>
+-                      {project.archivedAt === null ? "Active" : "Archived"}
++                      {project.archivedAt === null ? "Active" : "Archivé"}
+                     </StatusBadge>
+                   </td>
+                   <td className="px-4 py-4 whitespace-nowrap text-muted-foreground">
+@@ -154,10 +154,10 @@ export function SettingsProjects({
+                         size="sm"
+                         variant="outline"
+                       >
+-                        Open artifacts
++                        Ouvrir les pages
+                       </ButtonLink>
+                       <ButtonLink href={projectSettingsHref(project.id)} size="sm">
+-                        Settings
++                        Réglages
+                       </ButtonLink>
+                     </div>
+                   </td>
+@@ -219,11 +219,11 @@ export function SettingsProject({
+       <StatePanel
+         action={(
+           <ButtonLink href="/review/settings/projects" variant="outline">
+-            View projects
++            Voir les dossiers
+           </ButtonLink>
+         )}
+         description="The project named by this settings URL is unavailable."
+-        title="Project not found"
++        title="Dossier introuvable"
+       />
+     );
+   }
+@@ -290,7 +290,7 @@ export function SettingsProject({
+             href={`/review?project=${encodeURIComponent(project.id)}`}
+             variant="outline"
+           >
+-            Open artifacts
++            Ouvrir les pages
+           </ButtonLink>
+         )}
+         description={project.archivedAt === null
+@@ -306,7 +306,7 @@ export function SettingsProject({
+           <p className="mt-1 text-sm text-muted-foreground">Renaming changes the label, not the stable project ID.</p>
+         </div>
+         <div className="grid max-w-xl gap-2">
+-          <Label htmlFor="settings-rename-project">Project name</Label>
++          <Label htmlFor="settings-rename-project">Nom du dossier</Label>
+           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+             <Input
+               disabled={!canManage || pending}
+@@ -327,7 +327,7 @@ export function SettingsProject({
+         <dl className="grid gap-1 text-sm sm:grid-cols-[8rem_minmax(0,1fr)] sm:gap-4">
+           <dt className="text-muted-foreground">Project ID</dt>
+           <dd><code className="break-all font-mono text-xs">{project.id}</code></dd>
+-          <dt className="text-muted-foreground">Created</dt>
++          <dt className="text-muted-foreground">Créé</dt>
+           <dd>{formatTimestamp(project.createdAt)}</dd>
+         </dl>
+       </section>
+@@ -430,7 +430,7 @@ export function SettingsProject({
+             </dl>
+           )}
+           <DialogFooter>
+-            <Button disabled={pending} onClick={() => setGitEstimate(null)} type="button" variant="outline">Cancel</Button>
++            <Button disabled={pending} onClick={() => setGitEstimate(null)} type="button" variant="outline">Annuler</Button>
+             <Button disabled={pending} onClick={() => void changeGitHistory(true)} type="button">
+               {pending ? "Enabling…" : "Enable Git history"}
+             </Button>
+diff --git a/apps/web/src/review/settings-public-links.tsx b/apps/web/src/review/settings-public-links.tsx
+index af10a49..d48bc56 100644
+--- a/apps/web/src/review/settings-public-links.tsx
++++ b/apps/web/src/review/settings-public-links.tsx
+@@ -249,7 +249,7 @@ export function PublicLinksScreen() {
+     return (
+       <StatePanel
+         description="Loading active public links across every project."
+-        title="Loading public links"
++        title="Chargement des liens publics"
+       />
+     );
+   }
+@@ -262,18 +262,18 @@ export function PublicLinksScreen() {
+       <PageHeader
+         actions={(
+           <Button onClick={() => void loadFirstPage()} type="button" variant="outline">
+-            Reload
++            Recharger
+           </Button>
+         )}
+         description="See every active artifact that currently allows public-link access, then make individual links or a bounded selection private."
+         eyebrow="Administration"
+-        title="Public links"
++        title="Liens publics"
+       />
+ 
+       {error === null ? null : <ErrorPanel error={error} onRetry={() => void loadFirstPage()} />}
+       {notice === null ? null : (
+         <Alert>
+-          <AlertTitle>Public access changed</AlertTitle>
++          <AlertTitle>Accès public modifié</AlertTitle>
+           <AlertDescription>{notice}</AlertDescription>
+         </Alert>
+       )}
+@@ -312,7 +312,7 @@ export function PublicLinksScreen() {
+         ? (
+           <StatePanel
+             description="No active artifact in this installation currently allows public-link access."
+-            title="No public links"
++            title="Aucun lien public"
+           />
+         )
+         : (
+@@ -347,7 +347,7 @@ export function PublicLinksScreen() {
+                   type="button"
+                   variant="ghost"
+                 >
+-                  Clear selection
++                  Tout désélectionner
+                 </Button>
+               </div>
+               <div className="flex flex-wrap items-center gap-3">
+@@ -395,8 +395,8 @@ export function PublicLinksScreen() {
+                         onCheckedChange={(checked) => selectItems(visibleItems, checked)}
+                       />
+                     </th>
+-                    <th className="font-semibold">Artifact</th>
+-                    <th className="font-semibold">Public link</th>
++                    <th className="font-semibold">Page</th>
++                    <th className="font-semibold">Lien public</th>
+                     <th className="text-right font-semibold">Actions</th>
+                   </tr>
+                 </thead>
+@@ -435,7 +435,7 @@ export function PublicLinksScreen() {
+                             </a>
+                             {item.project.archivedAt === null
+                               ? null
+-                              : <StatusBadge>Archived</StatusBadge>}
++                              : <StatusBadge>Archivé</StatusBadge>}
+                           </div>
+                           <p className="as-public-links-table__meta">{item.project.name}</p>
+                         </td>
+@@ -464,7 +464,7 @@ export function PublicLinksScreen() {
+                               target="_blank"
+                               variant="outline"
+                             >
+-                              Open
++                              Ouvrir
+                             </ButtonLink>
+                             <Button
+                               disabled={pending}
+@@ -473,7 +473,7 @@ export function PublicLinksScreen() {
+                               type="button"
+                               variant="ghost"
+                             >
+-                              Make private
++                              Rendre privé
+                             </Button>
+                           </div>
+                         </td>
+@@ -491,7 +491,7 @@ export function PublicLinksScreen() {
+                 type="button"
+                 variant="outline"
+               >
+-                Previous
++                Précédent
+               </Button>
+               <span className="text-sm text-muted-foreground">Page {pageIndex + 1}</span>
+               <Button
+@@ -534,14 +534,14 @@ export function PublicLinksScreen() {
+               type="button"
+               variant="outline"
+             >
+-              Cancel
++              Annuler
+             </Button>
+             <Button
+               disabled={pending}
+               onClick={() => void confirmMutation()}
+               type="button"
+             >
+-              {pending ? "Making private…" : "Make private"}
++              {pending ? "Making private…" : "Rendre privé"}
+             </Button>
+           </DialogFooter>
+         </DialogContent>
+diff --git a/apps/web/src/theme-tokens.css b/apps/web/src/theme-tokens.css
+index 022ec2c..89bee94 100644
+--- a/apps/web/src/theme-tokens.css
++++ b/apps/web/src/theme-tokens.css
+@@ -1,68 +1,70 @@
++/* Dada Page theme: shadcn variables mapped to design/tokens.css (--d-*). */
++@import "./dada-tokens.css";
+ :root {
+-  --background: oklch(1 0 0);
+-  --foreground: oklch(0.145 0.008 326);
+-  --card: oklch(1 0 0);
+-  --card-foreground: oklch(0.145 0.008 326);
+-  --popover: oklch(1 0 0);
+-  --popover-foreground: oklch(0.145 0.008 326);
+-  --primary: oklch(0.457 0.24 277.023);
+-  --primary-foreground: oklch(0.962 0.018 272.314);
+-  --secondary: oklch(0.967 0.001 286.375);
+-  --secondary-foreground: oklch(0.21 0.006 285.885);
+-  --muted: oklch(0.96 0.003 325.6);
+-  --muted-foreground: oklch(0.542 0.034 322.5);
+-  --accent: oklch(0.96 0.003 325.6);
+-  --accent-foreground: oklch(0.212 0.019 322.12);
+-  --destructive: oklch(0.577 0.245 27.325);
+-  --border: oklch(0.922 0.005 325.62);
+-  --input: oklch(0.922 0.005 325.62);
+-  --ring: oklch(0.711 0.019 323.02);
+-  --chart-1: oklch(0.865 0.012 325.68);
+-  --chart-2: oklch(0.542 0.034 322.5);
+-  --chart-3: oklch(0.435 0.029 321.78);
+-  --chart-4: oklch(0.364 0.029 323.89);
+-  --chart-5: oklch(0.263 0.024 320.12);
+-  --radius: 0.625rem;
+-  --sidebar: oklch(0.985 0 0);
+-  --sidebar-foreground: oklch(0.145 0.008 326);
+-  --sidebar-primary: oklch(0.511 0.262 276.966);
+-  --sidebar-primary-foreground: oklch(0.962 0.018 272.314);
+-  --sidebar-accent: oklch(0.96 0.003 325.6);
+-  --sidebar-accent-foreground: oklch(0.212 0.019 322.12);
+-  --sidebar-border: oklch(0.922 0.005 325.62);
+-  --sidebar-ring: oklch(0.711 0.019 323.02);
++  --background: #ffffff;
++  --foreground: #1f1e1c;
++  --card: #ffffff;
++  --card-foreground: #1f1e1c;
++  --popover: #ffffff;
++  --popover-foreground: #1f1e1c;
++  --primary: #1f1e1c;
++  --primary-foreground: #ffffff;
++  --secondary: #f7f7f5;
++  --secondary-foreground: #1f1e1c;
++  --muted: #f1f1ef;
++  --muted-foreground: #73726e;
++  --accent: rgba(55,53,47,.06);
++  --accent-foreground: #1f1e1c;
++  --destructive: #d4493c;
++  --border: #ebeae6;
++  --input: #dcdbd7;
++  --ring: #a6a5a1;
++  --chart-1: #dcdbd7;
++  --chart-2: #73726e;
++  --chart-3: #4a4945;
++  --chart-4: #2f2e2b;
++  --chart-5: #1f1e1c;
++  --radius: 0.375rem;
++  --sidebar: #f7f7f5;
++  --sidebar-foreground: #1f1e1c;
++  --sidebar-primary: #e8473a;
++  --sidebar-primary-foreground: #ffffff;
++  --sidebar-accent: rgba(55,53,47,.08);
++  --sidebar-accent-foreground: #1f1e1c;
++  --sidebar-border: #ebeae6;
++  --sidebar-ring: #a6a5a1;
+ }
+ 
+ .dark {
+-  --background: oklch(0.145 0.008 326);
+-  --foreground: oklch(0.985 0 0);
+-  --card: oklch(0.212 0.019 322.12);
+-  --card-foreground: oklch(0.985 0 0);
+-  --popover: oklch(0.212 0.019 322.12);
+-  --popover-foreground: oklch(0.985 0 0);
+-  --primary: oklch(0.398 0.195 277.366);
+-  --primary-foreground: oklch(0.962 0.018 272.314);
+-  --secondary: oklch(0.274 0.006 286.033);
+-  --secondary-foreground: oklch(0.985 0 0);
+-  --muted: oklch(0.263 0.024 320.12);
+-  --muted-foreground: oklch(0.711 0.019 323.02);
+-  --accent: oklch(0.263 0.024 320.12);
+-  --accent-foreground: oklch(0.985 0 0);
+-  --destructive: oklch(0.704 0.191 22.216);
+-  --border: oklch(1 0 0 / 10%);
+-  --input: oklch(1 0 0 / 15%);
+-  --ring: oklch(0.542 0.034 322.5);
+-  --chart-1: oklch(0.865 0.012 325.68);
+-  --chart-2: oklch(0.542 0.034 322.5);
+-  --chart-3: oklch(0.435 0.029 321.78);
+-  --chart-4: oklch(0.364 0.029 323.89);
+-  --chart-5: oklch(0.263 0.024 320.12);
+-  --sidebar: oklch(0.212 0.019 322.12);
+-  --sidebar-foreground: oklch(0.985 0 0);
+-  --sidebar-primary: oklch(0.585 0.233 277.117);
+-  --sidebar-primary-foreground: oklch(0.962 0.018 272.314);
+-  --sidebar-accent: oklch(0.263 0.024 320.12);
+-  --sidebar-accent-foreground: oklch(0.985 0 0);
+-  --sidebar-border: oklch(1 0 0 / 10%);
+-  --sidebar-ring: oklch(0.542 0.034 322.5);
++  --background: #191919;
++  --foreground: #ecebe8;
++  --card: #202020;
++  --card-foreground: #ecebe8;
++  --popover: #252525;
++  --popover-foreground: #ecebe8;
++  --primary: #ecebe8;
++  --primary-foreground: #191919;
++  --secondary: #202020;
++  --secondary-foreground: #ecebe8;
++  --muted: #262626;
++  --muted-foreground: #9b9b98;
++  --accent: rgba(255,255,255,.055);
++  --accent-foreground: #ecebe8;
++  --destructive: #ff7b6e;
++  --border: #2f2f2f;
++  --input: #3d3d3d;
++  --ring: #6f6f6c;
++  --chart-1: #3d3d3d;
++  --chart-2: #9b9b98;
++  --chart-3: #b5b5b2;
++  --chart-4: #d0d0cd;
++  --chart-5: #ecebe8;
++  --sidebar: #202020;
++  --sidebar-foreground: #ecebe8;
++  --sidebar-primary: #ff7b6e;
++  --sidebar-primary-foreground: #191919;
++  --sidebar-accent: rgba(255,255,255,.07);
++  --sidebar-accent-foreground: #ecebe8;
++  --sidebar-border: #2f2f2f;
++  --sidebar-ring: #6f6f6c;
+ }
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index d435aa6..523e24c 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -189,9 +189,15 @@ importers:
+       '@fontsource-variable/geist':
+         specifier: 5.3.0
+         version: 5.3.0
++      '@fontsource-variable/inter':
++        specifier: 5.2.8
++        version: 5.2.8
+       '@fontsource-variable/noto-sans':
+         specifier: 5.3.0
+         version: 5.3.0
++      '@fontsource-variable/source-serif-4':
++        specifier: 5.2.9
++        version: 5.2.9
+       '@fontsource/atkinson-hyperlegible-mono':
+         specifier: 5.3.0
+         version: 5.3.0
+@@ -1786,12 +1792,15 @@ packages:
+   '@fontsource-variable/geist@5.3.0':
+     resolution: {integrity: sha512-j0m+vLQuG5XAYoHtGCVu0spvlGreR3EzpECUVzkFmI1mTVnAO38l/NEPDCFgZ177JxzYJCLSmTQibIiYPilGrA==}
+ 
+-  '@fontsource-variable/inter@5.3.0':
+-    resolution: {integrity: sha512-OupL48va4JNofb97w6NYeF9S7W/kHNKM0Er8Dem5nqi4jeOLrVJDoE8tZEpnMJmtkvNbB1EIPPwHcdkF6b1oUA==}
++  '@fontsource-variable/inter@5.2.8':
++    resolution: {integrity: sha512-kOfP2D+ykbcX/P3IFnokOhVRNoTozo5/JxhAIVYLpea/UBmCQ/YWPBfWIDuBImXX/15KH+eKh4xpEUyS2sQQGQ==}
+ 
+   '@fontsource-variable/noto-sans@5.3.0':
+     resolution: {integrity: sha512-e3ZuxzY9AL2psXPZlhwhnYrHUHv6PMoyK9MQ7croF0CUgURLqu9EMjW7q2FgVLwij1tjLsIHQrnwQ8aUcg4BiA==}
+ 
++  '@fontsource-variable/source-serif-4@5.2.9':
++    resolution: {integrity: sha512-PPcxjLFk/fS0WHg79pDM2YNvz61kC+oYZ5cWZZyCS0DHpJncmuYOuiZAsvj4tDxlWPBEvxxcRLQQNmSaRbPkqw==}
++
+   '@fontsource/atkinson-hyperlegible-mono@5.3.0':
+     resolution: {integrity: sha512-7Iha5azCRXJVk4NdxbVdKAE+4p/rMJoW6dslvhktugDFPSp7kxFRGAavBtwtSTrnyNhKXW8w1NHgMnrh/6OshA==}
+ 
+@@ -9926,10 +9935,12 @@ snapshots:
+ 
+   '@fontsource-variable/geist@5.3.0': {}
+ 
+-  '@fontsource-variable/inter@5.3.0': {}
++  '@fontsource-variable/inter@5.2.8': {}
+ 
+   '@fontsource-variable/noto-sans@5.3.0': {}
+ 
++  '@fontsource-variable/source-serif-4@5.2.9': {}
++
+   '@fontsource/atkinson-hyperlegible-mono@5.3.0': {}
+ 
+   '@fontsource/atkinson-hyperlegible-next@5.3.0': {}
+@@ -11096,7 +11107,7 @@ snapshots:
+       '@codemirror/state': 6.7.1
+       '@codemirror/view': 6.43.9
+       '@fontsource-variable/geist-mono': 5.2.7
+-      '@fontsource-variable/inter': 5.3.0
++      '@fontsource-variable/inter': 5.2.8
+       '@lezer/common': 1.5.2
+       '@lezer/highlight': 1.2.3
+       '@pierre/diffs': 1.3.2(@shikijs/themes@4.6.1)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+diff --git a/src/http/sign-in-denied-page.ts b/src/http/sign-in-denied-page.ts
+index fc0958d..d66f2af 100644
+--- a/src/http/sign-in-denied-page.ts
++++ b/src/http/sign-in-denied-page.ts
+@@ -17,20 +17,19 @@ export const selectAccountPrompt = "select_account";
+  * page matches the "Sign in required" gate without loading application assets.
+  */
+ const pageStyles = [
+-  ":root{color-scheme:dark;--canvas:oklch(0.145 0.008 326);--text:oklch(0.985 0 0);--subtle:oklch(0.711 0.019 323.02);--border:oklch(1 0 0 / 10%);--iris:color-mix(in oklab,oklch(0.585 0.233 277.117) 70%,oklch(0.985 0 0));--action:oklch(0.398 0.195 277.366);--on-action:oklch(0.962 0.018 272.314)}",
+-  "@media (prefers-color-scheme:light){:root{color-scheme:light;--canvas:oklch(1 0 0);--text:oklch(0.145 0.008 326);--subtle:oklch(0.542 0.034 322.5);--border:oklch(0.922 0.005 325.62);--iris:oklch(0.511 0.262 276.966);--action:oklch(0.457 0.24 277.023);--on-action:oklch(0.962 0.018 272.314)}}",
++  ":root{color-scheme:light dark;--canvas:light-dark(#ffffff,#191919);--text:light-dark(#1f1e1c,#ecebe8);--subtle:light-dark(#73726e,#9b9b98);--accent:#e8473a;--action:light-dark(#1f1e1c,#ecebe8);--on-action:light-dark(#ffffff,#191919)}",
+   "*{box-sizing:border-box}",
+-  "body{margin:0;background:var(--canvas);color:var(--text);font-family:\"Atkinson Hyperlegible Next\",ui-sans-serif,system-ui,sans-serif;-webkit-font-smoothing:antialiased}",
+-  "main{align-items:center;display:flex;justify-content:center;min-height:100dvh;padding:1rem}",
+-  "section{background:var(--canvas);border:1px solid var(--border);max-width:28rem;padding:2rem;width:100%}",
+-  ".mark{align-items:center;background:var(--action);color:var(--on-action);display:flex;font-family:\"Atkinson Hyperlegible Mono\",ui-monospace,monospace;font-weight:600;height:2.5rem;justify-content:center;width:2.5rem}",
+-  ".eyebrow{color:var(--iris);font-family:\"Atkinson Hyperlegible Mono\",ui-monospace,monospace;font-size:0.7rem;letter-spacing:0.08em;margin:1.25rem 0 0;text-transform:uppercase}",
+-  "h1{font-size:1.4rem;margin:0.55rem 0 0}",
+-  "small{color:var(--subtle);display:block;font-size:0.82rem;line-height:1.5;margin:0.55rem 0 0}",
+-  "small:last-of-type{margin-bottom:1.25rem}",
+-  "strong{color:var(--text);font-weight:600;overflow-wrap:anywhere}",
+-  ".button{align-items:center;background:var(--action);color:var(--on-action);display:inline-flex;font-size:0.78rem;font-weight:600;justify-content:center;min-height:2.15rem;padding:0.35rem 0.7rem;text-decoration:none}",
+-  ".button:focus-visible{outline:2px solid var(--iris);outline-offset:2px}",
++  "body{margin:0;background:var(--canvas);color:var(--text);font:15px/1.55 Inter,ui-sans-serif,-apple-system,BlinkMacSystemFont,\"Segoe UI\",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}",
++  "main{align-items:center;display:flex;justify-content:center;min-height:100dvh;padding:1.5rem}",
++  "section{max-width:24rem;width:100%}",
++  ".mark{align-items:center;background:var(--accent);border-radius:6px;color:#fff;display:flex;font:600 14px/1 Georgia,serif;height:1.75rem;justify-content:center;width:1.75rem}",
++  ".eyebrow{color:var(--subtle);font-size:0.85rem;margin:1rem 0 0}",
++  "h1{font:500 2rem/1.15 \"Source Serif 4\",ui-serif,Georgia,serif;letter-spacing:-0.01em;margin:0.4rem 0 0.6rem}",
++  "small{color:var(--subtle);display:block;font-size:0.95rem;line-height:1.55;margin:0.4rem 0 0}",
++  "small:last-of-type{margin-bottom:1.5rem}",
++  "strong{color:var(--text);font-weight:500;overflow-wrap:anywhere}",
++  ".button{align-items:center;background:var(--action);border-radius:6px;color:var(--on-action);display:flex;font-weight:500;justify-content:center;height:2.6rem;text-decoration:none;width:100%}",
++  ".button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}",
+ ].join("");
+ 
+ /** Response headers for the refused-login document; it loads nothing else. */
+@@ -56,23 +55,24 @@ export function signInDeniedPageHtml(page: SignInDeniedPage): string {
+   });
+   return [
+     "<!doctype html>",
+-    '<html lang="en">',
++    '<html lang="fr">',
+     "<head>",
+     '<meta charset="utf-8">',
+     '<meta name="viewport" content="width=device-width, initial-scale=1">',
+     '<meta name="robots" content="noindex, nofollow">',
+-    "<title>Account not admitted · Artifact Server</title>",
++    "<title>Accès refusé · Dada Page</title>",
+     `<style>${pageStyles}</style>`,
+     "</head>",
+     "<body>",
+     "<main>",
+     '<section aria-labelledby="sign-in-denied-title">',
+-    '<span aria-hidden="true" class="mark">A</span>',
+-    '<p class="eyebrow">Artifact Server</p>',
+-    '<h1 id="sign-in-denied-title">This account is not admitted</h1>',
+-    `<small>Your sign-in provider signed you in as <strong data-provider-email>${escapeHtml(page.providerEmail)}</strong>.</small>`,
+-    `<small>${escapeHtml(page.message)} Ask an administrator to admit this account, or sign in with an account that has been admitted.</small>`,
+-    `<a class="button" href="/auth/login?${escapeHtml(switchAccount.toString())}">Sign in with a different account</a>`,
++    '<span aria-hidden="true" class="mark">D</span>',
++    '<p class="eyebrow">Dada Page</p>',
++    '<h1 id="sign-in-denied-title">Ce compte n’a pas accès</h1>',
++    `<small>Tu es connecté en tant que <strong data-provider-email>${escapeHtml(page.providerEmail)}</strong>.</small>`,
++    `<small>Cette adresse ne fait pas partie de l’équipe. Demande une invitation à un administrateur, ou connecte-toi avec une autre adresse.</small>`,
++    `<small lang="en">${escapeHtml(page.message)}</small>`,
++    `<a class="button" href="/auth/login?${escapeHtml(switchAccount.toString())}">Utiliser une autre adresse</a>`,
+     "</section>",
+     "</main>",
+     "</body>",
+diff --git a/tests/browser/dada-capture.ts b/tests/browser/dada-capture.ts
+new file mode 100644
+index 0000000..61022ed
+--- /dev/null
++++ b/tests/browser/dada-capture.ts
+@@ -0,0 +1,35 @@
++import {mkdir} from "node:fs/promises";
++import {chromium} from "@playwright/test";
++import {createTestInstallation, removeTestInstallation, startTestServer} from "../support/runtime-harness.js";
++import {publishNew, publishVersion} from "../support/publishing.js";
++const out = process.argv[2] ?? "/tmp/dada-shots";
++const installation = await createTestInstallation();
++const server = await startTestServer(installation);
++const browser = await chromium.launch({headless: true, executablePath: "/opt/pw-browsers/chromium"});
++const ctx = await browser.newContext({colorScheme: "light", viewport: {height: 900, width: 1440}, deviceScaleFactor: Number(process.argv[3] ?? 1)});
++const page = await ctx.newPage();
++try {
++  await mkdir(out, {recursive: true});
++  const mood = "<!doctype html><title>Moodboard Nuit Blanche</title><body style='margin:0;background:#e8473a;font:800 90px/0.9 Inter,sans-serif;color:#1f1e1c;height:100vh;display:flex;align-items:end;padding:48px;box-sizing:border-box'>NUIT<br>BLANCHE</body>";
++  const first = await publishNew(server, installation, {accessSetting: "public_link", content: mood, idempotencyKey: "dada-capture-key-1", name: "Moodboard Nuit Blanche", tags: ["film"]});
++  await publishVersion(server, installation, {artifactId: first.body.artifact.id, content: mood.replace("#e8473a", "#c93a2e"), expectedCurrentVersionId: first.body.version.id, idempotencyKey: "dada-capture-key-2"});
++  await publishNew(server, installation, {accessSetting: "public_link", content: "<!doctype html><title>Note d'intention</title><body style='font:18px/1.6 Georgia;max-width:640px;margin:60px auto'><h1>Note d'intention</h1><p>Nuit Blanche suit une ville qui refuse de dormir.</p></body>", idempotencyKey: "dada-capture-key-3", name: "Note d'intention", tags: []});
++  await page.goto(`${server.baseUrl}/review?project=prj_default`);
++  await page.waitForTimeout(1500);
++  await page.screenshot({path: `${out}/library.png`});
++  await page.getByRole("heading", {name: "Moodboard Nuit Blanche"}).first().click().catch(() => {});
++  await page.waitForTimeout(1500);
++  await page.screenshot({path: `${out}/detail.png`});
++  await page.getByRole("button", {name: /^Commentaires/}).first().click().catch(() => {});
++  await page.waitForTimeout(800);
++  await page.screenshot({path: `${out}/comments.png`});
++  await page.getByRole("button", {name: "Partager"}).first().click().catch(() => {});
++  await page.waitForTimeout(800);
++  await page.screenshot({path: `${out}/share.png`});
++  await page.keyboard.press("Escape");
++  await page.goto(`${server.baseUrl}/review/settings/projects`);
++  await page.waitForTimeout(1200);
++  await page.screenshot({path: `${out}/settings.png`});
++} finally {
++  await browser.close(); await server.stop?.(); await removeTestInstallation(installation);
++}
+diff --git a/tests/browser/dada-probe.ts b/tests/browser/dada-probe.ts
+new file mode 100644
+index 0000000..348fa69
+--- /dev/null
++++ b/tests/browser/dada-probe.ts
+@@ -0,0 +1,14 @@
++import {chromium} from "@playwright/test";
++import {createTestInstallation, removeTestInstallation, startTestServer} from "../support/runtime-harness.js";
++import {publishNew} from "../support/publishing.js";
++const installation = await createTestInstallation();
++const server = await startTestServer(installation);
++const browser = await chromium.launch({headless: true, executablePath: "/opt/pw-browsers/chromium"});
++const page = await browser.newPage({viewport: {height: 900, width: 1440}});
++try {
++  await publishNew(server, installation, {accessSetting: "public_link", content: "<!doctype html><title>x</title><p>x</p>", idempotencyKey: "dada-probe-key-1", name: "X", tags: []});
++  await page.goto(`${server.baseUrl}/review?project=prj_default`); await page.waitForTimeout(1500);
++  const fr = page.frames().find(f => f.url().includes("review-frame")) ?? page.mainFrame(); console.log(page.frames().map(f=>f.url()).join(" | "));
++  const r = await fr.evaluate(() => { const out: string[] = []; for (const el of Array.from(document.querySelectorAll("*")) as HTMLElement[]) { const cs = getComputedStyle(el); const w = el.getBoundingClientRect().width; if (w > 500 && (cs.borderTopWidth !== "0px" || cs.outlineStyle !== "none" || cs.boxShadow !== "none")) out.push(`${el.tagName}.${String(el.className).slice(0,80)} b=${cs.borderTopWidth} ${cs.borderTopColor} o=${cs.outlineWidth} ${cs.outlineStyle} ${cs.outlineColor} s=${cs.boxShadow}`); } return out; });
++  console.log(r.join("\n"));
++} finally { await browser.close(); await server.stop?.(); await removeTestInstallation(installation); }
+diff --git a/tests/conformance/auth-034-unadmitted-sign-in.test.ts b/tests/conformance/auth-034-unadmitted-sign-in.test.ts
+index 4888ee3..85b0ad6 100644
+--- a/tests/conformance/auth-034-unadmitted-sign-in.test.ts
++++ b/tests/conformance/auth-034-unadmitted-sign-in.test.ts
+@@ -98,7 +98,7 @@ describe("browser sign-in as a person who is not admitted", () => {
+     );
+     expect(applicationCookies(refused.headers.getSetCookie())).toEqual([]);
+     const page = await refused.text();
+-    expect(page).toContain("<h1 id=\"sign-in-denied-title\">This account is not admitted</h1>");
++    expect(page).toContain("<h1 id=\"sign-in-denied-title\">Ce compte n’a pas accès</h1>");
+     expect(providerEmailOnPage(page)).toBe(strangerEmail);
+     expect(page).toContain(deniedMessage);
+     expect(page).not.toContain(strangerSubject);
+@@ -296,7 +296,7 @@ function providerEmailOnPage(page: string): string {
+ 
+ function differentAccountLink(page: string, baseUrl: string): URL {
+   const match =
+-    /<a class="button" href="([^"]*)">Sign in with a different account<\/a>/u
++    /<a class="button" href="([^"]*)">Utiliser une autre adresse<\/a>/u
+       .exec(page);
+   if (match?.[1] === undefined) {
+     throw new Error("The refusal page does not offer a different account.");
+-- 
+2.43.0
+

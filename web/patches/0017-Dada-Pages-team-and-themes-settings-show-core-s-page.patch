@@ -1,0 +1,136 @@
+From 7b8a7e960941a5f60a563577b5c24fcb6043dd81 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 12 Dec 2026 12:20:28 +0000
+Subject: [PATCH 17/17] Dada Page: team and themes settings show core's page
+ without its own navigation
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01LJQ6meXXZQJ793tcwSqczz
+---
+ apps/web/src/dada/i18n.ts      |  2 ++
+ apps/web/src/dada/motion.css   |  3 +++
+ apps/web/src/dada/settings.tsx | 48 +++++++++++++++++++++++++++++++---
+ 3 files changed, 49 insertions(+), 4 deletions(-)
+
+diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
+index c15753f..212197e 100644
+--- a/apps/web/src/dada/i18n.ts
++++ b/apps/web/src/dada/i18n.ts
+@@ -122,6 +122,8 @@ const EN: Readonly<Record<string, string>> = {
+   "Retour": "Back",
+   "Rendre publique": "Make public",
+   "Sans titre": "Untitled",
++  "Thèmes": "Themes",
++  "Couleurs, polices et logos partagés par l'équipe.": "Colors, fonts and logos shared by the team.",
+   "Tu regardes la version {n}, du {date}.": "You are looking at version {n}, from {date}.",
+   " (actuelle)": " (current)",
+   "Exporter en PDF": "Export as PDF",
+diff --git a/apps/web/src/dada/motion.css b/apps/web/src/dada/motion.css
+index bde6ef6..bad3578 100644
+--- a/apps/web/src/dada/motion.css
++++ b/apps/web/src/dada/motion.css
+@@ -290,3 +290,6 @@
+ /* Deck pages: the deck editor fills the stage. */
+ .dada-frame--deck { display: flex; }
+ .dada-deck-frame { border: 0; flex: 1; height: 100%; min-height: 0; width: 100%; }
++
++/* Core pages inside settings: no card, sized to their content. */
++.ds-frame--core { border-radius: 0; box-shadow: none; min-height: 320px; }
+diff --git a/apps/web/src/dada/settings.tsx b/apps/web/src/dada/settings.tsx
+index 669a9d5..0a4a464 100644
+--- a/apps/web/src/dada/settings.tsx
++++ b/apps/web/src/dada/settings.tsx
+@@ -1,4 +1,4 @@
+-import { useEffect, useState, type MouseEvent } from "react";
++import { useEffect, useRef, useState, type MouseEvent } from "react";
+ 
+ import { api, type Artifact, type Project, type Session } from "@/api/client";
+ 
+@@ -9,7 +9,7 @@ import { Icon, type IconName } from "./icons.tsx";
+ import { type MotionChoice, readMotion, setMotion, Swap } from "./pond.tsx";
+ import { type Lang, lang, setLang, t } from "./i18n.ts";
+ 
+-type SectionId = "profile" | "team" | "members" | "public" | "projects" | "mcp" | "apiKeys";
++type SectionId = "profile" | "team" | "members" | "public" | "projects" | "mcp" | "apiKeys" | "themes";
+ interface Section {
+   readonly id: SectionId;
+   readonly href: string;
+@@ -24,6 +24,7 @@ const SECTIONS: readonly Section[] = [
+   { description: t("Les personnes de l'espace, leurs rôles et les invitations."), group: t("Espace"), href: "/review/settings/team", icon: "users", id: "team", label: t("Équipe") },
+   { description: t("Les personnes qui peuvent ouvrir les pages réservées à l'équipe."), group: t("Espace"), href: "/review/settings/members", icon: "users", id: "members", label: t("Membres") },
+   { description: t("Les pages que toute personne avec le lien peut ouvrir."), group: t("Espace"), href: "/review/settings/public-links", icon: "globe", id: "public", label: t("Pages publiques") },
++  { description: t("Couleurs, polices et logos partagés par l'équipe."), group: t("Espace"), href: "/review/settings/themes", icon: "image", id: "themes", label: t("Thèmes") },
+   { description: t("Les dossiers de l'espace."), group: t("Espace"), href: "/review/settings/projects", icon: "folder", id: "projects", label: t("Dossiers") },
+   { description: t("Publier depuis une conversation, en un mot."), group: t("Connexions"), href: "/review/settings/mcp", icon: "spark", id: "mcp", label: t("Claude et ChatGPT") },
+   { description: t("Pour les scripts et les outils. Une clé ne s'affiche qu'une fois."), group: t("Connexions"), href: "/review/settings/api-keys", icon: "key", id: "apiKeys", label: t("Clés d'accès") },
+@@ -33,6 +34,7 @@ function sectionOf(path: string): SectionId {
+   if (path.endsWith("/profile")) return "profile";
+   if (path.endsWith("/team")) return "team";
+   if (path.endsWith("/members")) return "members";
++  if (path.endsWith("/themes")) return "themes";
+   if (path.includes("/public-links")) return "public";
+   if (path.endsWith("/mcp") || path.endsWith("/webmcp")) return "mcp";
+   if (path.includes("/api-keys")) return "apiKeys";
+@@ -75,7 +77,7 @@ export function DadaSettings({
+   const canManageProjects = directHuman || principal.capabilities.includes("project:manage");
+   const administrator = directHuman && principal.membershipRole === "administrator";
+   const visible = SECTIONS.filter((section) => {
+-    if (section.id === "team") return hasCore;
++    if (section.id === "team" || section.id === "themes") return hasCore;
+     if (section.id === "members") return !hasCore && administrator;
+     if (section.id === "projects") return !hasCore && canManageProjects;
+     if (section.id === "apiKeys" || section.id === "public") return administrator || section.id === "public";
+@@ -141,7 +143,9 @@ export function DadaSettings({
+             {current.id === "profile" ? (
+               <ProfileScreen onThemeChange={onThemeChange} session={session} theme={theme} />
+             ) : current.id === "team" ? (
+-              <iframe className="ds-frame" src="/id/team" title={t("Équipe")} />
++              <CoreFrame src="/id/team" title={t("Équipe")} />
++            ) : current.id === "themes" ? (
++              <CoreFrame src="/id/settings/themes" title={t("Thèmes")} />
+             ) : current.id === "mcp" ? (
+               <ConnectorScreen hasCore={hasCore} />
+             ) : current.id === "public" ? (
+@@ -369,3 +373,39 @@ function ConnectorScreen({ hasCore }: { readonly hasCore: boolean }) {
+     </>
+   );
+ }
++
++/** Hides core's own page chrome (top bar, title) inside our settings column. */
++const CORE_FRAME_CSS = `header.top{display:none!important}
++html,body{background:transparent!important}
++.wrap{max-width:none!important;padding:0!important;margin:0!important}
++main.col{max-width:none!important;padding:0 2px 24px!important;margin:0!important}
++main.col>h1:first-child,main.col>h1:first-child+p.lead{display:none!important}`;
++
++/**
++ * A core page (team, themes) inside the settings column: same origin, so we
++ * strip its own navigation, size it to its content, and send links that leave
++ * the settings back to the app.
++ */
++function CoreFrame({ src, title }: { readonly src: string; readonly title: string }) {
++  const ref = useRef<HTMLIFrameElement>(null);
++  const [height, setHeight] = useState<number | null>(null);
++  const onLoad = (): void => {
++    const doc = ref.current?.contentDocument;
++    if (doc === null || doc === undefined) return;
++    const style = doc.createElement("style");
++    style.textContent = CORE_FRAME_CSS;
++    doc.head.append(style);
++    doc.addEventListener("click", (event) => {
++      const link = (event.target as Element | null)?.closest?.("a[href]");
++      if (link === null || link === undefined) return;
++      const href = link.getAttribute("href") ?? "";
++      if (href.startsWith("/id/team") || href.startsWith("/id/settings/") || href.startsWith("#")) return;
++      event.preventDefault();
++      window.location.assign(href);
++    });
++    const fit = (): void => setHeight(Math.max(320, doc.documentElement.scrollHeight));
++    fit();
++    new ResizeObserver(fit).observe(doc.body);
++  };
++  return <iframe className="ds-frame ds-frame--core" onLoad={onLoad} ref={ref} src={src} style={height === null ? undefined : { height }} title={title} />;
++}
+-- 
+2.43.0
+

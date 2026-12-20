@@ -1,0 +1,67 @@
+From de379a80440d2c5d41da5fb8f14ce47790d6dd7b Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 18 Dec 2026 17:14:47 +0000
+Subject: [PATCH] =?UTF-8?q?Dada:=20garder=20le=20patch=20@plannotator/ui?=
+ =?UTF-8?q?=20=C3=A0=20l'identique=20(son=20empreinte=20est=20dans=20pnpm-?=
+ =?UTF-8?q?lock.yaml,=20la=20construction=20avec=20lockfile=20fig=C3=A9=20?=
+ =?UTF-8?q?=C3=A9chouait)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ patches/@plannotator__ui@0.31.0.patch | 10 +++++-----
+ 1 file changed, 5 insertions(+), 5 deletions(-)
+
+diff --git a/patches/@plannotator__ui@0.31.0.patch b/patches/@plannotator__ui@0.31.0.patch
+index 8c02115..946dc8d 100644
+--- a/patches/@plannotator__ui@0.31.0.patch
++++ b/patches/@plannotator__ui@0.31.0.patch
+@@ -136,7 +136,7 @@ index 337065dc0d49079e806fd9e09abadf8aec4bd36e..d2dd4e093c70414d105b81e25fd5b89d
+  } from "../CommentPopover";
+  import { VimKeyHud } from "../VimKeyHud";
+ +
+-+/** Dada Page: the host app may replace the comment bubble (globalThis.__dadaCommentPopover). */
+++/** Dada Pages: the host app may replace the comment bubble (globalThis.__dadaCommentPopover). */
+ +const HostCommentPopover: typeof CommentPopover = (props) => {
+ +  const Bubble = hostCommentPopover();
+ +  return <Bubble {...props} />;
+@@ -144,7 +144,7 @@ index 337065dc0d49079e806fd9e09abadf8aec4bd36e..d2dd4e093c70414d105b81e25fd5b89d
+ +const hostCommentPopover = (): typeof CommentPopover =>
+ +  ((globalThis as { __dadaCommentPopover?: typeof CommentPopover }).__dadaCommentPopover ?? CommentPopover);
+ +/**
+-+ * Dada Page: published pages keep an opaque origin (no allow-same-origin) but
+++ * Dada Pages: published pages keep an opaque origin (no allow-same-origin) but
+ + * their own links, downloads, new tabs, dialogs and forms work.
+ + */
+ +const PAGE_SANDBOX = "allow-scripts allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals allow-forms";
+@@ -207,7 +207,7 @@ index 939c91888ae5d5ce64d996acc58fc497da36b599..14c5c6efb5ee9d00eda8e317aac1bfe2
+ -  border: 2px solid oklch(from var(--pn-focus-highlight, #4493f8) l c h / 0.85);
+ -  border-radius: 5px;
+ -  background: oklch(from var(--pn-focus-highlight, #4493f8) l c h / 0.06);
+-+  /* Dada Page: a quiet tint with a hairline, a few pixels outside the text. */
+++  /* Dada Pages: a quiet tint with a hairline, a few pixels outside the text. */
+ +  border: 0;
+ +  border-radius: 3px;
+ +  background: rgb(232 71 58 / 0.045);
+@@ -224,7 +224,7 @@ index 939c91888ae5d5ce64d996acc58fc497da36b599..14c5c6efb5ee9d00eda8e317aac1bfe2
+ +  outline: 1.5px solid rgb(232 71 58 / 0.65);
+ +  outline-offset: 3px;
+ +}
+-+/* Dada Page: no technical label ("Paragraph", "Heading") over the page. */
+++/* Dada Pages: no technical label ("Paragraph", "Heading") over the page. */
+ +[data-plannotator-pinpoint-label] {
+ +  display: none !important;
+  }
+@@ -262,7 +262,7 @@ index 3fc2bcc010716539a6c408b651999dcb491daf26..82f4fdffe6ba53c34706347b0d7862d8
+        const anchor = getOrCreateAnchor();
+        anchor.style.top = `${iframeRect.top + bridgeRect.top}px`;
+        anchor.style.left = `${iframeRect.left + bridgeRect.left + bridgeRect.width / 2}px`;
+-+      // Dada Page: keep the commented element's size so the host bubble can sit beside or below it.
+++      // Dada Pages: keep the commented element's size so the host bubble can sit beside or below it.
+ +      anchor.dataset.width = String(bridgeRect.width);
+ +      anchor.dataset.height = String(bridgeRect.height);
+        return anchor;
+-- 
+2.43.0
+

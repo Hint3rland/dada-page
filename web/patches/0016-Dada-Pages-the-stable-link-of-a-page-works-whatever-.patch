@@ -1,0 +1,205 @@
+From 426d8f5b4bbe387a8cdb425ef3de935a3e055f2e Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 12 Dec 2026 09:26:20 +0000
+Subject: [PATCH] Dada Page: the stable link of a page works whatever its
+ access
+
+/artifacts/<id> answered a JSON error (CONTENT_NOT_PUBLIC) for team pages, even for signed-in
+members. Agents give this link (stable_link). Now a team page redirects to /review?project&artifact,
+which shows the page to members and asks others to sign in. Public pages still open their current
+version with no sign-in. Bytes of team pages are still never served through it (tests updated).
+The sign-in screen check for public pages now tells public from team by the redirect origin.
+---
+ apps/web/src/review/review-app.tsx            | 16 +++++--------
+ src/application/content-access.ts             | 24 +++++++++++++++++++
+ src/http/create-http-app.ts                   | 21 ++++++++++++----
+ tests/browser/dada-public-link.ts             | 20 +++++++++++++++-
+ .../public-link-administration.test.ts        |  5 +++-
+ tests/conformance/publishing-security.test.ts |  5 +++-
+ 6 files changed, 74 insertions(+), 17 deletions(-)
+
+diff --git a/apps/web/src/review/review-app.tsx b/apps/web/src/review/review-app.tsx
+index 8f2ec82..d7366b3 100644
+--- a/apps/web/src/review/review-app.tsx
++++ b/apps/web/src/review/review-app.tsx
+@@ -2752,18 +2752,14 @@ function PublicPageOrSignIn({
+     if (artifactId === null) return;
+     let cancelled = false;
+     const publicHref = `/artifacts/${encodeURIComponent(artifactId)}`;
+-    // A public page answers with a redirect to its content address; a private one with 401.
+-    fetch(publicHref, { credentials: "omit", redirect: "manual" })
+-      .then((response) => {
+-        if (cancelled) return;
+-        if (response.type === "opaqueredirect" || (response.status >= 300 && response.status < 400)) {
+-          window.location.replace(publicHref);
+-        } else {
+-          setState("sign-in");
+-        }
++    // /artifacts/<id> sends a public page to its content address (another origin, so this
++    // same-origin request fails) and a team page back to /review (same origin, it succeeds).
++    fetch(publicHref, { credentials: "omit", mode: "same-origin", redirect: "follow" })
++      .then(() => {
++        if (!cancelled) setState("sign-in");
+       })
+       .catch(() => {
+-        if (!cancelled) setState("sign-in");
++        if (!cancelled) window.location.replace(publicHref);
+       });
+     return () => {
+       cancelled = true;
+diff --git a/src/application/content-access.ts b/src/application/content-access.ts
+index e61bcc3..4cf8b91 100644
+--- a/src/application/content-access.ts
++++ b/src/application/content-access.ts
+@@ -195,6 +195,14 @@ interface ContentAccessOperations {
+   readonly resolvePublicArtifact: (
+     artifactId: string,
+   ) => Effect.Effect<PublishedVersion, ContentAccessFailure>;
++  /** Dada Page: where the stable link of a page leads, public or team-only. */
++  readonly resolveArtifactLink: (
++    artifactId: string,
++  ) => Effect.Effect<
++    | {readonly kind: "public"; readonly current: PublishedVersion}
++    | {readonly kind: "team"; readonly projectId: string},
++    ContentAccessFailure
++  >;
+ }
+ 
+ /** Owns public-link and private version-scoped browser authorization. */
+@@ -424,7 +432,23 @@ function makeContentAccessService(
+     return current;
+   });
+ 
++  const resolveArtifactLink = Effect.fn(
++    "ContentAccessService.resolveArtifactLink",
++  )(function*(artifactId: string) {
++    const current = yield* dependencies.repository.findCurrentVersion(null, artifactId);
++    if (current === null) {
++      return yield* Effect.fail(
++        new ArtifactNotFound({message: "The artifact does not exist."}),
++      );
++    }
++    if (current.artifact.accessSetting === accessSettings.publicLink) {
++      return {current, kind: "public" as const};
++    }
++    return {kind: "team" as const, projectId: current.artifact.projectId};
++  });
++
+   return ContentAccessService.of({
++    resolveArtifactLink,
+     authorizePreviewContent,
+     authorizeVersionContent,
+     exchangeContentBootstrap,
+diff --git a/src/http/create-http-app.ts b/src/http/create-http-app.ts
+index c1cd063..17dbafb 100644
+--- a/src/http/create-http-app.ts
++++ b/src/http/create-http-app.ts
+@@ -2561,18 +2561,31 @@ export function createHttpApp(
+     }, 201);
+   });
+ 
++  // Dada Page: the stable link of a page works whatever its access. A public page opens its
++  // current version with no sign-in; a team page opens in the app, which asks to sign in if needed.
+   app.get("/artifacts/:artifactId", async (context) => {
+-    const current = await runHttpApplicationEffect(
++    const artifactId = context.req.param("artifactId");
++    const target = await runHttpApplicationEffect(
+       context,
+       dependencies,
+       ContentAccessService.use((contentAccess) =>
+-        contentAccess.resolvePublicArtifact(context.req.param("artifactId"))
++        contentAccess.resolveArtifactLink(artifactId)
+       ),
+     );
++    const applicationUrl = responseApplicationUrl(context, dependencies);
++    if (target.kind === "team") {
++      const reviewUrl = new URL("/review", applicationUrl);
++      reviewUrl.search = new URLSearchParams({
++        artifact: artifactId,
++        project: target.projectId,
++      }).toString();
++      context.header("Cache-Control", "private, no-store");
++      return context.redirect(reviewUrl.toString(), 302);
++    }
+     const versionUrl = versionBrowserUrl(
+-      responseApplicationUrl(context, dependencies),
++      applicationUrl,
+       dependencies.contentDomain,
+-      current.version.contentToken,
++      target.current.version.contentToken,
+     );
+     return context.redirect(versionUrl, 302);
+   });
+diff --git a/tests/browser/dada-public-link.ts b/tests/browser/dada-public-link.ts
+index fbf1140..ccbfc17 100644
+--- a/tests/browser/dada-public-link.ts
++++ b/tests/browser/dada-public-link.ts
+@@ -26,7 +26,7 @@ const server = await startTestServer(installation, {
+   }),
+   port,
+ });
+-const browser = await chromium.launch({headless: true, executablePath: process.env.CHROMIUM ?? "/opt/pw-browsers/chromium"});
++const browser = await chromium.launch({headless: true, executablePath: process.env["CHROMIUM"] ?? "/opt/pw-browsers/chromium"});
+ let failed = false;
+ // Without an account a team page either goes to the sign-in provider or shows the "Connexion" screen.
+ const asksToSignIn = async (page: import("@playwright/test").Page, issuer: string): Promise<boolean> => {
+@@ -56,6 +56,24 @@ try {
+ 
+   await page.goto(`${server.baseUrl}/review`);
+   check("library, no account", await asksToSignIn(page, provider.issuer), page.url());
++
++  // The stable link /artifacts/<id> works whatever the access.
++  await page.goto(`${server.baseUrl}/artifacts/${open.body.artifact.id}`);
++  check("stable link, public page, no account", new URL(page.url()).hostname.endsWith(".localhost") && (await page.locator("h1").textContent()) === "Page publique", page.url());
++
++  await page.goto(`${server.baseUrl}/artifacts/${closed.body.artifact.id}`);
++  const noJson = !(await page.locator("body").innerText()).includes("CONTENT_NOT_PUBLIC");
++  check("stable link, team page, no account", noJson && await asksToSignIn(page, provider.issuer), page.url());
++
++  // A team member who signs in from there lands on the page in the app.
++  await page.getByRole("link", {name: "Se connecter"}).click();
++  await page.waitForURL((url) => url.pathname === "/review" && url.searchParams.get("artifact") === closed.body.artifact.id, {timeout: 15_000}).catch(() => {});
++  await page.getByText("Page équipe").first().waitFor({timeout: 15_000}).catch(() => {});
++  check("stable link, team page, member", new URL(page.url()).searchParams.get("artifact") === closed.body.artifact.id && await page.getByText("Page équipe").first().isVisible(), page.url());
++
++  await page.goto(`${server.baseUrl}/artifacts/${closed.body.artifact.id}`);
++  await page.getByText("Page équipe").first().waitFor({timeout: 15_000}).catch(() => {});
++  check("stable link, team page, member already signed in", new URL(page.url()).pathname === "/review" && await page.getByText("Page équipe").first().isVisible(), page.url());
+ } finally {
+   await browser.close();
+   await server.stop();
+diff --git a/tests/conformance/public-link-administration.test.ts b/tests/conformance/public-link-administration.test.ts
+index 29fcb46..ecbbd84 100644
+--- a/tests/conformance/public-link-administration.test.ts
++++ b/tests/conformance/public-link-administration.test.ts
+@@ -354,7 +354,10 @@ describe("public-link administration", () => {
+ 
+   async function expectNoPublicBytes(published: PublishResponse): Promise<void> {
+     const stable = await fetch(published.links.artifact, {redirect: "manual"});
+-    expect(stable.status).toBe(401);
++    // Dada Page: a team-only stable link opens the app (which asks to sign in), never the bytes.
++    expect(stable.status).toBe(302);
++    expect(new URL(stable.headers.get("location") ?? "", published.links.artifact).pathname)
++      .toBe("/review");
+     const exact = await fetchVersion(server, published.links.version);
+     expect(exact.status).toBe(401);
+   }
+diff --git a/tests/conformance/publishing-security.test.ts b/tests/conformance/publishing-security.test.ts
+index 2984240..e31d912 100644
+--- a/tests/conformance/publishing-security.test.ts
++++ b/tests/conformance/publishing-security.test.ts
+@@ -275,7 +275,10 @@ describe("local publishing security boundaries", () => {
+     });
+     const stable = await fetch(published.body.links.artifact, {redirect: "manual"});
+     const exact = await fetchVersion(server, published.body.links.version);
+-    expect(stable.status).toBe(401);
++    // Dada Page: a team-only stable link opens the app (which asks to sign in), never the bytes.
++    expect(stable.status).toBe(302);
++    expect(new URL(stable.headers.get("location") ?? "", published.body.links.artifact).pathname)
++      .toBe("/review");
+     expect(exact.status).toBe(401);
+   });
+ 
+-- 
+2.43.0
+

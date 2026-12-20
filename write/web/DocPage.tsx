@@ -1,0 +1,907 @@
+import { fr } from "@blocknote/core/locales";
+import { withCollaboration } from "@blocknote/core/yjs";
+import { BlockNoteView } from "@blocknote/mantine";
+import { FloatingComposerController, FloatingThreadController, SuggestionMenuController, useCreateBlockNote, usePrefersColorScheme, type DefaultReactSuggestionItem } from "@blocknote/react";
+import { CommentsExtension, DefaultThreadStoreAuth } from "@blocknote/core/comments";
+import { YjsThreadStore } from "@blocknote/core/yjs";
+import { BottomBar, Dropdown, makeComposer, Outline, SelectionBubble, type Mode } from "./Toolbar.js";
+import { Footnotes } from "./Footnotes.js";
+import { HistoryPanel } from "./History.js";
+import { FontPicker, fontVars, loadFont, useThemeSheet, type DocFonts } from "./Fonts.js";
+import { agentNames, notifyPeople, searchTaggable, taggedIn } from "./people.js";
+import { SuggestionCard, resolve as resolveSuggestion, useSuggestMode, useSuggestionCount } from "./Suggestions.js";
+import { SuggestionsExtension } from "../shared/suggestions.js";
+import { Icon } from "./icons.js";
+import { HocuspocusProvider } from "@hocuspocus/provider";
+import { useEffect, useMemo, useRef, useState } from "react";
+import * as Y from "yjs";
+import { url } from "./base.js";
+import { initials, navigate, type DocSummary } from "./App.js";
+import { me } from "./identity.js";
+import { currentPageId, type PageInfo } from "./pages.js";
+import { backlinks, goUrl, libraryAvailable, registerDocument, saveLinks, searchTargets, type LibraryEntry } from "./library.js";
+import { KIND_LABELS, kindIcon, schema } from "../shared/schema.js";
+
+/** Formats a Doc exports to (Dada Page core, /id/export/<doc id>/<format>). */
+const EXPORTS = [
+  { format: "docx", label: "Word (.docx)" },
+  { format: "pdf", label: "PDF" },
+  { format: "md", label: "Markdown (.md)" },
+] as const;
+
+/** Must match fragmentName() in server/doc-ops.ts. */
+const FIRST_PAGE = "main";
+const fragmentName = (pageId: string) => (pageId === FIRST_PAGE ? "document-store" : `page-${pageId}`);
+
+function readPages(doc: Y.Doc): PageInfo[] {
+  const pages = doc.getArray<PageInfo>("pages").toArray()
+    // Two people can create the first entry at the same time: keep one per id.
+    .filter((p, i, all) => all.findIndex((q) => q.id === p.id) === i);
+  return pages.length ? pages : [{ id: FIRST_PAGE, title: "Page 1" }];
+}
+
+/** The pages array, created with the first page when the document has none yet. */
+function pagesArray(doc: Y.Doc): Y.Array<PageInfo> {
+  const arr = doc.getArray<PageInfo>("pages");
+  if (arr.length === 0) arr.insert(0, [{ id: FIRST_PAGE, title: "Page 1" }]);
+  return arr;
+}
+
+interface Person {
+  clientId: number;
+  name: string;
+  color: string;
+  agent: boolean;
+  me: boolean;
+  since: number;
+}
+
+interface Activity {
+  who: string;
+  action: string;
+  blockIds: string[];
+  pageId?: string;
+  at: number;
+}
+
+export function DocPage({
+  id,
+  docs,
+  onCreateDoc,
+  onTitleChange,
+}: {
+  id: string;
+  docs: DocSummary[];
+  onCreateDoc: () => void;
+  onTitleChange: () => void;
+}) {
+  const { doc, provider } = useMemo(() => {
+    const doc = new Y.Doc();
+    const wsUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${url("/collab")}`;
+    const provider = new HocuspocusProvider({ url: wsUrl, name: id, document: doc });
+    return { doc, provider };
+  }, [id]);
+  useEffect(() => () => provider.destroy(), [provider]);
+
+  const [pageId, setPageId] = useState(currentPageId());
+  const [pages, setPages] = useState<PageInfo[]>(() => readPages(doc));
+  const focusEditor = useRef<() => void>(() => {});
+
+  // The list of pages, kept in the shared document.
+  useEffect(() => {
+    const arr = doc.getArray<PageInfo>("pages");
+    const update = () => setPages(readPages(doc));
+    update();
+    arr.observe(update);
+    return () => arr.unobserve(update);
+  }, [doc]);
+
+  // If the page shown was deleted, fall back to the first one.
+  useEffect(() => {
+    if (synced && !pages.some((p) => p.id === pageId)) goTo(pages[0]!.id);
+  });
+
+  function goTo(id: string) {
+    const url = new URL(location.href);
+    if (id === FIRST_PAGE) url.searchParams.delete("p");
+    else url.searchParams.set("p", id);
+    history.replaceState(null, "", url);
+    setPageId(id);
+  }
+
+  const pageActions: PageActions = {
+    go: goTo,
+    add: () => {
+      const page = { id: crypto.randomUUID().slice(0, 8), title: `Onglet ${pages.length + 1}` };
+      pagesArray(doc).push([page]);
+      goTo(page.id);
+    },
+    rename: (pid) => {
+      const arr = pagesArray(doc);
+      const i = arr.toArray().findIndex((p) => p.id === pid);
+      const next = i >= 0 ? prompt("Nom de l'onglet :", arr.get(i).title) : null;
+      if (next?.trim()) {
+        doc.transact(() => {
+          arr.delete(i, 1);
+          arr.insert(i, [{ id: pid, title: next.trim() }]);
+        });
+      }
+    },
+    remove: (pid) => {
+      const arr = pagesArray(doc);
+      const i = arr.toArray().findIndex((p) => p.id === pid);
+      if (i < 0 || arr.length < 2) return;
+      if (!confirm(`Supprimer l'onglet « ${arr.get(i).title} » et son contenu ?`)) return;
+      doc.transact(() => {
+        arr.delete(i, 1);
+        const f = doc.getXmlFragment(fragmentName(pid));
+        f.delete(0, f.length);
+      });
+      if (pid === pageId) goTo(arr.get(0).id);
+    },
+  };
+
+  // Tabs: folded into a small button (default) or pinned as a column beside the text.
+  const [tabsPinned, setTabsPinned] = useState(() => localStorage.getItem("dada-write-tabs") === "pinned");
+  const pinTabs = (value: boolean) => {
+    setTabsPinned(value);
+    localStorage.setItem("dada-write-tabs", value ? "pinned" : "folded");
+  };
+  const [docsMenu, setDocsMenu] = useState(false);
+
+  const [title, setTitle] = useState("");
+  const [synced, setSynced] = useState(false);
+  const [people, setPeople] = useState<Person[]>([]);
+  const [whoOpen, setWhoOpen] = useState(false);
+  const firstSeen = useRef(new Map<number, number>());
+  const [activity, setActivity] = useState<Activity | null>(null);
+  const [panel, setPanel] = useState<"agent" | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [mode, setMode] = useState<Mode>("edit");
+  const [fonts, setFonts] = useState<DocFonts>({});
+  const [folderId, setFolderId] = useState<string | undefined>();
+  const [fontsOpen, setFontsOpen] = useState(false);
+  useEffect(() => (loadFont(fonts.titles), loadFont(fonts.body)), [fonts.titles, fonts.body]);
+  useThemeSheet(folderId);
+  const [meta, setMeta] = useState<{ createdAt?: string; createdBy?: string }>({});
+
+  // Title, kept in the shared document so everyone sees the same one.
+  useEffect(() => {
+    const meta = doc.getMap("meta");
+    const update = () => {
+      setTitle((meta.get("title") as string) ?? "");
+      setFonts({
+        titles: (meta.get("font_titles") as string | undefined) || undefined,
+        // Documents from before font choice: "serif" meant Source Serif for the text.
+        body: (meta.get("font_body") as string | undefined) || (meta.get("font") === "serif" ? "Source Serif 4" : undefined),
+      });
+      setFolderId((meta.get("folder_id") as string | undefined) || undefined);
+      setMeta({ createdAt: meta.get("created_at") as string | undefined, createdBy: meta.get("created_by") as string | undefined });
+    };
+    update();
+    meta.observe(update);
+    return () => meta.unobserve(update);
+  }, [doc]);
+
+  useEffect(() => {
+    const onSynced = () => setSynced(true);
+    provider.on("synced", onSynced);
+    if (provider.isSynced) setSynced(true);
+    return () => {
+      provider.off("synced", onSynced);
+    };
+  }, [provider]);
+
+  // Who started the document and when, shown under the title.
+  useEffect(() => {
+    if (!synced) return;
+    const m = doc.getMap("meta");
+    doc.transact(() => {
+      if (!m.get("created_at")) m.set("created_at", new Date().toISOString());
+      if (!m.get("created_by")) m.set("created_by", me().name);
+    });
+  }, [doc, synced]);
+
+  // ⌘/ : keyboard shortcuts.
+  const [keysOpen, setKeysOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  useEffect(() => {
+    const open = () => setKeysOpen(true);
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "/") (e.preventDefault(), setKeysOpen((v) => !v));
+      if (e.key === "Escape") setKeysOpen(false);
+    };
+    addEventListener("dw-shortcuts", open);
+    addEventListener("keydown", onKey);
+    return () => (removeEventListener("dw-shortcuts", open), removeEventListener("keydown", onKey));
+  }, []);
+
+  // The library: register this document, keep its links up to date, show what links here.
+  const [itemId, setItemId] = useState<string | null>(null);
+  const [incoming, setIncoming] = useState<LibraryEntry[] | null>(null);
+  useEffect(() => {
+    if (!synced) return;
+    let lastSent = "";
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let item: string | null = null;
+    let stopped = false;
+    const sync = async () => {
+      const t = (doc.getMap("meta").get("title") as string) ?? "";
+      const targets = collectMentions(doc);
+      const key = JSON.stringify([t, targets]);
+      if (key === lastSent) return;
+      const meta = doc.getMap("meta");
+      const folderId = meta.get("folder_id") as string | undefined;
+      item = await registerDocument(id, t, folderId);
+      if (!item || stopped) return;
+      // Filed once; after that the library decides where it lives.
+      if (folderId) meta.delete("folder_id");
+      setItemId(item);
+      await saveLinks(item, targets.filter((x) => !x.startsWith("write:")));
+      lastSent = key;
+    };
+    const onUpdate = () => {
+      clearTimeout(timer);
+      timer = setTimeout(sync, 1500);
+    };
+    sync();
+    doc.on("update", onUpdate);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      doc.off("update", onUpdate);
+    };
+  }, [doc, id, synced]);
+  useEffect(() => {
+    if (!itemId) return;
+    let alive = true;
+    const load = () => backlinks(itemId).then((l) => alive && setIncoming(l));
+    load();
+    const t = setInterval(load, 15000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [itemId]);
+
+  // Who is here: people and agents, from the shared presence.
+  useEffect(() => {
+    const awareness = provider.awareness!;
+    const update = () => {
+      const list: Person[] = [];
+      awareness.getStates().forEach((state, clientId) => {
+        const u = state.user as { name?: string; color?: string; agent?: string } | undefined;
+        if (!u?.name) return;
+        if (!firstSeen.current.has(clientId)) firstSeen.current.set(clientId, Date.now());
+        list.push({
+          clientId,
+          name: u.name,
+          color: u.color ?? "#999",
+          agent: u.agent === "true" || clientId !== awareness.clientID && isAgentName(u.name),
+          me: clientId === awareness.clientID,
+          since: firstSeen.current.get(clientId)!,
+        });
+      });
+      list.sort((a, b) => Number(b.clientId === awareness.clientID) - Number(a.clientId === awareness.clientID));
+      setPeople(list);
+    };
+    update();
+    awareness.on("change", update);
+    return () => awareness.off("change", update);
+  }, [provider]);
+
+  // What the agent just did: a line at the bottom and a glow on the new blocks.
+  useEffect(() => {
+    const map = doc.getMap("activity");
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const update = (event?: Y.YMapEvent<unknown>) => {
+      const last = map.get("last") as Activity | undefined;
+      if (!last || Date.now() - last.at > 15000) return;
+      if (!event) return; // only react to live changes, not to the stored one
+      setActivity(last);
+      clearTimeout(timer);
+      timer = setTimeout(() => setActivity(null), 6000);
+    };
+    map.observe(update);
+    return () => {
+      map.unobserve(update);
+      clearTimeout(timer);
+    };
+  }, [doc]);
+
+  const activityPage = activity ? (activity.pageId ?? FIRST_PAGE) : FIRST_PAGE;
+  const activityElsewhere = activity && activityPage !== pageId ? pages.find((p) => p.id === activityPage) : undefined;
+  // Live edits (chosen 13 Dec): the changed text sweeps in once, and a thin rail stays a few seconds in the gutter.
+  const sel = (suffix = "") => (activity?.blockIds ?? []).map((b) => `.bn-editor .bn-block-outer[data-id="${CSS.escape(b)}"]${suffix}`).join(",");
+  const glowCss = !activity?.blockIds.length || activityElsewhere
+    ? ""
+    : `${sel()}{animation:dw-live-reveal 900ms cubic-bezier(.2,.7,.2,1);}${sel("::before")}{content:"";position:absolute;left:-16px;top:5px;bottom:5px;width:2px;border-radius:2px;background:var(--d-ink-3);animation:dw-live-rail 3.2s ease-out forwards;}${sel("::after")}{content:"${(activity?.who ?? "").replace(/["\\\n]/g, "")}";position:absolute;right:calc(100% + 24px);top:4px;font:600 10.5px/1.5 var(--d-font);color:var(--d-bg);background:var(--d-ink-2);padding:0 6px;border-radius:4px;white-space:nowrap;pointer-events:none;z-index:2;animation:dw-live-rail 3.2s ease-out forwards;}`;
+
+  const titleRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    const el = titleRef.current;
+    if (el) {
+      el.style.height = "auto";
+      el.style.height = `${el.scrollHeight}px`;
+    }
+  }, [title]);
+
+  const changeTitle = (value: string) => {
+    doc.getMap("meta").set("title", value);
+  };
+
+  const share = async () => {
+    await navigator.clipboard?.writeText(location.href).catch(() => {});
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  };
+
+  const agentUrl = `${location.origin}${url("/mcp")}`;
+
+  return (
+    <div className="doc live-b">
+      <style>{glowCss}</style>
+      <header className="topbar">
+        <div className="crumbs">
+          {libraryAvailable() ? (
+            // Back to the folder that holds this document, like every other brick.
+            <a className="icon-btn" href={`/id/library/back?kind=write&ref=${encodeURIComponent(id)}`} title="Retour" aria-label="Retour au dossier">
+              <Icon name="back" />
+            </a>
+          ) : (
+            <a className="icon-btn" href={url("/")} title="Accueil" aria-label="Accueil" onClick={(e) => (e.preventDefault(), navigate("/"))}>
+              <Icon name="home" />
+            </a>
+          )}
+          <span className="crumb-icon" data-dada-nav-title="">
+            <Icon name="doc" />
+          </span>
+          <span className="crumb-title" data-dada-nav-title="">{title || "Sans titre"}</span>
+          {/* The tabs of the set this document belongs to (core's /id/nav.js draws them here). */}
+          <div data-dada-nav-slot="" />
+          <div className="dw-dd">
+            <button className={`icon-btn ${docsMenu ? "on" : ""}`} onClick={() => setDocsMenu(!docsMenu)} title="Tous les documents" aria-label="Tous les documents">
+              <Icon name="dots" />
+            </button>
+            {docsMenu && (
+              <>
+                <div className="menu-backdrop" onClick={() => setDocsMenu(false)} />
+                <div className="menu docs-menu">
+                  <div className="dw-menu__head">Tous les documents</div>
+                  {docs.map((d) => (
+                    <a key={d.id} href={url(`/d/${d.id}`)} className="menu-item" onClick={(e) => (e.preventDefault(), setDocsMenu(false), navigate(`/d/${d.id}`))}>
+                      <Icon name="doc" />
+                      <span className="doc-title">{d.title || "Sans titre"}</span>
+                      {d.id === id && <span className="check">✓</span>}
+                    </a>
+                  ))}
+                  <button className="menu-item" onClick={() => (setDocsMenu(false), onCreateDoc())}>
+                    <Icon name="plus" />
+                    <span>Nouveau document</span>
+                  </button>
+                  <div className="menu-sep" />
+                  <button className="menu-item" onClick={() => (setDocsMenu(false), setPanel("agent"))}>
+                    <Icon name="link" />
+                    <span>Inviter un agent</span>
+                  </button>
+                  <button className="menu-item" onClick={() => (setDocsMenu(false), setHistoryOpen(true))}>
+                    <Icon name="history" />
+                    <span>Historique des versions</span>
+                  </button>
+                  {libraryAvailable() && (
+                    <>
+                      <div className="menu-sep" />
+                      <div className="dw-menu__head">Exporter</div>
+                      {EXPORTS.map((f) => (
+                        <a
+                          key={f.format}
+                          className="menu-item"
+                          href={`/id/export/${encodeURIComponent(id)}/${f.format}`}
+                          {...(f.format === "pdf" ? { target: "_blank", rel: "noopener" } : { download: "" })}
+                          onClick={() => setDocsMenu(false)}
+                        >
+                          <Icon name="download" />
+                          <span>{f.label}</span>
+                        </a>
+                      ))}
+                    </>
+                  )}
+                  <button className="menu-item" onClick={() => (setDocsMenu(false), dispatchEvent(new CustomEvent("dw-shortcuts")))}>
+                    <Icon name="text" />
+                    <span>Raccourcis clavier</span>
+                    <kbd>⌘/</kbd>
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+          <button className={`status ${synced ? "ok" : ""}`} onClick={() => setHistoryOpen(true)} data-tip="Voir l'historique des versions">
+            {synced ? "Enregistré" : "Connexion…"}
+          </button>
+        </div>
+        <div className="actions">
+          {activity && (
+            <span className="live-chip" key={activity.at}>
+              <span className="live-chip__av">{initials(activity.who)}</span>
+              <span className="live-chip__text">
+                {activity.who} {activity.action}
+              </span>
+              {activityElsewhere && (
+                <button className="live-chip__go" onClick={() => goTo(activityElsewhere.id)}>
+                  Voir
+                </button>
+              )}
+            </span>
+          )}
+          <div className="presence-wrap">
+            <button className="presence" onClick={() => setWhoOpen(!whoOpen)} aria-label="Qui est là" aria-expanded={whoOpen} type="button">
+              {people.slice(0, 5).map((p) => (
+                <span key={p.clientId} className={`avatar ${p.agent ? "agent" : ""}`} style={{ background: p.agent ? undefined : p.color }}>
+                  {initials(p.name)}
+                </span>
+              ))}
+              {people.length > 5 && <span className="avatar more">+{people.length - 5}</span>}
+            </button>
+            {whoOpen && (
+              <>
+                <div className="menu-backdrop" onClick={() => setWhoOpen(false)} />
+                <div className="menu who-menu" role="dialog" aria-label="Qui est là">
+                  <div className="who-head">Dans le document · {people.length}</div>
+                  {people.map((p) => (
+                    <div key={p.clientId} className="who-row">
+                      <span className={`avatar ${p.agent ? "agent" : ""}`} style={{ background: p.agent ? undefined : p.color }}>
+                        {initials(p.name)}
+                      </span>
+                      <span className="who-name">
+                        {p.name}
+                        {p.me && <span className="who-me"> (toi)</span>}
+                      </span>
+                      <span className={`who-kind ${p.agent ? "is-agent" : ""}`}>{p.agent ? "Agent" : "Personne"}</span>
+                      <span className="who-since">{p.me ? "" : sinceLabel(p.since)}</span>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+          <button className="ghost" title="Inviter un agent" onClick={() => setPanel(panel ? null : "agent")}>
+            <Icon name="link" /> Inviter un agent
+          </button>
+          <button className="ghost" title="Partager" onClick={share}>
+            <Icon name="share" /> {copied ? "Lien copié" : "Partager"}
+          </button>
+        </div>
+      </header>
+
+      {panel === "agent" && (
+        <div className="panel">
+          <div className="panel-title">Faire écrire ton agent dans ce document</div>
+          <ol>
+            <li>
+              Ajoutez Dada Write comme connecteur, avec cette adresse :
+              <code>{agentUrl}</code>
+            </li>
+            <li>Dans la conversation, demandez par exemple : « Relis le document {title ? `“${title}”` : ""} et propose une conclusion ».</li>
+            <li>Ses modifications apparaissent ici en direct, avec son nom.</li>
+          </ol>
+          <button className="link" onClick={() => setPanel(null)}>
+            Fermer
+          </button>
+        </div>
+      )}
+
+      <div className={`doc-body ${tabsPinned ? "tabs-pinned" : ""}`} style={fontVars(fonts)}>
+        <Tabs pages={pages} current={pageId} actions={pageActions} pinned={tabsPinned} onPin={pinTabs} />
+      <div className="page">
+        <textarea
+          ref={titleRef}
+          className="title"
+          rows={1}
+          placeholder="Sans titre"
+          value={title}
+          onChange={(e) => changeTitle(e.target.value)}
+          onBlur={onTitleChange}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              focusEditor.current();
+            }
+          }}
+        />
+        <div className="meta-pills">
+          <span className="pill">
+            <Icon name="clock" />
+            {new Date(meta.createdAt ?? Date.now()).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" })}
+          </span>
+          {meta.createdBy && <span className="pill">{meta.createdBy}</span>}
+        </div>
+        <PageEditor key={pageId} doc={doc} provider={provider} pageId={pageId} title={title} focusRef={focusEditor} mode={mode} onMode={setMode} onFonts={() => setFontsOpen(true)} fontLabel={fonts.body ?? "Thème"} />
+        {incoming && (
+          <section className="backlinks">
+            <div className="backlinks-title">Liens vers cette page</div>
+            {incoming.length === 0 ? (
+              <div className="backlinks-empty">Aucun pour l'instant. Tapez @ dans un autre document pour lier celui-ci.</div>
+            ) : (
+              incoming.map((l) => (
+                <a key={l.id} className="backlink" href={goUrl(l.id)}>
+                  <span className="mention-menu-icon">{kindIcon(l.kind)}</span>
+                  <span>{l.title}</span>
+                  <span className="muted">{[KIND_LABELS[l.kind], (l.path ?? []).join(" / ")].filter(Boolean).join(" · ")}</span>
+                </a>
+              ))
+            )}
+          </section>
+        )}
+      </div>
+      </div>
+
+      {keysOpen && <Shortcuts onClose={() => setKeysOpen(false)} />}
+      {fontsOpen && (
+        <FontPicker
+          fonts={fonts}
+          onClose={() => setFontsOpen(false)}
+          onChange={(f) => {
+            const m = doc.getMap("meta");
+            doc.transact(() => {
+              f.titles ? m.set("font_titles", f.titles) : m.delete("font_titles");
+              f.body ? m.set("font_body", f.body) : m.delete("font_body");
+              m.delete("font");
+            });
+          }}
+        />
+      )}
+      {historyOpen && <HistoryPanel docId={id} onClose={() => setHistoryOpen(false)} />}
+    </div>
+  );
+}
+
+const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
+const SHORTCUTS: [string, [string, string][]][] = [
+  ["Général", [["Annuler", `${MOD}Z`], ["Rétablir", `${MOD}⇧Z`], ["Raccourcis clavier", `${MOD}/`], ["Passer du titre au texte", "Entrée"]]],
+  ["Texte", [["Gras", `${MOD}B`], ["Italique", `${MOD}I`], ["Souligné", `${MOD}U`], ["Barré", `${MOD}⇧S`], ["Code", `${MOD}E`], ["Lien", `${MOD}K`]]],
+  ["Blocs", [["Texte", `${MOD}⌥0`], ["Titre 1, 2, 3", `${MOD}⌥1 · 2 · 3`], ["Liste à puces", "- espace"], ["Liste numérotée", "1. espace"], ["Case à cocher", "[] espace"], ["Citation", "> espace"], ["Bloc de code", "``` espace"], ["Séparateur", "---"]]],
+  ["Insertion", [["Insérer un bloc", "/"], ["Lier une page, un dossier, un document", "@"], ["Note de bas de page", `${MOD}⌥F`], ["Monter ou descendre un bloc", `${MOD}⇧↑ ↓`], ["Augmenter le retrait", "Tab"], ["Diminuer le retrait", "⇧Tab"]]],
+];
+
+function Shortcuts({ onClose }: { onClose: () => void }) {
+  return (
+    <div className="modal" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="dialog keys" role="dialog" aria-label="Raccourcis clavier">
+        <div className="dialog-head">
+          <h2>Raccourcis clavier</h2>
+          <button className="icon-btn" onClick={onClose} aria-label="Fermer">
+            <Icon name="x" />
+          </button>
+        </div>
+        <div className="keys-grid">
+          {SHORTCUTS.map(([group, rows]) => (
+            <section key={group}>
+              <h3>{group}</h3>
+              {rows.map(([label, keys]) => (
+                <div className="keys-row" key={label}>
+                  <span>{label}</span>
+                  <kbd>{keys}</kbd>
+                </div>
+              ))}
+            </section>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Every library id this document mentions, on all its pages. */
+function collectMentions(doc: Y.Doc): string[] {
+  const ids = new Set<string>();
+  const walk = (node: Y.XmlElement | Y.XmlFragment) => {
+    for (const child of node.toArray()) {
+      if (!(child instanceof Y.XmlElement)) continue;
+      if (child.nodeName === "mention") {
+        const id = child.getAttribute("id");
+        if (id) ids.add(id);
+      } else walk(child);
+    }
+  };
+  for (const p of readPages(doc)) walk(doc.getXmlFragment(fragmentName(p.id)));
+  return [...ids].sort();
+}
+
+interface PageActions {
+  go(id: string): void;
+  add(): void;
+  rename(id: string): void;
+  remove(id: string): void;
+}
+
+function Chevron() {
+  return (
+    <svg className="chev" width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M3 4.5 6 7.5 9 4.5" />
+    </svg>
+  );
+}
+
+function LinesIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round">
+      <path d="M3 5h12M3 9h9M3 13h12" />
+    </svg>
+  );
+}
+
+/**
+ * The document's tabs. Folded: a small button "≡ 2 Page 1 ⌄" that opens a menu.
+ * Pinned: a column beside the text that stays in view while scrolling.
+ */
+function Tabs({
+  pages,
+  current,
+  actions,
+  pinned,
+  onPin,
+}: {
+  pages: PageInfo[];
+  current: string;
+  actions: PageActions;
+  pinned: boolean;
+  onPin: (value: boolean) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, []);
+  const currentTitle = pages.find((p) => p.id === current)?.title ?? "";
+
+  const list = (onPick?: () => void) => (
+    <>
+      {pages.map((p) => (
+        <div
+          key={p.id}
+          className={`tab-item ${p.id === current ? "current" : ""}`}
+          onClick={() => (actions.go(p.id), onPick?.())}
+          onDoubleClick={() => actions.rename(p.id)}
+        >
+          <span className="tab-mark">{p.id === current ? "›" : ""}</span>
+          <span className="doc-title">{p.title}</span>
+          <span className="page-tools">
+            <button title="Renommer" aria-label="Renommer" onClick={(e) => (e.stopPropagation(), actions.rename(p.id))}>
+              ✎
+            </button>
+            {pages.length > 1 && (
+              <button title="Supprimer" aria-label="Supprimer" onClick={(e) => (e.stopPropagation(), actions.remove(p.id))}>
+                ×
+              </button>
+            )}
+          </span>
+        </div>
+      ))}
+    </>
+  );
+
+  if (pinned) {
+    return (
+      <nav className="tabs-column">
+        <button className="tabs-head" onClick={() => onPin(false)} title="Replier les onglets">
+          <LinesIcon /> Onglets <Chevron />
+        </button>
+        {list()}
+        <button className="tab-item add" onClick={actions.add}>
+          <span className="tab-mark">＋</span> Nouvel onglet…
+        </button>
+      </nav>
+    );
+  }
+
+  return (
+    <div className="tabs-folded">
+      <button className={`tabs-pill ${open ? "on" : ""}`} onClick={() => setOpen(!open)}>
+        <LinesIcon />
+        <span className="count">{pages.length}</span>
+        <span className="pill-title">{currentTitle}</span>
+        <Chevron />
+      </button>
+      {open && (
+        <>
+          <div className="menu-backdrop" onClick={() => setOpen(false)} />
+          <div className="menu tabs-menu">
+            {list(() => setOpen(false))}
+            <button className="tab-item add muted-item" onClick={() => (actions.add(), setOpen(false))}>
+              <span className="tab-mark" /> Nouvel onglet…
+            </button>
+            <div className="menu-sep" />
+            <label className="menu-item toggle-row">
+              Afficher sur la page
+              <input type="checkbox" className="switch" checked={pinned} onChange={(e) => (onPin(e.target.checked), setOpen(false))} />
+            </label>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** A small round avatar with initials, as an image for the comments. */
+function avatarUrl(name: string, color = "#8a857b") {
+  // Agents: initial in a rounded square, dark (no star); people: a round avatar.
+  const agent = isAgentName(name);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48"><rect width="48" height="48" rx="${agent ? 13 : 24}" fill="${agent ? "#1f1e1c" : color}"/><text x="24" y="31" font-family="Inter,Arial" font-size="20" font-weight="600" fill="white" text-anchor="middle">${initials(name) || "?"}</text></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
+/** One page's editor, bound to that page's part of the shared document. */
+function PageEditor({
+  doc,
+  provider,
+  pageId,
+  title,
+  focusRef,
+  mode,
+  onMode,
+  onFonts,
+  fontLabel,
+}: {
+  doc: Y.Doc;
+  provider: HocuspocusProvider;
+  pageId: string;
+  title: string;
+  focusRef: React.RefObject<() => void>;
+  mode: Mode;
+  onMode: (m: Mode) => void;
+  onFonts: () => void;
+  fontLabel: string;
+}) {
+  const self = me();
+  const dark = usePrefersColorScheme() === "dark";
+  const threadStore = useMemo(
+    () => new YjsThreadStore(self.name, doc.getMap("threads"), new DefaultThreadStoreAuth(self.name, "editor")),
+    [doc, self.name],
+  );
+  const editor = useCreateBlockNote(
+    withCollaboration({
+      schema,
+      dictionary: { ...fr, placeholders: { ...fr.placeholders, new_comment: "Écrire un commentaire…", comment_reply: "Répondre…" }, comments: { ...fr.comments, save_button_text: "Envoyer" } },
+      // Tables like Claude's documents: header row and column, merged cells, cell colours.
+      tables: { splitCells: true, cellBackgroundColor: true, cellTextColor: true, headers: true },
+      extensions: [
+        CommentsExtension({
+          threadStore,
+          submitOnEnter: false,
+          resolveUsers: async (ids: string[]) =>
+            ids.map((id) => ({ id, username: id, avatarUrl: avatarUrl(id, isAgentName(id) ? "#d9634c" : id === self.name ? self.color : undefined) })),
+        }),
+        SuggestionsExtension(),
+      ],
+      collaboration: {
+        provider: { awareness: provider.awareness ?? undefined },
+        fragment: doc.getXmlFragment(fragmentName(pageId)),
+        user: { name: self.name, color: self.color },
+        showCursorLabels: "always",
+      },
+    }),
+    [doc, pageId],
+  );
+  focusRef.current = () => editor.focus();
+
+  // "@" in a comment: tagging an agent asks it to answer; tagging a person notifies them.
+  const presentRef = useRef<string[]>([]);
+  useEffect(() => {
+    const aw = provider.awareness;
+    if (!aw) return;
+    const read = () => { presentRef.current = [...aw.getStates().values()].map((st) => (st.user as { name?: string } | undefined)?.name).filter((n): n is string => !!n && n !== self.name); };
+    read();
+    aw.on("change", read);
+    return () => aw.off("change", read);
+  }, [provider, self.name]);
+  const Composer = useMemo(() => makeComposer(() => presentRef.current), []);
+  useEffect(() => {
+    const seen = new Set<string>();
+    for (const t of threadStore.getThreads().values()) for (const c of t.comments) seen.add(c.id);
+    return threadStore.subscribe(async (threads) => {
+      for (const [tid, t] of threads) {
+        for (const c of t.comments) {
+          if (seen.has(c.id)) continue;
+          seen.add(c.id);
+          if (c.userId !== self.name) continue;
+          const text = commentText(c.body);
+          const agents = await agentNames();
+          const askedAgent = taggedIn(text, agents).length > 0 || /@(agent|ia|claude|chatgpt)\b/i.test(text);
+          if (askedAgent) doc.getMap("agent_requests").set(tid, { at: Date.now(), from: self.name, pageId, done: false });
+          const people = (await searchTaggable("", presentRef.current)).filter((p) => p.kind === "person").map((p) => p.name);
+          const tagged = taggedIn(text, people);
+          if (tagged.length) void notifyPeople(tagged, text, title);
+        }
+      }
+    });
+  }, [threadStore, doc, pageId, self.name, title]);
+
+  // Suggestion mode: changes stay to be accepted, like track changes.
+  useSuggestMode(editor, mode === "suggest", doc, self);
+  const suggestionCount = useSuggestionCount(editor);
+
+  // Comment mode: the text can't be changed; selecting text opens a comment.
+  const wrapRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el || mode !== "comment") return;
+    const block = (e: Event) => {
+      if (!editor.domElement?.contains(e.target as Node)) return;
+      if (e instanceof KeyboardEvent && (e.metaKey || e.ctrlKey || e.key.startsWith("Arrow") || e.key === "Shift" || e.key === "Escape" || e.key === "Tab")) return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    const types = ["beforeinput", "keydown", "paste", "drop", "cut"];
+    types.forEach((t) => el.addEventListener(t, block, true));
+    return () => types.forEach((t) => el.removeEventListener(t, block, true));
+  }, [mode, editor]);
+
+  // "@": link a project, a folder, a page or a document.
+  const getMentionItems = async (query: string): Promise<DefaultReactSuggestionItem[]> => {
+    const targets = await searchTargets(query);
+    return targets.map((t) => ({
+      title: t.title,
+      subtext: [KIND_LABELS[t.kind] ?? "", t.path].filter(Boolean).join(" · "),
+      icon: <span className={`mention-menu-icon mention-${t.kind}`}>{kindIcon(t.kind)}</span>,
+      onItemClick: () => {
+        editor.insertInlineContent([{ type: "mention", props: { id: t.id, kind: t.kind, title: t.title, href: t.href } }, " "]);
+      },
+    }));
+  };
+
+  return (
+    <div ref={wrapRef} className={`editor-wrap mode-${mode}`}>
+      <BlockNoteView editor={editor} theme={dark ? "dark" : "light"} formattingToolbar={false} comments={false}>
+        <SelectionBubble mode={mode} />
+        <FloatingComposerController floatingComposer={Composer} />
+        <FloatingThreadController />
+        <SuggestionMenuController triggerCharacter="@" getItems={getMentionItems} />
+      </BlockNoteView>
+      <Outline editor={editor} title={title} />
+      <Footnotes editor={editor} wrapRef={wrapRef} readOnly={mode === "comment"} />
+      <SuggestionCard editor={editor} doc={doc} wrapRef={wrapRef} avatar={(n) => avatarUrl(n, isAgentName(n) ? "#d9634c" : n === self.name ? self.color : undefined)} />
+      <BottomBar
+        editor={editor}
+        mode={mode}
+        onMode={onMode}
+        fontLabel={fontLabel}
+        onFonts={onFonts}
+        extra={
+          suggestionCount > 0 && (
+            <>
+              <Dropdown
+                icon="suggest"
+                label={String(suggestionCount)}
+                title="Suggestions"
+                header={`${suggestionCount} suggestion${suggestionCount > 1 ? "s" : ""} sur cette page`}
+                choices={[
+                  { id: "accept", label: "Tout accepter", icon: "check" },
+                  { id: "reject", label: "Tout refuser", icon: "x" },
+                ]}
+                onPick={(id) => resolveSuggestion(editor, doc, id === "accept")}
+              />
+              <span className="dw-sep" />
+            </>
+          )
+        }
+      />
+    </div>
+  );
+}
+
+type CommentBody = { content?: { text?: string }[] | string; children?: CommentBody }[];
+function commentText(body: unknown): string {
+  const walk = (list: CommentBody): string =>
+    (list ?? []).map((b) => [Array.isArray(b.content) ? b.content.map((c) => c.text ?? "").join("") : typeof b.content === "string" ? b.content : "", walk(b.children ?? [])].filter(Boolean).join("\n")).join("\n");
+  return walk(body as CommentBody);
+}
+
+function sinceLabel(t: number) {
+  const m = Math.round((Date.now() - t) / 60000);
+  return m < 1 ? "à l'instant" : m < 60 ? `depuis ${m} min` : `depuis ${Math.round(m / 60)} h`;
+}
+
+function isAgentName(name: string) {
+  return /^(claude|chatgpt|agent)$/i.test(name);
+}

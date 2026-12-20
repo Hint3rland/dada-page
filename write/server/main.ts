@@ -1,0 +1,254 @@
+import { Server } from "@hocuspocus/server";
+import { createMcpExpressApp } from "@modelcontextprotocol/express";
+import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
+import cors from "cors";
+import express, { type Request, type Response } from "express";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import * as Y from "yjs";
+import { documentCover, getTitle, setTitle } from "./doc-ops.js";
+import { createMcpServer } from "./mcp.js";
+import { FileStore, isValidId } from "./store.js";
+import { Access } from "./access.js";
+import { History } from "./history.js";
+import { FontStore, SUGGESTED, findFont, searchFonts } from "./fonts.js";
+
+/**
+ * Dada Write server: the editor, live collaboration and the agent connector, in one process.
+ *
+ * Settings (environment variables):
+ *   PORT          default 3002
+ *   PUBLIC_URL    the address people open, used in links (default http://localhost:PORT)
+ *   DATA_DIR      where documents are kept (default ./data)
+ *   WRITE_SECRET  optional: when set, the agent endpoint is /mcp/<secret> (a stopgap until sign-in)
+ *   AGENT_NAME    name shown for the agent's edits (default "Claude"; "ChatGPT" is detected)
+ *   CORE_URL      optional, e.g. http://core:4000: only members signed in to core may open documents
+ *   DADA_INTERNAL_SECRET  optional: lets other Dada services reach the agent endpoint through the proxy
+ */
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const port = parseInt(process.env.PORT ?? "3002", 10);
+const publicUrl = (process.env.PUBLIC_URL ?? `http://localhost:${port}`).replace(/\/$/, "");
+const secret = process.env.WRITE_SECRET?.trim();
+const store = new FileStore(process.env.DATA_DIR ?? path.join(HERE, "..", "data"));
+await store.init();
+const access = new Access(process.env.CORE_URL?.trim().replace(/\/$/, "") || null);
+const internalSecret = process.env.DADA_INTERNAL_SECRET?.trim() || null;
+const libraryUrl = process.env.LIBRARY_URL?.trim().replace(/\/$/, "") || null;
+
+/** Files a document the agent created in the library, as the person the connector names. */
+async function registerForUser(user: string | undefined, id: string, title: string) {
+  if (!libraryUrl || !internalSecret || !user) return;
+  try {
+    await fetch(`${libraryUrl}/api/library/items`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-dada-internal-secret": internalSecret, "x-dada-user": user },
+      body: JSON.stringify({ kind: "write", ref: id, title: title || "Sans titre", url: `${publicUrl}/d/${id}` }),
+    });
+  } catch (e) {
+    console.error("Could not file the document in the library:", (e as Error).message);
+  }
+}
+
+const dataDir = process.env.DATA_DIR ?? path.join(HERE, "..", "data");
+let collab: Server;
+/** The live document when someone has it open, else its saved state. */
+async function currentDoc(id: string): Promise<Y.Doc | null> {
+  const live = collab.hocuspocus.documents.get(id);
+  if (live) return live;
+  const state = await store.load(id);
+  if (!state) return null;
+  const doc = new Y.Doc();
+  Y.applyUpdate(doc, state);
+  return doc;
+}
+const history = new History(dataDir, currentDoc);
+const fonts = new FontStore(path.join(dataDir, "fonts"));
+
+/** Names of whoever made this change: the agent of a direct connection, or the people whose editor sent it. */
+function authorsOf(update: Uint8Array, doc: { awareness?: { getStates(): Map<number, Record<string, unknown>> } }) {
+  const clients = new Set<number>();
+  try {
+    for (const s of Y.decodeUpdate(update).structs) clients.add(s.id.client);
+  } catch {}
+  const out: { name: string; agent: boolean }[] = [];
+  for (const c of clients) {
+    const user = doc.awareness?.getStates().get(c)?.user as { name?: string; agent?: string } | undefined;
+    if (user?.name) out.push({ name: user.name, agent: user.agent === "true" });
+  }
+  return out;
+}
+
+collab = new Server({
+  quiet: true,
+  // We stop ourselves, so the pending versions are written first.
+  stopOnSignals: false,
+  debounce: 1000,
+  async onConnect({ requestHeaders }) {
+    if (!(await access.allowed(requestHeaders.get("cookie")))) throw new Error("Sign in first.");
+  },
+  async onLoadDocument({ documentName, document }) {
+    if (!isValidId(documentName)) throw new Error("Invalid document id");
+    const state = await store.load(documentName);
+    if (state) Y.applyUpdate(document, state);
+    if (state) await history.ensureStart(documentName, document).catch((e) => console.error("History:", e));
+    return document;
+  },
+  async onChange({ documentName, document, update, context, transactionOrigin }) {
+    if (transactionOrigin === "restore") return;
+    const agent = (context as { agent?: string } | undefined)?.agent;
+    if (agent) return history.noteChange(documentName, agent, true);
+    const authors = authorsOf(update, document as never);
+    if (!authors.length) history.noteChange(documentName, undefined, false);
+    for (const a of authors) history.noteChange(documentName, a.name, a.agent);
+  },
+  async onDisconnect({ documentName, clientsCount }) {
+    if (clientsCount === 0) history.noteQuiet(documentName);
+  },
+  async onStoreDocument({ documentName, document }) {
+    await store.save(documentName, Y.encodeStateAsUpdate(document), getTitle(document));
+  },
+});
+
+async function createDocument(title: string, folderId?: string): Promise<string> {
+  const id = crypto.randomUUID().slice(0, 13);
+  const doc = new Y.Doc();
+  setTitle(doc, title);
+  doc.getMap("meta").set("created_at", new Date().toISOString());
+  // The editor files the document in this library folder the first time it registers it.
+  if (folderId) doc.getMap("meta").set("folder_id", folderId);
+  await store.save(id, Y.encodeStateAsUpdate(doc), title);
+  return id;
+}
+
+const app = createMcpExpressApp({ host: "0.0.0.0" });
+app.use(cors());
+app.use(express.json());
+
+app.get("/healthz", (_req, res) => res.json({ ok: true }));
+
+app.use("/api", async (req, res, next) => {
+  if (await access.allowed(req.headers.cookie)) return next();
+  res.status(401).json({ error: "Sign in first." });
+});
+app.get("/api/docs", async (_req, res) => res.json(await store.list()));
+app.post("/api/docs", async (req, res) => {
+  if (access.required && !req.is("application/json")) return res.status(415).json({ error: "Send JSON." });
+  const title = typeof req.body?.title === "string" ? req.body.title.slice(0, 200) : "";
+  const folderId = typeof req.body?.folder_id === "string" ? req.body.folder_id.slice(0, 80) : undefined;
+  const id = await createDocument(title, folderId);
+  res.json({ id, url: `${publicUrl}/d/${id}` });
+});
+
+// Fonts: every Google Font, served from here (see server/fonts.ts).
+app.get("/api/fonts/search", (req, res) => {
+  const q = typeof req.query.q === "string" ? req.query.q.slice(0, 60) : "";
+  res.json({ suggested: SUGGESTED, results: searchFonts(q) });
+});
+app.get("/api/fonts/css", async (req, res) => {
+  const family = typeof req.query.family === "string" ? req.query.family.slice(0, 80) : "";
+  const css = findFont(family) ? await fonts.css(family) : null;
+  if (!css) return res.status(404).type("text/css").send("/* font not available */");
+  res.set("cache-control", "private, max-age=86400").type("text/css").send(css);
+});
+app.get(/^\/api\/fonts\/file\/(.+)$/, async (req, res) => {
+  const buf = await fonts.file((req.params as Record<string, string>)[0] ?? "");
+  if (!buf) return res.status(404).end();
+  res.set("cache-control", "private, max-age=31536000, immutable").type("font/woff2").send(buf);
+});
+
+// The library card of a document: its first picture, else its first words.
+app.get("/api/docs/:id/cover", async (req, res) => {
+  if (!(await store.exists(req.params.id))) return res.status(404).json({ error: "No such document." });
+  const doc = await currentDoc(req.params.id);
+  if (!doc) return res.status(404).json({ error: "No such document." });
+  res.set("cache-control", "private, no-cache").json(documentCover(doc));
+});
+
+// Versions of a document: list, look at one, bring one back.
+app.get("/api/docs/:id/history", async (req, res) => {
+  if (!(await store.exists(req.params.id))) return res.status(404).json({ error: "No such document." });
+  res.json({ versions: (await history.list(req.params.id)).reverse() });
+});
+app.get("/api/docs/:id/history/:vid", async (req, res) => {
+  const view = await history.preview(req.params.id, req.params.vid).catch(() => null);
+  if (!view) return res.status(404).json({ error: "No such version." });
+  res.json(view);
+});
+app.post("/api/docs/:id/history/:vid/restore", async (req, res) => {
+  if (!req.is("application/json")) return res.status(415).json({ error: "Send JSON." });
+  if (!(await store.exists(req.params.id))) return res.status(404).json({ error: "No such document." });
+  const who = typeof req.body?.name === "string" && req.body.name.trim() ? req.body.name.trim().slice(0, 80) : "Quelqu'un";
+  const connection = await collab.hocuspocus.openDirectConnection(req.params.id, { restore: true });
+  try {
+    const version = await history.restore(req.params.id, req.params.vid, connection.document!, who);
+    if (!version) return res.status(404).json({ error: "No such version." });
+    res.json({ version });
+  } finally {
+    await connection.disconnect();
+  }
+});
+
+const mcpPath = secret ? `/mcp/${secret}` : "/mcp";
+app.all(mcpPath, async (req: Request, res: Response) => {
+  // Through the public proxy, the agent endpoint is closed: agents reach Write through the connector,
+  // which calls it directly on the private network.
+  if (access.required && req.headers["x-forwarded-for"] && req.headers["x-dada-internal-secret"] !== internalSecret) {
+    return res.status(404).json({ error: "Not found." });
+  }
+  const ua = String(req.headers["user-agent"] ?? "").toLowerCase();
+  const agentName = process.env.AGENT_NAME ?? (ua.includes("openai") || ua.includes("chatgpt") ? "ChatGPT" : "Claude");
+  const user = typeof req.headers["x-dada-user"] === "string" ? req.headers["x-dada-user"] : undefined;
+  const server = createMcpServer({
+    hocuspocus: collab.hocuspocus,
+    store,
+    publicUrl,
+    agentName,
+    beforeAgentEdit: (id) => history.beforeAgentEdit(id),
+    createDocument: async (title) => {
+      const id = await createDocument(title);
+      await registerForUser(user, id, title);
+      return id;
+    },
+  });
+  const transport = new NodeStreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+  res.on("close", () => {
+    transport.close().catch(() => {});
+    server.close().catch(() => {});
+  });
+  try {
+    await server.connect(transport);
+    await transport.handleRequest(req, res, req.body);
+  } catch (error) {
+    console.error("MCP error:", error);
+    if (!res.headersSent) res.status(500).json({ jsonrpc: "2.0", error: { code: -32603, message: "Internal server error" }, id: null });
+  }
+});
+
+// The editor (built by `npm run build`).
+const web = path.join(HERE, "..", "dist", "web");
+if (fs.existsSync(web)) {
+  // The page names its own base path, so links and assets work under a prefix like /write/.
+  const basePath = new URL(publicUrl).pathname.replace(/\/$/, "");
+  const indexHtml = fs
+    .readFileSync(path.join(web, "index.html"), "utf8")
+    .replace("<head>", `<head>\n    <base href="${basePath}/" />`)
+    // The floating tab bar of sets (served by Dada core, same origin), the same in every brick.
+    .replace("</head>", `    <link rel="stylesheet" href="/id/nav.css" />\n    <script src="/id/nav.js" defer></script>\n  </head>`);
+  app.use(express.static(web, { index: false }));
+  app.get(/^\/(d\/.*)?$/, async (req, res) => {
+    if (!(await access.allowed(req.headers.cookie))) {
+      return res.redirect(`/id/login?next=${encodeURIComponent(basePath + req.originalUrl)}`);
+    }
+    res.type("html").send(indexHtml);
+  });
+}
+
+// Same port for the editor, the agent endpoint and the live-collaboration websocket.
+collab.httpServer.removeAllListeners("request");
+collab.httpServer.on("request", app);
+await collab.listen(port);
+for (const sig of ["SIGTERM", "SIGINT"] as const) {
+  process.once(sig, () => void history.flushAll().finally(() => collab.destroy().finally(() => process.exit(0))));
+}
+console.log(`Dada Write on ${publicUrl}  (agent endpoint: ${publicUrl}${secret ? "/mcp/<secret>" : "/mcp"})`);

@@ -1,0 +1,20 @@
+{
+  "name": "@open-base/deck",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Dada Deck: slide decks as data, rendered to one self-contained HTML page.",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "example": "tsx examples/demo.ts",
+    "screenshots": "node scripts/screenshots.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

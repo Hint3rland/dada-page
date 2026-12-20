@@ -1,0 +1,29 @@
+# Optional: run on a server that already has a web server (Caddy, nginx…) on ports 80/443.
+# Our Caddy then speaks plain HTTP on 127.0.0.1:8080 and the existing server does HTTPS in front.
+# In .env:
+#   COMPOSE_FILE=compose.yaml:compose.behind-proxy.yaml
+#   DADA_CONTENT_TLS=none
+# The existing server must:
+#   - serve DADA_DOMAIN and *.DADA_CONTENT_DOMAIN with HTTPS (a wildcard certificate for the content domain),
+#   - pass every request to 127.0.0.1:8080, keeping the Host header and setting X-Forwarded-For/-Proto,
+#   - refuse /id/internal/* from outside (Caddy: `@internal path /id/internal/*` + `respond @internal 404`).
+# See README.md, "On a server that already has a web server".
+# Without a wildcard certificate, the existing server can get one certificate per page address on demand,
+# asking core first: `on_demand_tls { ask http://127.0.0.1:4010/id/internal/tls-ok }` in its global options.
+services:
+  core:
+    ports:
+      - "127.0.0.1:${DADA_CORE_LOCAL_PORT:-4010}:4000"
+  caddy:
+    ports: !override
+      - "127.0.0.1:${DADA_PROXY_PORT:-8080}:80"
+    environment:
+      DADA_SITE_PREFIX: "http://"
+      DADA_PROXY_GLOBAL: |-
+        auto_https off
+        	servers {
+        		trusted_proxies static private_ranges
+        	}
+    networks: !override
+      # No alias: the services reach the public address through the server's own web server.
+      default: {}

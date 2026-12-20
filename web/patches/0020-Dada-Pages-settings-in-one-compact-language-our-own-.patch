@@ -1,0 +1,477 @@
+From 3018caa6610fa913c6bd03c04b62ab7a5b6e0074 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 12 Dec 2026 17:58:37 +0000
+Subject: [PATCH 20/20] Dada Page: settings in one compact language; our own
+ access keys screen in plain words
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01LJQ6meXXZQJ793tcwSqczz
+---
+ apps/web/src/dada/dada-shell.tsx    |   6 +-
+ apps/web/src/dada/i18n.ts           |  42 +++++++
+ apps/web/src/dada/motion.css        |  20 ++-
+ apps/web/src/dada/note-editor.tsx   |   2 +-
+ apps/web/src/dada/settings-keys.tsx | 182 ++++++++++++++++++++++++++++
+ apps/web/src/dada/settings.tsx      |  57 +++++----
+ apps/web/src/dada/share.tsx         |   2 +-
+ apps/web/src/dada/text-edit.tsx     |   2 +-
+ 8 files changed, 280 insertions(+), 33 deletions(-)
+ create mode 100644 apps/web/src/dada/settings-keys.tsx
+
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index 12ce760..7919ec3 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -569,7 +569,7 @@ function Library({
+           ) : items.length === 0 && writeDocs.length === 0 ? (
+             <div className="dada-empty">
+               <strong>{query === "" ? t("Aucune page ici pour l'instant") : t("Aucune page ne correspond")}</strong>
+-              {query === "" ? t("Dans Claude ou ChatGPT, demande « publie ça sur Dada Page » : la page arrive ici.") : t("Essaie un autre mot.")}
++              {query === "" ? t("Demande à ton agent « publie ça sur Dada Page » : la page arrive ici.") : t("Essaie un autre mot.")}
+             </div>
+           ) : layout === "grid" ? (
+             <div className="dada-grid">
+@@ -949,7 +949,7 @@ function PageView({
+               {panel === "comments" ? (
+                 <>
+                   {deckLive ? <p className="dada-hint">{t("Sélectionne un texte du deck puis « Commenter », ou appuie sur C.")}</p> : null}
+-                  {canComment && isHtml && !deckLive ? <p className="dada-hint">{annotate ? t("Clique sur un élément de la page, ou sélectionne du texte.") : t("Clique sur « Commenter » en haut, puis sur la page. Claude lit les commentaires et peut faire la correction.")}</p> : null}
++                  {canComment && isHtml && !deckLive ? <p className="dada-hint">{annotate ? t("Clique sur un élément de la page, ou sélectionne du texte.") : t("Clique sur « Commenter » en haut, puis sur la page. Ton agent lit les commentaires et peut faire la correction.")}</p> : null}
+                   <DadaComments
+                     canComment={canComment}
+                     canDeleteAny={canDeleteAny}
+@@ -1131,7 +1131,7 @@ function NewPageMenu({ anchor, folderId, onClose, onConnector, onCreated, onWrit
+       {error === null ? null : <p className="dada-newmenu__error">{error}</p>}
+       <div className="dada-newmenu__sep" />
+       <button className="dada-newmenu__it is-quiet" disabled={busy !== null} onClick={onConnector} role="menuitem" type="button">
+-        <Icon name="spark" /><span>{t("Faire avec Claude ou ChatGPT")}</span>
++        <Icon name="link" /><span>{t("Faire avec un agent")}</span>
+       </button>
+     </div>
+   );
+diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
+index 1c8ece7..23850f1 100644
+--- a/apps/web/src/dada/i18n.ts
++++ b/apps/web/src/dada/i18n.ts
+@@ -127,6 +127,48 @@ const EN: Readonly<Record<string, string>> = {
+   "Retour": "Back",
+   "Rendre publique": "Make public",
+   "Sans titre": "Untitled",
++  "Marche avec tout agent qui accepte un connecteur. Ensuite, dis « publie ça sur Dada Page ». Jamais de mot de passe ni de clé dans la conversation : la connexion se fait dans une fenêtre à part.": "Works with any agent that accepts a connector. Then say “publish this on Dada Page”. Never a password or key in the conversation: sign-in happens in a separate window.",
++  "Colle l'adresse ci-dessus.": "Paste the address above.",
++  "Ajoute un connecteur personnalisé. Nom : Dada Page.": "Add a custom connector. Name: Dada Page.",
++  "Ouvre ses réglages, partie connecteurs.": "Open its settings, connectors section.",
++  "Dans ton agent": "In your agent",
++  "La même adresse pour tous les agents.": "The same address for every agent.",
++  "Agents": "Agents",
++  "Relier un agent pour qu'il publie et lise les commentaires ici.": "Connect an agent so it publishes and reads comments here.",
++  "Pas de texte modifiable sur cette page : demande la modification à ton agent.": "No editable text on this page: ask your agent for the change.",
++  "Faire avec un agent": "Make it with an agent",
++  "Demande à ton agent « publie ça sur Dada Page » : la page arrive ici.": "Ask your agent “publish this on Dada Page”: the page lands here.",
++  "Consigne pour un agent": "Instruction for an agent",
++  "Clique sur « Commenter » en haut, puis sur la page. Ton agent lit les commentaires et peut faire la correction.": "Click “Comment” at the top, then on the page. Your agent reads comments and can make the fix.",
++  "Cette page n'a pas été écrite ici : demande à ton agent de la modifier.": "This page wasn't written here: ask your agent to change it.",
++  "Aucune clé. Les scripts et outils en ont besoin ; les agents reliés n'en ont pas besoin.": "No keys. Scripts and tools need one; connected agents don't.",
++  "Révoquée le {date}": "Revoked on {date}",
++  "Clés révoquées": "Revoked keys",
++  "Révoquer": "Revoke",
++  "Confirmer": "Confirm",
++  "Renouveler": "Renew",
++  "Remplace la clé par une nouvelle ; l'ancienne cesse de marcher.": "Replaces the key with a new one; the old one stops working.",
++  "Créée le {date}": "Created on {date}",
++  "Aucune clé. Les scripts et outils en ont besoin ; Claude et ChatGPT n'en ont pas besoin.": "No keys. Scripts and tools need one; Claude and ChatGPT don't.",
++  "Créer la clé": "Create key",
++  "1 an": "1 year",
++  "90 jours": "90 days",
++  "30 jours": "30 days",
++  "Durée": "Duration",
++  "Ce qu'elle peut faire": "What it can do",
++  "Ex. : script d'export": "E.g. export script",
++  "Clés actives": "Active keys",
++  "Elle ne s'affichera plus. Garde-la dans un endroit sûr, jamais dans un chat.": "It won't be shown again. Keep it somewhere safe, never in a chat.",
++  "Clé créée : copie-la maintenant": "Key created: copy it now",
++  "Nouvelle clé": "New key",
++  "Clé d'installation": "Installation key",
++  "Expire le {date}": "Expires on {date}",
++  "Expirée le {date}": "Expired on {date}",
++  "Sans date de fin": "No end date",
++  "Accès limité": "Limited access",
++  "Lecture seule": "Read only",
++  "Lire et publier": "Read and publish",
++  "Accès complet": "Full access",
+   "Thèmes": "Themes",
+   "Couleurs, polices et logos partagés par l'équipe.": "Colors, fonts and logos shared by the team.",
+   "Tu regardes la version {n}, du {date}.": "You are looking at version {n}, from {date}.",
+diff --git a/apps/web/src/dada/motion.css b/apps/web/src/dada/motion.css
+index 8095dc8..453be79 100644
+--- a/apps/web/src/dada/motion.css
++++ b/apps/web/src/dada/motion.css
+@@ -107,7 +107,7 @@
+ .dada-subfolder small { color: var(--d-ink-3); font-size: 12px; }
+ 
+ /* Settings: section list on the left, one calm column (layout after Pond's settings page) */
+-.ds { display: grid; gap: 48px; grid-template-columns: 200px minmax(0, 640px); justify-content: center; margin: 0 auto; padding: 40px 32px 96px; }
++.ds { display: grid; gap: 40px; grid-template-columns: 184px minmax(0, 680px); justify-content: start; margin: 0; padding: 32px 40px 96px; }
+ .ds-nav { align-self: start; display: flex; flex-direction: column; gap: 16px; position: sticky; top: 16px; }
+ .ds-nav__group { display: flex; flex-direction: column; gap: 1px; }
+ .ds-nav__label { color: var(--d-ink-3); font-size: 12px; font-weight: 500; padding: 0 10px 4px; }
+@@ -116,7 +116,8 @@
+ .ds-nav__item.is-on { background: var(--d-press); color: var(--d-ink); }
+ .ds-nav__item:active { scale: 0.98; }
+ .ds-main { animation: d-rise-in var(--d-dur-emph) var(--d-ease-decel); display: flex; flex-direction: column; gap: 28px; min-width: 0; }
+-.ds-head h1 { font: 600 28px/1.2 var(--d-display); margin: 0 0 6px; }
++.ds-head h1 { font: 600 20px/1.3 var(--d-font); letter-spacing: -0.01em; margin: 0 0 4px; }
++.ds-head p { font-size: 13px !important; }
+ .ds-head p { color: var(--d-ink-2); font-size: 14px; margin: 0; max-width: 60ch; }
+ .ds-group { display: flex; flex-direction: column; gap: 10px; }
+ .ds-group h2 { color: var(--d-ink-2); font: 500 13px/1 var(--d-font); margin: 0; padding: 0 16px; }
+@@ -301,3 +302,18 @@
+ /* Core pages (projects, tasks, proposals, versions) inside the app. */
+ .dada-core-frame { border: 0; flex: 1; width: 100%; min-height: 0; height: 100%; background: transparent; }
+ .dada-b--prop { background: var(--d-accent-soft, #fdecea); color: var(--d-accent, #e8473a); }
++
++/* Settings: forms and key rows in the same compact language. */
++.ds-group__head { align-items: center; display: flex; justify-content: space-between; padding-right: 2px; }
++.ds-group__head h2 { padding-left: 16px; }
++.ds-form { border-bottom: 1px solid var(--d-line); display: flex; flex-direction: column; gap: 14px; padding: 16px; }
++.ds-field { display: flex; flex-direction: column; gap: 6px; }
++.ds-field > span { color: var(--d-ink-2); font-size: 12.5px; font-weight: 500; }
++.ds-field input { background: var(--d-bg-soft); border: 0; border-radius: 8px; color: var(--d-ink); font: 14px var(--d-font); height: 34px; padding: 0 10px; }
++.ds-field input:focus { box-shadow: inset 0 0 0 1.5px var(--d-ink); outline: 0; }
++.ds-field .ds-seg { align-self: flex-start; }
++.ds-form__actions { display: flex; gap: 8px; justify-content: flex-end; }
++.ds-btn--danger { background: var(--d-accent); box-shadow: none; color: #fff; }
++.ds-row--muted .ds-row__title { color: var(--d-ink-2); }
++.ds-row__desc code { font: 12px ui-monospace, "SF Mono", Menlo, monospace; }
++.ds-row__title .ds-tag { font-size: 11.5px; font-weight: 500; padding: 2px 8px; }
+diff --git a/apps/web/src/dada/note-editor.tsx b/apps/web/src/dada/note-editor.tsx
+index 9bde6e2..907516c 100644
+--- a/apps/web/src/dada/note-editor.tsx
++++ b/apps/web/src/dada/note-editor.tsx
+@@ -286,7 +286,7 @@ export function NoteEditor({
+         refreshHeadings();
+         setReady(true);
+       } catch {
+-        if (current) setError(t("Cette page n'a pas été écrite ici : demande à Claude de la modifier."));
++        if (current) setError(t("Cette page n'a pas été écrite ici : demande à ton agent de la modifier."));
+       }
+     })();
+     return () => { current = false; };
+diff --git a/apps/web/src/dada/settings-keys.tsx b/apps/web/src/dada/settings-keys.tsx
+new file mode 100644
+index 0000000..f2c38c6
+--- /dev/null
++++ b/apps/web/src/dada/settings-keys.tsx
+@@ -0,0 +1,182 @@
++import { useEffect, useState } from "react";
++
++import { api, type IssuedApiKey, type ManagedApiKey, type PrincipalCapability } from "@/api/client";
++import { formatTimestamp } from "@/lib/presentation";
++
++import { lang, t } from "./i18n.ts";
++import { Icon } from "./icons.tsx";
++
++type Level = "read" | "publish" | "full";
++
++const LEVELS: Readonly<Record<Level, readonly PrincipalCapability[]>> = {
++  full: ["artifact:read", "artifact:create", "artifact:publish:any", "artifact:manage:any", "content-session:issue", "project:manage", "agent:connect", "comment:write"],
++  publish: ["artifact:read", "artifact:create", "artifact:publish:any", "content-session:issue", "comment:write"],
++  read: ["artifact:read", "content-session:issue"],
++};
++
++const DURATIONS: readonly { readonly days: number; readonly label: string }[] = [
++  { days: 30, label: "30 jours" },
++  { days: 90, label: "90 jours" },
++  { days: 365, label: "1 an" },
++];
++
++/** What a key may do, in plain words instead of capability names. */
++function levelLabel(capabilities: readonly string[]): string {
++  const has = (list: readonly string[]): boolean => list.every((item) => capabilities.includes(item));
++  if (has(LEVELS.full)) return t("Accès complet");
++  if (has(LEVELS.publish)) return t("Lire et publier");
++  if (has(LEVELS.read)) return t("Lecture seule");
++  return t("Accès limité");
++}
++
++const day = new Intl.DateTimeFormat(lang === "en" ? "en-US" : "fr-FR", { dateStyle: "medium" });
++
++function expiryLabel(key: ManagedApiKey): string {
++  const date = new Date(key.expiresAt);
++  if (Number.isNaN(date.getTime()) || date.getFullYear() > 2200) return t("Sans date de fin");
++  if (date.getTime() < Date.now()) return t("Expirée le {date}", { date: formatTimestamp(key.expiresAt) });
++  return t("Expire le {date}", { date: day.format(date) });
++}
++
++function displayName(name: string): string {
++  return name === "Installation bootstrap key" ? t("Clé d'installation") : name;
++}
++
++/** API keys in the settings' own language: one row per key, plain words, a short form to make one. */
++export function KeysScreen() {
++  const [keys, setKeys] = useState<readonly ManagedApiKey[] | null>(null);
++  const [error, setError] = useState<string | null>(null);
++  const [issued, setIssued] = useState<IssuedApiKey | null>(null);
++  const [copied, setCopied] = useState(false);
++  const [creating, setCreating] = useState(false);
++  const [name, setName] = useState("");
++  const [days, setDays] = useState(90);
++  const [level, setLevel] = useState<Level>("publish");
++  const [busy, setBusy] = useState<string | null>(null);
++  const [confirm, setConfirm] = useState<string | null>(null);
++
++  const load = async (): Promise<void> => {
++    try {
++      setKeys(await api.apiKeys());
++    } catch {
++      setError(t("La liste n'a pas pu se charger."));
++    }
++  };
++  useEffect(() => { void load(); }, []);
++
++  const run = async (id: string, action: () => Promise<unknown>): Promise<void> => {
++    setBusy(id);
++    setError(null);
++    try {
++      await action();
++      await load();
++    } catch {
++      setError(t("Ça n'a pas marché. Réessaie."));
++    } finally {
++      setBusy(null);
++      setConfirm(null);
++    }
++  };
++
++  const create = (): void => {
++    const expires = new Date(Date.now() + days * 86_400_000).toISOString();
++    void run("new", async () => {
++      setIssued(await api.issueApiKey(name.trim() || t("Nouvelle clé"), expires, LEVELS[level]));
++      setCreating(false);
++      setName("");
++    });
++  };
++
++  const active = (keys ?? []).filter((key) => key.revokedAt === null);
++  const revoked = (keys ?? []).filter((key) => key.revokedAt !== null);
++
++  return (
++    <>
++      {error === null ? null : <p className="ds-error">{error}</p>}
++      {issued !== null ? (
++        <div className="ds-card">
++          <div className="ds-row">
++            <div className="ds-row__text">
++              <span className="ds-row__title"><Icon name="key" size={14} />{t("Clé créée : copie-la maintenant")}</span>
++              <span className="ds-row__desc">{t("Elle ne s'affichera plus. Garde-la dans un endroit sûr, jamais dans un chat.")}</span>
++            </div>
++            <div className="ds-row__control">
++              <button className="dada-b ds-btn dada-b--primary" onClick={() => { void navigator.clipboard.writeText(issued.token).then(() => setCopied(true)); }} type="button"><Icon name="copy" size={14} />{copied ? t("Copiée") : t("Copier")}</button>
++              <button className="dada-b ds-btn" onClick={() => { setIssued(null); setCopied(false); }} type="button">{t("Fermer")}</button>
++            </div>
++          </div>
++          <div className="ds-code">{issued.token}</div>
++        </div>
++      ) : null}
++
++      <div className="ds-group">
++        <div className="ds-group__head">
++          <h2>{t("Clés actives")}</h2>
++          {creating ? null : <button className="dada-b ds-btn" onClick={() => setCreating(true)} type="button"><Icon name="plus" size={14} />{t("Nouvelle clé")}</button>}
++        </div>
++        <div className="ds-card">
++          {creating ? (
++            <div className="ds-form">
++              <label className="ds-field">
++                <span>{t("Nom")}</span>
++                <input autoFocus onChange={(event) => setName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") create(); }} placeholder={t("Ex. : script d'export")} value={name} />
++              </label>
++              <div className="ds-field">
++                <span>{t("Ce qu'elle peut faire")}</span>
++                <div className="ds-seg" role="radiogroup">
++                  {(["read", "publish", "full"] as const).map((value) => (
++                    <button aria-checked={level === value} key={value} onClick={() => setLevel(value)} role="radio" type="button">{levelLabel(LEVELS[value])}</button>
++                  ))}
++                </div>
++              </div>
++              <div className="ds-field">
++                <span>{t("Durée")}</span>
++                <div className="ds-seg" role="radiogroup">
++                  {DURATIONS.map((option) => (
++                    <button aria-checked={days === option.days} key={option.days} onClick={() => setDays(option.days)} role="radio" type="button">{t(option.label)}</button>
++                  ))}
++                </div>
++              </div>
++              <div className="ds-form__actions">
++                <button className="dada-b ds-btn" onClick={() => setCreating(false)} type="button">{t("Annuler")}</button>
++                <button className="dada-b ds-btn dada-b--primary" disabled={busy === "new"} onClick={create} type="button">{busy === "new" ? "…" : t("Créer la clé")}</button>
++              </div>
++            </div>
++          ) : null}
++          {keys === null ? (
++            <div className="ds-row"><span className="dada-skel__line" /></div>
++          ) : active.length === 0 && !creating ? (
++            <div className="ds-empty">{t("Aucune clé. Les scripts et outils en ont besoin ; les agents reliés n'en ont pas besoin.")}</div>
++          ) : active.map((key) => (
++            <div className="ds-row" key={key.id}>
++              <div className="ds-row__text">
++                <span className="ds-row__title"><Icon name="key" size={14} />{displayName(key.name)}<span className="ds-tag">{levelLabel(key.capabilities)}</span></span>
++                <span className="ds-row__desc">{t("Créée le {date}", { date: day.format(new Date(key.createdAt)) })} · {expiryLabel(key)}</span>
++              </div>
++              <div className="ds-row__control">
++                <button className="dada-b ds-btn" disabled={busy === key.id} onClick={() => void run(key.id, async () => { setIssued(await api.rotateApiKey(key.id)); })} title={t("Remplace la clé par une nouvelle ; l'ancienne cesse de marcher.")} type="button">{t("Renouveler")}</button>
++                <button className={`dada-b ds-btn ${confirm === key.id ? "ds-btn--danger" : ""}`} disabled={busy === key.id} onBlur={() => setConfirm(null)} onClick={() => { if (confirm === key.id) void run(key.id, () => api.revokeApiKey(key.id)); else setConfirm(key.id); }} type="button">{confirm === key.id ? t("Confirmer") : t("Révoquer")}</button>
++              </div>
++            </div>
++          ))}
++        </div>
++      </div>
++
++      {revoked.length > 0 ? (
++        <div className="ds-group">
++          <h2>{t("Clés révoquées")}</h2>
++          <div className="ds-card">
++            {revoked.map((key) => (
++              <div className="ds-row ds-row--muted" key={key.id}>
++                <div className="ds-row__text">
++                  <span className="ds-row__title">{displayName(key.name)}</span>
++                  <span className="ds-row__desc">{t("Révoquée le {date}", { date: day.format(new Date(key.revokedAt ?? key.createdAt)) })}</span>
++                </div>
++              </div>
++            ))}
++          </div>
++        </div>
++      ) : null}
++    </>
++  );
++}
+diff --git a/apps/web/src/dada/settings.tsx b/apps/web/src/dada/settings.tsx
+index 0a4a464..8a8fc7c 100644
+--- a/apps/web/src/dada/settings.tsx
++++ b/apps/web/src/dada/settings.tsx
+@@ -8,6 +8,7 @@ import { loadLibrary } from "./dada-shell.tsx";
+ import { Icon, type IconName } from "./icons.tsx";
+ import { type MotionChoice, readMotion, setMotion, Swap } from "./pond.tsx";
+ import { type Lang, lang, setLang, t } from "./i18n.ts";
++import { KeysScreen } from "./settings-keys.tsx";
+ 
+ type SectionId = "profile" | "team" | "members" | "public" | "projects" | "mcp" | "apiKeys" | "themes";
+ interface Section {
+@@ -26,7 +27,7 @@ const SECTIONS: readonly Section[] = [
+   { description: t("Les pages que toute personne avec le lien peut ouvrir."), group: t("Espace"), href: "/review/settings/public-links", icon: "globe", id: "public", label: t("Pages publiques") },
+   { description: t("Couleurs, polices et logos partagés par l'équipe."), group: t("Espace"), href: "/review/settings/themes", icon: "image", id: "themes", label: t("Thèmes") },
+   { description: t("Les dossiers de l'espace."), group: t("Espace"), href: "/review/settings/projects", icon: "folder", id: "projects", label: t("Dossiers") },
+-  { description: t("Publier depuis une conversation, en un mot."), group: t("Connexions"), href: "/review/settings/mcp", icon: "spark", id: "mcp", label: t("Claude et ChatGPT") },
++  { description: t("Relier un agent pour qu'il publie et lise les commentaires ici."), group: t("Connexions"), href: "/review/settings/mcp", icon: "link", id: "mcp", label: t("Agents") },
+   { description: t("Pour les scripts et les outils. Une clé ne s'affiche qu'une fois."), group: t("Connexions"), href: "/review/settings/api-keys", icon: "key", id: "apiKeys", label: t("Clés d'accès") },
+ ];
+ 
+@@ -148,6 +149,8 @@ export function DadaSettings({
+               <CoreFrame src="/id/settings/themes" title={t("Thèmes")} />
+             ) : current.id === "mcp" ? (
+               <ConnectorScreen hasCore={hasCore} />
++            ) : current.id === "apiKeys" ? (
++              <KeysScreen />
+             ) : current.id === "public" ? (
+               <PublicPagesScreen canChange={administrator || canManageProjects} projects={projects} />
+             ) : (
+@@ -344,42 +347,46 @@ function ConnectorScreen({ hasCore }: { readonly hasCore: boolean }) {
+   return (
+     <>
+       <Group>
+-        <Row description={t("La même adresse pour Claude et ChatGPT.")} title={t("Adresse du connecteur")}>
++        <Row description={t("La même adresse pour tous les agents.")} title={t("Adresse du connecteur")}>
+           <button className="dada-b dada-b--primary ds-btn" onClick={() => void copy()} type="button">
+             <Swap icon value={copied ? "ok" : "copy"}><Icon name={copied ? "check" : "copy"} size={14} /></Swap><Swap value={copied ? "ok" : "copy"}>{copied ? t("Copiée") : t("Copier")}</Swap>
+           </button>
+         </Row>
+         <div className="ds-code" onClick={(event) => window.getSelection()?.selectAllChildren(event.currentTarget)}>{address}</div>
+       </Group>
+-      <div className="ds-cols">
+-        <Group title={t("Dans Claude")}>
+-          <ol className="ds-steps">
+-            <li>{t("Réglages, puis Connecteurs.")}</li>
+-            <li>{t("« Ajouter un connecteur personnalisé ».")}</li>
+-            <li>{t("Nom : Dada Page. Colle l'adresse.")}</li>
+-            <li>{t("Connecte-toi avec ton compte.")}</li>
+-          </ol>
+-        </Group>
+-        <Group title={t("Dans ChatGPT")}>
+-          <ol className="ds-steps">
+-            <li>{t("Réglages, puis Applications.")}</li>
+-            <li>{t("Mode développeur, puis « Créer ».")}</li>
+-            <li>{t("Nom : Dada Page. Colle l'adresse.")}</li>
+-            <li>{t("Connecte-toi avec ton compte.")}</li>
+-          </ol>
+-        </Group>
+-      </div>
+-      <p className="ds-note">{t("Ensuite, dis « publie ça sur Dada Page » dans la conversation. Jamais de mot de passe ni de clé dans le chat : la connexion se fait dans une fenêtre à part.")}</p>
++      <Group title={t("Dans ton agent")}>
++        <ol className="ds-steps">
++          <li>{t("Ouvre ses réglages, partie connecteurs.")}</li>
++          <li>{t("Ajoute un connecteur personnalisé. Nom : Dada Page.")}</li>
++          <li>{t("Colle l'adresse ci-dessus.")}</li>
++          <li>{t("Connecte-toi avec ton compte.")}</li>
++        </ol>
++      </Group>
++      <p className="ds-note">{t("Marche avec tout agent qui accepte un connecteur. Ensuite, dis « publie ça sur Dada Page ». Jamais de mot de passe ni de clé dans la conversation : la connexion se fait dans une fenêtre à part.")}</p>
+     </>
+   );
+ }
+ 
+ /** Hides core's own page chrome (top bar, title) inside our settings column. */
+ const CORE_FRAME_CSS = `header.top{display:none!important}
+-html,body{background:transparent!important}
+-.wrap{max-width:none!important;padding:0!important;margin:0!important}
+-main.col{max-width:none!important;padding:0 2px 24px!important;margin:0!important}
+-main.col>h1:first-child,main.col>h1:first-child+p.lead{display:none!important}`;
++html,body{background:transparent!important;height:auto!important}
++body{font:14px/1.5 var(--d-font)!important}
++.wrap{max-width:none!important;padding:0!important;margin:0!important;min-height:0!important;display:block!important}
++main.col{width:auto!important;max-width:none!important;padding:2px 2px 24px!important;margin:0!important}
++main.col>h1:first-child,main.col>h1:first-child+p.lead{display:none!important}
++h1{font:600 18px/1.3 var(--d-font)!important;letter-spacing:0!important}
++h2{font:500 13px/1 var(--d-font)!important;color:var(--d-ink-2)!important;margin:28px 0 10px!important;padding:0 2px}
++main.col>h2:first-child,main.col>p.lead+h2{margin-top:4px!important}
++.lead{font-size:13px!important}
++label{font-size:12.5px!important;margin:8px 0 4px!important}
++.in,input[type=email],input[type=text],select{height:34px!important;font-size:14px!important;border-radius:8px!important;background:var(--d-bg-soft)!important;box-shadow:none!important}
++.in:focus,input:focus,select:focus{box-shadow:inset 0 0 0 1.5px var(--d-ink)!important}
++.btn,button.btn{height:34px!important;font-size:13px!important;border-radius:8px!important}
++.note{background:light-dark(#fff,#202020)!important;box-shadow:0 0 0 1px var(--d-line),0 1px 2px rgb(0 0 0 / .04);border-radius:12px!important;font-size:13px}
++table{font-size:13px!important;background:light-dark(#fff,#202020);border-radius:12px;box-shadow:0 0 0 1px var(--d-line);overflow:hidden}
++td,th{padding:10px 14px!important}
++tr:last-child td{border-bottom:0!important}
++.card{border-radius:12px!important}`;
+ 
+ /**
+  * A core page (team, themes) inside the settings column: same origin, so we
+diff --git a/apps/web/src/dada/share.tsx b/apps/web/src/dada/share.tsx
+index 60e8f74..525ae21 100644
+--- a/apps/web/src/dada/share.tsx
++++ b/apps/web/src/dada/share.tsx
+@@ -129,7 +129,7 @@ export function DadaShare({
+                   <ShareRow copied={copied === "raw"} label={t("La page seule, sans les outils")} onCopy={() => void copy(version.links.version, "raw")} />
+                 ) : null}
+                 {agentPrompt !== "" ? (
+-                  <ShareRow copied={copied === "agent"} label={t("Consigne pour un agent (Claude, ChatGPT…)")} onCopy={() => void copy(agentPrompt, "agent")} />
++                  <ShareRow copied={copied === "agent"} label={t("Consigne pour un agent")} onCopy={() => void copy(agentPrompt, "agent")} />
+                 ) : null}
+                 {download !== null ? (
+                   <a className="dada-share__row" download href={download}><span>{t("Télécharger")}</span><Icon name="dl" /></a>
+diff --git a/apps/web/src/dada/text-edit.tsx b/apps/web/src/dada/text-edit.tsx
+index b8d1277..6ff7deb 100644
+--- a/apps/web/src/dada/text-edit.tsx
++++ b/apps/web/src/dada/text-edit.tsx
+@@ -121,7 +121,7 @@ export function TextEditMode({
+     <div className="dte">
+       <div className="dte-bar" role="toolbar" aria-label={t("Modification du texte")}>
+         <span className="dte-dot" />
+-        <span className="dte-label">{error ?? (empty ? t("Pas de texte modifiable sur cette page : demande la modification à Claude.") : busy ? t("Enregistrement…") : count === 0 ? t("Clique dans un texte pour le modifier.") : count === 1 ? t("1 texte modifié") : t("{count} textes modifiés", { count }))}</span>
++        <span className="dte-label">{error ?? (empty ? t("Pas de texte modifiable sur cette page : demande la modification à ton agent.") : busy ? t("Enregistrement…") : count === 0 ? t("Clique dans un texte pour le modifier.") : count === 1 ? t("1 texte modifié") : t("{count} textes modifiés", { count }))}</span>
+         <span className="dada-sp" />
+         <button className={`dada-b ${confirming ? "dte-danger" : ""}`} disabled={busy} onBlur={() => setConfirming(false)} onClick={() => { if (count === 0 || confirming) onCancel(); else setConfirming(true); }} type="button">{confirming ? t("Abandonner les modifications") : t("Annuler")}</button>
+         <button className="dada-b dada-b--primary" disabled={busy || count === 0} onClick={() => void save()} title={t("Ctrl ou Cmd + S")} type="button"><Icon name="check" />{t("Enregistrer la version")}</button>
+-- 
+2.43.0
+

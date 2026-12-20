@@ -1,0 +1,92 @@
+From 23e12a1db1e7a1195bddd604f4da28a36c9d5d8c Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 18 Dec 2026 15:47:59 +0000
+Subject: [PATCH] =?UTF-8?q?Dada:=20bouton=20d'index=20cach=C3=A9=20en=20ha?=
+ =?UTF-8?q?ut=20de=20page=20(ne=20couvre=20plus=20le=20titre)=20;=20test?=
+ =?UTF-8?q?=20d'une=20page=20seule=20qui=20devient=20un=20ensemble?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/web/src/dada/motion.css           |  6 ++++++
+ apps/web/src/review/review-preview.tsx |  2 +-
+ tests/browser/dada-nav-capture.ts      | 28 +++++++++++++++++++++++++-
+ 3 files changed, 34 insertions(+), 2 deletions(-)
+
+diff --git a/apps/web/src/dada/motion.css b/apps/web/src/dada/motion.css
+index e5e9df7..da92d67 100644
+--- a/apps/web/src/dada/motion.css
++++ b/apps/web/src/dada/motion.css
+@@ -540,3 +540,9 @@
+ /* Pages kept alive between tabs: only the shown one takes part in the layout (18 Dec). */
+ .dada-alive { display: contents; }
+ .dada-alive[hidden] { display: none; }
++
++/* At the top of a page its title sits where the index button floats: the button stays out of sight there and
++   shows under the mouse or once the reader has scrolled past the title (18 Dec). */
++.dada-pidx-folded { transition: opacity var(--d-dur-fast); }
++.dada-pidx-folded.is-top { opacity: 0; }
++.dada-pidx-folded.is-top:hover, .dada-pidx-folded.is-top:focus-within { opacity: 1; }
+diff --git a/apps/web/src/review/review-preview.tsx b/apps/web/src/review/review-preview.tsx
+index 07f0baf..5d8a63c 100644
+--- a/apps/web/src/review/review-preview.tsx
++++ b/apps/web/src/review/review-preview.tsx
+@@ -477,7 +477,7 @@ function PageIndex({active, go, headings, onPin, pinned}: {
+   }
+   return (
+     <>
+-      <div className="dada-pidx-folded">
++      <div className={`dada-pidx-folded ${active < 1 && !open ? "is-top" : ""}`}>
+         <button aria-expanded={open} className={`dada-pidx-pill ${open ? "on" : ""}`} onClick={() => setOpen(!open)} type="button">
+           <LinesIcon />
+           <span className="dada-pidx__count">{headings.length}</span>
+diff --git a/tests/browser/dada-nav-capture.ts b/tests/browser/dada-nav-capture.ts
+index 5942cc4..a37198e 100644
+--- a/tests/browser/dada-nav-capture.ts
++++ b/tests/browser/dada-nav-capture.ts
+@@ -199,7 +199,8 @@ try {
+     await page.locator("dada-nav .tab[aria-current=page]").hover();
+     await page.locator("dada-nav .tab[aria-current=page] .unlink").click();
+     await page.waitForTimeout(1500);
+-    if (await page.locator("dada-nav .tab", {hasText: "Budget"}).count() !== 0) throw new Error("Budget still a tab after Détacher");
++    // Detached, the page is alone again: its one tab and « + », no other tab of the set.
++    if (await page.locator("dada-nav .tab").count() !== 1) throw new Error("Budget still in the set after Détacher");
+     await page.context().close();
+   }
+   // Many tabs on a narrow window: Partager stays at the right edge, the tabs scroll under a fade.
+@@ -250,6 +251,31 @@ try {
+     await shot(page, "24-theme-suit-sheet");
+     await page.context().close();
+   }
++  {
++    // A page alone: one tab and « + » in its top bar; adding a page makes the set (18 Dec).
++    const lone = await publishNew(server, installation, {accessSetting: "account_required", content: html("Moodboard", "<p>Images de référence.</p>"), idempotencyKey: "dada-nav-capture-key-4", name: "Film Nord · Moodboard", tags: []});
++    const tree2 = await api("GET", "/id/api/library/tree");
++    const da = tree2.folders.find((f: any) => (f.title ?? f.name) === "2 · Direction artistique").id;
++    await api("POST", "/id/api/library/items", {kind: "page", ref: lone.body.artifact.id, title: "Moodboard", url: `/review?artifact=${lone.body.artifact.id}&project=${lone.body.artifact.projectId ?? ""}&view=focus`, folder_id: da});
++    const page = await newPage("light");
++    await page.goto(`${server.baseUrl}/review?artifact=${lone.body.artifact.id}&project=${lone.body.artifact.projectId ?? ""}`);
++    await page.locator("dada-nav .add").waitFor({timeout: 15000});
++    if ((await page.locator("dada-nav .tab").count()) !== 1) errors.push("a lone page should show its one tab");
++    await shot(page, "29-page-seule-plus");
++    await page.locator("dada-nav .add").click();
++    await page.locator("dada-nav .pop .row").first().waitFor({timeout: 10000});
++    await page.waitForTimeout(400);
++    await page.screenshot({path: `${out}/30-page-seule-ajouter.png`});
++    await page.locator("dada-nav .pop .row", {hasText: "Références client"}).click();
++    await page.waitForURL((u) => u.search.includes(refs.body.artifact.id), {timeout: 15000});
++    const made = await api("GET", `/id/api/library/folders/${da}/set`);
++    const labels = (made.set?.tabs ?? []).map((t: any) => t.label);
++    if (labels.length !== 2 || labels[0] !== "Moodboard") errors.push("set from a lone page: " + JSON.stringify(labels));
++    await page.goto(`${server.baseUrl}/review?artifact=${lone.body.artifact.id}&project=${lone.body.artifact.projectId ?? ""}`);
++    await page.locator("dada-nav .tab").nth(1).waitFor({timeout: 15000});
++    await shot(page, "31-page-seule-ensemble");
++  }
++
+   const phone = await newPage("light", 390, 844);
+   await phone.goto(`${core}/id/sheet/${info.sheet}`);
+   await phone.locator("dada-nav").waitFor({state: "attached", timeout: 15000});
+-- 
+2.43.0
+

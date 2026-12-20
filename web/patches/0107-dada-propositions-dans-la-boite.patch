@@ -1,0 +1,75 @@
+From 86ba80b6793d8a0207458c18a2bfb84ff9c63af1 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 17 Dec 2026 23:41:14 +0000
+Subject: [PATCH] =?UTF-8?q?Dada:=20Propositions=20quitte=20le=20menu=20du?=
+ =?UTF-8?q?=20projet,=20filtre=20de=20la=20bo=C3=AEte=20de=20r=C3=A9ceptio?=
+ =?UTF-8?q?n?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/web/src/dada/dada-shell.tsx  | 11 +++++------
+ tests/browser/dada-nav-capture.ts |  7 +++++++
+ 2 files changed, 12 insertions(+), 6 deletions(-)
+
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index a576596..27e0a7d 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -287,13 +287,14 @@ export function DadaShell({
+ 
+   // Inside a project (one of its folders, or its task board, members or rules), the sidebar belongs to that project.
+   // The project of a core page: /id/projects/<id>/… or the media library /id/mediatheque?folder=<id>.
+-  const coreProject = corePath?.match(/^\/id\/projects\/([^/?]+)/)?.[1] ?? corePath?.match(/^\/id\/mediatheque[^#]*[?&]folder=([^&#]+)/)?.[1] ?? null;
++  const coreProject = corePath?.match(/^\/id\/projects\/([^/?]+)/)?.[1] ?? corePath?.match(/^\/id\/mediatheque[^#]*[?&]folder=([^&#]+)/)?.[1] ?? corePath?.match(/^\/id\/inbox[^#]*[?&]project=([^&#]+)/)?.[1] ?? null;
+   const sideProject: LibraryFolder | null = tree === null
+     ? null
+     : projectOf(tree, coreProject !== null ? decodeURIComponent(coreProject) : route.folderId != null && route.folderId !== UNFILED ? route.folderId : null);
+   const goHome = (): void => navigate({ artifactId: null, folderId: null, projectId: null, versionId: null });
+   const onLibraryView = settingsPath === null && corePath === null && route.artifactId === null;
+-  const coreTab = sideProject === null || corePath === null ? null : corePath.replace(/[?#].*$/, "").slice(`/id/projects/${encodeURIComponent(sideProject.id)}`.length);
++  const projectBase = sideProject === null ? null : `/id/projects/${encodeURIComponent(sideProject.id)}`;
++  const coreTab = projectBase === null || corePath === null || !(corePath.startsWith(`${projectBase}/`) || corePath.replace(/[?#].*$/, "") === projectBase) ? null : corePath.replace(/[?#].*$/, "").slice(projectBase.length);
+ 
+   const sidebar = sideProject !== null && tree !== null ? (
+     <aside className="dada-side dada-side--project" aria-label={t("Navigation du projet")}>
+@@ -307,15 +308,13 @@ export function DadaShell({
+       {/* Chercher and Nouveau live in the top bar; the inbox sits with the project's own entries (owner, 17 Dec). */}
+       {hasCore ? (
+         <>
+-          <button className={`dada-si ${corePath?.startsWith("/id/inbox") ? "is-sel" : ""}`} onClick={() => openCore("/id/inbox")} type="button">
++          <button className={`dada-si ${corePath?.startsWith("/id/inbox") || coreTab === "/proposals" ? "is-sel" : ""}`} onClick={() => openCore(`/id/inbox?project=${encodeURIComponent(sideProject.id)}`)} type="button">
+             <Icon name="inbox" /><span>{t("Boîte de réception")}</span>{unread > 0 ? <span className="dada-count dada-count--badge">{unread > 99 ? "99+" : unread}</span> : null}
+           </button>
+           <button className={`dada-si ${coreTab === "" ? "is-sel" : ""}`} onClick={() => openCore(`/id/projects/${encodeURIComponent(sideProject.id)}`)} type="button">
+             <Icon name="todo" /><span>{t("Tâches")}</span>
+           </button>
+-          <button className={`dada-si ${coreTab === "/proposals" ? "is-sel" : ""}`} onClick={() => openCore(`/id/projects/${encodeURIComponent(sideProject.id)}/proposals`)} type="button">
+-            <Icon name="tray" /><span>{t("Propositions")}</span>
+-          </button>
++          {/* Propositions is a filter of the inbox now, with a link to the project's history (18 Dec). */}
+           <button className={`dada-si ${coreTab === "/members" ? "is-sel" : ""}`} onClick={() => openCore(`/id/projects/${encodeURIComponent(sideProject.id)}/members`)} type="button">
+             <Icon name="users" /><span>{t("Membres")}</span>
+           </button>
+diff --git a/tests/browser/dada-nav-capture.ts b/tests/browser/dada-nav-capture.ts
+index cc17be6..3b687c0 100644
+--- a/tests/browser/dada-nav-capture.ts
++++ b/tests/browser/dada-nav-capture.ts
+@@ -93,6 +93,13 @@ try {
+     await page.frameLocator(".dada-core-frame").locator(".ptabs").waitFor({timeout: 15000});
+     await page.waitForTimeout(500);
+     await shot(page, `19-reglages-${n}`);
++    // Propositions is a filter of the inbox now (no menu entry), with the project's history one click away.
++    await page.locator(".dada-si", {hasText: "Boîte de réception"}).click();
++    await page.frameLocator(".dada-core-frame").locator(".ibx").waitFor({timeout: 15000});
++    await page.frameLocator(".dada-core-frame").locator(".ibx-seg a", {hasText: "Propositions"}).click();
++    await page.frameLocator(".dada-core-frame").locator(".ibx-more").waitFor({timeout: 15000});
++    await page.waitForTimeout(500);
++    await shot(page, `25-boite-propositions-${n}`);
+     await page.locator(".dada-sh4__link").click();
+     await page.waitForTimeout(500);
+     await page.locator(".dada-fo__name", {hasText: "3 · Scènes"}).click();
+-- 
+2.43.0
+

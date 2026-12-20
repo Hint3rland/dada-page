@@ -1,0 +1,181 @@
+From 258eade5350ca36f8c4dc9f0191b7583d5edc87a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 15 Dec 2026 10:55:29 +0000
+Subject: [PATCH] Dada Page: card covers also find the page's own files
+ (img/hero.jpg), CSS background pictures, srcset and lazy images, video
+ posters and a video's first frame
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01LJQ6meXXZQJ793tcwSqczz
+---
+ apps/web/src/dada/motion.css |   2 +-
+ apps/web/src/dada/thumb.tsx  | 100 ++++++++++++++++++++++++++++-------
+ src/http/create-http-app.ts  |   2 +-
+ 3 files changed, 82 insertions(+), 22 deletions(-)
+
+diff --git a/apps/web/src/dada/motion.css b/apps/web/src/dada/motion.css
+index 08715a8..82376f5 100644
+--- a/apps/web/src/dada/motion.css
++++ b/apps/web/src/dada/motion.css
+@@ -372,7 +372,7 @@
+ .dada-kcover .dada-kind { opacity: .85; transition: transform var(--d-dur-fast, 140ms) var(--d-ease-standard, ease); }
+ .dada-card:hover .dada-kcover .dada-kind { transform: scale(1.06); }
+ .dada-kcover.has-image { background: var(--d-bg-soft); }
+-.dada-kcover img { display: block; height: 100%; object-fit: cover; width: 100%; }
++.dada-kcover img, .dada-kcover video { display: block; height: 100%; object-fit: cover; pointer-events: none; width: 100%; }
+ /* Sidebar: projects as a Finder-like tree. */
+ .dada-pj { border-radius: 5px; color: #fff; display: inline-grid; flex: none; font: 600 10.5px/1 var(--d-font); height: 18px; margin: 0 8px 0 3px; place-items: center; width: 18px; }
+ .dada-fo__name.is-project { color: var(--d-ink); font-weight: 500; }
+diff --git a/apps/web/src/dada/thumb.tsx b/apps/web/src/dada/thumb.tsx
+index cb0db42..3e4fc20 100644
+--- a/apps/web/src/dada/thumb.tsx
++++ b/apps/web/src/dada/thumb.tsx
+@@ -18,7 +18,7 @@ export function KindIcon({ kind, size = 16 }: { readonly kind: ThumbKind; readon
+ /** Page documents already fetched, so a thumbnail shows at once on return. */
+ const docCache = new Map<string, string>();
+ const MAX_CACHED = 40;
+-const coverCache = new Map<string, string | null>();
++const coverCache = new Map<string, CoverMedia | null>();
+ 
+ const KIND_LABEL: Record<ThumbKind, string> = { board: "Canvas", canvas: "Web", deck: "Deck", sheet: "Sheet", write: "Doc" };
+ export type ThumbKind = "board" | "canvas" | "deck" | "sheet" | "write";
+@@ -38,31 +38,80 @@ export function kindOf(tags: readonly string[]): ThumbKind {
+  * frameable. While it loads, a quiet shimmer; if it cannot load, a clean
+  * cover for the page type.
+  */
+-/** The first real picture of a page (an <img>, or its og:image), or null. Tiny icons are skipped. */
+-export function coverImageOf(html: string): string | null {
++/** What a card shows as its cover: a picture or a video's first frame. */
++export interface CoverMedia {
++  readonly kind: "image" | "video";
++  readonly src: string;
++}
++
++/** A page-relative address (img/hero.jpg) read from the page's own version, same origin. */
++export type ResolveAsset = (path: string) => string | null;
++
++function usableSrc(src: string, resolve: ResolveAsset | null, video: boolean): string | null {
++  const value = src.trim();
++  if (value === "" || value.startsWith("#") || value.startsWith("blob:") || value.startsWith("javascript:")) return null;
++  if (value.startsWith("https:")) return value;
++  if (value.startsWith("data:")) return (video ? /^data:video\//i : /^data:image\//i).test(value) ? value : null;
++  if (/^[a-z]+:/i.test(value) || value.startsWith("//")) return null;
++  return resolve?.(value) ?? null;
++}
++
++/**
++ * The first real picture or video of a page, or null: og:image, a video's
++ * poster or source, an <img>, then a CSS background picture. Tiny icons are
++ * skipped. Relative files of the page are read from its own version.
++ */
++export function coverImageOf(html: string, resolve: ResolveAsset | null = null): CoverMedia | null {
+   const doc = new DOMParser().parseFromString(html, "text/html");
+-  const og = doc.querySelector('meta[property="og:image"]')?.getAttribute("content") ?? "";
+-  if (/^(https:|data:image\/)/.test(og)) return og;
+-  for (const img of Array.from(doc.querySelectorAll("img"))) {
+-    const src = img.getAttribute("src") ?? "";
+-    if (!/^(https:|data:image\/)/.test(src)) continue;
+-    if (src.startsWith("data:image/svg") && src.length < 2000) continue;
+-    const w = Number(img.getAttribute("width") ?? "0");
+-    const h = Number(img.getAttribute("height") ?? "0");
++  const og = usableSrc(doc.querySelector('meta[property="og:image"]')?.getAttribute("content") ?? "", resolve, false);
++  if (og !== null) return { kind: "image", src: og };
++  const candidates: CoverMedia[] = [];
++  for (const el of Array.from(doc.body?.querySelectorAll("img, video, picture source") ?? [])) {
++    if (el.tagName === "VIDEO") {
++      const poster = usableSrc(el.getAttribute("poster") ?? "", resolve, false);
++      if (poster !== null) return { kind: "image", src: poster };
++      const sources = [el.getAttribute("src") ?? "", ...Array.from(el.querySelectorAll("source")).map((s) => s.getAttribute("src") ?? "")];
++      for (const raw of sources) {
++        const src = usableSrc(raw, resolve, true);
++        if (src !== null) { candidates.push({ kind: "video", src }); break; }
++      }
++      if (candidates.length > 0) break;
++      continue;
++    }
++    const raw = el.tagName === "IMG"
++      ? (el.getAttribute("src") || el.getAttribute("data-src") || (el.getAttribute("srcset") ?? "").split(",")[0]?.trim().split(/\s+/)[0] || "")
++      : (el.getAttribute("srcset") ?? "").split(",")[0]?.trim().split(/\s+/)[0] ?? "";
++    if (raw.startsWith("data:image/svg") && raw.length < 2000) continue;
++    const w = Number(el.getAttribute("width") ?? "0");
++    const h = Number(el.getAttribute("height") ?? "0");
+     if ((w > 0 && w < 120) || (h > 0 && h < 80)) continue;
+-    return src;
++    const src = usableSrc(raw, resolve, false);
++    if (src !== null) { candidates.push({ kind: "image", src }); break; }
++  }
++  if (candidates[0] !== undefined) return candidates[0];
++  // A hero drawn as a CSS background (inline style or a <style> rule).
++  const css = [...Array.from(doc.querySelectorAll("style")).map((el) => el.textContent ?? ""), ...Array.from(doc.querySelectorAll("[style]")).map((el) => el.getAttribute("style") ?? "")].join("\n");
++  for (const match of css.matchAll(/background(?:-image)?\s*:[^;{}]*?url\(\s*(['"]?)([^'")]+)\1\s*\)/gi)) {
++    const raw = match[2] ?? "";
++    if (raw.startsWith("data:image/svg") && raw.length < 2000) continue;
++    const src = usableSrc(raw, resolve, false);
++    if (src !== null) return { kind: "image", src };
+   }
+   return null;
+ }
+ 
+-/** A calm cover: the page's first picture, full frame, else the kind's icon on a soft tint. */
+-export function KindCover({ image = null, kind }: { readonly image?: string | null; readonly kind: ThumbKind }) {
++/** A calm cover: the page's first picture or video frame, full frame, else the kind's icon on a soft tint. */
++export function KindCover({ image = null, kind }: { readonly image?: CoverMedia | string | null; readonly kind: ThumbKind }) {
+   const [broken, setBroken] = useState(false);
++  const media: CoverMedia | null = typeof image === "string" ? { kind: "image", src: image } : image;
++  const show = media !== null && !broken;
+   return (
+-    <span aria-hidden="true" className={`dada-kcover is-${kind} ${image !== null && !broken ? "has-image" : ""}`}>
+-      {image !== null && !broken
+-        ? <img alt="" decoding="async" loading="lazy" onError={() => setBroken(true)} referrerPolicy="no-referrer" src={image} />
+-        : <KindIcon kind={kind} size={34} />}
++    <span aria-hidden="true" className={`dada-kcover is-${kind} ${show ? "has-image" : ""}`}>
++      {show && media.kind === "video"
++        ? <video muted onError={() => setBroken(true)} playsInline preload="metadata" src={media.src.startsWith("data:") ? media.src : `${media.src}#t=0.1`} />
++        : show
++          ? <img alt="" decoding="async" loading="lazy" onError={() => setBroken(true)} referrerPolicy="no-referrer" src={media.src} />
++          : <KindIcon kind={kind} size={34} />}
+     </span>
+   );
+ }
+@@ -139,12 +188,23 @@ export function Thumb({
+   }, [artifactId, projectId, versionId, visible]);
+ 
+   if (!live) {
+-    let image: string | null = null;
++    let image: CoverMedia | null = null;
+     if (doc !== null) {
+       const cached = coverCache.get(versionId);
+       if (cached !== undefined) image = cached;
+       else {
+-        try { image = coverImageOf((JSON.parse(doc) as { html: string }).html); } catch { image = null; }
++        try {
++          const parsed = JSON.parse(doc) as { entry: string; html: string };
++          const dir = parsed.entry.includes("/") ? parsed.entry.slice(0, parsed.entry.lastIndexOf("/") + 1) : "";
++          const resolve: ResolveAsset = (path) => {
++            try {
++              const full = new URL(path, `https://page.invalid/${dir}`);
++              if (full.host !== "page.invalid") return null;
++              return api.versionMediaUrl(projectId, artifactId, versionId, decodeURIComponent(full.pathname.slice(1)));
++            } catch { return null; }
++          };
++          image = coverImageOf(parsed.html, resolve);
++        } catch { image = null; }
+         coverCache.set(versionId, image);
+       }
+     }
+diff --git a/src/http/create-http-app.ts b/src/http/create-http-app.ts
+index fa133fd..791429c 100644
+--- a/src/http/create-http-app.ts
++++ b/src/http/create-http-app.ts
+@@ -4156,7 +4156,7 @@ function isContentBootstrapRequest(requestUrl: URL): boolean {
+  * Card covers may show a page's first https picture (sent with no referrer).
+  */
+ function applicationShellContentSecurityPolicy(contentDomain: string): string {
+-  return `default-src 'self'; base-uri 'none'; connect-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; frame-src 'self' http://*.${contentDomain}:* https://*.${contentDomain}; img-src 'self' data: https:; object-src 'none'; script-src 'self'; style-src 'self'`;
++  return `default-src 'self'; base-uri 'none'; connect-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; frame-src 'self' http://*.${contentDomain}:* https://*.${contentDomain}; img-src 'self' data: https:; media-src 'self' data: blob: https:; object-src 'none'; script-src 'self'; style-src 'self'`;
+ }
+ 
+ function reviewFrameContentSecurityPolicy(contentDomain: string): string {
+-- 
+2.43.0
+

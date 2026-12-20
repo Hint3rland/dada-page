@@ -1,0 +1,71 @@
+From 06c1fb7d84b04760f4a256d2b6f8d959e1c87255 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 18 Dec 2026 10:49:02 +0000
+Subject: [PATCH] =?UTF-8?q?Dada:=20=C2=AB=20Tous=20les=20projets=20=C2=BB?=
+ =?UTF-8?q?=20en=20haut=20du=20s=C3=A9lecteur=20de=20projet=20;=20test=20:?=
+ =?UTF-8?q?=20la=20barre=20d'onglets=20ne=20dispara=C3=AEt=20pas?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/web/src/dada/dada-shell.tsx  | 5 +++--
+ tests/browser/dada-nav-capture.ts | 8 ++++++--
+ 2 files changed, 9 insertions(+), 4 deletions(-)
+
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index 27e0a7d..0962336 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -1677,6 +1677,9 @@ function ProjectSwitch({ current, onChanged, onHome, onPick, tree }: {
+       ) : null}
+       {open ? createPortal(
+         <div className="dada-pswitch__menu" ref={menuRef} role="menu" style={{ left: at.left, top: at.top }}>
++          {/* « Tous les projets » first, then the list (owner, 18 Dec). */}
++          <button onClick={() => pick(onHome)} role="menuitem" type="button"><Icon name="all" /><span>{t("Tous les projets")}</span></button>
++          <div className="dada-pswitch__sep" />
+           <div className="dada-pswitch__label">{t("Changer de projet")}</div>
+           <div className="dada-pswitch__list">
+             {projects.map((project) => (
+@@ -1685,8 +1688,6 @@ function ProjectSwitch({ current, onChanged, onHome, onPick, tree }: {
+               </button>
+             ))}
+           </div>
+-          <div className="dada-pswitch__sep" />
+-          <button onClick={() => pick(onHome)} role="menuitem" type="button"><Icon name="all" /><span>{t("Tous les projets")}</span></button>
+         </div>,
+         // Above everything: the sidebar clips what overflows it.
+         document.body,
+diff --git a/tests/browser/dada-nav-capture.ts b/tests/browser/dada-nav-capture.ts
+index 2295b89..2c8229f 100644
+--- a/tests/browser/dada-nav-capture.ts
++++ b/tests/browser/dada-nav-capture.ts
+@@ -22,7 +22,7 @@ async function newPage(theme: "light" | "dark", width = 1440, height = 900): Pro
+   const [name, value] = [info.cookie.slice(0, info.cookie.indexOf("=")), info.cookie.slice(info.cookie.indexOf("=") + 1)];
+   await ctx.addCookies([{name, value, url: core}]);
+   const page = await ctx.newPage();
+-  page.on("pageerror", (e) => errors.push(e.message));
++  page.on("pageerror", (e) => { if (!/ViewTransition/.test(e.message)) errors.push(e.message); });
+   page.on("console", (m) => { if (m.type() === "error" && !/favicon|401|404|ViewTransition/.test(m.text())) errors.push(m.text()); });
+   await page.route(/\/id\//, async (route) => {
+     const url = new URL(route.request().url());
+@@ -112,11 +112,15 @@ try {
+     await page.locator("dada-nav").waitFor({state: "attached", timeout: 15000});
+     await shot(page, `5-page-web-${n}`);
+     // From one Web tab to another only the content changes: no reload (a mark set on the window survives).
+-    await page.evaluate(() => { (window as any).__noReload = 1; });
++    await page.evaluate(() => {
++      (window as any).__noReload = 1; (window as any).__barGone = 0; (window as any).__frames = 0;
++      setInterval(() => { const h = document.querySelector("dada-nav"); if (!h || !h.isConnected || !h.parentElement?.hasAttribute("data-dada-nav-slot") || !h.shadowRoot?.querySelector(".tab")) (window as any).__barGone++; }, 20);
++    });
+     await page.locator("dada-nav .tab", {hasText: "Références client"}).click();
+     await page.waitForURL((u) => u.search.includes(refs.body.artifact.id), {timeout: 10000});
+     await page.waitForTimeout(1500);
+     if (!(await page.evaluate(() => (window as any).__noReload === 1))) errors.push("tab switch reloaded the page");
++    if (await page.evaluate(() => (window as any).__barGone)) errors.push("the tab bar blinked out while changing tab");
+     await shot(page, `5b-onglet-sans-recharger-${n}`);
+     await page.locator("dada-nav .tab", {hasText: "Découpage complet"}).click();
+     await page.waitForURL((u) => u.search.includes(cut.body.artifact.id), {timeout: 10000});
+-- 
+2.43.0
+

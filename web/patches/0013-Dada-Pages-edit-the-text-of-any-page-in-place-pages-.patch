@@ -1,0 +1,387 @@
+From f3bd1b6998f0f23eeb9aa20bdf94aced525fae3d Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 22:42:21 +0000
+Subject: [PATCH 13/13] Dada Page: edit the text of any page in place (pages
+ made by Claude included), saved as a new version behind the same link
+
+---
+ apps/web/src/dada/dada-shell.tsx           |  28 ++++-
+ apps/web/src/dada/edit-text.ts             |  85 +++++++++++++
+ apps/web/src/dada/motion.css               |  10 ++
+ apps/web/src/dada/text-edit.tsx            | 131 +++++++++++++++++++++
+ apps/web/src/review-frame/review-frame.tsx |  27 +++++
+ 5 files changed, 278 insertions(+), 3 deletions(-)
+ create mode 100644 apps/web/src/dada/edit-text.ts
+ create mode 100644 apps/web/src/dada/text-edit.tsx
+
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index 64caa7b..f7795c7 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -23,6 +23,7 @@ import { DadaShare } from "./share.tsx";
+ import { KindIcon, kindOf, Thumb } from "./thumb.tsx";
+ import { FolderTree } from "./folder-tree.tsx";
+ import { type EditTarget, NOTE_TAG, NoteEditor } from "./note-editor.tsx";
++import { TextEditMode } from "./text-edit.tsx";
+ import { publishFiles } from "./publish.ts";
+ import { cachedTree, type LibraryTree, loadTree, PAGE_DRAG_TYPE, pagesIn, subtree } from "./folders.ts";
+ import "./dada.css";
+@@ -614,6 +615,7 @@ function PageView({
+   const [panel, setPanel] = useState<Panel | null>(null);
+   const [annotate, setAnnotate] = useState(false);
+   const setNotice = useCallback((text: string): void => { toast(text); }, []);
++  const [textEditing, setTextEditing] = useState(false);
+ 
+   const currentVersionId = details?.artifact.currentVersionId ?? null;
+   const shownVersionId = versionId ?? currentVersionId;
+@@ -766,8 +768,16 @@ function PageView({
+         <button aria-label="Commentaires" className={`dada-b ${panel === "comments" ? "is-on" : ""}`} onClick={() => togglePanel("comments")} title="Tous les commentaires" type="button">
+           <Icon name="list" />{openCount > 0 ? <small><Swap value={String(openCount)}>{openCount}</Swap></small> : null}
+         </button>
+-        {details?.artifact.tags.includes(NOTE_TAG) && canManage ? (
+-          <button className="dada-b" onClick={() => onEdit({ existing: { artifactId, currentVersionId: details.artifact.currentVersionId, name: details.artifact.name, projectId } })} title="Modifier la page" type="button"><Icon name="pen" /><span className="dada-desktop">Modifier</span></button>
++        {details !== null && canManage && isHtml && !details.artifact.tags.includes("deck") && !isOld ? (
++          <button
++            className={`dada-b ${textEditing ? "is-on" : ""}`}
++            onClick={() => {
++              if (details.artifact.tags.includes(NOTE_TAG)) onEdit({ existing: { artifactId, currentVersionId: details.artifact.currentVersionId, name: details.artifact.name, projectId } });
++              else { setAnnotate(false); setTextEditing((on) => !on); }
++            }}
++            title="Modifier le texte de la page"
++            type="button"
++          ><Icon name="pen" /><span className="dada-desktop">Modifier</span></button>
+         ) : null}
+         {details?.artifact.tags.includes("deck") && canManage ? (
+           <a className="dada-b" href={`/id/deck/${encodeURIComponent(artifactId)}`} title="Modifier les textes du deck"><Icon name="page" /><span className="dada-desktop">Modifier</span></a>
+@@ -794,8 +804,20 @@ function PageView({
+       <div className={`dada-work ${panel !== null ? "has-panel" : ""}`}>
+         <div className="dada-stage">
+           {error !== null ? <div className="dada-empty"><strong>Oups</strong>{error}</div> : null}
+-          <div className={`dada-frame ${annotate ? "is-annotating" : ""}`}>
++          {textEditing && selected !== null && details !== null ? (
++            <TextEditMode
++              artifactId={artifactId}
++              name={details.artifact.name}
++              onCancel={() => setTextEditing(false)}
++              onNote={() => { setTextEditing(false); onEdit({ existing: { artifactId, currentVersionId: details.artifact.currentVersionId, name: details.artifact.name, projectId } }); }}
++              onSaved={() => { setTextEditing(false); setNotice("Nouvelle version enregistrée."); navigate({ artifactId, projectId, versionId: null }); void load(); }}
++              projectId={projectId}
++              version={selected}
++            />
++          ) : null}
++          <div className={`dada-frame ${annotate ? "is-annotating" : ""}`} style={textEditing ? { display: "none" } : undefined}>
+             <ReviewPreview
++              key={selected?.version.id ?? "none"}
+               annotateModeActive={annotate}
+               annotations={comments.annotations}
+               artifactId={artifactId}
+diff --git a/apps/web/src/dada/edit-text.ts b/apps/web/src/dada/edit-text.ts
+new file mode 100644
+index 0000000..caf4380
+--- /dev/null
++++ b/apps/web/src/dada/edit-text.ts
+@@ -0,0 +1,85 @@
++/**
++ * Direct text editing for any HTML page (pages made by Claude included).
++ *
++ * The same marking runs twice on a fresh parse of the published source: once
++ * to render the page with editable text, once to apply the edits back. Both
++ * parses see the same elements in the same order, so an edit names its
++ * element by number and the rest of the source is left as it was.
++ */
++
++const SKIP = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEMPLATE", "SVG", "MATH", "TEXTAREA", "SELECT", "OPTION", "INPUT", "IFRAME", "CANVAS", "VIDEO", "AUDIO", "OBJECT", "HEAD"]);
++export const EDIT_ATTR = "data-dada-i";
++
++/** Numbers the outermost elements that hold text of their own, in document order. */
++export function markEditable(doc: Document): HTMLElement[] {
++  const marked: HTMLElement[] = [];
++  const walk = (element: Element, inside: boolean): void => {
++    if (SKIP.has(element.tagName.toUpperCase())) return;
++    let mine = inside;
++    if (!inside && element !== doc.body) {
++      const ownText = [...element.childNodes].some((node) => node.nodeType === 3 && (node.textContent ?? "").trim() !== "");
++      if (ownText) {
++        element.setAttribute(EDIT_ATTR, String(marked.length));
++        marked.push(element as HTMLElement);
++        mine = true;
++      }
++    }
++    for (const child of [...element.children]) walk(child, mine);
++  };
++  if (doc.body !== null) walk(doc.body, false);
++  return marked;
++}
++
++function serialize(source: string, doc: Document): string {
++  const doctype = /<!doctype\b[^>]*>/iu.exec(source)?.[0] ?? "";
++  return `${doctype}${doctype === "" ? "" : "\n"}${doc.documentElement.outerHTML}`;
++}
++
++const EDIT_STYLE = `[${EDIT_ATTR}]{outline:1px dashed transparent;outline-offset:3px;border-radius:2px;transition:outline-color .15s;cursor:text}
++[${EDIT_ATTR}]:hover{outline-color:rgba(232,71,58,.45)}
++[${EDIT_ATTR}]:focus{outline:1.5px solid rgba(232,71,58,.85);outline-offset:3px}
++a[${EDIT_ATTR}],[${EDIT_ATTR}] a{cursor:text}`;
++
++const EDIT_RUNTIME = `(function(){
++var A=${JSON.stringify(EDIT_ATTR)};
++function own(t){return t&&t.closest?t.closest('['+A+']'):null}
++[].forEach.call(document.querySelectorAll('['+A+']'),function(e){e.setAttribute('contenteditable','true');e.setAttribute('spellcheck','true')});
++document.addEventListener('input',function(ev){var e=own(ev.target);if(!e)return;parent.postMessage({type:'dada-edit-change',i:+e.getAttribute(A),html:e.innerHTML},'*')},true);
++document.addEventListener('click',function(ev){var a=ev.target.closest&&ev.target.closest('a,button,[role=button]');if(a&&own(ev.target)){ev.preventDefault()}else if(a&&a.tagName==='A'){ev.preventDefault()}},true);
++document.addEventListener('submit',function(ev){ev.preventDefault()},true);
++document.addEventListener('paste',function(ev){if(!own(ev.target))return;var t=ev.clipboardData&&ev.clipboardData.getData('text/plain');if(t){ev.preventDefault();document.execCommand('insertText',false,t)}},true);
++document.addEventListener('keydown',function(ev){if((ev.metaKey||ev.ctrlKey)&&(ev.key==='s'||ev.key==='Enter')){ev.preventDefault();parent.postMessage({type:'dada-edit-save'},'*')}if(ev.key==='Escape'&&document.activeElement){document.activeElement.blur()}},true);
++var first=document.querySelector('['+A+']');parent.postMessage({type:'dada-edit-loaded',count:document.querySelectorAll('['+A+']').length},'*');
++})();`;
++
++/** The page as it renders in edit mode: same source, text made editable. */
++export function prepareForEdit(source: string): string {
++  const doc = new DOMParser().parseFromString(source, "text/html");
++  markEditable(doc);
++  const style = doc.createElement("style");
++  style.textContent = EDIT_STYLE;
++  doc.head.append(style);
++  const script = doc.createElement("script");
++  script.textContent = EDIT_RUNTIME;
++  doc.body.append(script);
++  return serialize(source, doc);
++}
++
++/** The published source with the edited elements replaced, everything else untouched. */
++export function applyEdits(source: string, edits: ReadonlyMap<number, string>): string {
++  const doc = new DOMParser().parseFromString(source, "text/html");
++  const marked = markEditable(doc);
++  for (const [index, html] of edits) {
++    const element = marked[index];
++    if (element === undefined) continue;
++    const clean = doc.createElement("template");
++    clean.innerHTML = html;
++    for (const node of clean.content.querySelectorAll("[contenteditable], [spellcheck]")) {
++      node.removeAttribute("contenteditable");
++      node.removeAttribute("spellcheck");
++    }
++    element.innerHTML = clean.innerHTML;
++  }
++  for (const element of marked) element.removeAttribute(EDIT_ATTR);
++  return serialize(source, doc);
++}
+diff --git a/apps/web/src/dada/motion.css b/apps/web/src/dada/motion.css
+index 2c13cda..5e9da4e 100644
+--- a/apps/web/src/dada/motion.css
++++ b/apps/web/src/dada/motion.css
+@@ -272,3 +272,13 @@
+ .dada-new__grid { grid-template-columns: repeat(3, 1fr); }
+ .dada-new__ico.is-deck { background: #e7ecfb; color: #2f4fd8; }
+ .dada-new__ico.is-upload { background: var(--d-bg-soft); color: var(--d-ink-2); }
++
++/* Direct text editing on any page */
++.dte { display: flex; flex: 1; flex-direction: column; height: 100%; min-height: 0; }
++.dte-bar { align-items: center; animation: d-rise-in var(--d-dur-medium) var(--d-ease-decel); background: var(--d-bg-raised); border-bottom: 1px solid var(--d-line); display: flex; gap: 8px; min-height: 44px; padding: 6px 12px 6px 16px; }
++.dte-dot { animation: dte-pulse 1.6s var(--d-ease-inout) infinite; background: var(--d-accent); border-radius: 50%; flex: none; height: 7px; width: 7px; }
++@keyframes dte-pulse { 50% { opacity: .35; } }
++.dte-label { color: var(--d-ink-2); font-size: 13.5px; }
++.dte-danger { color: var(--d-accent) !important; }
++.dte-frame { border: 0; display: block; flex: 1; min-height: 0; width: 100%; }
++.dte-bar .dada-b:disabled { cursor: default; opacity: .4; }
+diff --git a/apps/web/src/dada/text-edit.tsx b/apps/web/src/dada/text-edit.tsx
+new file mode 100644
+index 0000000..382a2f2
+--- /dev/null
++++ b/apps/web/src/dada/text-edit.tsx
+@@ -0,0 +1,131 @@
++import { useEffect, useRef, useState } from "react";
++
++import { api, type ArtifactVersion } from "@/api/client";
++import { applyEdits } from "./edit-text.ts";
++import { Icon } from "./icons.tsx";
++import { parseNote } from "./note-editor.tsx";
++import { type Published, publishFiles, utf8 } from "./publish.ts";
++
++/**
++ * Edit mode for any HTML page: the page renders as usual, every text in it
++ * becomes editable in place, and saving publishes a new version behind the
++ * same link. Pages written with the in-app editor open that editor instead.
++ */
++export function TextEditMode({
++  artifactId,
++  name,
++  onCancel,
++  onNote,
++  onSaved,
++  projectId,
++  version,
++}: {
++  readonly artifactId: string;
++  readonly name: string;
++  readonly onCancel: () => void;
++  readonly onNote: () => void;
++  readonly onSaved: (published: Published) => void;
++  readonly projectId: string;
++  readonly version: ArtifactVersion;
++}) {
++  const frameRef = useRef<HTMLIFrameElement>(null);
++  const [source, setSource] = useState<string | null>(null);
++  const [baseHref, setBaseHref] = useState<string | null>(null);
++  const [frameReady, setFrameReady] = useState(false);
++  const [edits, setEdits] = useState<ReadonlyMap<number, string>>(new Map());
++  const [busy, setBusy] = useState(false);
++  const [error, setError] = useState<string | null>(null);
++  const [empty, setEmpty] = useState(false);
++  const [confirming, setConfirming] = useState(false);
++  const entryPath = version.manifest.entryPath;
++  const saveRef = useRef<() => void>(() => undefined);
++
++  useEffect(() => {
++    let current = true;
++    void (async () => {
++      try {
++        const html = await api.versionFile(projectId, artifactId, version.version.id, entryPath);
++        if (!current) return;
++        if (parseNote(html) !== null) {
++          onNote();
++          return;
++        }
++        let base: string | null = null;
++        if (version.manifest.entries.length > 1) {
++          const lease = await api.previewLease(projectId, artifactId, version.version.id);
++          const entryUrl = new URL(entryPath.split("/").map(encodeURIComponent).join("/"), lease.baseUrl);
++          base = new URL(".", entryUrl).toString();
++        }
++        if (!current) return;
++        setBaseHref(base);
++        setSource(html);
++      } catch {
++        if (current) setError("La page n'a pas pu être ouverte en modification.");
++      }
++    })();
++    return () => { current = false; };
++  // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [artifactId, entryPath, projectId, version.version.id]);
++
++  useEffect(() => {
++    const onMessage = (event: MessageEvent<unknown>): void => {
++      if (event.source !== frameRef.current?.contentWindow || event.origin !== window.location.origin) return;
++      const data = event.data as { type?: string; i?: number; html?: string; count?: number } | null;
++      if (data?.type === "as-review-ready") setFrameReady(true);
++      if (data?.type === "dada-edit-change" && typeof data.i === "number" && typeof data.html === "string") {
++        const { i, html } = data;
++        setEdits((current) => new Map(current).set(i, html));
++      }
++      if (data?.type === "dada-edit-loaded") setEmpty(data.count === 0);
++      if (data?.type === "dada-edit-save") saveRef.current();
++    };
++    window.addEventListener("message", onMessage);
++    return () => window.removeEventListener("message", onMessage);
++  }, []);
++
++  useEffect(() => {
++    if (!frameReady || source === null) return;
++    frameRef.current?.contentWindow?.postMessage({ baseHref, html: source, type: "dada-edit-init" }, window.location.origin);
++  }, [baseHref, frameReady, source]);
++
++  const save = async (): Promise<void> => {
++    if (source === null || edits.size === 0 || busy) return;
++    setBusy(true);
++    setError(null);
++    try {
++      const html = applyEdits(source, edits);
++      const files = await Promise.all(version.manifest.entries.map(async (entry) => {
++        if (entry.path === entryPath) return { bytes: utf8(html), mediaType: entry.mediaType, path: entry.path };
++        const response = await fetch(api.versionFileUrl(projectId, artifactId, version.version.id, entry.path), { credentials: "same-origin" });
++        if (!response.ok) throw new Error(`Fichier ${entry.path} illisible.`);
++        return { bytes: new Uint8Array(await response.arrayBuffer()), mediaType: entry.mediaType, path: entry.path };
++      }));
++      const published = await publishFiles({
++        entryPath,
++        files,
++        name,
++        projectId,
++        target: { artifactId, currentVersionId: version.version.id },
++      });
++      onSaved(published);
++    } catch (caught) {
++      setError(caught instanceof Error ? caught.message : "L'enregistrement n'a pas marché.");
++      setBusy(false);
++    }
++  };
++  saveRef.current = () => void save();
++
++  const count = edits.size;
++  return (
++    <div className="dte">
++      <div className="dte-bar" role="toolbar" aria-label="Modification du texte">
++        <span className="dte-dot" />
++        <span className="dte-label">{error ?? (empty ? "Pas de texte modifiable sur cette page : demande la modification à Claude." : busy ? "Enregistrement…" : count === 0 ? "Clique dans un texte pour le modifier." : count === 1 ? "1 texte modifié" : `${count} textes modifiés`)}</span>
++        <span className="dada-sp" />
++        <button className={`dada-b ${confirming ? "dte-danger" : ""}`} disabled={busy} onBlur={() => setConfirming(false)} onClick={() => { if (count === 0 || confirming) onCancel(); else setConfirming(true); }} type="button">{confirming ? "Abandonner les modifications" : "Annuler"}</button>
++        <button className="dada-b dada-b--primary" disabled={busy || count === 0} onClick={() => void save()} title="Ctrl ou Cmd + S" type="button"><Icon name="check" />Enregistrer la version</button>
++      </div>
++      <iframe className="dte-frame" ref={frameRef} src="/review-frame" title="Page en modification" />
++    </div>
++  );
++}
+diff --git a/apps/web/src/review-frame/review-frame.tsx b/apps/web/src/review-frame/review-frame.tsx
+index 4e66f11..b8a81b0 100644
+--- a/apps/web/src/review-frame/review-frame.tsx
++++ b/apps/web/src/review-frame/review-frame.tsx
+@@ -5,6 +5,7 @@ import {
+ } from "@plannotator/ui/components/html-viewer";
+ import { useCallback, useEffect, useRef, useState } from "react";
+ 
++import { prepareForEdit } from "../dada/edit-text.ts";
+ import { withBaseHref } from "./base-href.ts";
+ import {
+   hostMessageSchema,
+@@ -75,6 +76,9 @@ function applyTheme(theme: ReviewInit | ReviewTheme): void {
+ export function ReviewFrame(): React.ReactNode {
+   const [session, setSession] = useState<ReviewSession | null>(null);
+   const [selectedThreadId, setSelectedThreadId] = useState<string | null>(null);
++  // Dada Page: direct text editing renders the page in a plain sandbox of its own.
++  const [editHtml, setEditHtml] = useState<string | null>(null);
++  const editFrameRef = useRef<HTMLIFrameElement | null>(null);
+   const viewerRef = useRef<ViewerHandle | null>(null);
+   const paintedIdsRef = useRef<ReadonlySet<string>>(new Set<string>());
+ 
+@@ -87,8 +91,18 @@ export function ReviewFrame(): React.ReactNode {
+     // no host to authenticate against, so it never listens and never speaks.
+     const framed = window.parent !== window;
+     const onMessage = (event: MessageEvent<unknown>): void => {
++      const data = event.data as { type?: unknown; html?: unknown; baseHref?: unknown } | null;
++      if (event.source === editFrameRef.current?.contentWindow && typeof data?.type === "string" && data.type.startsWith("dada-edit-")) {
++        window.parent.postMessage(data, window.location.origin);
++        return;
++      }
+       if (event.source !== window.parent) return;
+       if (event.origin !== window.location.origin) return;
++      if (data?.type === "dada-edit-init" && typeof data.html === "string") {
++        applyTheme({ isLight: true, themeTokens: {} } as unknown as ReviewTheme);
++        setEditHtml(withBaseHref(prepareForEdit(data.html), typeof data.baseHref === "string" ? data.baseHref : null));
++        return;
++      }
+       const parsed = hostMessageSchema.safeParse(event.data);
+       if (!parsed.success) return;
+       const message = parsed.data;
+@@ -185,6 +199,19 @@ export function ReviewFrame(): React.ReactNode {
+     });
+   }, [send]);
+ 
++  if (editHtml !== null) {
++    return (
++      <iframe
++        className="dada-edit-frame"
++        ref={editFrameRef}
++        sandbox="allow-scripts allow-popups allow-modals"
++        srcDoc={editHtml}
++        style={{ border: 0, display: "block", height: "100vh", width: "100%" }}
++        title="Page en modification"
++      />
++    );
++  }
++
+   if (session === null) {
+     return (
+       <p className="p-4 text-sm text-muted-foreground" role="status">
+-- 
+2.43.0
+

@@ -1,0 +1,37 @@
+From fa152e4035390e72eb4511f4877564bad22e5589 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 14:13:03 +0000
+Subject: [PATCH 5/6] Dada Page: page bar without pills; date and version move
+ to Infos
+
+---
+ apps/web/src/dada/dada-shell.tsx | 5 ++---
+ 1 file changed, 2 insertions(+), 3 deletions(-)
+
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index c9f81ff..9c7a6b7 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -579,10 +579,7 @@ function PageView({
+       <header className="dada-top dada-top--page">
+         <button aria-label={`Retour à ${folder}`} className="dada-b dada-b--icon" onClick={() => navigate({ artifactId: null, projectId, versionId: null })} title={`Retour à ${folder}`} type="button"><Icon name="back" /></button>
+         <span className="dada-pagename" title={name}>{name}</span>
+-        {number !== null ? <span className="dada-pill dada-desktop">v{number}{isOld ? "" : " · actuelle"}</span> : null}
+-        {details !== null ? <span className="dada-pill dada-desktop"><Icon name={accessIcon(details.artifact.accessSetting)} size={13} />{accessLabel(details.artifact.accessSetting)}</span> : null}
+         <span className="dada-sp" />
+-        {details !== null ? <span className="dada-when dada-desktop">Modifiée {formatRelativeTime(versions[0]?.version.createdAt ?? details.artifact.createdAt, now)}</span> : null}
+         <button className={`dada-b ${panel === "versions" ? "is-on" : ""}`} onClick={() => togglePanel("versions")} title="Versions" type="button">
+           <Icon name="clock" /><span className="dada-desktop">Versions</span>
+         </button>
+@@ -689,6 +686,8 @@ function PageView({
+                   {download !== null ? <a className="dada-b" download href={download}><Icon name="dl" />Télécharger</a> : null}
+                 </div>
+                 <dl className="dada-dl">
++                  <dt>Modifiée</dt><dd>{details === null ? "…" : formatRelativeTime(versions[0]?.version.createdAt ?? details.artifact.createdAt, now)}</dd>
++                  <dt>Version</dt><dd>{number === null ? "…" : `${number}${isOld ? "" : " (actuelle)"}`}</dd>
+                   <dt>Dossier</dt><dd>{folder}</dd>
+                   <dt>Créée</dt><dd>{details === null ? "…" : formatTimestamp(details.artifact.createdAt)}</dd>
+                   <dt>Accès</dt><dd>{details === null ? "…" : accessLabel(details.artifact.accessSetting)}</dd>
+-- 
+2.43.0
+

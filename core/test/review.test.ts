@@ -1,0 +1,99 @@
+import { describe, expect, it } from "vitest";
+import { deckReview, pageReview, reviewOf, textReview, wordDiff } from "../src/review.ts";
+
+const doc = (lines: string[]) => lines.join("\n");
+
+describe("reviewing a proposal change by change", () => {
+  it("marks only the words that change", () => {
+    expect(wordDiff("Une installation qui suit le public dans la cour.", "Une installation qui suit le public du parvis jusqu'à la cour.")).toBe(
+      "Une installation qui suit le public <del>dans</del> <ins>du parvis jusqu&#39;à</ins> la cour.",
+    );
+    expect(wordDiff("Montage du 2 au 6 octobre", "Montage du 4 au 6 octobre")).toBe("Montage du <del>2</del> <ins>4</ins> au 6 octobre");
+  });
+
+  it("splits a long document into numbered changes and folds what did not move", () => {
+    const filler = Array.from({ length: 12 }, (_, i) => `Paragraphe de contexte ${i + 1}.`);
+    const before = doc(["# Brief", "", ...filler, "", "## Calendrier", "", "Montage du 2 au 6 octobre.", "", "Les répétitions se font de nuit.", "", "## Équipe", "", "Son : à confirmer."]);
+    const after = doc(["# Brief", "", ...filler, "", "## Calendrier", "", "Montage du 4 au 6 octobre.", "", "## Équipe", "", "Son : Hugo Petit.", "", "Régie : Sam."]);
+    const r = reviewOf("write", before, after);
+    expect(r.partial).toBe(true);
+    expect(r.changes.map((c) => [c.n, c.type, c.group])).toEqual([
+      [1, "mod", "Calendrier"],
+      [2, "del", "Calendrier"],
+      [3, "mod", "Équipe"],
+      [4, "add", "Équipe"],
+    ]);
+    expect(r.changes[0]!.detail).toBe("« 2 » → « 4 »");
+    expect(r.body).toContain("paragraphes identiques");
+    expect(r.body).toContain('id="c-3"');
+    // Keep all: the proposal. Keep none: the published text.
+    const keys = new Set(r.changes.map((c) => c.key));
+    expect(r.merge(keys)).toBe(after);
+    expect(r.merge(new Set())).toBe(before);
+    // Keep the new date and the new name, refuse the removal and the new line.
+    const some = r.merge(new Set([r.changes[0]!.key, r.changes[2]!.key]));
+    expect(some).toContain("Montage du 4 au 6 octobre.");
+    expect(some).toContain("Les répétitions se font de nuit.");
+    expect(some).toContain("Son : Hugo Petit.");
+    expect(some).not.toContain("Régie");
+  });
+
+  it("reviews a deck slide by slide, and keeps a removed slide when the removal is refused", () => {
+    const deck = (slides: object[], title = "Partenaires") => JSON.stringify({ title, theme: "paper", lang: "fr", slides });
+    const before = deck([
+      { id: "intro", layout: "title", title: "Nuit Blanche" },
+      { id: "why", layout: "bullets", title: "Pourquoi", bullets: ["3 000 visiteurs", "Votre logo sur l'affiche"] },
+      { id: "budget", layout: "bullets", title: "Budget détaillé", bullets: ["Lumière"] },
+      { id: "end", layout: "title", title: "Merci" },
+    ]);
+    const after = deck([
+      { id: "intro", layout: "title", title: "Nuit Blanche" },
+      { id: "why", layout: "bullets", title: "Pourquoi", bullets: ["12 000 visiteurs", "Couverture presse", "Votre logo sur l'affiche"] },
+      { id: "gifts", layout: "bullets", title: "Contreparties", bullets: ["Places"] },
+      { id: "end", layout: "title", title: "Merci" },
+    ]);
+    const r = deckReview(before, after);
+    expect(r.changes.map((c) => [c.key, c.type])).toEqual([
+      ["s:why", "mod"],
+      ["s:budget", "del"],
+      ["s:gifts", "add"],
+    ]);
+    expect(r.body).toContain("<del>3</del>");
+    expect(r.body).toContain("Slide 4 identique");
+    const kept = JSON.parse(r.merge(new Set(["s:why", "s:gifts"]))) as { slides: { id: string }[] };
+    expect(kept.slides.map((s) => s.id)).toEqual(["intro", "why", "budget", "gifts", "end"]);
+    const none = JSON.parse(r.merge(new Set())) as { slides: { id: string; bullets?: string[] }[] };
+    expect(none.slides.map((s) => s.id)).toEqual(["intro", "why", "budget", "end"]);
+    expect(none.slides[1]!.bullets![0]).toBe("3 000 visiteurs");
+  });
+
+  it("shows a page as it is, and a single change is confirmed as a whole", () => {
+    const r = pageReview("<h1>Une nuit, mille lumières</h1><p>Programme</p>", "<html><body><h1>La nuit où Paris s'allume</h1><p>Programme</p></body></html>");
+    expect(r.partial).toBe(false);
+    expect(r.changes).toHaveLength(1);
+    expect(r.changes[0]!.label).toBe("Texte modifié");
+    expect(r.body).toContain('sandbox="allow-scripts"');
+    expect(r.body).toContain("dada-zone");
+  });
+
+  it("lets a person keep some zones of a page and drop others", () => {
+    const sec = (t: string, ps: string[]) => `<h2>${t}</h2>` + ps.map((x) => `<p>${x}</p>`).join("");
+    const A = `<html><body><h1>Note</h1>${sec("Le film", ["Un film de 7 minutes."])}${sec("Calendrier", ["Animatique : janvier.", "Mixage : avril."])}${sec("Diffusion", ["Festivals."])}</body></html>`;
+    const B = A.replace("7 minutes", "9 minutes").replace("<p>Mixage : avril.</p>", "").replace("<p>Festivals.</p>", "<p>Festivals.</p><p>Un making-of.</p>");
+    const r = pageReview(A, B);
+    expect(r.changes.map((c) => [c.key, c.label])).toEqual([["z1", "Le film"], ["z2", "Calendrier"], ["z3", "Diffusion"]]);
+    expect(r.partial).toBe(true);
+    expect(r.merge(new Set(["z1", "z2", "z3"]))).toBe(B);
+    expect(r.merge(new Set())).toBe(A);
+    const some = r.merge(new Set(["z1"]));
+    expect(some).toContain("9 minutes");
+    expect(some).toContain("<p>Mixage : avril.</p>");
+    expect(some).not.toContain("making-of");
+  });
+
+  it("does not offer a choice when there is only one change", () => {
+    const r = textReview("a\nb", "a\nc", { unit: "ligne", units: "lignes", partial: true });
+    expect(r.changes).toHaveLength(1);
+    expect(r.partial).toBe(false);
+  });
+});

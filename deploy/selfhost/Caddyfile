@@ -1,0 +1,75 @@
+# Dada Page: one HTTPS entry point for the app domain and the page-content domain.
+# Certificates are automatic (Let's Encrypt). Page subdomains get theirs on first visit,
+# after core confirms the name belongs to this install.
+{
+	email {$DADA_OWNER_EMAIL}
+	# Behind another proxy (compose.behind-proxy.yaml): that proxy does HTTPS and passes the real client.
+	{$DADA_PROXY_GLOBAL}
+	on_demand_tls {
+		ask http://core:4000/id/internal/tls-ok
+	}
+	{$DADA_CADDY_GLOBAL}
+}
+
+{$DADA_SITE_PREFIX}{$DADA_DOMAIN} {
+	encode zstd gzip
+
+	# Service-to-service routes answer only on the private network (they also need DADA_INTERNAL_SECRET).
+	@external_internal {
+		path /id/internal/*
+		not client_ip private_ranges
+	}
+	handle @external_internal {
+		respond 404
+	}
+	# Dada Write lives under /id/write/ so the browser sends it the sign-in cookie (its path is /id).
+	# Same directive as the /id* block below, so Caddy tries this longer path first.
+	handle /id/write/* {
+		uri strip_prefix /id/write
+		reverse_proxy write:3002
+	}
+	# Accounts, team and sign-in.
+	handle /id* {
+		reverse_proxy core:4000
+	}
+	# The connector people add to Claude or ChatGPT.
+	handle /.well-known/oauth-protected-resource/connect/mcp {
+		reverse_proxy connector:3001
+	}
+	handle_path /connect/* {
+		reverse_proxy connector:3001
+	}
+	# Old address of Dada Write: send people to the new one.
+	# handle_path strips /write first (a plain uri strip_prefix would run after redir).
+	handle_path /write/* {
+		redir * /id/write{uri} 308
+	}
+	# Everything else: the library (artifact-server).
+	handle {
+		reverse_proxy artifact-server:8787
+	}
+}
+
+# How page addresses get certificates (DADA_CONTENT_TLS).
+# ondemand: one per page address on first visit. Simple, but Let's Encrypt allows about 50 a week per domain.
+(content-tls-ondemand) {
+	tls {
+		on_demand
+	}
+}
+# cloudflare: one wildcard certificate through a DNS challenge. Needs the Caddy image with the Cloudflare
+# module (compose.cloudflare.yaml) and an API token allowed to edit DNS on the content domain only.
+# none: another proxy in front does HTTPS (compose.behind-proxy.yaml).
+(content-tls-none) {
+}
+(content-tls-cloudflare) {
+	tls {
+		dns cloudflare {env.CLOUDFLARE_API_TOKEN}
+	}
+}
+
+# Page content lives on a separate domain, one subdomain per page version.
+{$DADA_SITE_PREFIX}*.{$DADA_CONTENT_DOMAIN} {
+	import content-tls-{$DADA_CONTENT_TLS:ondemand}
+	reverse_proxy artifact-server:8787
+}

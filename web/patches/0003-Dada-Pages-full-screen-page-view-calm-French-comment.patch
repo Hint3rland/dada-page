@@ -1,0 +1,569 @@
+From de5b6645daa0cfb2128abb2ac1410ce49f5c2c46 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 14:04:56 +0000
+Subject: [PATCH 3/6] Dada Page: full-screen page view, calm French comment
+ bubble
+
+---
+ apps/web/src/dada/dada-shell.tsx           | 176 ++++++++++-----------
+ apps/web/src/dada/dada.css                 |  13 ++
+ apps/web/src/dada/icons.tsx                |   1 +
+ apps/web/src/review-frame/review-frame.css |  28 ++++
+ apps/web/src/review-frame/review-frame.tsx |   3 +-
+ apps/web/src/review/review-preview.tsx     |  10 +-
+ package.json                               |   3 +
+ patches/@plannotator__ui@0.31.0.patch      | 142 +++++++++++++++++
+ pnpm-lock.yaml                             |   9 +-
+ 9 files changed, 282 insertions(+), 103 deletions(-)
+ create mode 100644 patches/@plannotator__ui@0.31.0.patch
+
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index c0fecab..c2bcd32 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -215,8 +215,8 @@ export function DadaShell({
+   );
+ 
+   return (
+-    <div className={`dada-app ${sideOpen ? "" : "is-closed"} ${mobileSide ? "is-mobile-open" : ""}`}>
+-      {sidebar}
++    <div className={`dada-app ${sideOpen ? "" : "is-closed"} ${mobileSide ? "is-mobile-open" : ""} ${route.artifactId !== null ? "is-page" : ""}`}>
++      {route.artifactId !== null ? null : sidebar}
+       {mobileSide ? <button aria-label="Fermer le menu" className="dada-scrim" onClick={() => setMobileSide(false)} type="button" /> : null}
+       <div className="dada-main">
+         {route.artifactId !== null && route.projectId !== null ? (
+@@ -225,8 +225,6 @@ export function DadaShell({
+             key={route.artifactId}
+             navigate={navigate}
+             now={now}
+-            onMenu={() => setMobileSide(true)}
+-            onOpenSide={sideOpen ? null : toggleSide}
+             project={projects.find((project) => project.id === route.projectId) ?? null}
+             projectId={route.projectId}
+             projectName={projectName(route.projectId)}
+@@ -425,8 +423,6 @@ function PageView({
+   artifactId,
+   navigate,
+   now,
+-  onMenu,
+-  onOpenSide,
+   project,
+   projectId,
+   projectName,
+@@ -437,8 +433,6 @@ function PageView({
+   readonly artifactId: string;
+   readonly navigate: (route: Route) => void;
+   readonly now: number;
+-  readonly onMenu: () => void;
+-  readonly onOpenSide: (() => void) | null;
+   readonly project: Project | null;
+   readonly projectId: string;
+   readonly projectName: string;
+@@ -561,96 +555,82 @@ function PageView({
+   const name = details?.artifact.name ?? "Page";
+   const folder = projectName === "Default" ? "Général" : projectName;
+ 
++  const present = (): void => {
++    void document.querySelector(".dada-frame")?.requestFullscreen?.().catch(() => setNotice("Plein écran refusé par le navigateur."));
++  };
++
+   return (
+     <>
+-      <TopBar
+-        onMenu={onMenu}
+-        onOpenSide={onOpenSide}
+-        right={(
+-          <>
+-            {details !== null ? <span className="dada-when dada-desktop">Modifiée {formatRelativeTime(versions[0]?.version.createdAt ?? details.artifact.createdAt, now)}</span> : null}
+-            <button className={`dada-b ${panel === "versions" ? "is-on" : ""}`} onClick={() => togglePanel("versions")} title="Versions" type="button">
+-              <Icon name="clock" /><span className="dada-desktop">Versions</span>
+-            </button>
+-            <button aria-label="Commentaires" className={`dada-b ${panel === "comments" ? "is-on" : ""}`} onClick={() => togglePanel("comments")} title="Commentaires" type="button">
+-              <Icon name="cmt" />{openCount > 0 ? <small>{openCount}</small> : null}
+-            </button>
+-            <span className="dada-sep" />
+-            <ReviewShareControl
+-              details={details}
+-              onArtifactChanged={(artifact) => setDetails((current) => current === null ? current : { ...current, artifact })}
++      <header className="dada-top dada-top--page">
++        <button aria-label={`Retour à ${folder}`} className="dada-b dada-b--icon" onClick={() => navigate({ artifactId: null, projectId, versionId: null })} title={`Retour à ${folder}`} type="button"><Icon name="back" /></button>
++        <span className="dada-pagename" title={name}>{name}</span>
++        {number !== null ? <span className="dada-pill dada-desktop">v{number}{isOld ? "" : " · actuelle"}</span> : null}
++        {details !== null ? <span className="dada-pill dada-desktop"><Icon name={accessIcon(details.artifact.accessSetting)} size={13} />{accessLabel(details.artifact.accessSetting)}</span> : null}
++        <span className="dada-sp" />
++        {details !== null ? <span className="dada-when dada-desktop">Modifiée {formatRelativeTime(versions[0]?.version.createdAt ?? details.artifact.createdAt, now)}</span> : null}
++        <button className={`dada-b ${panel === "versions" ? "is-on" : ""}`} onClick={() => togglePanel("versions")} title="Versions" type="button">
++          <Icon name="clock" /><span className="dada-desktop">Versions</span>
++        </button>
++        {isHtml && canComment ? (
++          <button aria-pressed={annotate} className={`dada-b ${annotate ? "is-on" : ""}`} onClick={() => setAnnotate((active) => !active)} title="Cliquer sur la page pour commenter" type="button">
++            <Icon name="cmt" /><span className="dada-desktop">{annotate ? "Commentaire actif" : "Commenter"}</span>
++          </button>
++        ) : null}
++        <button aria-label="Commentaires" className={`dada-b ${panel === "comments" ? "is-on" : ""}`} onClick={() => togglePanel("comments")} title="Tous les commentaires" type="button">
++          <Icon name="list" />{openCount > 0 ? <small>{openCount}</small> : null}
++        </button>
++        {details?.artifact.tags.includes("deck") && canManage ? (
++          <a className="dada-b" href={`/id/deck/${encodeURIComponent(artifactId)}`} title="Modifier les textes du deck"><Icon name="page" /><span className="dada-desktop">Modifier</span></a>
++        ) : null}
++        <span className="dada-sep" />
++        <button aria-label="Présenter" className="dada-b dada-b--icon" onClick={present} title="Présenter en plein écran" type="button"><Icon name="play" /></button>
++        <ReviewShareControl
++          details={details}
++          onArtifactChanged={(artifact) => setDetails((current) => current === null ? current : { ...current, artifact })}
++          selectedPath={null}
++          selectedVersion={selected}
++          triggerClassName="dada-b dada-b--primary"
++        />
++        <button aria-label="Infos" className={`dada-b dada-b--icon ${panel === "info" ? "is-on" : ""}`} onClick={() => togglePanel("info")} title="Infos, ouvrir seule, télécharger" type="button"><Icon name="dots" /></button>
++      </header>
++      {isOld && selected !== null ? (
++        <div className="dada-banner dada-banner--bar">
++          <Icon name="clock" />
++          <span>Tu regardes la version {selected.version.number}, du {formatTimestamp(selected.version.createdAt)}.</span>
++          <span className="dada-sp" />
++          <button className="dada-b" onClick={() => navigate({ artifactId, projectId, versionId: null })} type="button">Revenir à l'actuelle</button>
++          {canManage ? <button className="dada-b dada-b--primary" onClick={() => void restore()} type="button">Rétablir</button> : null}
++        </div>
++      ) : null}
++      <div className={`dada-work ${panel !== null ? "has-panel" : ""}`}>
++        <div className="dada-stage">
++          {error !== null ? <div className="dada-empty"><strong>Oups</strong>{error}</div> : null}
++          <div className={`dada-frame ${annotate ? "is-annotating" : ""}`}>
++            <ReviewPreview
++              annotateModeActive={annotate}
++              annotations={comments.annotations}
++              artifactId={artifactId}
++              artifactName={name}
++              isLight={theme === "dawn"}
++              onAnnotateModeChange={setAnnotate}
++              onOpenRawArtifact={() => void openAlone()}
++              onSelectAnnotation={(threadId) => {
++                comments.selectThread(threadId);
++                if (threadId !== null) setPanel("comments");
++              }}
++              onSubmitAnnotation={async (body, anchor, path) => {
++                const saved = await comments.submit(body, anchor, path);
++                if (saved) setPanel("comments");
++                return saved;
++              }}
++              onUnanchoredChange={comments.updateUnanchored}
++              opening={false}
++              projectId={projectId}
++              readOnly={!canComment}
+               selectedPath={null}
+-              selectedVersion={selected}
+-              triggerClassName="dada-b"
++              selectedThreadId={comments.selectedThreadId}
++              version={selected}
+             />
+-            <button aria-label="Infos" className={`dada-b dada-b--icon ${panel === "info" ? "is-on" : ""}`} onClick={() => togglePanel("info")} title="Infos" type="button"><Icon name="dots" /></button>
+-          </>
+-        )}
+-      >
+-        <button className="dada-b dada-desktop" onClick={() => navigate({ artifactId: null, projectId, versionId: null })} type="button">{folder}</button>
+-        <i className="dada-desktop">/</i>
+-        <span className="dada-b dada-crumb__cur"><Icon name="page" />{name}</span>
+-      </TopBar>
+-      <div className={`dada-work ${panel !== null ? "has-panel" : ""}`}>
+-        <div className="dada-scroll">
+-          <div className="dada-wide">
+-            <h1 className="dada-title">{name}</h1>
+-            <div className="dada-pills">
+-              {number !== null ? <span className="dada-pill"><Icon name="clock" size={13} />Version {number}{isOld ? "" : " · actuelle"}</span> : null}
+-              {details !== null ? <span className="dada-pill">{formatTimestamp(details.artifact.createdAt)}</span> : null}
+-              {details !== null ? <span className="dada-pill"><Icon name={accessIcon(details.artifact.accessSetting)} size={13} />{accessLabel(details.artifact.accessSetting)}</span> : null}
+-              {details?.artifact.tags.map((tag) => <span className="dada-pill" key={tag}>{tag}</span>)}
+-            </div>
+-            {error !== null ? <div className="dada-empty"><strong>Oups</strong>{error}</div> : null}
+-            {isOld && selected !== null ? (
+-              <div className="dada-banner">
+-                <Icon name="clock" />
+-                <span>Tu regardes la version {selected.version.number}, du {formatTimestamp(selected.version.createdAt)}.</span>
+-                <span className="dada-sp" />
+-                <button className="dada-b" onClick={() => navigate({ artifactId, projectId, versionId: null })} type="button">Revenir à l'actuelle</button>
+-                {canManage ? <button className="dada-b dada-b--primary" onClick={() => void restore()} type="button">Rétablir</button> : null}
+-              </div>
+-            ) : null}
+-            <div className={`dada-frame ${annotate ? "is-annotating" : ""}`}>
+-              <ReviewPreview
+-                annotateModeActive={annotate}
+-                annotations={comments.annotations}
+-                artifactId={artifactId}
+-                artifactName={name}
+-                isLight={theme === "dawn"}
+-                onAnnotateModeChange={setAnnotate}
+-                onOpenRawArtifact={() => void openAlone()}
+-                onSelectAnnotation={(threadId) => {
+-                  comments.selectThread(threadId);
+-                  if (threadId !== null) setPanel("comments");
+-                }}
+-                onSubmitAnnotation={async (body, anchor, path) => {
+-                  const saved = await comments.submit(body, anchor, path);
+-                  if (saved) setPanel("comments");
+-                  return saved;
+-                }}
+-                onUnanchoredChange={comments.updateUnanchored}
+-                opening={false}
+-                projectId={projectId}
+-                readOnly={!canComment}
+-                selectedPath={null}
+-                selectedThreadId={comments.selectedThreadId}
+-                version={selected}
+-              />
+-            </div>
+-          </div>
+-          <div className="dada-dock" role="toolbar" aria-label="Actions de la page">
+-            {isHtml && canComment ? (
+-              <button aria-pressed={annotate} className={`dada-b ${annotate ? "is-on" : ""}`} onClick={() => setAnnotate((active) => !active)} type="button">
+-                <Icon name="cmt" />{annotate ? "Commentaire actif" : "Commenter"}
+-              </button>
+-            ) : null}
+-            <button className="dada-b" onClick={() => void document.querySelector(".dada-frame")?.requestFullscreen?.().catch(() => setNotice("Plein écran refusé par le navigateur."))} type="button">
+-              <Icon name="play" />Présenter
+-            </button>
+-            <button className="dada-b" onClick={() => void openAlone()} type="button"><Icon name="open" />Ouvrir seule</button>
+-            <span className="dada-sep" />
+-            {download !== null ? <a aria-label="Télécharger" className="dada-b dada-b--icon" download href={download} title="Télécharger"><Icon name="dl" /></a> : null}
+           </div>
+         </div>
+         {panel !== null ? (
+@@ -662,7 +642,7 @@ function PageView({
+             <div className="dada-panel__body">
+               {panel === "comments" ? (
+                 <>
+-                  {canComment && isHtml ? <p className="dada-hint">{annotate ? "Clique sur un élément de la page, ou sélectionne du texte." : "Clique sur « Commenter » en bas, puis sur la page. Claude lit les commentaires et peut faire la correction."}</p> : null}
++                  {canComment && isHtml ? <p className="dada-hint">{annotate ? "Clique sur un élément de la page, ou sélectionne du texte." : "Clique sur « Commenter » en haut, puis sur la page. Claude lit les commentaires et peut faire la correction."}</p> : null}
+                   <ReviewCommentsInspector
+                     canComment={canComment}
+                     canDeleteAny={canDeleteAny}
+@@ -688,6 +668,11 @@ function PageView({
+                   ))}
+                 </>
+               ) : (
++                <>
++                <div className="dada-actions">
++                  <button className="dada-b" onClick={() => void openAlone()} type="button"><Icon name="open" />Ouvrir seule dans un onglet</button>
++                  {download !== null ? <a className="dada-b" download href={download}><Icon name="dl" />Télécharger</a> : null}
++                </div>
+                 <dl className="dada-dl">
+                   <dt>Dossier</dt><dd>{folder}</dd>
+                   <dt>Créée</dt><dd>{details === null ? "…" : formatTimestamp(details.artifact.createdAt)}</dd>
+@@ -696,6 +681,7 @@ function PageView({
+                   <dt>Fichiers</dt><dd>{selected?.manifest.entries.length ?? "…"}</dd>
+                   <dt>Adresse</dt><dd className="dada-mono">{details?.links.artifact ?? "…"}</dd>
+                 </dl>
++                </>
+               )}
+             </div>
+           </aside>
+diff --git a/apps/web/src/dada/dada.css b/apps/web/src/dada/dada.css
+index 5a2bc10..451d241 100644
+--- a/apps/web/src/dada/dada.css
++++ b/apps/web/src/dada/dada.css
+@@ -119,3 +119,16 @@
+ }
+ @media (prefers-reduced-motion: reduce) { .dada-app * { transition: none !important; } }
+ .dada-b svg { flex: none; height: 15px; width: 15px; }
++
++/* Page view: full screen, one thin bar. */
++.dada-app.is-page { grid-template-columns: minmax(0, 1fr) !important; }
++.dada-top--page { border-bottom: 1px solid var(--d-line); gap: 6px; }
++.dada-pagename { font: 600 14px/1.2 var(--d-font); max-width: 42vw; overflow: hidden; padding: 0 4px; text-overflow: ellipsis; white-space: nowrap; }
++.dada-top--page .dada-pill { font-size: 12px; height: 22px; }
++.dada-top--page .dada-b small { background: var(--d-accent); border-radius: 8px; color: #fff; font-size: 11px; line-height: 16px; min-width: 16px; padding: 0 4px; }
++.dada-stage { display: flex; flex-direction: column; min-height: 0; min-width: 0; position: relative; }
++.dada-stage .dada-frame { border-radius: 0; box-shadow: none; flex: 1; height: auto; margin: 0; }
++.dada-stage .dada-frame.is-annotating { box-shadow: inset 0 0 0 2px var(--d-accent-soft); }
++.dada-banner--bar { border-bottom: 1px solid var(--d-line); border-radius: 0; margin: 0; padding: 6px 12px; }
++.dada-actions { display: flex; flex-direction: column; gap: 2px; margin-bottom: 16px; }
++.dada-actions .dada-b { justify-content: flex-start; }
+diff --git a/apps/web/src/dada/icons.tsx b/apps/web/src/dada/icons.tsx
+index 011f0d2..f409b86 100644
+--- a/apps/web/src/dada/icons.tsx
++++ b/apps/web/src/dada/icons.tsx
+@@ -21,6 +21,7 @@ const paths = {
+   spark: "M12 3.5 13.8 10l6.7 2-6.7 2L12 20.5 10.2 14l-6.7-2 6.7-2z",
+   moon: "M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z",
+   page: "M6 3.5h8.5L19 8v12.5H6zM14 3.5V8h5",
++  back: "M19 12H5M11 6l-6 6 6 6",
+ } as const;
+ 
+ export type IconName = keyof typeof paths;
+diff --git a/apps/web/src/review-frame/review-frame.css b/apps/web/src/review-frame/review-frame.css
+index 89aac99..5924182 100644
+--- a/apps/web/src/review-frame/review-frame.css
++++ b/apps/web/src/review-frame/review-frame.css
+@@ -34,3 +34,31 @@ body {
+ .pointer-events-none.absolute.inset-0.z-10 {
+   box-shadow: inset 0 0 0 1px color-mix(in srgb, #e8473a 35%, transparent) !important;
+ }
++
++/* Dada Page: a quiet, Notion-like comment bubble. */
++[data-comment-popover] {
++  border: 1px solid rgba(15, 15, 15, 0.08) !important;
++  border-radius: 10px !important;
++  box-shadow: 0 12px 32px rgba(15, 15, 15, 0.12), 0 2px 6px rgba(15, 15, 15, 0.06) !important;
++  font-family: var(--font-sans);
++}
++[data-comment-popover] > div { border-color: transparent !important; }
++[data-comment-popover] textarea,
++[data-comment-popover] [contenteditable],
++[data-comment-popover] textarea:focus,
++[data-comment-popover] textarea:focus-visible,
++[data-comment-popover] :focus-visible {
++  border: 0 !important;
++  box-shadow: none !important;
++  outline: none !important;
++}
++[data-comment-popover] textarea { font-size: 14px; line-height: 1.5; min-height: 64px; }
++[data-comment-popover] button.bg-primary {
++  background: #1f1e1c !important;
++  border-radius: 6px !important;
++  color: #fff !important;
++  font-size: 13px !important;
++  padding: 6px 12px !important;
++}
++[data-comment-popover] button.bg-primary:disabled { background: #d9d8d4 !important; color: #fff !important; opacity: 1 !important; }
++[data-comment-popover] span.font-semibold.text-primary { display: none; }
+diff --git a/apps/web/src/review-frame/review-frame.tsx b/apps/web/src/review-frame/review-frame.tsx
+index b94776e..4e66f11 100644
+--- a/apps/web/src/review-frame/review-frame.tsx
++++ b/apps/web/src/review-frame/review-frame.tsx
+@@ -214,7 +214,8 @@ export function ReviewFrame(): React.ReactNode {
+       readOnly={session.readOnly}
+       ref={viewerRef}
+       selectedAnnotationId={selectedThreadId}
+-      title={`Artifact review: ${session.entryPath}`}
++      aria-label="Contenu de la page"
++      title=""
+     />
+   );
+ }
+diff --git a/apps/web/src/review/review-preview.tsx b/apps/web/src/review/review-preview.tsx
+index e6a3bdc..8989fcc 100644
+--- a/apps/web/src/review/review-preview.tsx
++++ b/apps/web/src/review/review-preview.tsx
+@@ -531,18 +531,18 @@ function reviewThemeTokens() {
+     "--destructive": value("--as-love"),
+     "--destructive-foreground": value("--as-canvas"),
+     "--focus-highlight": value("--as-iris-soft"),
+-    "--font-mono": '"Atkinson Hyperlegible Mono", ui-monospace, monospace',
+-    "--font-sans": '"Atkinson Hyperlegible Next", ui-sans-serif, sans-serif',
++    "--font-mono": 'ui-monospace, "SF Mono", Menlo, monospace',
++    "--font-sans": 'Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", ui-sans-serif, sans-serif',
+     "--foreground": value("--as-text"),
+     "--input": value("--as-border"),
+     "--muted": value("--as-surface-raised"),
+     "--muted-foreground": value("--as-subtle"),
+-    "--popover": value("--as-surface-raised"),
++    "--popover": value("--as-surface"),
+     "--popover-foreground": value("--as-text"),
+     "--primary": value("--as-action"),
+     "--primary-foreground": value("--as-on-action"),
+-    "--radius": "0.75rem",
+-    "--ring": value("--as-iris"),
++    "--radius": "0.625rem",
++    "--ring": value("--as-border"),
+     "--secondary": value("--as-foam"),
+     "--secondary-foreground": value("--as-canvas"),
+     "--success": value("--as-pine"),
+diff --git a/package.json b/package.json
+index d7cac93..da8a2ea 100644
+--- a/package.json
++++ b/package.json
+@@ -31,6 +31,9 @@
+       "vite@<8.4.2": "8.4.2",
+       "undici@7.29.0": "7.30.5",
+       "ws@8.21.0": "8.23.1"
++    },
++    "patchedDependencies": {
++      "@plannotator/ui@0.31.0": "patches/@plannotator__ui@0.31.0.patch"
+     }
+   },
+   "scripts": {
+diff --git a/patches/@plannotator__ui@0.31.0.patch b/patches/@plannotator__ui@0.31.0.patch
+new file mode 100644
+index 0000000..c4a301f
+--- /dev/null
++++ b/patches/@plannotator__ui@0.31.0.patch
+@@ -0,0 +1,142 @@
++diff --git a/components/CommentPopover.tsx b/components/CommentPopover.tsx
++index 9576f2423c78501274d3f23079fe45e05b6069a8..21b38d2a4ac46b17d46c5d312085c9a3a6bd29bd 100644
++--- a/components/CommentPopover.tsx
+++++ b/components/CommentPopover.tsx
++@@ -422,14 +422,14 @@ export const CommentPopover: React.FC<CommentPopoverProps> = ({
++               : 'border-border bg-muted/50 text-muted-foreground'
++           }`}
++         >
++-          <span className="font-semibold text-primary">{chip.label || 'Element'}</span>
+++          <span className="font-semibold text-primary">{chip.label || 'Élément'}</span>
++           <span className="truncate">{chip.excerpt}</span>
++           {onRemoveTargetChip && (
++             <button
++               type="button"
++               data-target-chip-remove={chip.key}
++               onClick={() => onRemoveTargetChip(chip.key)}
++-              title="Remove this target"
+++              title="Retirer"
++               className="shrink-0 rounded-full p-0.5 hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
++             >
++               <svg className="w-2.5 h-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
++@@ -511,10 +511,10 @@ export const CommentPopover: React.FC<CommentPopoverProps> = ({
++   };
++ 
++   const headerLabel = isGlobal
++-    ? 'Global Comment'
+++    ? 'Commentaire sur la page'
++     : contextText
++-      ? `"${contextText.length > 50 ? contextText.slice(0, 50) + '...' : contextText}"`
++-      : 'Comment';
+++      ? `« ${contextText.length > 50 ? contextText.slice(0, 50).trim() + '…' : contextText} »`
+++      : 'Commentaire';
++ 
++   const canSubmit =
++     hasUnsavedContent ||
++@@ -544,7 +544,7 @@ export const CommentPopover: React.FC<CommentPopoverProps> = ({
++           ref={popoverRef}
++           role="dialog"
++           aria-modal="true"
++-          aria-label={isGlobal ? 'Global comment' : 'Comment'}
+++          aria-label={isGlobal ? 'Commentaire sur la page' : 'Commentaire'}
++           tabIndex={-1}
++           className="relative w-full max-w-xl max-h-full min-h-0 bg-popover border border-border rounded-xl shadow-2xl flex flex-col overflow-hidden"
++           style={{
++@@ -575,7 +575,7 @@ export const CommentPopover: React.FC<CommentPopoverProps> = ({
++                 <button
++                   onClick={() => { setDialogIsForced(false); setMode('popover'); }}
++                   className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
++-                  title="Collapse"
+++                  title="Réduire"
++                 >
++                   <CollapseIcon />
++                 </button>
++@@ -583,7 +583,7 @@ export const CommentPopover: React.FC<CommentPopoverProps> = ({
++               <button
++                 onClick={() => handleClose()}
++                 className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
++-                title="Close"
+++                title="Fermer"
++               >
++                 <CloseIcon />
++               </button>
++@@ -608,7 +608,7 @@ export const CommentPopover: React.FC<CommentPopoverProps> = ({
++               onChange={(e) => { setText(e.target.value); skillAc.onSelect(); }}
++               onKeyDown={handleKeyDown}
++               onSelectCaret={skillAc.onSelect}
++-              placeholder={isGlobal ? 'Add a global comment...' : 'Add a comment...'}
+++              placeholder={isGlobal ? 'Un commentaire sur toute la page…' : 'Ajoute un commentaire…'}
++               sizeClassName="min-h-32 max-h-full"
++               skillReferences={skillReferences}
++               tokens={skillAc.referenceTokens}
++@@ -627,7 +627,7 @@ export const CommentPopover: React.FC<CommentPopoverProps> = ({
++                 disabled={!canSubmit}
++                 className="px-3 py-1.5 text-xs font-medium rounded-md bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed transition-opacity"
++               >
++-                {isGlobal ? 'Add' : 'Save'}
+++                Publier
++               </button>
++               {!coarsePointer && (
++                 <span className="text-[10px] text-muted-foreground">{submitHint}</span>
++@@ -671,11 +671,11 @@ export const CommentPopover: React.FC<CommentPopoverProps> = ({
++           type="button"
++           data-popover-layer="true"
++           onClick={scrollToPopover}
++-          title="Scroll back to your open comment"
+++          title="Revenir au commentaire ouvert"
++           className={`fixed left-1/2 -translate-x-1/2 z-[101] flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-popover border border-border shadow-lg text-xs text-muted-foreground hover:text-foreground transition-colors ${offscreen === 'above' ? 'top-3' : 'bottom-3'}`}
++         >
++           {offscreen === 'above' ? <ChevronUpIcon /> : <ChevronDownIcon />}
++-          <span>Open comment</span>
+++          <span>Commentaire ouvert</span>
++         </button>
++       )}
++       <div
++@@ -725,14 +725,14 @@ export const CommentPopover: React.FC<CommentPopoverProps> = ({
++           <button
++             onClick={() => { setDialogIsForced(false); setMode('dialog'); }}
++             className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
++-            title="Expand"
+++            title="Agrandir"
++           >
++             <ExpandIcon />
++           </button>
++           <button
++             onClick={() => handleClose()}
++             className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
++-            title="Close"
+++            title="Fermer"
++           >
++             <CloseIcon />
++           </button>
++@@ -757,7 +757,7 @@ export const CommentPopover: React.FC<CommentPopoverProps> = ({
++           onChange={(e) => { setText(e.target.value); skillAc.onSelect(); }}
++           onKeyDown={handleKeyDown}
++           onSelectCaret={skillAc.onSelect}
++-          placeholder={isGlobal ? 'Add a global comment...' : 'Add a comment...'}
+++          placeholder={isGlobal ? 'Un commentaire sur toute la page…' : 'Ajoute un commentaire…'}
++           sizeClassName="max-h-64 min-h-[4.5rem]"
++           skillReferences={skillReferences}
++           tokens={skillAc.referenceTokens}
++@@ -776,7 +776,7 @@ export const CommentPopover: React.FC<CommentPopoverProps> = ({
++             disabled={!canSubmit}
++             className="px-3 py-1.5 text-xs font-medium rounded-md bg-primary text-primary-foreground hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed transition-opacity"
++           >
++-            {isGlobal ? 'Add' : 'Save'}
+++            Publier
++           </button>
++           {!coarsePointer && (
++             <span className="text-[10px] text-muted-foreground">{submitHint}</span>
++diff --git a/components/html-viewer/HtmlViewer.tsx b/components/html-viewer/HtmlViewer.tsx
++index 337065dc0d49079e806fd9e09abadf8aec4bd36e..4bd158fb1220af480bae51c2ad15e0eed572a7d7 100644
++--- a/components/html-viewer/HtmlViewer.tsx
+++++ b/components/html-viewer/HtmlViewer.tsx
++@@ -762,7 +762,7 @@ export const HtmlViewer = forwardRef<ViewerHandle, HtmlViewerProps>(
++               setGlobalCommentPopover({ anchorEl, contextText: "" });
++             }}
++             className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground bg-muted/50 hover:bg-muted rounded-md transition-colors cursor-pointer"
++-            title="Add global comment"
+++            title="Commenter toute la page"
++           >
++             <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
++               <path strokeLinecap="round" strokeLinejoin="round" d="M7.5 8.25h9m-9 3H12m-9.75 1.51c0 1.6 1.123 2.994 2.707 3.227 1.087.16 2.185.283 3.293.369V21l4.076-4.076a1.526 1.526 0 011.037-.443 48.282 48.282 0 005.68-.494c1.584-.233 2.707-1.626 2.707-3.228V6.741c0-1.602-1.123-2.995-2.707-3.228A48.394 48.394 0 0012 3c-2.392 0-4.744.175-7.043.513C3.373 3.746 2.25 5.14 2.25 6.741v6.018z" />
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index 523e24c..8cd9f95 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -21,6 +21,11 @@ overrides:
+   undici@7.29.0: 7.30.5
+   ws@8.21.0: 8.23.1
+ 
++patchedDependencies:
++  '@plannotator/ui@0.31.0':
++    hash: 4f26438b3658a8f11d88a5b7ef8ffdb2c102db18a1a401d336b6d95c2876ecaf
++    path: patches/@plannotator__ui@0.31.0.patch
++
+ importers:
+ 
+   .:
+@@ -212,7 +217,7 @@ importers:
+         version: 1.1.9(react@19.2.8)
+       '@plannotator/ui':
+         specifier: 0.31.0
+-        version: 0.31.0(@codemirror/lang-css@6.3.1)(@codemirror/lang-html@6.4.12)(@lezer/markdown@1.7.2)(@shikijs/themes@4.6.1)(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(tailwindcss@4.3.3)(typescript@6.0.3)
++        version: 0.31.0(patch_hash=4f26438b3658a8f11d88a5b7ef8ffdb2c102db18a1a401d336b6d95c2876ecaf)(@codemirror/lang-css@6.3.1)(@codemirror/lang-html@6.4.12)(@lezer/markdown@1.7.2)(@shikijs/themes@4.6.1)(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(tailwindcss@4.3.3)(typescript@6.0.3)
+       class-variance-authority:
+         specifier: 0.7.1
+         version: 0.7.1
+@@ -11090,7 +11095,7 @@ snapshots:
+       '@codemirror/lang-yaml': 6.1.3
+       '@codemirror/legacy-modes': 6.5.3
+ 
+-  '@plannotator/ui@0.31.0(@codemirror/lang-css@6.3.1)(@codemirror/lang-html@6.4.12)(@lezer/markdown@1.7.2)(@shikijs/themes@4.6.1)(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(tailwindcss@4.3.3)(typescript@6.0.3)':
++  '@plannotator/ui@0.31.0(patch_hash=4f26438b3658a8f11d88a5b7ef8ffdb2c102db18a1a401d336b6d95c2876ecaf)(@codemirror/lang-css@6.3.1)(@codemirror/lang-html@6.4.12)(@lezer/markdown@1.7.2)(@shikijs/themes@4.6.1)(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(tailwindcss@4.3.3)(typescript@6.0.3)':
+     dependencies:
+       '@base-ui/react': 1.7.0(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+       '@codemirror/autocomplete': 6.20.3
+-- 
+2.43.0
+

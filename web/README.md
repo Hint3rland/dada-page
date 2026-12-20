@@ -1,0 +1,111 @@
+# Dada Page web interface
+
+Our own interface for the hosted library, built on top of
+[artifact-server](https://github.com/plannotator/artifact-server).
+artifact-server keeps doing the hard parts (storage, versions, comments,
+sharing, sign-in). We replace what people see.
+
+It follows the shared design system in `design/tokens.css`: white, Notion-like,
+serif titles, one red accent, French.
+
+## What changes
+
+- **Library**: all pages from every folder, gallery with live thumbnails or a
+  list, search, folders and recent pages in a foldable sidebar
+  (`Ctrl/Cmd + \`).
+- **Page**: serif title, grey pills (version, date, access), the page itself,
+  a floating dock (Comment, Present, Open alone, Download).
+- **One side panel** for comments, versions (restore an old one) and info.
+- **Sharing** reuses artifact-server's share popover, restyled.
+- **Sign-in**: no more "Sign in required" screen. With a team login (OIDC) the
+  app sends people straight to the sign-in page. The "no access" page is
+  restyled and in French.
+- The old artifact-server interface stays reachable with `?classic=1`.
+
+Screens: `screens/`.
+
+## How it is kept
+
+Two patches on artifact-server `main` at `3bc81d4` (v0.1.2 + 75 commits):
+
+1. `0001` Dada theme and French for artifact-server's own screens.
+2. `0002` The Dada shell: `apps/web/src/dada/` (shell, icons, thumbnails, CSS),
+   French for the comments panel, thumbnails allowed by the CSP.
+
+Build:
+
+```sh
+web/build.sh ~/Documents/GitHub/artifact-server-dada
+```
+
+It clones artifact-server if needed, creates a `dada-pages` branch, applies the
+patches and builds `dist/web`. Then deploy the usual way from that folder.
+Always rebuild `dist/web` before deploying.
+
+## Known limits
+
+- Page type (Canvas, Deck, Write, Sheet) is not stored yet. The connector
+  should tag pages so the library can show it.
+- Upstream browser tests still expect English text.
+- Thumbnails load each page in a small sandboxed frame: fine for tens of pages,
+  to revisit for hundreds.
+
+## Patch 0008 (11 Dec)
+
+- Comments panel is our own (`dada/comments.tsx`): one composer, Ouverts / Résolus, avatar, quote, small actions on hover.
+- Hover to comment: a light red tint and hairline, no technical label ("Paragraph"), red comment markers (pnpm patch of `@plannotator/ui` bridge script).
+- Page covers are drawn by the app's own review frame (no preview lease, so no new content subdomain or certificate per card), with a shimmer while loading.
+- Nested folders from Dada core (`/id/api/library`): create, sub-folders, rename, delete when empty, drag a page or a folder onto a folder. Without core the sidebar falls back to artifact-server projects.
+- Settings rebuilt: section list on the left, one column of grouped rows (Profil, Équipe or Membres, Pages publiques, Claude et ChatGPT, Clés d'accès).
+- Motion and surface tokens in `dada/motion.css` are adapted from Pond (Copyright (c) 2026 Raphael Salaja, MIT License, https://github.com/raphaelsalaja/pond); the notice is kept in that file.
+
+## Patch 0009 (11 Dec)
+
+- « Nouvelle page » lets a person create without an agent: write a page (title, text, headings, lists, quote, link, image), import a file (HTML, image, PDF), or start an empty deck (core `POST /id/deck/new`, PR 13, then `/id/deck/<id>`). Publishing uses the same upload plan as the CLI, with the browser session.
+- Pages written here carry the tag `note`; « Modifier » reopens them in the editor and publishes a new version behind the same link.
+
+## Patch 0012 (11 Dec): Pond wave 1
+
+- Sliding hover fill: one soft background glides between rows of the sidebar, menus, settings and share lists.
+- Stacked toasts (bottom right): new ones stack, they fan out on hover, timers pause while hovered. Moving, renaming or deleting a folder or a page offers « Annuler ».
+- Text and icons change in place (« Copier le lien » → « Lien copié », comment count, connector copy).
+- Visible keys: N (new page), ⌘K / Ctrl+K (search), C (comment on a page), Échap to leave comment mode. Hidden on phones.
+- Focus ring only when using the keyboard, not after a click.
+- Settings > Profil > Apparence > Animations: « Comme le système », « Réduites » (fades only), « Complètes ». Stays on the device.
+- Lists that scroll fade at their edges.
+- Code in `dada/pond.tsx` and `dada/pond.css`, adapted from Pond (Copyright (c) 2026 Raphael Salaja, MIT License, https://github.com/raphaelsalaja/pond); the notice is kept in those files.
+- Screens: `screens/32-*.png` to `screens/39-*.png`.
+
+## Patch 0026 (13 Dec): Pond wave 2
+
+- Changes waiting for a person: a small card at the bottom of the page (who proposes what, « Voir les changements », « Refuser », « Confirmer », several proposals one by one, can fold to a pill). The decision waits 5 seconds behind a toast with « Annuler » before it reaches core (`POST /id/api/proposals/:id/confirm|refuse`). Replaces the proposals pill in the page header.
+- Pick several pages: a round tick in each card's corner (and in list rows), Shift picks a range, ⌘A / Ctrl+A picks all, Échap lets go. A dark bar floats at the bottom: « Ranger dans… » (every folder, with « Annuler »), « Copier les liens », « Tout ».
+- Space: quick look at the page under the pointer, grown from its card; ← → for the next one, Entrée opens it.
+- G then a letter: T all pages, B inbox, P projects and tasks, R settings; a chip shows the choices while it waits. « ? » opens the list of every key.
+- Share in steps: « Plus d'options » slides to a second step and back, the dialog eases to the new height.
+- Illustrated empty states: empty library, empty folder, no search result, no comments.
+- One accent colour: soft tints, hover, focus ring and text on accent derive from `--d-accent` in oklch. Settings > Profil > Apparence > « Couleur d'accent » tries six colours on the device, ready for team themes to set it.
+- Wave 1 on the newer screens: « Copier pour l'agent » and key copies change in place, the @ mention menu gets the sliding hover.
+- All new texts go through `t()` with English.
+- Code in `dada/pond2.tsx` and `dada/pond2.css`, adapted from Pond (Copyright (c) 2026 Raphael Salaja, MIT License, https://github.com/raphaelsalaja/pond); the notice is kept in those files.
+- Screens: `screens/43-*.png` to `screens/56-*.png`.
+
+## Patch 0038 (17 Dec): the sidebar of a project, sets
+
+- Home lists the projects only, one row each (no tree). A click enters the project.
+- Inside a project the sidebar is the project's: « ‹ » back to home, the project's name (a click lists the other projects), Rechercher, Boîte de réception, Nouvelle page, then Accueil du projet, Tâches, Membres, the project's folders, and Réglages du projet at the bottom.
+- A folder that is a set (core `PUT /id/api/library/folders/:id/set`, connector `make_set`) shows its pages in the sidebar, in tab order, under their short labels.
+- The tabs of a set are core's `/id/nav.js`, loaded by the shell, Doc (Write), Sheet and Canvas alike. It reads the page from the address and asks core which set holds it. Each brick's top bar has an empty `[data-dada-nav-slot]`: the tabs go there, on the bar's one line, and the page's own title (`[data-dada-nav-title]`) is hidden. A page with no slot gets a thin strip across its top (`--dada-nav-h`).
+- The tabs look like a browser's: the icon of the page's kind and its short name, a thin line between them, the open one a filled block. People who may edit the set get « + » after the tabs (a panel to add a page of the project, or make a new Doc, Sheet or Canvas in the set's folder) and « Détacher » on a tab under the mouse (the tab goes, the page stays).
+- Patch 0101 (after 0100, which brings the page's `dada` script): a Web page works like a Doc. On the left, its index from its headings (three or more): the Doc's dash rail, titles on hover, or pinned open as a panel (kept on the device); the page's `dada` script reports the headings and scrolls on request, since the page has no address of its own. At the bottom, the Doc's floating bar: Versions, all comments, Présenter, then Lire / Modifier / Commenter. The top bar keeps ←, the tabs, Partager and « … ». The rails (Doc and Web) are centred with `translate`, so their opening animation no longer makes them flicker.
+- Back on a page goes to the folder that holds it (Doc: `/id/library/back`).
+- The folder path in the top bar sits on one line, every step the same size. On a computer with the sidebar open it is hidden (the sidebar shows where you are); the search field sits beside Nouvelle page, and the page count on the line of Galerie and Liste.
+- Screens: `tests/browser/dada-nav-capture.ts` with core's `test/dev-nav.ts`.
+
+## Patch 0102 (17 Dec): card covers
+
+- Covers are kept by Dada core (`/id/api/library/covers`, `core/src/covers.ts`), one per page, deck, Doc, Canvas, Sheet or folder, as a small JPEG (640 × 400). The whole team sees them at once.
+- Found in the background, once per version (`dada/covers.ts`): the page's first picture in its HTML; else the page is drawn in a hidden review frame and a small script inside it (`review-frame/cover-probe.ts`) takes the biggest picture, video frame or canvas, or a snapshot of the top of the page. A deck shows its first slide. A Doc: its first picture, else its first words (Write: `GET /api/docs/:id/cover`). A Canvas: its biggest picture, else an overview. A Sheet: its first rows.
+- Folders and projects keep their tilted sheets; each sheet shows a picture from inside when there is one (up to three). « Nouvelle page » also offers « Dossier » inside a project.
+- « Changer la couverture » on every card (pictures of the page, a sent picture, a view of the page, back to automatic). Agents: `set_cover` in the connector.
+- Numbered 0102 so it applies after 0100 (it changes review-frame.tsx after it). Styles in `dada/covers.css`.

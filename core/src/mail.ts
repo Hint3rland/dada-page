@@ -1,0 +1,156 @@
+import { esc } from "./views.ts";
+
+/**
+ * Sending e-mail: sign-in codes and invitations.
+ *
+ * E-mail is optional on a self-hosted install. Without it, people sign in with a password, the owner gets a
+ * first-access link in the server log, and invitations are links that an admin passes on.
+ *
+ * DADA_MAIL_TRANSPORT  "resend", "smtp", "log" or "none". Default: resend when RESEND_API_KEY is set,
+ *                      smtp when SMTP_URL is set, else none. "log" prints e-mails in the server log (tests only).
+ * DADA_MAIL_FROM       sender, e.g. "Dada Page <connexion@example.com>"
+ * RESEND_API_KEY       hosted offer: Resend's API key
+ * SMTP_URL             self-host: any SMTP server, e.g. smtp://user:pass@smtp.example.com:587
+ */
+export interface Mail {
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+}
+
+export interface Mailer {
+  readonly transport: string;
+  send(mail: Mail): Promise<void>;
+}
+
+export function mailerFromEnv(env: NodeJS.ProcessEnv, publicUrl: string): Mailer | null {
+  const from = env.DADA_MAIL_FROM?.trim() || `${env.DADA_PRODUCT_NAME?.trim() || "Dada Page"} <connexion@${new URL(publicUrl).hostname}>`;
+  const transport = env.DADA_MAIL_TRANSPORT?.trim() || (env.RESEND_API_KEY ? "resend" : env.SMTP_URL ? "smtp" : "none");
+  if (transport === "none") return null;
+  if (transport === "resend") {
+    const key = env.RESEND_API_KEY?.trim();
+    if (!key) throw new Error("DADA_MAIL_TRANSPORT=resend needs RESEND_API_KEY");
+    return new ResendMailer(key, from, env.RESEND_API_BASE?.trim() || "https://api.resend.com");
+  }
+  if (transport === "smtp") {
+    const url = env.SMTP_URL?.trim();
+    if (!url) throw new Error("DADA_MAIL_TRANSPORT=smtp needs SMTP_URL");
+    return new SmtpMailer(url, from);
+  }
+  if (transport !== "log") throw new Error('DADA_MAIL_TRANSPORT must be "resend", "smtp", "log" or "none"');
+  return new LogMailer();
+}
+
+class ResendMailer implements Mailer {
+  readonly transport = "resend";
+  constructor(
+    private key: string,
+    private from: string,
+    private base: string,
+  ) {}
+  async send(mail: Mail): Promise<void> {
+    const res = await fetch(`${this.base}/emails`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${this.key}`, "content-type": "application/json" },
+      body: JSON.stringify({ from: this.from, to: [mail.to], subject: mail.subject, text: mail.text, html: mail.html }),
+    });
+    if (!res.ok) throw new Error(`Resend refused the e-mail: ${res.status} ${(await res.text()).slice(0, 200)}`);
+  }
+}
+
+class SmtpMailer implements Mailer {
+  readonly transport = "smtp";
+  private sender: Promise<{ sendMail(m: object): Promise<unknown> }>;
+  constructor(url: string, private from: string) {
+    this.sender = import("nodemailer").then((m) => m.default.createTransport(url));
+  }
+  async send(mail: Mail): Promise<void> {
+    await (await this.sender).sendMail({ from: this.from, to: mail.to, subject: mail.subject, text: mail.text, html: mail.html });
+  }
+}
+
+/** Prints e-mails in the server log. For a first trial without an e-mail service. */
+export class LogMailer implements Mailer {
+  readonly transport: string = "log";
+  readonly sent: Mail[] = [];
+  async send(mail: Mail): Promise<void> {
+    this.sent.push(mail);
+    if (this.sent.length > 50) this.sent.shift();
+    console.log(`[mail] to=${mail.to} subject="${mail.subject}"\n${mail.text}\n[/mail]`);
+  }
+}
+
+// ---------- the e-mails ----------
+
+const shell = (product: string, inner: string) => `<!doctype html><html lang="fr"><body style="margin:0;background:#f7f7f5;padding:32px 16px;font-family:Inter,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;color:#1f1e1c">
+<div style="max-width:420px;margin:0 auto;background:#fff;border-radius:10px;padding:28px;box-shadow:0 0 0 1px #ebeae6">
+<div style="font-size:14px;font-weight:600;margin-bottom:20px"><span style="display:inline-block;width:20px;height:20px;border-radius:5px;background:#d9634c;color:#fff;text-align:center;line-height:20px;font-family:Georgia,serif;font-size:12px;margin-right:8px">D</span>${esc(product)}</div>
+${inner}
+</div></body></html>`;
+
+const button = (href: string, label: string) =>
+  `<a href="${esc(href)}" style="display:block;text-align:center;background:#1f1e1c;color:#fff;text-decoration:none;border-radius:6px;padding:12px 16px;font-weight:500;font-size:15px">${esc(label)}</a>`;
+
+export function signInMail(product: string, to: string, code: string, link: string): Mail {
+  const spaced = `${code.slice(0, 3)} ${code.slice(3)}`;
+  return {
+    to,
+    subject: `Ton code ${product} : ${spaced}`,
+    text: `Ton code de connexion : ${spaced}\n\nOu ouvre ce lien sur cet appareil :\n${link}\n\nIl marche 10 minutes. Tu n'as rien demandé ? Ignore cet e-mail, rien ne se passera.`,
+    html: shell(
+      product,
+      `<div style="font-size:16px;font-weight:600">Ton code de connexion</div>
+<div style="font:500 30px ui-monospace,Menlo,monospace;letter-spacing:.2em;background:#f7f7f5;border-radius:6px;padding:12px;text-align:center;margin:14px 0">${esc(spaced)}</div>
+<p style="margin:0 0 14px;color:#73726e;font-size:14px">Ou clique ici, sur cet appareil :</p>
+${button(link, `Se connecter à ${product}`)}
+<p style="margin:18px 0 0;color:#a6a5a1;font-size:12px">Il marche 10 minutes. Tu n'as rien demandé ? Ignore cet e-mail, rien ne se passera.</p>`,
+    ),
+  };
+}
+
+/** An invitation into one project, with the role there. */
+export function projectInviteMail(product: string, to: string, inviter: string, project: string, team: string, role: string, link: string): Mail {
+  return {
+    to,
+    subject: `${inviter} t'invite dans le projet ${project}`,
+    text: `${inviter} t'invite dans le projet ${project} (${team}) sur ${product}, comme ${role}.\n\nOuvre le projet :\n${link}\n\nLe lien marche 14 jours.`,
+    html: shell(
+      product,
+      `<div style="font-size:16px;font-weight:600;margin-bottom:6px">${esc(inviter)} t'invite dans le projet ${esc(project)}</div>
+<p style="margin:0 0 18px;color:#73726e;font-size:14px">Espace ${esc(team)} · ton rôle : ${esc(role)}.</p>
+${button(link, "Ouvrir le projet")}
+<p style="margin:18px 0 0;color:#a6a5a1;font-size:12px">Le lien marche 14 jours.</p>`,
+    ),
+  };
+}
+
+export function inviteMail(product: string, to: string, inviter: string, team: string, link: string): Mail {
+  return {
+    to,
+    subject: `${inviter} t'invite dans l'espace ${team}`,
+    text: `${inviter} t'invite dans l'espace ${team} sur ${product}.\n\nRejoins l'équipe :\n${link}\n\nLe lien marche 14 jours.`,
+    html: shell(
+      product,
+      `<div style="font-size:16px;font-weight:600;margin-bottom:6px">${esc(inviter)} t'invite dans l'espace ${esc(team)}</div>
+<p style="margin:0 0 18px;color:#73726e;font-size:14px">Les pages que l'équipe fait avec Claude ou ChatGPT, au même endroit.</p>
+${button(link, "Rejoindre l'équipe")}
+<p style="margin:18px 0 0;color:#a6a5a1;font-size:12px">Le lien marche 14 jours.</p>`,
+    ),
+  };
+}
+
+export function mentionMail(product: string, to: string, author: string, pageTitle: string, excerpt: string, link: string): Mail {
+  const where = pageTitle ? ` dans « ${pageTitle} »` : "";
+  return {
+    to,
+    subject: `${author} t'a mentionné${where}`,
+    text: `${author} t'a mentionné${where} :\n\n« ${excerpt} »\n\nVoir le commentaire :\n${link}`,
+    html: shell(
+      product,
+      `<div style="font-size:16px;font-weight:600;margin-bottom:10px">${esc(author)} t'a mentionné${esc(where)}</div>
+<div style="border-left:3px solid #d9634c;padding:4px 0 4px 12px;margin:0 0 18px;color:#1f1e1c;font-size:14px;white-space:pre-wrap">${esc(excerpt)}</div>
+${button(link, "Voir le commentaire")}`,
+    ),
+  };
+}

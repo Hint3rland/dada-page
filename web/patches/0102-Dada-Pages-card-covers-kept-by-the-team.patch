@@ -1,0 +1,1739 @@
+From bfa7157103b720230d6ab985671f131bf0015a4e Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 17 Dec 2026 19:19:39 +0000
+Subject: [PATCH] =?UTF-8?q?Dada=20Pages:=20card=20covers=20kept=20by=20the?=
+ =?UTF-8?q?=20team=20(pictures=20put=20by=20scripts,=20canvases,=20a=20vie?=
+ =?UTF-8?q?w=20of=20the=20page,=20Doc/Deck/Canvas/Sheet=20covers),=20folde?=
+ =?UTF-8?q?r=20mosaics,=20=C2=AB=20Changer=20la=20couverture=20=C2=BB?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01LJQ6meV11qib6XWm4sZX7C
+---
+ apps/web/src/dada/card-meta.tsx            | 127 +++++
+ apps/web/src/dada/cover-find.ts            |  93 ++++
+ apps/web/src/dada/cover-picker.tsx         | 229 +++++++++
+ apps/web/src/dada/covers.css               |  34 ++
+ apps/web/src/dada/covers.ts                | 562 +++++++++++++++++++++
+ apps/web/src/dada/dada-shell.tsx           | 110 +++-
+ apps/web/src/dada/i18n.ts                  |  22 +
+ apps/web/src/dada/thumb.tsx                | 104 ++--
+ apps/web/src/review-frame/cover-probe.ts   | 197 ++++++++
+ apps/web/src/review-frame/review-frame.tsx |   3 +-
+ 10 files changed, 1398 insertions(+), 83 deletions(-)
+ create mode 100644 apps/web/src/dada/card-meta.tsx
+ create mode 100644 apps/web/src/dada/cover-find.ts
+ create mode 100644 apps/web/src/dada/cover-picker.tsx
+ create mode 100644 apps/web/src/dada/covers.css
+ create mode 100644 apps/web/src/dada/covers.ts
+ create mode 100644 apps/web/src/review-frame/cover-probe.ts
+
+diff --git a/apps/web/src/dada/card-meta.tsx b/apps/web/src/dada/card-meta.tsx
+new file mode 100644
+index 0000000..4d7f9e2
+--- /dev/null
++++ b/apps/web/src/dada/card-meta.tsx
+@@ -0,0 +1,127 @@
++/**
++ * The line at the foot of a card: the kind of thing on the left (icon + « Web », « Doc »…), when it
++ * was last changed on the right, short (« 2 h », « hier », « 12 déc. »). The full date and the number of versions
++ * are in the tooltip, so the line stays calm.
++ */
++import { useEffect, useState } from "react";
++import { api } from "@/api/client";
++import { lang, t } from "./i18n.ts";
++import { KindIcon, type ThumbKind } from "./thumb.tsx";
++
++const LABEL: Record<ThumbKind, string> = { board: "Canvas", canvas: "Web", deck: "Deck", sheet: "Sheet", write: "Doc" };
++
++/** « à l'instant », « 5 min », « 3 h », « hier », « 4 j », « 12 déc. », « 12 déc. 2025 ». */
++export function shortWhen(value: string, now: number): string {
++  const at = Date.parse(value);
++  if (Number.isNaN(at)) return "";
++  const minutes = Math.max(0, Math.round((now - at) / 60_000));
++  if (minutes < 1) return t("à l'instant");
++  if (minutes < 60) return `${minutes} min`;
++  const hours = Math.round(minutes / 60);
++  const day = (d: number): number => new Date(d).setHours(0, 0, 0, 0);
++  const days = Math.round((day(now) - day(at)) / 86_400_000);
++  if (days === 0) return `${hours} h`;
++  if (days === 1) return t("hier");
++  if (days < 7) return lang === "en" ? `${days} d` : `${days} j`;
++  const date = new Date(at);
++  const sameYear = date.getFullYear() === new Date(now).getFullYear();
++  return date.toLocaleDateString(lang === "en" ? "en-GB" : "fr-FR", sameYear ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" });
++}
++
++// ---------- when things were last changed, looked up once and kept ----------
++
++const known = new Map<string, string>();
++const waiting = new Map<string, Promise<string | null>>();
++const listeners = new Set<() => void>();
++let docs: Promise<Map<string, string>> | null = null;
++
++function remember(key: string, load: () => Promise<string | null>): Promise<string | null> {
++  const ready = known.get(key);
++  if (ready !== undefined) return Promise.resolve(ready);
++  let pending = waiting.get(key);
++  if (pending === undefined) {
++    pending = load().then((value) => {
++      if (value !== null) { known.set(key, value); for (const listener of listeners) listener(); }
++      return value;
++    }).catch(() => null);
++    waiting.set(key, pending);
++  }
++  return pending;
++}
++
++async function json<T>(url: string): Promise<T | null> {
++  const response = await fetch(url, { credentials: "same-origin", headers: { accept: "application/json" } });
++  return response.ok ? ((await response.json()) as T) : null;
++}
++
++function docTimes(): Promise<Map<string, string>> {
++  docs ??= json<{ id: string; updatedAt: string }[]>("/id/write/api/docs")
++    .then((list) => new Map((list ?? []).map((doc) => [doc.id, doc.updatedAt])))
++    .catch(() => new Map<string, string>());
++  return docs;
++}
++
++export type EditedSource =
++  | { readonly kind: "page"; readonly createdAt: string; readonly projectId: string; readonly ref: string; readonly versionCount: number; readonly versionId: string }
++  | { readonly kind: "write" | "board" | "sheet"; readonly ref: string };
++
++function lookUp(source: EditedSource): Promise<string | null> {
++  switch (source.kind) {
++    case "page":
++      // One version: it was last changed when it was made. Else the date of its current version (never changes).
++      if (source.versionCount <= 1) return Promise.resolve(source.createdAt);
++      return remember(`v:${source.versionId}`, async () => (await api.version(source.projectId, source.ref, source.versionId)).version.createdAt);
++    case "write":
++      return remember(`d:${source.ref}`, async () => (await docTimes()).get(source.ref) ?? null);
++    case "board":
++      return remember(`c:${source.ref}`, async () => (await json<{ canvas: { updated_at: string } }>(`/id/api/canvas/${encodeURIComponent(source.ref)}/changes?since=999999999`))?.canvas.updated_at ?? null);
++    case "sheet":
++      return remember(`s:${source.ref}`, async () => (await json<{ sheet: { updated_at: string } }>(`/id/api/sheet/${encodeURIComponent(source.ref)}/changes?since=999999999&tags_since=999999999`))?.sheet.updated_at ?? null);
++  }
++}
++
++function keyOf(source: EditedSource): string {
++  return source.kind === "page" ? (source.versionCount <= 1 ? `p:${source.createdAt}` : `v:${source.versionId}`) : `${source.kind[0]}:${source.ref}`;
++}
++
++function useEdited(source: EditedSource): string | null {
++  const key = keyOf(source);
++  const [value, setValue] = useState<string | null>(() => (source.kind === "page" && source.versionCount <= 1 ? source.createdAt : known.get(key) ?? null));
++  useEffect(() => {
++    let live = true;
++    void lookUp(source).then((found) => { if (live && found !== null) setValue(found); });
++    return () => { live = false; };
++    // The key says everything about the source.
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [key]);
++  return value;
++}
++
++/** Forget what was looked up (after an edit in this tab, for example). */
++export function forgetEdited(): void {
++  known.clear();
++  waiting.clear();
++  docs = null;
++}
++
++export function CardMeta({ kind, now, source, versions = 1 }: {
++  readonly kind: ThumbKind;
++  readonly now: number;
++  readonly source: EditedSource;
++  readonly versions?: number;
++}) {
++  const edited = useEdited(source);
++  const when = edited === null ? "" : shortWhen(edited, now);
++  const full = edited === null ? "" : new Date(edited).toLocaleString(lang === "en" ? "en-GB" : "fr-FR", { dateStyle: "long", timeStyle: "short" });
++  const title = [full === "" ? "" : t("Modifié le {date}", { date: full }), versions > 1 ? t("{n} versions", { n: String(versions) }) : ""].filter(Boolean).join(" · ");
++  return (
++    <>
++      <span className="dada-card__kind">
++        <KindIcon kind={kind} size={14} />
++        <span>{LABEL[kind]}</span>
++      </span>
++      <span className="dada-sp" />
++      {when === "" ? null : <span className="dada-card__when" title={title || undefined}>{when}</span>}
++    </>
++  );
++}
+diff --git a/apps/web/src/dada/cover-find.ts b/apps/web/src/dada/cover-find.ts
+new file mode 100644
+index 0000000..38e511f
+--- /dev/null
++++ b/apps/web/src/dada/cover-find.ts
+@@ -0,0 +1,93 @@
++/** What a card shows as its cover: a picture or a video's first frame. */
++export interface CoverMedia {
++  readonly kind: "image" | "video";
++  readonly src: string;
++}
++
++/** A page-relative address (img/hero.jpg) read from the page's own version, same origin. */
++export type ResolveAsset = (path: string) => string | null;
++
++function usableSrc(src: string, resolve: ResolveAsset | null, video: boolean): string | null {
++  const value = src.trim();
++  if (value === "" || value.startsWith("#") || value.startsWith("blob:") || value.startsWith("javascript:")) return null;
++  if (value.startsWith("https:")) return value;
++  if (value.startsWith("data:")) return (video ? /^data:video\//i : /^data:image\//i).test(value) ? value : null;
++  if (/^[a-z]+:/i.test(value) || value.startsWith("//")) return null;
++  return resolve?.(value) ?? null;
++}
++
++/**
++ * The first real picture or video of a page, or null: og:image, a video's
++ * poster or source, an <img>, then a CSS background picture. Tiny icons are
++ * skipped. Relative files of the page are read from its own version.
++ */
++export function coverImageOf(html: string, resolve: ResolveAsset | null = null): CoverMedia | null {
++  const doc = new DOMParser().parseFromString(html, "text/html");
++  const og = usableSrc(doc.querySelector('meta[property="og:image"]')?.getAttribute("content") ?? "", resolve, false);
++  if (og !== null) return { kind: "image", src: og };
++  const candidates: CoverMedia[] = [];
++  for (const el of Array.from(doc.body?.querySelectorAll("img, video, picture source") ?? [])) {
++    if (el.tagName === "VIDEO") {
++      const poster = usableSrc(el.getAttribute("poster") ?? "", resolve, false);
++      if (poster !== null) return { kind: "image", src: poster };
++      const sources = [el.getAttribute("src") ?? "", ...Array.from(el.querySelectorAll("source")).map((s) => s.getAttribute("src") ?? "")];
++      for (const raw of sources) {
++        const src = usableSrc(raw, resolve, true);
++        if (src !== null) { candidates.push({ kind: "video", src }); break; }
++      }
++      if (candidates.length > 0) break;
++      continue;
++    }
++    const raw = el.tagName === "IMG"
++      ? (el.getAttribute("src") || el.getAttribute("data-src") || (el.getAttribute("srcset") ?? "").split(",")[0]?.trim().split(/\s+/)[0] || "")
++      : (el.getAttribute("srcset") ?? "").split(",")[0]?.trim().split(/\s+/)[0] ?? "";
++    if (raw.startsWith("data:image/svg") && raw.length < 2000) continue;
++    const w = Number(el.getAttribute("width") ?? "0");
++    const h = Number(el.getAttribute("height") ?? "0");
++    if ((w > 0 && w < 120) || (h > 0 && h < 80)) continue;
++    const src = usableSrc(raw, resolve, false);
++    if (src !== null) { candidates.push({ kind: "image", src }); break; }
++  }
++  if (candidates[0] !== undefined) return candidates[0];
++  // A hero drawn as a CSS background (inline style or a <style> rule).
++  const css = [...Array.from(doc.querySelectorAll("style")).map((el) => el.textContent ?? ""), ...Array.from(doc.querySelectorAll("[style]")).map((el) => el.getAttribute("style") ?? "")].join("\n");
++  for (const match of css.matchAll(/background(?:-image)?\s*:[^;{}]*?url\(\s*(['"]?)([^'")]+)\1\s*\)/gi)) {
++    const raw = match[2] ?? "";
++    if (raw.startsWith("data:image/svg") && raw.length < 2000) continue;
++    const src = usableSrc(raw, resolve, false);
++    if (src !== null) return { kind: "image", src };
++  }
++  return null;
++}
++
++
++/** Every usable picture of a page, in order (for « Changer la couverture »). */
++export function imagesOf(html: string, resolve: ResolveAsset | null = null, max = 24): CoverMedia[] {
++  const doc = new DOMParser().parseFromString(html, "text/html");
++  const out: CoverMedia[] = [];
++  const seen = new Set<string>();
++  const add = (media: CoverMedia | null): void => {
++    if (media === null || seen.has(media.src) || out.length >= max) return;
++    seen.add(media.src);
++    out.push(media);
++  };
++  const og = usableSrc(doc.querySelector('meta[property="og:image"]')?.getAttribute("content") ?? "", resolve, false);
++  if (og !== null) add({ kind: "image", src: og });
++  for (const el of Array.from(doc.body?.querySelectorAll("img, video, picture source") ?? [])) {
++    if (el.tagName === "VIDEO") {
++      const poster = usableSrc(el.getAttribute("poster") ?? "", resolve, false);
++      if (poster !== null) add({ kind: "image", src: poster });
++      continue;
++    }
++    const raw = el.tagName === "IMG"
++      ? (el.getAttribute("src") || el.getAttribute("data-src") || (el.getAttribute("srcset") ?? "").split(",")[0]?.trim().split(/\s+/)[0] || "")
++      : (el.getAttribute("srcset") ?? "").split(",")[0]?.trim().split(/\s+/)[0] ?? "";
++    if (raw.startsWith("data:image/svg") && raw.length < 2000) continue;
++    const w = Number(el.getAttribute("width") ?? "0");
++    const h = Number(el.getAttribute("height") ?? "0");
++    if ((w > 0 && w < 120) || (h > 0 && h < 80)) continue;
++    const src = usableSrc(raw, resolve, false);
++    if (src !== null) add({ kind: "image", src });
++  }
++  return out;
++}
+diff --git a/apps/web/src/dada/cover-picker.tsx b/apps/web/src/dada/cover-picker.tsx
+new file mode 100644
+index 0000000..6795f60
+--- /dev/null
++++ b/apps/web/src/dada/cover-picker.tsx
+@@ -0,0 +1,229 @@
++import { useEffect, useLayoutEffect, useRef, useState } from "react";
++import { createPortal } from "react-dom";
++
++import { api } from "@/api/client";
++import { imagesOf, type CoverMedia, type ResolveAsset } from "./cover-find.ts";
++import { bodyFor, type Cover, fileToCover, probePage, resetCover, saveCover, useCovers } from "./covers.ts";
++import { t } from "./i18n.ts";
++import { Icon } from "./icons.tsx";
++import { toast } from "./pond.tsx";
++import "./covers.css";
++
++/** What the picker offers pictures from. */
++export type CoverTarget =
++  | { readonly kind: "page" | "deck"; readonly ref: string; readonly projectId: string; readonly versionId: string; readonly title: string }
++  | { readonly kind: "write" | "board" | "sheet"; readonly ref: string; readonly title: string }
++  /** A folder: the covers of what it holds. */
++  | { readonly kind: "folder"; readonly ref: string; readonly title: string; readonly inside: readonly string[] };
++
++interface Choice {
++  readonly key: string;
++  /** What the small square shows. */
++  readonly preview: string;
++  readonly video?: boolean;
++  readonly pick: () => Promise<void>;
++}
++
++/** The small button on a card that opens « Changer la couverture ». */
++export function CoverButton({ target }: { readonly target: CoverTarget }) {
++  const [open, setOpen] = useState<DOMRect | null>(null);
++  return (
++    <>
++      <button
++        aria-label={t("Changer la couverture")}
++        className="dada-coverbtn"
++        onClick={(event) => {
++          event.preventDefault();
++          event.stopPropagation();
++          setOpen(open === null ? event.currentTarget.getBoundingClientRect() : null);
++        }}
++        onPointerDown={(event) => event.stopPropagation()}
++        title={t("Changer la couverture")}
++        type="button"
++      >
++        <Icon name="image" size={15} />
++      </button>
++      {open !== null ? createPortal(<CoverPicker anchor={open} onClose={() => setOpen(null)} target={target} />, document.body) : null}
++    </>
++  );
++}
++
++function CoverPicker({ anchor, onClose, target }: { readonly anchor: DOMRect; readonly onClose: () => void; readonly target: CoverTarget }) {
++  const covers = useCovers();
++  const current = covers?.get(target.ref);
++  const [found, setFound] = useState<readonly CoverMedia[] | null>(null);
++  const [busy, setBusy] = useState<string | null>(null);
++  const [html, setHtml] = useState<{ readonly html: string; readonly entry: string } | null>(null);
++  const box = useRef<HTMLDivElement>(null);
++  const file = useRef<HTMLInputElement>(null);
++
++  // Close on a click elsewhere or Escape.
++  useEffect(() => {
++    const onDown = (event: PointerEvent): void => { if (!box.current?.contains(event.target as Node)) onClose(); };
++    const onKey = (event: KeyboardEvent): void => { if (event.key === "Escape") onClose(); };
++    window.addEventListener("pointerdown", onDown, true);
++    window.addEventListener("keydown", onKey);
++    return () => { window.removeEventListener("pointerdown", onDown, true); window.removeEventListener("keydown", onKey); };
++  }, [onClose]);
++
++  // The pictures of the page or document.
++  useEffect(() => {
++    let live = true;
++    void (async () => {
++      try {
++        if (target.kind === "page" || target.kind === "deck") {
++          const version = await api.version(target.projectId, target.ref, target.versionId);
++          const entry = version.manifest.entryPath;
++          const text = await api.versionFile(target.projectId, target.ref, target.versionId, entry);
++          const dir = entry.includes("/") ? entry.slice(0, entry.lastIndexOf("/") + 1) : "";
++          const resolve: ResolveAsset = (path) => {
++            try {
++              const full = new URL(path, `https://page.invalid/${dir}`);
++              return full.host === "page.invalid" ? api.versionMediaUrl(target.projectId, target.ref, target.versionId, decodeURIComponent(full.pathname.slice(1))) : null;
++            } catch { return null; }
++          };
++          if (live) { setHtml({ entry, html: text }); setFound(imagesOf(text, resolve)); }
++          return;
++        }
++        if (target.kind === "write") {
++          const response = await fetch(`/id/write/api/docs/${encodeURIComponent(target.ref)}/cover`, { credentials: "same-origin" });
++          const doc = response.ok ? (await response.json()) as { image: string | null; video: string | null } : null;
++          const list: CoverMedia[] = [];
++          if (doc?.image) list.push({ kind: "image", src: doc.image });
++          if (doc?.video) list.push({ kind: "video", src: doc.video });
++          if (live) setFound(list);
++          return;
++        }
++        if (live) setFound([]);
++      } catch {
++        if (live) setFound([]);
++      }
++    })();
++    return () => { live = false; };
++  }, [target]);
++
++  const run = async (key: string, fn: () => Promise<void>): Promise<void> => {
++    setBusy(key);
++    try {
++      await fn();
++      onClose();
++      toast(t("Couverture changée."));
++    } catch (caught) {
++      toast(caught instanceof Error ? caught.message : t("Ça n'a pas marché."));
++      setBusy(null);
++    }
++  };
++  const chooseMedia = async (media: CoverMedia): Promise<void> => {
++    const body = await bodyFor(media);
++    if (body === null) throw new Error(t("Cette image ne peut pas servir de couverture."));
++    await saveCover(target.ref, body, { source: "chosen" });
++  };
++
++  const choices: Choice[] = [];
++  if (target.kind === "folder" && covers !== null) {
++    for (const ref of target.inside) {
++      const cover = covers.get(ref);
++      if (cover?.url == null || cover.kind === "text") continue;
++      const url = cover.url;
++      choices.push({ key: ref, pick: () => saveCover(target.ref, cover.kind === "video" ? { kind: "video", url } : { kind: "image", url }, { source: "chosen" }).then(() => undefined), preview: url, video: cover.kind === "video" });
++      if (choices.length >= 12) break;
++    }
++  }
++  for (const media of found ?? []) {
++    choices.push({ key: media.src, pick: () => chooseMedia(media), preview: media.src, video: media.kind === "video" });
++  }
++
++  const width = 312;
++  const [pos, setPos] = useState({ left: 0, top: 0 });
++  useLayoutEffect(() => {
++    const height = box.current?.offsetHeight ?? 260;
++    const left = Math.max(8, Math.min(anchor.right - width, window.innerWidth - width - 8));
++    const below = anchor.bottom + 6;
++    setPos({ left, top: below + height > window.innerHeight - 8 ? Math.max(8, anchor.top - height - 6) : below });
++  }, [anchor, found]);
++
++  return (
++    <div aria-label={t("Changer la couverture")} className="dada-coverpick" onClick={(event) => event.stopPropagation()} ref={box} role="dialog" style={{ ...pos, width }}>
++      <div className="dada-coverpick__head">
++        <strong>{t("Couverture")}</strong>
++        <span>{current?.source === "chosen" ? t("choisie") : t("automatique")}</span>
++      </div>
++      {found === null && target.kind !== "folder" ? (
++        <div className="dada-coverpick__note">{t("Je cherche les images…")}</div>
++      ) : choices.length > 0 ? (
++        <div className="dada-coverpick__grid">
++          {choices.map((choice) => (
++            <button
++              className={`dada-coverpick__pic ${busy === choice.key ? "is-busy" : ""}`}
++              disabled={busy !== null}
++              key={choice.key}
++              onClick={() => void run(choice.key, choice.pick)}
++              title={t("Prendre cette image")}
++              type="button"
++            >
++              {choice.video ? <video muted playsInline preload="metadata" src={choice.preview.startsWith("data:") ? choice.preview : `${choice.preview}#t=0.1`} /> : <img alt="" loading="lazy" referrerPolicy="no-referrer" src={choice.preview} />}
++            </button>
++          ))}
++        </div>
++      ) : (
++        <div className="dada-coverpick__note">{target.kind === "folder" ? t("Les pages de ce dossier n'ont pas encore de couverture.") : t("Pas d’autre image dans le code de la page.")}</div>
++      )}
++      <div className="dada-coverpick__acts">
++        <button className="dada-newmenu__it" disabled={busy !== null} onClick={() => file.current?.click()} type="button">
++          <Icon name="upload" size={15} />{t("Envoyer une image…")}
++        </button>
++        {(target.kind === "page" || target.kind === "deck") ? (
++          <button
++            className="dada-newmenu__it"
++            disabled={busy !== null || html === null}
++            onClick={() => void run("snapshot", async () => {
++              const body = html === null ? null : await probePage(html.html, html.entry, "snapshot");
++              if (body === null) throw new Error(t("L'aperçu n'a pas pu être fait."));
++              await saveCover(target.ref, body, { source: "chosen" });
++            })}
++            type="button"
++          >
++            <Icon name="page" size={15} />{busy === "snapshot" ? t("Aperçu en cours…") : t("Aperçu de la page")}
++          </button>
++        ) : null}
++        {current?.source === "chosen" ? (
++          <button className="dada-newmenu__it" disabled={busy !== null} onClick={() => void run("auto", () => resetCover(target.ref))} type="button">
++            <Icon name="undo" size={15} />{t("Revenir à l'automatique")}
++          </button>
++        ) : null}
++      </div>
++      <input
++        accept="image/jpeg,image/png,image/webp,image/gif"
++        hidden
++        onChange={(event) => {
++          const picked = event.target.files?.[0];
++          event.target.value = "";
++          if (picked === undefined) return;
++          void run("file", async () => {
++            const image = await fileToCover(picked);
++            await saveCover(target.ref, { image, kind: "image" }, { source: "chosen" });
++          });
++        }}
++        ref={file}
++        type="file"
++      />
++    </div>
++  );
++}
++
++/** A folder's cover: its chosen picture, else a mosaic of what it holds (up to three). */
++export function folderMosaic(folderRef: string, inside: readonly string[], covers: ReadonlyMap<string, Cover> | null): readonly Cover[] {
++  if (covers === null) return [];
++  const own = covers.get(folderRef);
++  if (own?.source === "chosen" && own.url !== null) return [own];
++  const pictures: Cover[] = [];
++  const views: Cover[] = [];
++  for (const ref of inside) {
++    const cover = covers.get(ref);
++    if (cover?.url == null) continue;
++    if (cover.kind === "image" || cover.kind === "video") pictures.push(cover);
++    else if (cover.kind === "snapshot") views.push(cover);
++    if (pictures.length >= 3) break;
++  }
++  return [...pictures, ...views].slice(0, 3);
++}
+diff --git a/apps/web/src/dada/covers.css b/apps/web/src/dada/covers.css
+new file mode 100644
+index 0000000..658ff40
+--- /dev/null
++++ b/apps/web/src/dada/covers.css
+@@ -0,0 +1,34 @@
++/* Covers (patch 0102): kept by the team, a « Changer la couverture » button on each card, pictures on the folder sheets. */
++.dada-card, .dada-fcard { position: relative; }
++.dada-coverbtn { align-items: center; backdrop-filter: blur(6px); background: color-mix(in srgb, var(--d-bg-raised, #fff) 88%, transparent); border: 0; border-radius: 7px; box-shadow: 0 0 0 1px var(--d-line), 0 2px 6px rgb(15 15 15 / .08); color: var(--d-ink-2, var(--d-ink)); cursor: pointer; display: inline-flex; height: 28px; justify-content: center; opacity: 0; position: absolute; right: 8px; top: 8px; transition: opacity var(--d-dur-fast, 140ms) var(--d-ease-standard, ease); width: 28px; z-index: 3; }
++.dada-card:hover .dada-coverbtn, .dada-fcard:hover .dada-coverbtn, .dada-coverbtn:focus-visible { opacity: 1; }
++.dada-coverbtn:hover { color: var(--d-ink); }
++@media (hover: none) { .dada-coverbtn { opacity: .9; } }
++.dada-fcard .dada-coverbtn { right: 14px; top: 14px; }
++.dada-kcover.is-snapshot img { object-position: top center; }
++.dada-tcover { align-items: flex-start; background: var(--d-bg-soft); display: flex; justify-content: center; overflow: hidden; padding: 14px 18px 0; }
++.dada-tcover__page { background: var(--d-bg, #fff); border-radius: 6px 6px 0 0; box-shadow: 0 0 0 1px var(--d-line), 0 4px 14px rgb(15 15 15 / .06); color: var(--d-ink-2, var(--d-ink)); display: flex; flex-direction: column; font: 11px/1.45 var(--d-font); gap: 3px; height: 100%; overflow: hidden; padding: 14px 16px; width: 100%; }
++.dada-tcover__page b { -webkit-box-orient: vertical; color: var(--d-ink); display: -webkit-box; flex: none; font: 600 13px/1.3 var(--d-font-title, var(--d-font)); -webkit-line-clamp: 2; margin-bottom: 4px; overflow: hidden; }
++.dada-tcover__page span { -webkit-box-orient: vertical; display: -webkit-box; flex: none; line-height: 1.45; -webkit-line-clamp: 2; max-height: calc(2 * 1.45em); overflow: hidden; }
++.dada-coverpick { animation: d-pop-in var(--d-dur-emph) var(--d-ease-snap); background: var(--d-bg-raised, var(--d-bg)); border-radius: 12px; box-shadow: var(--d-shadow-overlay); display: flex; flex-direction: column; gap: 8px; padding: 10px; position: fixed; z-index: 70; }
++.dada-coverpick__head { align-items: baseline; display: flex; gap: 8px; padding: 2px 4px; }
++.dada-coverpick__head strong { font: 500 14px/1.2 var(--d-font); }
++.dada-coverpick__head span { color: var(--d-ink-3); font-size: 12px; }
++.dada-coverpick__grid { display: grid; gap: 6px; grid-template-columns: repeat(3, 1fr); max-height: 228px; overflow-y: auto; }
++.dada-coverpick__pic { aspect-ratio: 16 / 10; background: var(--d-bg-soft); border: 0; border-radius: 6px; cursor: pointer; overflow: hidden; padding: 0; position: relative; }
++.dada-coverpick__pic img, .dada-coverpick__pic video { display: block; height: 100%; object-fit: cover; pointer-events: none; width: 100%; }
++.dada-coverpick__pic:hover, .dada-coverpick__pic:focus-visible { box-shadow: 0 0 0 2px var(--d-accent, #d9634c); outline: none; }
++.dada-coverpick__pic.is-busy { opacity: .6; }
++.dada-coverpick__note { color: var(--d-ink-3); font-size: 13px; padding: 6px 4px; }
++.dada-coverpick__acts { border-top: 1px solid var(--d-line); display: flex; flex-direction: column; padding-top: 6px; }
++
++.dada-fcard__sheet.has-cover .dada-kcover { display: block; height: 100%; width: 100%; }
++.dada-fcard__sheet.has-cover .dada-kcover img, .dada-fcard__sheet.has-cover .dada-kcover video { display: block; height: 100%; object-fit: cover; width: 100%; }
++.dada-fcard__sheet.has-cover .dada-kcover.is-snapshot img { object-position: top center; }
++.dada-newmenu__name { align-items: center; border-radius: 6px; box-shadow: 0 0 0 1px var(--d-line-strong, var(--d-line)); color: var(--d-ink); display: flex; gap: 10px; height: 32px; margin: 2px 0; padding: 0 8px; }
++.dada-newmenu__name input { background: none; border: 0; color: inherit; flex: 1; font: 14px/1 var(--d-font); min-width: 0; outline: none; }
++.dada-card__kind { align-items: center; display: inline-flex; gap: 6px; min-width: 0; white-space: nowrap; }
++.dada-card__kind > span:not(.dada-kind) { color: var(--d-ink-2); }
++.dada-card__when { color: var(--d-ink-3); white-space: nowrap; }
++.dada-card__body { flex: 1; }
++.dada-card__body > .dada-card__meta { margin-top: auto; }
+diff --git a/apps/web/src/dada/covers.ts b/apps/web/src/dada/covers.ts
+new file mode 100644
+index 0000000..0bb6432
+--- /dev/null
++++ b/apps/web/src/dada/covers.ts
+@@ -0,0 +1,562 @@
++import { useSyncExternalStore } from "react";
++
++import { api } from "@/api/client";
++import { reviewProtocolVersion } from "@/review-frame/protocol";
++import { coverImageOf, type CoverMedia, type ResolveAsset } from "./cover-find.ts";
++import { t } from "./i18n.ts";
++
++/**
++ * Card covers, kept by Dada core (/id/api/library/covers) so the whole team sees them at once.
++ *
++ * A person may choose one (« Changer la couverture »). Otherwise this module finds one, once per
++ * version, and saves it for everyone, in the background:
++ * - a Web page: its first real picture (read from the HTML), else the biggest picture once the page
++ *   is drawn (pictures put there by a script, a painted canvas), else a snapshot of its top;
++ * - a deck: its first slide;
++ * - a Doc: its first picture, else its first words;
++ * - a Canvas: its biggest picture, else an overview of what lies on it;
++ * - a Sheet: its first rows.
++ * Pictures are saved as small JPEGs (640 × 400) so cards load fast, even for 4K originals.
++ */
++
++export interface Cover {
++  readonly kind: "image" | "video" | "snapshot" | "text";
++  readonly source: "auto" | "chosen";
++  readonly version: string | null;
++  readonly url: string | null;
++  readonly text: { readonly title: string; readonly lines: readonly string[] } | null;
++  readonly updated_at: string;
++}
++
++export type CoverBody =
++  | { readonly kind: "image" | "snapshot"; readonly image: string }
++  | { readonly kind: "image" | "video"; readonly url: string }
++  | { readonly kind: "text"; readonly text: { readonly title: string; readonly lines: readonly string[] } };
++
++const W = 640;
++const H = 400;
++const API = "/id/api/library/covers";
++
++let covers: ReadonlyMap<string, Cover> | null = null;
++let loading: Promise<void> | null = null;
++let available = true;
++const listeners = new Set<() => void>();
++const notify = (): void => { for (const fn of listeners) fn(); };
++
++function set(ref: string, cover: Cover | null): void {
++  const next = new Map(covers ?? []);
++  if (cover === null) next.delete(ref);
++  else next.set(ref, cover);
++  covers = next;
++  notify();
++}
++
++/** Loads the team's covers once (again with force). Quiet without Dada core. */
++export function loadCovers(force = false): Promise<void> {
++  if (!available) return Promise.resolve();
++  if (loading !== null && !force) return loading;
++  loading = fetch(API, { credentials: "same-origin", headers: { accept: "application/json" } })
++    .then(async (response) => {
++      if (response.status === 404) { available = false; covers = new Map(); return; }
++      if (!response.ok) throw new Error(String(response.status));
++      const body = (await response.json()) as { covers: Record<string, Cover> };
++      covers = new Map(Object.entries(body.covers));
++    })
++    .catch(() => { covers ??= new Map(); })
++    .finally(notify);
++  return loading;
++}
++
++/** Every cover of the team, by ref (null while loading). */
++export function useCovers(): ReadonlyMap<string, Cover> | null {
++  const snapshot = useSyncExternalStore(
++    (fn) => { listeners.add(fn); if (covers === null) void loadCovers(); return () => listeners.delete(fn); },
++    () => covers,
++  );
++  return snapshot;
++}
++
++export async function saveCover(ref: string, body: CoverBody, options: { readonly source: "auto" | "chosen"; readonly version?: string | null }): Promise<Cover> {
++  const response = await fetch(`${API}/${encodeURIComponent(ref)}`, {
++    body: JSON.stringify({ ...body, source: options.source, ...(options.version ? { version: options.version } : {}) }),
++    credentials: "same-origin",
++    headers: { accept: "application/json", "content-type": "application/json" },
++    method: "PUT",
++  });
++  const out = (await response.json().catch(() => null)) as (Cover & { error?: string }) | null;
++  if (!response.ok || out === null || out.error !== undefined) throw new Error(out?.error ?? `La couverture n'a pas pu être gardée (${response.status}).`);
++  set(ref, out);
++  return out;
++}
++
++/** Back to the automatic cover: the next look finds one again. */
++export async function resetCover(ref: string): Promise<void> {
++  const response = await fetch(`${API}/${encodeURIComponent(ref)}`, {
++    body: "{}",
++    credentials: "same-origin",
++    headers: { accept: "application/json", "content-type": "application/json" },
++    method: "DELETE",
++  });
++  if (!response.ok) {
++    const out = (await response.json().catch(() => null)) as { error?: string } | null;
++    throw new Error(out?.error ?? t("La couverture n'a pas pu être retirée."));
++  }
++  tried.clear();
++  set(ref, null);
++}
++
++
++// ---------- pictures ----------
++
++/** Draws a picture (or a video's first frame) into a 640 × 400 JPEG, cropped to fill. Rejects when the picture cannot be copied. */
++/** True when a picture is one colour or nearly: a black video frame, a canvas read too early. Not a cover. */
++function isFlat(g: CanvasRenderingContext2D, w: number, h: number): boolean {
++  try {
++    const d = g.getImageData(0, 0, w, h).data;
++    let s = 0; let s2 = 0; let n = 0;
++    for (let i = 0; i < d.length; i += 4 * 97) { const l = ((d[i] ?? 0) + (d[i + 1] ?? 0) + (d[i + 2] ?? 0)) / 3; s += l; s2 += l * l; n += 1; }
++    const mean = s / n; const sd = Math.sqrt(Math.max(0, s2 / n - mean * mean));
++    return sd < 6 || (mean < 16 && sd < 14);
++  } catch {
++    return false;
++  }
++}
++
++export function toJpeg(src: string, kind: "image" | "video" = "image", size: { w: number; h: number } = { h: H, w: W }, fit: "cover" | "contain" = "cover"): Promise<string> {
++  return new Promise((resolve, reject) => {
++    const draw = (source: CanvasImageSource, sw: number, sh: number): void => {
++      try {
++        if (sw === 0 || sh === 0) throw new Error("empty");
++        const canvas = document.createElement("canvas");
++        canvas.width = size.w;
++        canvas.height = size.h;
++        const g = canvas.getContext("2d")!;
++        g.fillStyle = "#f4f2ee";
++        g.fillRect(0, 0, size.w, size.h);
++        const scale = fit === "cover" ? Math.max(size.w / sw, size.h / sh) : Math.min(size.w / sw, size.h / sh);
++        g.drawImage(source, (size.w - sw * scale) / 2, (size.h - sh * scale) / 2, sw * scale, sh * scale);
++        if (isFlat(g, size.w, size.h)) throw new Error("flat");
++        resolve(canvas.toDataURL("image/jpeg", 0.82));
++      } catch (caught) {
++        reject(caught instanceof Error ? caught : new Error("draw"));
++      }
++    };
++    const timer = window.setTimeout(() => reject(new Error("timeout")), 20000);
++    if (kind === "video") {
++      const video = document.createElement("video");
++      video.muted = true;
++      video.preload = "auto";
++      if (src.startsWith("https:")) video.crossOrigin = "anonymous";
++      // A first frame is often black (a fade in): try a little later, then a quarter, then the middle.
++      const times = (d: number): number[] => [Math.min(0.5, d / 4 || 0), d / 4, d / 2].filter((v) => Number.isFinite(v));
++      let attempt = 0;
++      video.onloadeddata = () => { video.currentTime = times(video.duration)[0] ?? 0; };
++      video.onseeked = () => {
++        const g = document.createElement("canvas").getContext("2d");
++        const next = times(video.duration)[attempt + 1];
++        if (g !== null && next !== undefined) {
++          g.canvas.width = 64; g.canvas.height = 40;
++          g.drawImage(video, 0, 0, 64, 40);
++          if (isFlat(g, 64, 40)) { attempt += 1; video.currentTime = next; return; }
++        }
++        window.clearTimeout(timer);
++        draw(video, video.videoWidth, video.videoHeight);
++      };
++      video.onerror = () => { window.clearTimeout(timer); reject(new Error("video")); };
++      video.src = src;
++      return;
++    }
++    const img = new Image();
++    if (src.startsWith("https:")) img.crossOrigin = "anonymous";
++    img.decoding = "async";
++    img.onload = () => { window.clearTimeout(timer); draw(img, img.naturalWidth, img.naturalHeight); };
++    img.onerror = () => { window.clearTimeout(timer); reject(new Error("image")); };
++    img.src = src;
++  });
++}
++
++/** A picture the person sends: shrunk to 1280 px wide at most, JPEG. */
++export async function fileToCover(file: File): Promise<string> {
++  const url = URL.createObjectURL(file);
++  try {
++    const size = await new Promise<{ w: number; h: number }>((resolve, reject) => {
++      const img = new Image();
++      img.onload = () => resolve({ h: img.naturalHeight, w: img.naturalWidth });
++      img.onerror = () => reject(new Error(t("Ce fichier n'est pas une image.")));
++      img.src = url;
++    });
++    const scale = Math.min(1, 1280 / size.w, 1280 / size.h);
++    return await toJpeg(url, "image", { h: Math.round(size.h * scale), w: Math.round(size.w * scale) }, "contain");
++  } finally {
++    URL.revokeObjectURL(url);
++  }
++}
++
++/** A picture found in a page or a document, kept as a small copy when possible, else by its address. */
++export async function bodyFor(media: CoverMedia): Promise<CoverBody | null> {
++  if (media.kind === "video") {
++    try { return { image: await toJpeg(media.src, "video"), kind: "image" }; } catch (caught) {
++      if (caught instanceof Error && caught.message === "flat") return null;
++      return media.src.startsWith("data:") ? null : { kind: "video", url: media.src };
++    }
++  }
++  try { return { image: await toJpeg(media.src), kind: "image" }; } catch (caught) {
++    if (caught instanceof Error && caught.message === "flat") return null;
++    return media.src.startsWith("https:") || media.src.startsWith("/") ? { kind: "image", url: media.src } : null;
++  }
++}
++
++// ---------- a page drawn in a hidden frame ----------
++
++/**
++ * Opens the page in the app's own review frame, out of sight, and asks the page itself for its
++ * cover (see review-frame/cover-probe.ts). Null when the page does not answer in time.
++ */
++export function probePage(html: string, entryPath: string, mode: "auto" | "snapshot"): Promise<CoverBody | null> {
++  return new Promise((resolve) => {
++    const frame = document.createElement("iframe");
++    frame.src = "/review-frame";
++    frame.tabIndex = -1;
++    frame.title = "";
++    frame.setAttribute("aria-hidden", "true");
++    // In the viewport (lazy pictures load) but invisible and out of the way.
++    frame.style.cssText = "position:fixed;left:0;top:0;width:1280px;height:800px;border:0;opacity:0;pointer-events:none;z-index:-1";
++    const ask = `cv${Math.random().toString(36).slice(2, 9)}`;
++    let asking = 0;
++    const done = (result: CoverBody | null): void => {
++      window.clearTimeout(timeout);
++      window.clearInterval(asking);
++      window.removeEventListener("message", onMessage);
++      frame.remove();
++      resolve(result);
++    };
++    const onMessage = (event: MessageEvent<unknown>): void => {
++      if (event.source !== frame.contentWindow || event.origin !== window.location.origin) return;
++      const data = event.data as { type?: string; payload?: { op?: string; ask?: string; result?: { kind?: string; image?: string; url?: string } | null } } | null;
++      if (data?.type === "as-review-ready") {
++        frame.contentWindow?.postMessage({
++          annotateModeActive: false,
++          annotations: [],
++          baseHref: null,
++          entryPath,
++          html,
++          isLight: true,
++          readOnly: true,
++          themeTokens: {},
++          type: "as-review-init",
++          v: reviewProtocolVersion,
++        }, window.location.origin);
++        // The page may take a moment to exist: ask again until it answers.
++        asking = window.setInterval(() => {
++          frame.contentWindow?.postMessage({ payload: { __dada: 1, ask, event: "cover", mode }, type: "dada-live", v: 1 }, window.location.origin);
++        }, 700);
++        return;
++      }
++      if (data?.type !== "dada-live" || data.payload?.op !== "cover.result") return;
++      const result = data.payload.result;
++      if (result === null || result === undefined) return done(null);
++      if ((result.kind === "image" || result.kind === "snapshot") && typeof result.image === "string" && result.image.startsWith("data:image/")) return done({ image: result.image, kind: result.kind });
++      if (result.kind === "image" && typeof result.url === "string" && result.url.startsWith("https:")) return done({ kind: "image", url: result.url });
++      done(null);
++    };
++    const timeout = window.setTimeout(() => done(null), 25000);
++    window.addEventListener("message", onMessage);
++    document.body.append(frame);
++  });
++}
++
++// ---------- finding covers in the background ----------
++
++export type CoverTask =
++  | { readonly ref: string; readonly kind: "page" | "deck"; readonly projectId: string; readonly versionId: string }
++  | { readonly ref: string; readonly kind: "write" | "board" | "sheet" };
++
++const queue: CoverTask[] = [];
++const queued = new Set<string>();
++/** Tried this session, by ref and version: a page that gave nothing is not opened again and again. */
++const tried = new Set<string>();
++let running = false;
++
++const DAY = 24 * 3600 * 1000;
++const REDO_BEFORE = Date.parse("2026-12-17T20:30:00Z");
++function fresh(task: CoverTask, cover: Cover | undefined): boolean {
++  if (cover === undefined) return false;
++  if (cover.source === "chosen") return true;
++  // Pictures found before black frames were turned down (17 Dec 2026): look once more.
++  if (cover.kind !== "text" && Date.parse(cover.updated_at) < REDO_BEFORE) return false;
++  if (task.kind === "page" || task.kind === "deck") return cover.version === task.versionId;
++  // Docs, canvases and sheets change without a new version id: look again after a day.
++  return Date.now() - Date.parse(cover.updated_at) < DAY;
++}
++
++/** Asks for a cover to be found if there is none yet for this version. Cheap to call often. */
++export function wantCover(task: CoverTask, urgent = false): void {
++  if (!available) return;
++  const key = `${task.ref}@${"versionId" in task ? task.versionId : ""}`;
++  if (tried.has(key) || queued.has(key)) return;
++  if (covers === null) { void loadCovers().then(() => wantCover(task, urgent)); return; }
++  if (fresh(task, covers.get(task.ref))) return;
++  queued.add(key);
++  if (urgent) queue.unshift(task); else queue.push(task);
++  void pump();
++}
++
++async function pump(): Promise<void> {
++  if (running) return;
++  running = true;
++  try {
++    while (queue.length > 0) {
++      const task = queue.shift()!;
++      const key = `${task.ref}@${"versionId" in task ? task.versionId : ""}`;
++      queued.delete(key);
++      tried.add(key);
++      if (covers !== null && fresh(task, covers.get(task.ref))) continue;
++      try {
++        const found = await find(task);
++        if (found !== null) await saveCover(task.ref, found, { source: "auto", version: "versionId" in task ? task.versionId : null });
++        else {
++          // Nothing better: an old automatic picture made before the black-frame check goes, the card shows its icon.
++          const old = covers?.get(task.ref);
++          if (old !== undefined && old.source === "auto" && old.kind !== "text" && Date.parse(old.updated_at) < REDO_BEFORE) await resetCover(task.ref);
++        }
++      } catch {
++        // Not this time; the next visit tries again.
++      }
++      // Leave the page breathing between two.
++      await new Promise((r) => window.setTimeout(r, 120));
++    }
++  } finally {
++    running = false;
++  }
++}
++
++async function find(task: CoverTask): Promise<CoverBody | null> {
++  switch (task.kind) {
++    case "page":
++    case "deck": return findForPage(task);
++    case "write": return findForDoc(task.ref);
++    case "board": return findForCanvas(task.ref);
++    case "sheet": return findForSheet(task.ref);
++  }
++}
++
++async function findForPage(task: Extract<CoverTask, { kind: "page" | "deck" }>): Promise<CoverBody | null> {
++  const version = await api.version(task.projectId, task.ref, task.versionId);
++  const entry = version.manifest.entryPath;
++  const isHtml = version.manifest.entries.find((item) => item.path === entry)?.mediaType.startsWith("text/html") ?? false;
++  if (!isHtml) return null;
++  const html = await api.versionFile(task.projectId, task.ref, task.versionId, entry);
++  if (task.kind === "page") {
++    const dir = entry.includes("/") ? entry.slice(0, entry.lastIndexOf("/") + 1) : "";
++    const resolve: ResolveAsset = (path) => {
++      try {
++        const full = new URL(path, `https://page.invalid/${dir}`);
++        if (full.host !== "page.invalid") return null;
++        return api.versionMediaUrl(task.projectId, task.ref, task.versionId, decodeURIComponent(full.pathname.slice(1)));
++      } catch { return null; }
++    };
++    const media = coverImageOf(html, resolve);
++    if (media !== null) {
++      const body = await bodyFor(media);
++      if (body !== null) return body;
++    }
++  }
++  // A deck shows its first slide; a page with no picture in its HTML is drawn to find one.
++  return probePage(html, entry, task.kind === "deck" ? "snapshot" : "auto");
++}
++
++async function getJson<T>(url: string): Promise<T | null> {
++  const response = await fetch(url, { credentials: "same-origin", headers: { accept: "application/json" } });
++  if (!response.ok) return null;
++  return (await response.json()) as T;
++}
++
++async function findForDoc(id: string): Promise<CoverBody | null> {
++  const doc = await getJson<{ title: string; image: string | null; video: string | null; lines: string[] }>(`/id/write/api/docs/${encodeURIComponent(id)}/cover`);
++  if (doc === null) return null;
++  if (doc.image !== null) {
++    const body = await bodyFor({ kind: "image", src: doc.image });
++    if (body !== null) return body;
++  }
++  if (doc.video !== null) {
++    const body = await bodyFor({ kind: "video", src: doc.video });
++    if (body !== null) return body;
++  }
++  return { kind: "text", text: { lines: doc.lines.slice(0, 6), title: doc.title } };
++}
++
++interface BoardNode { readonly id?: string; readonly type: string; readonly page?: string | null; readonly x?: number; readonly y?: number; readonly w?: number; readonly h?: number; readonly src?: string; readonly color?: string; readonly ref?: string; readonly text?: string; readonly name?: string; readonly title?: string }
++
++const STICKY: Record<string, string> = { blue: "#dbe7fb", green: "#dcf1e1", orange: "#fde4cc", pink: "#fbdde6", purple: "#e9e0fb", red: "#fbdcd8", yellow: "#fdf0b5" };
++
++async function findForCanvas(id: string): Promise<CoverBody | null> {
++  const data = await getJson<{ nodes: BoardNode[] }>(`/id/api/canvas/${encodeURIComponent(id)}`);
++  if (data === null) return null;
++  const nodes = data.nodes.filter((n) => typeof n.x === "number" && typeof n.y === "number");
++  // Only the first page of the canvas.
++  const firstPage = data.nodes.find((n) => n.type === "page");
++  const onPage = nodes.filter((n) => n.type !== "page" && n.type !== "claim" && n.type !== "pin" && (firstPage === undefined || n.page === firstPage.id || n.page === null));
++  const images = onPage.filter((n) => n.type === "image" && typeof n.src === "string" && /^(\/id\/canvas-files\/|https:\/\/)/.test(n.src)).sort((a, b) => (b.w ?? 0) * (b.h ?? 0) - (a.w ?? 0) * (a.h ?? 0));
++  const big = images[0];
++  if (big !== undefined && (big.w ?? 0) * (big.h ?? 0) >= 160 * 100) {
++    const body = await bodyFor({ kind: "image", src: big.src! });
++    if (body !== null && "image" in body) return body;
++  }
++  if (onPage.length === 0) return null;
++  // An overview: everything on the canvas, drawn small, with the pictures and the pages' own covers.
++  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
++  for (const n of onPage) {
++    if (n.type === "arrow") continue;
++    x0 = Math.min(x0, n.x!); y0 = Math.min(y0, n.y!);
++    x1 = Math.max(x1, n.x! + (n.w ?? 200)); y1 = Math.max(y1, n.y! + (n.h ?? 120));
++  }
++  if (!Number.isFinite(x0)) return null;
++  const pad = 40;
++  const scale = Math.min((W - 2 * pad) / Math.max(1, x1 - x0), (H - 2 * pad) / Math.max(1, y1 - y0), 1);
++  const ox = (W - (x1 - x0) * scale) / 2;
++  const oy = (H - (y1 - y0) * scale) / 2;
++  const canvas = document.createElement("canvas");
++  canvas.width = W;
++  canvas.height = H;
++  const g = canvas.getContext("2d")!;
++  g.fillStyle = "#f7f6f3";
++  g.fillRect(0, 0, W, H);
++  g.fillStyle = "#e4e1da";
++  for (let gx = 12; gx < W; gx += 20) for (let gy = 12; gy < H; gy += 20) g.fillRect(gx, gy, 1.2, 1.2);
++  const box = (n: BoardNode) => ({ h: (n.h ?? 120) * scale, w: (n.w ?? 200) * scale, x: ox + (n.x! - x0) * scale, y: oy + (n.y! - y0) * scale });
++  const pictureOf = async (src: string): Promise<HTMLImageElement | null> => new Promise((resolve) => {
++    const img = new Image();
++    img.onload = () => resolve(img);
++    img.onerror = () => resolve(null);
++    img.src = src;
++  });
++  const order = ["section", "frame", "shape", "card", "image", "sticky", "text"];
++  for (const n of [...onPage].sort((a, b) => order.indexOf(a.type) - order.indexOf(b.type))) {
++    const b = box(n);
++    if (n.type === "section") {
++      g.strokeStyle = "#cfcac0"; g.lineWidth = 1; g.setLineDash([4, 3]); g.strokeRect(b.x, b.y, b.w, b.h); g.setLineDash([]);
++      continue;
++    }
++    if (n.type === "frame" || n.type === "card") {
++      g.fillStyle = "#ffffff"; g.fillRect(b.x, b.y, b.w, b.h);
++      const cover = n.ref !== undefined ? covers?.get(n.ref) : undefined;
++      if (cover?.url && (cover.kind === "image" || cover.kind === "snapshot") && cover.url.startsWith("/")) {
++        const img = await pictureOf(cover.url);
++        if (img !== null) g.drawImage(img, b.x, b.y, b.w, b.h);
++      } else {
++        g.fillStyle = "#e9e6e0";
++        for (let i = 0; i < 4; i++) g.fillRect(b.x + b.w * 0.08, b.y + b.h * (0.14 + i * 0.16), b.w * (i === 0 ? 0.5 : 0.8), Math.max(2, b.h * 0.05));
++      }
++      g.strokeStyle = "#d8d4cc"; g.lineWidth = 1; g.strokeRect(b.x, b.y, b.w, b.h);
++      continue;
++    }
++    if (n.type === "image" && typeof n.src === "string" && n.src.startsWith("/id/canvas-files/")) {
++      const img = await pictureOf(n.src);
++      if (img !== null) { g.drawImage(img, b.x, b.y, b.w, b.h); continue; }
++    }
++    if (n.type === "sticky") {
++      g.fillStyle = STICKY[n.color ?? "yellow"] ?? STICKY["yellow"]!; g.fillRect(b.x, b.y, b.w, b.h);
++      continue;
++    }
++    if (n.type === "text") {
++      g.fillStyle = "#6b6760";
++      g.fillRect(b.x, b.y + b.h * 0.3, Math.min(b.w, 120 * scale + 20), Math.max(2, 6 * scale + 2));
++      continue;
++    }
++    g.fillStyle = "#ece9e3"; g.fillRect(b.x, b.y, b.w, b.h);
++  }
++  return { image: canvas.toDataURL("image/jpeg", 0.85), kind: "snapshot" };
++}
++
++interface SheetData {
++  readonly sheet: { readonly title: string };
++  readonly items: readonly { readonly id: string; readonly type: string; readonly name?: string; readonly kind?: string; readonly order?: number; readonly cells?: Record<string, unknown> }[];
++  readonly tags: readonly { readonly id: string; readonly name: string; readonly color?: string }[];
++  readonly people: readonly { readonly ref: string; readonly name: string }[];
++  readonly links?: Record<string, { readonly title?: string }>;
++}
++
++const TAG_COLOR: Record<string, [string, string]> = {
++  blue: ["#dbe7fb", "#2f5fb3"], brown: ["#efe3d8", "#7a5134"], gray: ["#ecebe8", "#5f5c57"], green: ["#dcf1e1", "#2f7a46"],
++  orange: ["#fde4cc", "#a35a14"], pink: ["#fbdde6", "#a23a62"], purple: ["#e9e0fb", "#6340b3"], red: ["#fbdcd8", "#a8392c"], yellow: ["#fdf0b5", "#806414"],
++};
++
++async function findForSheet(id: string): Promise<CoverBody | null> {
++  const data = await getJson<SheetData>(`/id/api/sheet/${encodeURIComponent(id)}`);
++  if (data === null) return null;
++  const columns = data.items.filter((i) => i.type === "column").sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).slice(0, 4);
++  const rows = data.items.filter((i) => i.type === "row").sort((a, b) => (a.order ?? 0) - (b.order ?? 0)).slice(0, 9);
++  if (columns.length === 0) return null;
++  const tags = new Map(data.tags.map((tag) => [tag.id, tag]));
++  const people = new Map(data.people.map((p) => [p.ref, p.name]));
++  const canvas = document.createElement("canvas");
++  canvas.width = W;
++  canvas.height = H;
++  const g = canvas.getContext("2d")!;
++  g.fillStyle = "#ffffff";
++  g.fillRect(0, 0, W, H);
++  const font = getComputedStyle(document.body).fontFamily || "system-ui, sans-serif";
++  const widths = columns.map((_, i) => (i === 0 ? 0.4 : 0.6 / Math.max(1, columns.length - 1)) * (W - 48));
++  const rowH = 38;
++  let y = 24;
++  g.fillStyle = "#f4f2ee";
++  g.fillRect(24, y, W - 48, rowH);
++  g.font = `600 15px ${font}`;
++  g.fillStyle = "#6b6760";
++  let x = 24;
++  columns.forEach((col, i) => { g.fillText(fit(g, col.name ?? "", widths[i]! - 20), x + 10, y + 24); x += widths[i]!; });
++  y += rowH;
++  g.font = `15px ${font}`;
++  for (const row of rows) {
++    x = 24;
++    g.strokeStyle = "#ebe8e2";
++    g.beginPath(); g.moveTo(24, y + rowH); g.lineTo(W - 24, y + rowH); g.stroke();
++    columns.forEach((col, i) => {
++      const value = row.cells?.[col.id];
++      const width = widths[i]! - 20;
++      const values = Array.isArray(value) ? value : value === undefined || value === null || value === "" ? [] : [value];
++      let cx = x + 10;
++      for (const v of values.slice(0, 2)) {
++        const tag = typeof v === "string" ? tags.get(v) : undefined;
++        if (tag !== undefined) {
++          const [bg, ink] = TAG_COLOR[tag.color ?? "gray"] ?? TAG_COLOR["gray"]!;
++          const label = fit(g, tag.name, width - (cx - x - 10) - 16);
++          const tw = g.measureText(label).width + 16;
++          g.fillStyle = bg; roundRect(g, cx, y + 9, tw, 22, 11); g.fill();
++          g.fillStyle = ink; g.fillText(label, cx + 8, y + 25);
++          cx += tw + 6;
++          continue;
++        }
++        let text = typeof v === "boolean" ? (v ? "✓" : "") : String(v);
++        if (typeof v === "string" && people.has(v)) text = people.get(v)!;
++        else if (typeof v === "string" && data.links?.[v]?.title) text = data.links[v]!.title!;
++        g.fillStyle = i === 0 ? "#262420" : "#4f4c47";
++        const label = fit(g, text, width - (cx - x - 10));
++        g.fillText(label, cx, y + 25);
++        cx += g.measureText(label).width + 8;
++      }
++      x += widths[i]!;
++    });
++    y += rowH;
++    if (y > H - rowH) break;
++  }
++  return { image: canvas.toDataURL("image/jpeg", 0.88), kind: "snapshot" };
++}
++
++function fit(g: CanvasRenderingContext2D, text: string, width: number): string {
++  if (width <= 0) return "";
++  if (g.measureText(text).width <= width) return text;
++  let out = text;
++  while (out.length > 1 && g.measureText(`${out}…`).width > width) out = out.slice(0, -1);
++  return `${out}…`;
++}
++
++function roundRect(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
++  g.beginPath();
++  g.moveTo(x + r, y);
++  g.arcTo(x + w, y, x + w, y + h, r);
++  g.arcTo(x + w, y + h, x, y + h, r);
++  g.arcTo(x, y + h, x, y, r);
++  g.arcTo(x, y, x + w, y, r);
++  g.closePath();
++}
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index f6f8f62..2417b0c 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -22,13 +22,16 @@ import { Icon, type IconName } from "./icons.tsx";
+ import { notifyMentions } from "./mentions.ts";
+ import { DadaSettings } from "./settings.tsx";
+ import { DadaShare } from "./share.tsx";
+-import { KindCover, KindIcon, kindOf, Thumb } from "./thumb.tsx";
++import { CoverArt, KindCover, KindIcon, kindOf, Thumb } from "./thumb.tsx";
++import { CardMeta } from "./card-meta.tsx";
++import { CoverButton, folderMosaic } from "./cover-picker.tsx";
++import { type CoverTask, useCovers, wantCover } from "./covers.ts";
+ import { FolderTree } from "./folder-tree.tsx";
+ import { type EditTarget, NOTE_TAG, NoteEditor } from "./note-editor.tsx";
+ import { TextEditMode } from "./text-edit.tsx";
+ import { publishFiles } from "./publish.ts";
+ import { findPageMedia, mediaHref, type PageMedia } from "./page-media.ts";
+-import { cachedTree, filedAnywhere, type LibraryFolder, type LibraryTree, loadTree, PAGE_DRAG_TYPE, pagesIn, projectOf, subtree, UNFILED } from "./folders.ts";
++import { cachedTree, createFolder, filedAnywhere, type LibraryFolder, type LibraryTree, loadTree, PAGE_DRAG_TYPE, pagesIn, projectOf, subtree, UNFILED } from "./folders.ts";
+ import { ProjectIcon } from "./project-icons.tsx";
+ import "./dada.css";
+ import "./motion.css";
+@@ -481,6 +484,7 @@ export function DadaShell({
+           onClose={() => setNewOpen(null)}
+           onConnector={() => { setNewOpen(null); window.history.pushState(null, "", "/review/settings/mcp"); window.dispatchEvent(new PopStateEvent("popstate")); }}
+           onCreated={(published, title) => void afterCreate(published, title, "page")}
++          onFolder={async (name) => { await createFolder(name, route.folderId ?? null); setNewOpen(null); await refreshTree(); }}
+           onWrite={() => { setNewOpen(null); void newWriteDoc(route.folderId ?? null).then((ok) => { if (!ok) setEditing({ existing: null }); }); }}
+           projectId={currentFolderProject}
+         />
+@@ -588,6 +592,22 @@ function Library({
+       && (unfiled ? entry.folder_id === null : inside === null || (entry.folder_id !== null && inside.has(entry.folder_id)))
+       && (needle === "" || entry.title.toLowerCase().includes(needle)));
+   }, [allItems, folder, libTree, query, unfiled]);
++  // Covers: everything the team can see gets one, found in the background and saved for all.
++  const coverTasks = useMemo(() => {
++    const tasks = new Map<string, CoverTask>();
++    for (const item of allItems ?? []) {
++      const kind = kindOf(item.artifact.tags);
++      tasks.set(item.artifact.id, { kind: kind === "deck" ? "deck" : "page", projectId: item.artifact.projectId, ref: item.artifact.id, versionId: item.artifact.currentVersionId });
++    }
++    for (const entry of libTree?.items ?? []) {
++      if (entry.kind === "write" || entry.kind === "board" || entry.kind === "sheet") tasks.set(entry.ref, { kind: entry.kind, ref: entry.ref });
++    }
++    return tasks;
++  }, [allItems, libTree]);
++  useEffect(() => {
++    const timer = window.setTimeout(() => { for (const task of coverTasks.values()) wantCover(task); }, 1500);
++    return () => window.clearTimeout(timer);
++  }, [coverTasks]);
+   // Home shows the projects as folder cards; a folder shows its sub-folders.
+   const cardTree = folder?.tree ?? libTree;
+   const subfolders = cardTree === null || unfiled ? [] : cardTree.folders.filter((entry) => entry.parent_id === (folder?.id ?? null)).sort((a, b) => a.title.localeCompare(b.title, "fr"));
+@@ -740,7 +760,7 @@ function Library({
+           {subfolders.length > 0 ? (
+             <div className="dada-subfolders">
+               {subfolders.map((entry) => (
+-                <FolderCard key={entry.id} onOpen={() => onFolders(entry.id)} title={entry.title} tree={cardTree!} folderId={entry.id} />
++                <FolderCard key={entry.id} onOpen={() => onFolders(entry.id)} tasks={coverTasks} title={entry.title} tree={cardTree!} folderId={entry.id} />
+               ))}
+             </div>
+           ) : null}
+@@ -774,10 +794,11 @@ function Library({
+             <div className={`dada-grid ${picked.active ? "d-picking" : ""}`}>
+               {writeDocs.map((entry) => (
+                 <a className="dada-card" href={`/id/library/go/${encodeURIComponent(entry.id)}`} key={entry.id}>
+-                  <span className="dada-thumb dada-thumb--cover"><KindCover kind={coreKind(entry.kind)} /></span>
++                  <CoreCover kind={entry.kind} reference={entry.ref} />
++                  <CoverButton target={{ kind: coreKind(entry.kind), ref: entry.ref, title: entry.title }} />
+                   <span className="dada-card__body">
+                     <span className="dada-card__title">{entry.title || t("Sans titre")}</span>
+-                    <span className="dada-card__meta"><KindIcon kind={coreKind(entry.kind)} size={14} /><span>{CORE_KIND_LABEL[coreKind(entry.kind)]}</span></span>
++                    <span className="dada-card__meta"><CardMeta kind={coreKind(entry.kind)} now={now} source={{ kind: coreKind(entry.kind), ref: entry.ref }} /></span>
+                   </span>
+                 </a>
+               ))}
+@@ -800,13 +821,11 @@ function Library({
+                 >
+                   <PickBox on={picked.ids.has(item.artifact.id)} onPick={(range) => picked.toggle(item.artifact.id, range)} />
+                   <Thumb artifactId={item.artifact.id} kind={kindOf(item.artifact.tags)} projectId={item.artifact.projectId} title={item.artifact.name} versionId={item.artifact.currentVersionId} />
++                  <CoverButton target={{ kind: kindOf(item.artifact.tags) === "deck" ? "deck" : "page", projectId: item.artifact.projectId, ref: item.artifact.id, title: item.artifact.name, versionId: item.artifact.currentVersionId }} />
+                   <span className="dada-card__body">
+                     <span className="dada-card__title">{item.artifact.name}</span>
+                     <span className="dada-card__meta">
+-                      <KindIcon kind={kindOf(item.artifact.tags)} size={14} />
+-                      <span>{formatRelativeTime(item.artifact.createdAt, now)}</span>
+-                      {item.versionCount > 1 ? <span>· {plural(item.versionCount, "version", "versions")}</span> : null}
+-                      <span className="dada-sp" />
++                      <CardMeta kind={kindOf(item.artifact.tags)} now={now} source={{ createdAt: item.artifact.createdAt, kind: "page", projectId: item.artifact.projectId, ref: item.artifact.id, versionCount: item.versionCount, versionId: item.artifact.currentVersionId }} versions={item.versionCount} />
+                       {item.commentCount > 0 ? <span className="dada-card__count"><Icon name="cmt" size={14} />{item.commentCount}</span> : null}
+                       <span title={accessLabel(item.artifact.accessSetting)}><Icon name={accessIcon(item.artifact.accessSetting)} size={14} /></span>
+                     </span>
+@@ -1312,34 +1331,67 @@ function coreKind(kind: string): keyof typeof CORE_KIND_LABEL {
+   return kind === "board" ? "board" : kind === "sheet" ? "sheet" : "write";
+ }
+ 
+-function FolderCard({ folderId, onOpen, title, tree }: {
++/** The cover of a Doc, Canvas or Sheet card: kept by the team, else its icon (and one is looked for). */
++function CoreCover({ kind, reference }: { readonly kind: string; readonly reference: string }) {
++  const covers = useCovers();
++  const cover = covers?.get(reference);
++  const brick = coreKind(kind);
++  useEffect(() => { wantCover({ kind: brick, ref: reference }, true); }, [brick, reference]);
++  return <span className="dada-thumb dada-thumb--cover">{cover === undefined ? <KindCover kind={brick} /> : <CoverArt cover={cover} kind={brick} />}</span>;
++}
++
++function FolderCard({ folderId, onOpen, tasks, title, tree }: {
+   readonly folderId: string;
+   readonly onOpen: () => void;
++  readonly tasks: ReadonlyMap<string, CoverTask>;
+   readonly title: string;
+   readonly tree: LibraryTree;
+ }) {
+-  const inside = subtree(tree, folderId);
+-  const pages = tree.items.filter((item) => item.folder_id !== null && inside.has(item.folder_id));
++  const inside = useMemo(() => subtree(tree, folderId), [tree, folderId]);
++  const pages = useMemo(() => tree.items.filter((item) => item.folder_id !== null && inside.has(item.folder_id)), [tree, inside]);
++  const covers = useCovers();
++  // Nearest first: what lies in the folder itself, then deeper.
++  const refs = useMemo(() => [...pages].sort((a, b) => Number(b.folder_id === folderId) - Number(a.folder_id === folderId)).map((item) => item.ref), [pages, folderId]);
++  const mosaic = folderMosaic(folderId, refs, covers);
++  // Fill the mosaic: find covers for the first things inside.
++  useEffect(() => {
++    if (covers === null) return;
++    let asked = 0;
++    for (const ref of refs) {
++      if (asked >= 6) break;
++      const task = tasks.get(ref);
++      if (task === undefined || covers.has(ref)) continue;
++      wantCover(task, true);
++      asked += 1;
++    }
++  }, [covers, refs, tasks]);
+   const kinds = pages.slice(0, 3).map((item) => (item.kind === "deck" ? "deck" : item.kind === "write" ? "write" : item.kind === "board" ? "board" : item.kind === "sheet" ? "sheet" : "canvas"));
+   const folders = tree.folders.filter((entry) => entry.parent_id === folderId).length;
++  // The sheets keep their drawn look; a sheet shows a picture when the folder has one, the front sheet first.
++  const sheetKinds: string[] = [...kinds];
++  while (sheetKinds.length < mosaic.length) sheetKinds.push(sheetKinds[0] ?? "canvas");
++  const sheets = sheetKinds.map((kind, index) => ({ cover: mosaic[sheetKinds.length - 1 - index], kind }));
+   const main = kinds[0] ?? "none";
+   const count = [
+     pages.length > 0 ? plural(pages.length, "page", "pages") : "",
+     folders > 0 ? plural(folders, "dossier", "dossiers") : "",
+   ].filter(Boolean).join(" · ") || t("Vide");
+   return (
+-    <button className="dada-fcard" onClick={onOpen} type="button">
+-      <span className={`dada-fcard__stack is-${kinds.length}`} aria-hidden="true">
+-        {kinds.map((kind, index) => (
+-          <span className={`dada-fcard__sheet is-${kind}`} key={index}><i className="is-title" /><i /><i /><i className="is-short" /></span>
++    <div className="dada-fcard" onClick={onOpen} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpen(); } }} role="button" tabIndex={0}>
++      <span className={`dada-fcard__stack is-${sheets.length}`} aria-hidden="true">
++        {sheets.map((sheet, index) => (
++          <span className={`dada-fcard__sheet is-${sheet.kind}${sheet.cover === undefined ? "" : " has-cover"}`} key={index}>
++            {sheet.cover === undefined ? <><i className="is-title" /><i /><i /><i className="is-short" /></> : <CoverArt cover={sheet.cover} kind="canvas" />}
++          </span>
+         ))}
+       </span>
++      <CoverButton target={{ inside: refs, kind: "folder", ref: folderId, title }} />
+       <span className="dada-fcard__name">
+         <svg aria-hidden="true" className={`dada-fcard__ico is-${main}`} height="16" viewBox="0 0 18 18" width="16"><path d="M2 4.5a1.5 1.5 0 0 1 1.5-1.5h3.2l1.6 1.8h6.2A1.5 1.5 0 0 1 16 6.3v7.2a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 2 13.5z" fill="currentColor" /></svg>
+         <span>{title}</span>
+       </span>
+       <span className="dada-fcard__meta">{count}</span>
+-    </button>
++    </div>
+   );
+ }
+ 
+@@ -1364,18 +1416,20 @@ async function newWriteDoc(folderId: string | null): Promise<boolean> {
+ 
+ type NewAnchor = { readonly align: "left" | "right"; readonly rect: DOMRect };
+ 
+-function NewPageMenu({ anchor, folderId, onClose, onConnector, onCreated, onWrite, projectId }: {
++function NewPageMenu({ anchor, folderId, onClose, onConnector, onCreated, onFolder, onWrite, projectId }: {
+   readonly anchor: NewAnchor;
+   readonly folderId: string | null;
+   readonly onClose: () => void;
+   readonly onConnector: () => void;
+   readonly onCreated: (published: { artifactId: string; projectId: string; versionId: string }, title: string) => void;
++  readonly onFolder: (name: string) => Promise<void>;
+   readonly onWrite: () => void;
+   readonly projectId: string | null;
+ }) {
++  const [naming, setNaming] = useState(false);
+   const fileRef = useRef<HTMLInputElement>(null);
+   const menuRef = useRef<HTMLDivElement>(null);
+-  const [busy, setBusy] = useState<"canvas" | "deck" | "import" | "sheet" | null>(null);
++  const [busy, setBusy] = useState<"canvas" | "deck" | "folder" | "import" | "sheet" | null>(null);
+   const [error, setError] = useState<string | null>(null);
+   useEffect(() => {
+     const onKey = (event: KeyboardEvent): void => {
+@@ -1509,6 +1563,24 @@ function NewPageMenu({ anchor, folderId, onClose, onConnector, onCreated, onWrit
+       <button className="dada-newmenu__it" disabled={busy !== null} onClick={() => fileRef.current?.click()} role="menuitem" type="button">
+         <Icon name="upload" /><span>{busy === "import" ? t("Import…") : t("Importer")}</span><kbd>HTML, image, PDF</kbd>
+       </button>
++      {folderId === null ? null : naming ? (
++        <form className="dada-newmenu__name" onSubmit={(event) => {
++          event.preventDefault();
++          const name = String(new FormData(event.currentTarget).get("name") ?? "").trim();
++          if (name === "") return;
++          setBusy("folder");
++          setError(null);
++          onFolder(name).catch((caught: unknown) => { setError(caught instanceof Error ? caught.message : t("Ça n'a pas marché.")); setBusy(null); });
++        }}>
++          <Icon name="folder" />
++          {/* eslint-disable-next-line jsx-a11y/no-autofocus */}
++          <input autoFocus disabled={busy !== null} name="name" onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setNaming(false); } }} placeholder={t("Nom du dossier")} />
++        </form>
++      ) : (
++        <button className="dada-newmenu__it" disabled={busy !== null} onClick={() => setNaming(true)} role="menuitem" type="button">
++          <Icon name="folder" /><span>{t("Dossier")}</span>
++        </button>
++      )}
+       <input accept=".html,.htm,text/html,image/*,application/pdf" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file !== undefined) void importFile(file); event.target.value = ""; }} ref={fileRef} type="file" />
+       {error === null ? null : <p className="dada-newmenu__error">{error}</p>}
+       <div className="dada-newmenu__sep" />
+diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
+index 17ddc51..681daba 100644
+--- a/apps/web/src/dada/i18n.ts
++++ b/apps/web/src/dada/i18n.ts
+@@ -146,6 +146,10 @@ const EN: Readonly<Record<string, string>> = {
+   "Ce fichier ne se télécharge pas.": "This file can't be downloaded.",
+   "Modifiée": "Modified",
+   "Dossier": "Folder",
++  "à l'instant": "just now",
++  "hier": "yesterday",
++  "Modifié le {date}": "Changed on {date}",
++  "{n} versions": "{n} versions",
+   "Fichiers": "Files",
+   "Adresse": "Address",
+   "Canvas libre": "Free canvas",
+@@ -471,4 +475,22 @@ const EN: Readonly<Record<string, string>> = {
+   "ton agent": "your agent",
+   "@ pour citer une personne ou un agent": "@ to mention a person or an agent",
+   "Répondre à": "Reply to",
++  "Changer la couverture": "Change the cover",
++  "Couverture": "Cover",
++  "choisie": "chosen",
++  "automatique": "automatic",
++  "Je cherche les images…": "Looking for pictures…",
++  "Prendre cette image": "Use this picture",
++  "Les pages de ce dossier n'ont pas encore de couverture.": "The pages in this folder have no cover yet.",
++  "Pas d’autre image dans le code de la page.": "No other picture in the page's code.",
++  "Envoyer une image…": "Upload a picture…",
++  "Aperçu de la page": "View of the page",
++  "Aperçu en cours…": "Making the view…",
++  "Revenir à l'automatique": "Back to automatic",
++  "Couverture changée.": "Cover changed.",
++  "Cette image ne peut pas servir de couverture.": "This picture cannot be used as a cover.",
++  "L'aperçu n'a pas pu être fait.": "The view could not be made.",
++  "La couverture n'a pas pu être retirée.": "The cover could not be removed.",
++  "Ce fichier n'est pas une image.": "This file is not a picture.",
++
+ };
+diff --git a/apps/web/src/dada/thumb.tsx b/apps/web/src/dada/thumb.tsx
+index 3e4fc20..a8e8fae 100644
+--- a/apps/web/src/dada/thumb.tsx
++++ b/apps/web/src/dada/thumb.tsx
+@@ -4,6 +4,10 @@ import { api } from "@/api/client";
+ import { reviewProtocolVersion } from "@/review-frame/protocol";
+ import { Icon, type IconName } from "./icons.tsx";
+ import { t } from "./i18n.ts";
++import { coverImageOf, type CoverMedia, type ResolveAsset } from "./cover-find.ts";
++import { type Cover, useCovers, wantCover } from "./covers.ts";
++
++export { coverImageOf, type CoverMedia, type ResolveAsset } from "./cover-find.ts";
+ 
+ /** One tinted line icon per brick, the same everywhere (menu, sidebar, cards, list). */
+ export function KindIcon({ kind, size = 16 }: { readonly kind: ThumbKind; readonly size?: number }) {
+@@ -38,68 +42,6 @@ export function kindOf(tags: readonly string[]): ThumbKind {
+  * frameable. While it loads, a quiet shimmer; if it cannot load, a clean
+  * cover for the page type.
+  */
+-/** What a card shows as its cover: a picture or a video's first frame. */
+-export interface CoverMedia {
+-  readonly kind: "image" | "video";
+-  readonly src: string;
+-}
+-
+-/** A page-relative address (img/hero.jpg) read from the page's own version, same origin. */
+-export type ResolveAsset = (path: string) => string | null;
+-
+-function usableSrc(src: string, resolve: ResolveAsset | null, video: boolean): string | null {
+-  const value = src.trim();
+-  if (value === "" || value.startsWith("#") || value.startsWith("blob:") || value.startsWith("javascript:")) return null;
+-  if (value.startsWith("https:")) return value;
+-  if (value.startsWith("data:")) return (video ? /^data:video\//i : /^data:image\//i).test(value) ? value : null;
+-  if (/^[a-z]+:/i.test(value) || value.startsWith("//")) return null;
+-  return resolve?.(value) ?? null;
+-}
+-
+-/**
+- * The first real picture or video of a page, or null: og:image, a video's
+- * poster or source, an <img>, then a CSS background picture. Tiny icons are
+- * skipped. Relative files of the page are read from its own version.
+- */
+-export function coverImageOf(html: string, resolve: ResolveAsset | null = null): CoverMedia | null {
+-  const doc = new DOMParser().parseFromString(html, "text/html");
+-  const og = usableSrc(doc.querySelector('meta[property="og:image"]')?.getAttribute("content") ?? "", resolve, false);
+-  if (og !== null) return { kind: "image", src: og };
+-  const candidates: CoverMedia[] = [];
+-  for (const el of Array.from(doc.body?.querySelectorAll("img, video, picture source") ?? [])) {
+-    if (el.tagName === "VIDEO") {
+-      const poster = usableSrc(el.getAttribute("poster") ?? "", resolve, false);
+-      if (poster !== null) return { kind: "image", src: poster };
+-      const sources = [el.getAttribute("src") ?? "", ...Array.from(el.querySelectorAll("source")).map((s) => s.getAttribute("src") ?? "")];
+-      for (const raw of sources) {
+-        const src = usableSrc(raw, resolve, true);
+-        if (src !== null) { candidates.push({ kind: "video", src }); break; }
+-      }
+-      if (candidates.length > 0) break;
+-      continue;
+-    }
+-    const raw = el.tagName === "IMG"
+-      ? (el.getAttribute("src") || el.getAttribute("data-src") || (el.getAttribute("srcset") ?? "").split(",")[0]?.trim().split(/\s+/)[0] || "")
+-      : (el.getAttribute("srcset") ?? "").split(",")[0]?.trim().split(/\s+/)[0] ?? "";
+-    if (raw.startsWith("data:image/svg") && raw.length < 2000) continue;
+-    const w = Number(el.getAttribute("width") ?? "0");
+-    const h = Number(el.getAttribute("height") ?? "0");
+-    if ((w > 0 && w < 120) || (h > 0 && h < 80)) continue;
+-    const src = usableSrc(raw, resolve, false);
+-    if (src !== null) { candidates.push({ kind: "image", src }); break; }
+-  }
+-  if (candidates[0] !== undefined) return candidates[0];
+-  // A hero drawn as a CSS background (inline style or a <style> rule).
+-  const css = [...Array.from(doc.querySelectorAll("style")).map((el) => el.textContent ?? ""), ...Array.from(doc.querySelectorAll("[style]")).map((el) => el.getAttribute("style") ?? "")].join("\n");
+-  for (const match of css.matchAll(/background(?:-image)?\s*:[^;{}]*?url\(\s*(['"]?)([^'")]+)\1\s*\)/gi)) {
+-    const raw = match[2] ?? "";
+-    if (raw.startsWith("data:image/svg") && raw.length < 2000) continue;
+-    const src = usableSrc(raw, resolve, false);
+-    if (src !== null) return { kind: "image", src };
+-  }
+-  return null;
+-}
+-
+ /** A calm cover: the page's first picture or video frame, full frame, else the kind's icon on a soft tint. */
+ export function KindCover({ image = null, kind }: { readonly image?: CoverMedia | string | null; readonly kind: ThumbKind }) {
+   const [broken, setBroken] = useState(false);
+@@ -116,6 +58,29 @@ export function KindCover({ image = null, kind }: { readonly image?: CoverMedia
+   );
+ }
+ 
++/** A cover kept by the team: a picture, a video frame, a snapshot of the page, or its first words. */
++export function CoverArt({ cover, kind }: { readonly cover: Cover; readonly kind: ThumbKind }) {
++  const [broken, setBroken] = useState(false);
++  if (cover.kind === "text" && cover.text !== null) {
++    return (
++      <span aria-hidden="true" className={`dada-kcover dada-tcover is-${kind}`}>
++        <span className="dada-tcover__page">
++          {cover.text.title ? <b>{cover.text.title}</b> : null}
++          {cover.text.lines.slice(0, 5).map((line, index) => <span key={index}>{line}</span>)}
++        </span>
++      </span>
++    );
++  }
++  if (cover.url === null || broken) return <KindCover kind={kind} />;
++  return (
++    <span aria-hidden="true" className={`dada-kcover is-${kind} has-image ${cover.kind === "snapshot" ? "is-snapshot" : ""}`}>
++      {cover.kind === "video"
++        ? <video muted onError={() => setBroken(true)} playsInline preload="metadata" src={`${cover.url}#t=0.1`} />
++        : <img alt="" decoding="async" loading="lazy" onError={() => setBroken(true)} referrerPolicy="no-referrer" src={cover.url} />}
++    </span>
++  );
++}
++
+ export function Thumb({
+   artifactId,
+   kind = "canvas",
+@@ -137,6 +102,13 @@ export function Thumb({
+   const [doc, setDoc] = useState<string | null>(docCache.get(versionId) ?? null);
+   const [loaded, setLoaded] = useState(false);
+   const [failed, setFailed] = useState(false);
++  const covers = useCovers();
++  const stored = live ? undefined : covers?.get(artifactId);
++
++  // Once seen, make sure the team has a cover for this version (found in the background, saved for all).
++  useEffect(() => {
++    if (!live && visible) wantCover({ kind: kind === "deck" ? "deck" : "page", projectId, ref: artifactId, versionId }, true);
++  }, [artifactId, kind, live, projectId, versionId, visible]);
+ 
+   useEffect(() => {
+     const box = boxRef.current;
+@@ -160,6 +132,8 @@ export function Thumb({
+ 
+   useEffect(() => {
+     if (!visible || doc !== null) return;
++    // A kept cover needs no reading of the page.
++    if (!live && (covers === null || stored !== undefined)) return;
+     let current = true;
+     void (async () => {
+       try {
+@@ -185,7 +159,11 @@ export function Thumb({
+       current = false;
+     };
+   // eslint-disable-next-line react-hooks/exhaustive-deps
+-  }, [artifactId, projectId, versionId, visible]);
++  }, [artifactId, projectId, versionId, visible, covers === null, stored === undefined]);
++
++  if (!live && stored !== undefined) {
++    return <div className="dada-thumb dada-thumb--cover is-loaded" ref={boxRef}><CoverArt cover={stored} kind={kind} /></div>;
++  }
+ 
+   if (!live) {
+     let image: CoverMedia | null = null;
+diff --git a/apps/web/src/review-frame/cover-probe.ts b/apps/web/src/review-frame/cover-probe.ts
+new file mode 100644
+index 0000000..ccb38ea
+--- /dev/null
++++ b/apps/web/src/review-frame/cover-probe.ts
+@@ -0,0 +1,197 @@
++/**
++ * Dada Page: finds a page's cover from inside the page, once it is drawn.
++ *
++ * Some pages put their pictures in place with a script (a storyboard, a gallery filled from data,
++ * a <canvas> painted by code): reading the HTML alone misses them. This small script sits in every
++ * page shown by the review frame and does nothing until the library asks, with the message
++ * {__dada: 1, event: "cover", mode: "auto" | "snapshot"}. It then answers the frame above with
++ * {__dada: 1, op: "cover.result", result}, where result is one of:
++ *
++ *   {kind: "image", image: "data:image/jpeg…"}   the biggest picture, video frame or canvas, 640 × 400
++ *   {kind: "image", url: "https://…"}             a picture from elsewhere that cannot be copied
++ *   {kind: "snapshot", image: "data:image/jpeg…"} the top of the page itself (a page with no picture)
++ *   null                                          nothing usable
++ *
++ * "snapshot" skips the pictures (a deck's first slide, or the person asked for a view of the page).
++ */
++export const COVER_PROBE_SCRIPT = String.raw`(function () {
++  if (window.__dadaCover) return;
++  window.__dadaCover = 1;
++  var W = 640, H = 400;
++  var busy = false;
++
++  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
++  function loaded() {
++    if (document.readyState === "complete") return Promise.resolve();
++    return new Promise(function (r) { window.addEventListener("load", function () { r(); }, { once: true }); setTimeout(r, 6000); });
++  }
++  function settle() {
++    var imgs = Array.prototype.slice.call(document.images).filter(function (i) { return !i.complete; });
++    if (!imgs.length) return Promise.resolve();
++    return Promise.race([
++      Promise.all(imgs.map(function (i) { return new Promise(function (r) { i.addEventListener("load", r, { once: true }); i.addEventListener("error", r, { once: true }); }); })),
++      sleep(3500)
++    ]);
++  }
++  function bg() {
++    var c = getComputedStyle(document.body || document.documentElement).backgroundColor;
++    if (!c || c === "transparent" || c === "rgba(0, 0, 0, 0)") c = getComputedStyle(document.documentElement).backgroundColor;
++    return !c || c === "transparent" || c === "rgba(0, 0, 0, 0)" ? "#ffffff" : c;
++  }
++  /** Draws a source into a 640 × 400 picture, cropped to fill, and returns a JPEG data: URL (throws when the source is from elsewhere). */
++  function toJpeg(source, sw, sh) {
++    var c = document.createElement("canvas");
++    c.width = W; c.height = H;
++    var g = c.getContext("2d");
++    g.fillStyle = bg(); g.fillRect(0, 0, W, H);
++    var scale = Math.max(W / sw, H / sh);
++    var dw = sw * scale, dh = sh * scale;
++    g.drawImage(source, (W - dw) / 2, (H - dh) / 2, dw, dh);
++    if (flat(g)) throw new Error("flat");
++    return c.toDataURL("image/jpeg", 0.82);
++  }
++  /** True when a picture is one colour or nearly (a black video frame, a WebGL canvas read too late). */
++  function flat(g) {
++    var d = g.getImageData(0, 0, W, H).data, s = 0, s2 = 0, n = 0;
++    for (var i = 0; i < d.length; i += 4 * 97) { var l = (d[i] + d[i + 1] + d[i + 2]) / 3; s += l; s2 += l * l; n++; }
++    var mean = s / n, sd = Math.sqrt(Math.max(0, s2 / n - mean * mean));
++    return sd < 6 || (mean < 16 && sd < 14);
++  }
++  function visible(el) {
++    var r = el.getBoundingClientRect();
++    if (r.width < 160 || r.height < 100) return null;
++    var s = getComputedStyle(el);
++    if (s.visibility === "hidden" || s.display === "none" || Number(s.opacity) < 0.15) return null;
++    return r;
++  }
++  function absolute(src) { try { return new URL(src, document.baseURI).href; } catch (e) { return ""; } }
++
++  /** Every picture of the page, biggest first: <img>, <video>, <canvas>, and CSS background pictures. */
++  function candidates() {
++    var out = [];
++    var all = document.querySelectorAll("img, video, canvas");
++    for (var i = 0; i < all.length; i++) {
++      var el = all[i], r = visible(el);
++      if (!r) continue;
++      if (el.tagName === "IMG" && (!el.complete || el.naturalWidth < 120)) continue;
++      if (el.tagName === "VIDEO" && el.readyState < 2) continue;
++      out.push({ el: el, area: r.width * r.height, top: r.top });
++    }
++    var boxes = document.querySelectorAll("body *");
++    for (var j = 0; j < boxes.length && j < 4000; j++) {
++      var b = boxes[j];
++      if (b.tagName === "IMG" || b.tagName === "VIDEO" || b.tagName === "CANVAS") continue;
++      var image = getComputedStyle(b).backgroundImage;
++      if (!image || image.indexOf("url(") < 0) continue;
++      var m = /url\(["']?([^"')]+)["']?\)/.exec(image);
++      if (!m || /^data:image\/svg/.test(m[1])) continue;
++      var rb = visible(b);
++      if (!rb) continue;
++      out.push({ bg: m[1], area: rb.width * rb.height, top: rb.top });
++    }
++    // Biggest first; on the first screen a little ahead.
++    out.sort(function (a, b) { return (b.area * (b.top < 900 ? 1.5 : 1)) - (a.area * (a.top < 900 ? 1.5 : 1)); });
++    return out;
++  }
++
++  function fromBackground(src) {
++    return new Promise(function (resolve) {
++      var img = new Image();
++      img.onload = function () {
++        try { resolve({ kind: "image", image: toJpeg(img, img.naturalWidth, img.naturalHeight) }); }
++        catch (e) { var a = absolute(src); resolve(/^https:/.test(a) ? { kind: "image", url: a } : null); }
++      };
++      img.onerror = function () { resolve(null); };
++      img.src = src;
++    });
++  }
++
++  async function picture() {
++    var list = candidates();
++    for (var i = 0; i < list.length && i < 8; i++) {
++      var c = list[i];
++      if (c.bg) { var r = await fromBackground(c.bg); if (r) return r; continue; }
++      var el = c.el;
++      try {
++        if (el.tagName === "IMG") return { kind: "image", image: toJpeg(el, el.naturalWidth, el.naturalHeight) };
++        if (el.tagName === "VIDEO") return { kind: "image", image: toJpeg(el, el.videoWidth, el.videoHeight) };
++        if (el.tagName === "CANVAS") {
++          if (el.width < 160 || el.height < 100) continue;
++          // An empty canvas is not a cover.
++          var probe = el.getContext && el.getContext("2d");
++          if (probe) { var px = probe.getImageData(0, 0, Math.min(el.width, 64), Math.min(el.height, 64)).data; var seen = false; for (var k = 3; k < px.length; k += 4) if (px[k]) { seen = true; break; } if (!seen) continue; }
++          return { kind: "image", image: toJpeg(el, el.width, el.height) };
++        }
++      } catch (e) {
++        if (e && e.message === "flat") continue;
++        var src = el.currentSrc || el.src || "";
++        if (/^https:/.test(src)) return { kind: "image", url: src };
++      }
++    }
++    return null;
++  }
++
++  /** The top of the page, drawn into a picture (an SVG that holds the page's own HTML and styles). */
++  function snapshot() {
++    return new Promise(function (resolve) {
++      var width = Math.max(800, Math.min(1600, document.documentElement.clientWidth || 1280));
++      var height = Math.round(width * H / W);
++      var clone = document.documentElement.cloneNode(true);
++      var scripts = clone.querySelectorAll("script, noscript, iframe");
++      for (var i = 0; i < scripts.length; i++) scripts[i].remove();
++      // Canvases and form values do not survive a copy: carry them over.
++      var live = document.querySelectorAll("canvas"), copies = clone.querySelectorAll("canvas");
++      for (var j = 0; j < live.length && j < copies.length; j++) {
++        try { var img = document.createElement("img"); img.src = live[j].toDataURL("image/png"); img.setAttribute("style", live[j].getAttribute("style") || ""); img.width = live[j].clientWidth; img.height = live[j].clientHeight; img.className = live[j].className; copies[j].replaceWith(img); } catch (e) {}
++      }
++      // Pictures from elsewhere cannot load inside the snapshot: leave their space empty.
++      var imgs = clone.querySelectorAll("img");
++      for (var k = 0; k < imgs.length; k++) { var s = imgs[k].getAttribute("src") || ""; if (!/^data:/.test(s)) imgs[k].removeAttribute("src"); imgs[k].removeAttribute("srcset"); }
++      var body = clone.querySelector("body");
++      if (body) body.setAttribute("style", (body.getAttribute("style") || "") + ";margin-top:" + getComputedStyle(document.body).marginTop + ";transform:translateY(-" + Math.round(window.scrollY) + "px)");
++      clone.setAttribute("style", (clone.getAttribute("style") || "") + ";background:" + bg() + ";width:" + width + "px;height:" + height + "px;overflow:hidden");
++      var xml = new XMLSerializer().serializeToString(clone);
++      var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' + width + '" height="' + height + '"><foreignObject x="0" y="0" width="100%" height="100%">' + xml + "</foreignObject></svg>";
++      var pic = new Image();
++      pic.onload = function () {
++        try { resolve({ kind: "snapshot", image: toJpeg(pic, width, height) }); } catch (e) { resolve(null); }
++      };
++      pic.onerror = function () { resolve(null); };
++      pic.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
++    });
++  }
++
++  async function find(mode) {
++    await loaded();
++    // Scripts that fill the page in, and pictures that arrive late.
++    await sleep(1200);
++    await settle();
++    if (mode !== "snapshot") {
++      var p = await picture();
++      if (p) return p;
++    }
++    return snapshot();
++  }
++
++  window.addEventListener("message", function (event) {
++    if (event.source !== window.parent) return;
++    var m = event.data;
++    if (!m || m.__dada !== 1 || m.event !== "cover") return;
++    // The library repeats its question until the page answers: one search at a time.
++    if (busy) return;
++    busy = true;
++    find(m.mode).then(function (result) {
++      window.parent.postMessage({ __dada: 1, op: "cover.result", ask: m.ask || null, result: result }, "*");
++    }, function () {
++      window.parent.postMessage({ __dada: 1, op: "cover.result", ask: m.ask || null, result: null }, "*");
++    });
++  });
++})();`;
++
++/** Puts the cover finder in the page (it waits silently until asked). */
++export function withCoverProbe(html: string): string {
++  const tag = `<script>${COVER_PROBE_SCRIPT}</script>`;
++  const end = /<\/body\s*>/iu.exec(html);
++  if (end) return html.slice(0, end.index) + tag + html.slice(end.index);
++  return html + tag;
++}
+diff --git a/apps/web/src/review-frame/review-frame.tsx b/apps/web/src/review-frame/review-frame.tsx
+index ab5c3bc..da9843d 100644
+--- a/apps/web/src/review-frame/review-frame.tsx
++++ b/apps/web/src/review-frame/review-frame.tsx
+@@ -10,6 +10,7 @@ import { withBaseHref } from "./base-href.ts";
+ import { z } from "zod";
+ 
+ import { withDadaClient } from "./dada-client.ts";
++import { withCoverProbe } from "./cover-probe.ts";
+ 
+ /** A message from the page's `dada` script (checked in full by the shell). */
+ // oxlint-disable-next-line no-underscore-dangle -- the wire marker of the page protocol
+@@ -65,7 +66,7 @@ function sessionFrom(init: ReviewInit): ReviewSession {
+     annotateModeActive: init.annotateModeActive ?? true,
+     annotations: init.annotations.map(toAnnotation),
+     entryPath: init.entryPath,
+-    html: withDadaClient(withBaseHref(init.html, init.baseHref)),
++    html: withCoverProbe(withDadaClient(withBaseHref(init.html, init.baseHref))),
+     readOnly: init.readOnly,
+     supportsAnnotateMode: init.annotateModeActive !== undefined,
+   };
+-- 
+2.43.0
+

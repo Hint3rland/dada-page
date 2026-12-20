@@ -1,0 +1,314 @@
+From ace265a5a2d6215493b4e7b35a3563dd767b0c2a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 23:26:38 +0000
+Subject: [PATCH 15/15] Dada Page: Nouvelle page > Page opens Dada Write;
+ Write documents in the library; decks open in the deck editor
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01LJQ6meXXZQJ793tcwSqczz
+---
+ apps/web/src/dada/dada-shell.tsx  | 104 ++++++++++++++++++++++++++----
+ apps/web/src/dada/i18n.ts         |   9 +++
+ apps/web/src/dada/motion.css      |   8 +++
+ apps/web/src/dada/note-editor.tsx |   2 +-
+ apps/web/src/dada/text-edit.tsx   |   2 +-
+ 5 files changed, 109 insertions(+), 16 deletions(-)
+
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index 56638e4..6ab23ce 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -362,7 +362,7 @@ export function DadaShell({
+           onClose={() => setNewOpen(null)}
+           onConnector={() => { setNewOpen(null); window.history.pushState(null, "", "/review/settings/mcp"); window.dispatchEvent(new PopStateEvent("popstate")); }}
+           onCreated={(published, title) => void afterCreate(published, title, "page")}
+-          onWrite={() => { setNewOpen(null); setEditing({ existing: null }); }}
++          onWrite={() => { setNewOpen(null); void newWriteDoc(route.folderId ?? null).then((ok) => { if (!ok) setEditing({ existing: null }); }); }}
+           projectId={currentFolderProject}
+         />
+       ) : null}
+@@ -447,11 +447,27 @@ function Library({
+   const allItems = loadedItems !== null && loadedItems.key === cacheKey ? loadedItems.list : libraryCache.get(cacheKey) ?? null;
+   const filed = useMemo(() => folder === null ? null : pagesIn(folder.tree, folder.id), [folder]);
+   const items = allItems === null || filed === null ? allItems : allItems.filter((item) => filed.has(item.artifact.id));
++  const [query, setQuery] = useState("");
++  const [libTree, setLibTree] = useState<LibraryTree | null>(() => cachedTree());
++  useEffect(() => {
++    let current = true;
++    void loadTree().then((loaded) => { if (current) setLibTree(loaded); });
++    return () => { current = false; };
++  }, []);
++  const writeDocs = useMemo(() => {
++    const tree = folder?.tree ?? libTree;
++    if (tree === null) return [];
++    const known = new Set((allItems ?? []).map((item) => item.artifact.id));
++    const inside = folder === null ? null : subtree(tree, folder.id);
++    const needle = query.trim().toLowerCase();
++    return tree.items.filter((entry) => entry.kind === "write" && !known.has(entry.ref)
++      && (inside === null || (entry.folder_id !== null && inside.has(entry.folder_id)))
++      && (needle === "" || entry.title.toLowerCase().includes(needle)));
++  }, [allItems, folder, libTree, query]);
+   const subfolders = folder === null ? [] : folder.tree.folders.filter((entry) => entry.parent_id === folder.id).sort((a, b) => a.title.localeCompare(b.title, "fr"));
+   const projectsRef = useRef(projects);
+   projectsRef.current = projects;
+   const [error, setError] = useState<string | null>(null);
+-  const [query, setQuery] = useState("");
+   const [layout, setLayout] = useState<Layout>(() => readStored(LAYOUT_KEY, "grid") === "list" ? "list" : "grid");
+ 
+   useEffect(() => {
+@@ -491,7 +507,7 @@ function Library({
+         <div className="dada-wide">
+           <h1 className="dada-title">{title}</h1>
+           <div className="dada-pills">
+-            <span className="dada-pill">{items === null ? "…" : plural(items.length, "page", "pages")}</span>
++            <span className="dada-pill">{items === null ? "…" : plural(items.length + writeDocs.length, "page", "pages")}</span>
+             {open > 0 ? <span className="dada-pill"><Icon name="cmt" size={13} />{plural(open, "commentaire", "commentaires")}</span> : null}
+           </div>
+           <div className="dada-views">
+@@ -522,13 +538,22 @@ function Library({
+                 <span className="dada-card dada-skel" key={index}><span className="dada-thumb" /><span className="dada-card__body"><span className="dada-skel__line" /><span className="dada-skel__line is-short" /></span></span>
+               ) : <span className="dada-skel__row" key={index} />)}
+             </div>
+-          ) : items.length === 0 ? (
++          ) : items.length === 0 && writeDocs.length === 0 ? (
+             <div className="dada-empty">
+-              <strong>{query === "" ? "Aucune page ici pour l'instant" : "Aucune page ne correspond"}</strong>
+-              {query === "" ? "Dans Claude ou ChatGPT, demande « publie ça sur Dada Page » : la page arrive ici." : "Essaie un autre mot."}
++              <strong>{query === "" ? t("Aucune page ici pour l'instant") : t("Aucune page ne correspond")}</strong>
++              {query === "" ? t("Dans Claude ou ChatGPT, demande « publie ça sur Dada Page » : la page arrive ici.") : t("Essaie un autre mot.")}
+             </div>
+           ) : layout === "grid" ? (
+             <div className="dada-grid">
++              {writeDocs.map((entry) => (
++                <a className="dada-card" href={`/id/library/go/${encodeURIComponent(entry.id)}`} key={entry.id}>
++                  <span className="dada-thumb dada-thumb--write"><KindIcon kind="write" size={28} /><span>{entry.title || t("Sans titre")}</span></span>
++                  <span className="dada-card__body">
++                    <span className="dada-card__title">{entry.title || t("Sans titre")}</span>
++                    <span className="dada-card__meta"><KindIcon kind="write" size={14} /><span>Dada Write</span></span>
++                  </span>
++                </a>
++              ))}
+               {items.map((item) => (
+                 <a
+                   className="dada-card"
+@@ -561,6 +586,14 @@ function Library({
+             <table className="dada-table">
+               <thead><tr><th>{t("Nom")}</th><th className="dada-hm">Versions</th><th className="dada-hm">{t("Accès")}</th><th>{t("Créée")}</th></tr></thead>
+               <tbody>
++                {writeDocs.map((entry) => (
++                  <tr key={entry.id} onClick={() => window.location.assign(`/id/library/go/${encodeURIComponent(entry.id)}`)}>
++                    <td className="dada-table__name"><a href={`/id/library/go/${encodeURIComponent(entry.id)}`}><KindIcon kind="write" />{entry.title || t("Sans titre")}</a></td>
++                    <td className="dada-hm dada-muted">—</td>
++                    <td className="dada-hm dada-muted">{t("Équipe")}</td>
++                    <td className="dada-muted">—</td>
++                  </tr>
++                ))}
+                 {items.map((item) => (
+                   <tr draggable key={item.artifact.id} onDragStart={(event) => dragPage(event, item)} onClick={() => navigate({ artifactId: item.artifact.id, projectId: item.artifact.projectId, versionId: null })}>
+                     <td className="dada-table__name">
+@@ -694,6 +727,24 @@ function PageView({
+   const isHtml = entry?.mediaType.startsWith("text/html") ?? false;
+ 
+   const togglePanel = (next: Panel): void => setPanel((current) => current === next ? null : next);
++  // Decks open in the deck editor itself (same origin, signed-in members); visitors and old versions keep the review frame.
++  const deckLive = details !== null && details.artifact.tags.includes("deck") && canManage && !isOld;
++  const deckRef = useRef<HTMLIFrameElement>(null);
++  const tellDeck = (type: string, extra: Record<string, unknown> = {}): void => {
++    deckRef.current?.contentWindow?.postMessage({ type, ...extra }, window.location.origin);
++  };
++  const reloadComments = rawComments.reload;
++  useEffect(() => {
++    if (!deckLive) return;
++    const onMessage = (event: MessageEvent): void => {
++      if (event.source !== deckRef.current?.contentWindow || event.origin !== window.location.origin) return;
++      const data = event.data as { type?: string } | null;
++      if (data?.type === "dada-deck:saved") { void load(); }
++      else if (data?.type === "dada-deck:commented") { void reloadComments(); }
++    };
++    window.addEventListener("message", onMessage);
++    return () => window.removeEventListener("message", onMessage);
++  }, [deckLive, load, reloadComments]);
+ 
+   const openAlone = async (): Promise<void> => {
+     if (shownVersionId === null) return;
+@@ -720,7 +771,7 @@ function PageView({
+       setNotice(t("Version {n} rétablie. L'ancienne reste dans l'historique.", { n: selected.version.number }));
+     } catch (caught) {
+       setNotice(caught instanceof ApiError && caught.status === 409
+-        ? "Une nouvelle version est arrivée entre-temps. Rien n'a changé ; la liste est à jour."
++        ? t("Une nouvelle version est arrivée entre-temps. Rien n'a changé ; la liste est à jour.")
+         : t("La version n'a pas pu être rétablie."));
+       void load();
+     }
+@@ -749,6 +800,7 @@ function PageView({
+   const folder = projectName === "Default" ? t("Général") : projectName;
+ 
+   const present = (): void => {
++    if (deckLive) { tellDeck("dada-deck:present"); return; }
+     void document.querySelector(".dada-frame")?.requestFullscreen?.().catch(() => setNotice(t("Plein écran refusé par le navigateur.")));
+   };
+ 
+@@ -761,7 +813,7 @@ function PageView({
+         <button className={`dada-b ${panel === "versions" ? "is-on" : ""}`} onClick={() => togglePanel("versions")} title="Versions" type="button">
+           <Icon name="clock" /><span className="dada-desktop">Versions</span>
+         </button>
+-        {isHtml && canComment ? (
++        {isHtml && canComment && !deckLive ? (
+           <button aria-keyshortcuts="C" aria-pressed={annotate} className={`dada-b ${annotate ? "is-on" : ""}`} onClick={() => setAnnotate((active) => !active)} title="Cliquer sur la page pour commenter (C)" type="button">
+             <Icon name="cmt" /><span className="dada-desktop"><Swap value={annotate ? "on" : "off"}>{annotate ? t("Commentaire actif") : t("Commenter")}</Swap></span><Kbd keys={["C"]} />
+           </button>
+@@ -780,9 +832,6 @@ function PageView({
+             type="button"
+           ><Icon name="pen" /><span className="dada-desktop">{t("Modifier")}</span></button>
+         ) : null}
+-        {details?.artifact.tags.includes("deck") && canManage ? (
+-          <a className="dada-b" href={`/id/deck/${encodeURIComponent(artifactId)}`} title={t("Modifier les textes du deck")}><Icon name="page" /><span className="dada-desktop">{t("Modifier")}</span></a>
+-        ) : null}
+         <span className="dada-sep" />
+         <button aria-label={t("Présenter")} className="dada-b dada-b--icon" onClick={present} title={t("Présenter en plein écran")} type="button"><Icon name="play" /></button>
+         <DadaShare
+@@ -796,7 +845,7 @@ function PageView({
+       {isOld && selected !== null ? (
+         <div className="dada-banner dada-banner--bar">
+           <Icon name="clock" />
+-          <span>Tu regardes la version {selected.version.number}, du {formatTimestamp(selected.version.createdAt)}.</span>
++          <span>{t("Tu regardes la version {n}, du {date}.", { date: formatTimestamp(selected.version.createdAt), n: selected.version.number })}</span>
+           <span className="dada-sp" />
+           <button className="dada-b" onClick={() => navigate({ artifactId, projectId, versionId: null })} type="button">{t("Revenir à l'actuelle")}</button>
+           {canManage ? <button className="dada-b dada-b--primary" onClick={() => void restore()} type="button">{t("Rétablir")}</button> : null}
+@@ -816,6 +865,11 @@ function PageView({
+               version={selected}
+             />
+           ) : null}
++          {deckLive ? (
++            <div className="dada-frame dada-frame--deck">
++              <iframe className="dada-deck-frame" ref={deckRef} src={`/id/deck/${encodeURIComponent(artifactId)}`} title={name} />
++            </div>
++          ) : (
+           <div className={`dada-frame ${annotate ? "is-annotating" : ""}`} style={textEditing ? { display: "none" } : undefined}>
+             <ReviewPreview
+               key={selected?.version.id ?? "none"}
+@@ -844,6 +898,7 @@ function PageView({
+               version={selected}
+             />
+           </div>
++          )}
+         </div>
+         {panel !== null ? (
+           <aside className="dada-panel" aria-label={panel === "comments" ? t("Commentaires") : panel === "versions" ? "Versions" : t("Infos")}>
+@@ -854,7 +909,8 @@ function PageView({
+             <div className="dada-panel__body">
+               {panel === "comments" ? (
+                 <>
+-                  {canComment && isHtml ? <p className="dada-hint">{annotate ? t("Clique sur un élément de la page, ou sélectionne du texte.") : t("Clique sur « Commenter » en haut, puis sur la page. Claude lit les commentaires et peut faire la correction.")}</p> : null}
++                  {deckLive ? <p className="dada-hint">{t("Sélectionne un texte du deck puis « Commenter », ou appuie sur C.")}</p> : null}
++                  {canComment && isHtml && !deckLive ? <p className="dada-hint">{annotate ? t("Clique sur un élément de la page, ou sélectionne du texte.") : t("Clique sur « Commenter » en haut, puis sur la page. Claude lit les commentaires et peut faire la correction.")}</p> : null}
+                   <DadaComments
+                     canComment={canComment}
+                     canDeleteAny={canDeleteAny}
+@@ -882,12 +938,13 @@ function PageView({
+               ) : (
+                 <>
+                 <div className="dada-actions">
++                  {deckLive ? <button className="dada-b" onClick={() => tellDeck("dada-deck:print")} type="button"><Icon name="dl" />{t("Exporter en PDF")}</button> : null}
+                   <button className="dada-b" onClick={() => void openAlone()} type="button"><Icon name="open" />{t("Ouvrir seule dans un onglet")}</button>
+                   {download !== null ? <a className="dada-b" download href={download}><Icon name="dl" />{t("Télécharger")}</a> : null}
+                 </div>
+                 <dl className="dada-dl">
+                   <dt>{t("Modifiée")}</dt><dd>{details === null ? "…" : formatRelativeTime(versions[0]?.version.createdAt ?? details.artifact.createdAt, now)}</dd>
+-                  <dt>Version</dt><dd>{number === null ? "…" : `${number}${isOld ? "" : " (actuelle)"}`}</dd>
++                  <dt>Version</dt><dd>{number === null ? "…" : `${number}${isOld ? "" : t(" (actuelle)")}`}</dd>
+                   <dt>{t("Dossier")}</dt><dd>{folder}</dd>
+                   <dt>{t("Créée")}</dt><dd>{details === null ? "…" : formatTimestamp(details.artifact.createdAt)}</dd>
+                   <dt>{t("Accès")}</dt><dd>{details === null ? "…" : accessLabel(details.artifact.accessSetting)}</dd>
+@@ -905,6 +962,25 @@ function PageView({
+   );
+ }
+ 
++/** Opens a new Dada Write document. Returns false when this server has no Dada Write. */
++async function newWriteDoc(folderId: string | null): Promise<boolean> {
++  try {
++    const response = await fetch("/id/write/api/docs", {
++      body: JSON.stringify({ title: "", ...(folderId === null ? {} : { folder_id: folderId }) }),
++      credentials: "same-origin",
++      headers: { accept: "application/json", "content-type": "application/json" },
++      method: "POST",
++    });
++    if (!response.ok) return false;
++    const body = (await response.json().catch(() => null)) as { id?: string; url?: string } | null;
++    if (body?.id === undefined) return false;
++    window.location.assign(body.url ?? `/id/write/d/${encodeURIComponent(body.id)}`);
++    return true;
++  } catch {
++    return false;
++  }
++}
++
+ type NewAnchor = { readonly align: "left" | "right"; readonly rect: DOMRect };
+ 
+ function NewPageMenu({ anchor, folderId, onClose, onConnector, onCreated, onWrite, projectId }: {
+diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
+index 686c3b7..c15753f 100644
+--- a/apps/web/src/dada/i18n.ts
++++ b/apps/web/src/dada/i18n.ts
+@@ -122,6 +122,15 @@ const EN: Readonly<Record<string, string>> = {
+   "Retour": "Back",
+   "Rendre publique": "Make public",
+   "Sans titre": "Untitled",
++  "Tu regardes la version {n}, du {date}.": "You are looking at version {n}, from {date}.",
++  " (actuelle)": " (current)",
++  "Exporter en PDF": "Export as PDF",
++  "Sélectionne un texte du deck puis « Commenter », ou appuie sur C.": "Select text in the deck, then “Comment”, or press C.",
++  "Une nouvelle version est arrivée entre-temps. Rien n'a changé ; la liste est à jour.": "A newer version arrived in the meantime. Nothing changed; the list is up to date.",
++  "Aucune page ici pour l'instant": "No pages here yet",
++  "Aucune page ne correspond": "No page matches",
++  "Dans Claude ou ChatGPT, demande « publie ça sur Dada Page » : la page arrive ici.": "In Claude or ChatGPT, ask “publish this on Dada Page”: the page lands here.",
++  "Essaie un autre mot.": "Try another word.",
+   "Renommer": "Rename",
+   "Nouveau sous-dossier": "New subfolder",
+   "Supprimer (si vide)": "Delete (if empty)",
+diff --git a/apps/web/src/dada/motion.css b/apps/web/src/dada/motion.css
+index 5e9da4e..bde6ef6 100644
+--- a/apps/web/src/dada/motion.css
++++ b/apps/web/src/dada/motion.css
+@@ -282,3 +282,11 @@
+ .dte-danger { color: var(--d-accent) !important; }
+ .dte-frame { border: 0; display: block; flex: 1; min-height: 0; width: 100%; }
+ .dte-bar .dada-b:disabled { cursor: default; opacity: .4; }
++
++/* Dada Write documents in the library (no HTML preview: a calm paper card). */
++.dada-thumb--write { align-items: flex-start; background: #fffdf6; color: var(--d-ink, #1f1e1c); display: flex; flex-direction: column; gap: 10px; justify-content: flex-start; padding: 18px 20px; }
++.dada-thumb--write > span:last-child { font-family: "Source Serif 4", Georgia, serif; font-size: 17px; font-weight: 600; line-height: 1.25; }
++
++/* Deck pages: the deck editor fills the stage. */
++.dada-frame--deck { display: flex; }
++.dada-deck-frame { border: 0; flex: 1; height: 100%; min-height: 0; width: 100%; }
+diff --git a/apps/web/src/dada/note-editor.tsx b/apps/web/src/dada/note-editor.tsx
+index 560208e..9bde6e2 100644
+--- a/apps/web/src/dada/note-editor.tsx
++++ b/apps/web/src/dada/note-editor.tsx
+@@ -215,7 +215,7 @@ function Toc({ headings, scrollRef, title }: { readonly headings: readonly Headi
+   return (
+     <nav aria-label={t("Sommaire")} className="dn-toc">
+       <ol>
+-        <li><button className={`l1 ${active === -1 ? "is-on" : ""}`} onClick={() => go(null)} type="button"><i /><span>{title.trim() === "" ? "Sans titre" : title}</span></button></li>
++        <li><button className={`l1 ${active === -1 ? "is-on" : ""}`} onClick={() => go(null)} type="button"><i /><span>{title.trim() === "" ? t("Sans titre") : title}</span></button></li>
+         {headings.map((heading, index) => (
+           <li key={index}><button className={`l${heading.level} ${active === index ? "is-on" : ""}`} onClick={() => go(heading.el)} type="button"><i /><span>{heading.text}</span></button></li>
+         ))}
+diff --git a/apps/web/src/dada/text-edit.tsx b/apps/web/src/dada/text-edit.tsx
+index 2092229..b8d1277 100644
+--- a/apps/web/src/dada/text-edit.tsx
++++ b/apps/web/src/dada/text-edit.tsx
+@@ -123,7 +123,7 @@ export function TextEditMode({
+         <span className="dte-dot" />
+         <span className="dte-label">{error ?? (empty ? t("Pas de texte modifiable sur cette page : demande la modification à Claude.") : busy ? t("Enregistrement…") : count === 0 ? t("Clique dans un texte pour le modifier.") : count === 1 ? t("1 texte modifié") : t("{count} textes modifiés", { count }))}</span>
+         <span className="dada-sp" />
+-        <button className={`dada-b ${confirming ? "dte-danger" : ""}`} disabled={busy} onBlur={() => setConfirming(false)} onClick={() => { if (count === 0 || confirming) onCancel(); else setConfirming(true); }} type="button">{confirming ? "Abandonner les modifications" : "Annuler"}</button>
++        <button className={`dada-b ${confirming ? "dte-danger" : ""}`} disabled={busy} onBlur={() => setConfirming(false)} onClick={() => { if (count === 0 || confirming) onCancel(); else setConfirming(true); }} type="button">{confirming ? t("Abandonner les modifications") : t("Annuler")}</button>
+         <button className="dada-b dada-b--primary" disabled={busy || count === 0} onClick={() => void save()} title={t("Ctrl ou Cmd + S")} type="button"><Icon name="check" />{t("Enregistrer la version")}</button>
+       </div>
+       <iframe className="dte-frame" ref={frameRef} src="/review-frame" title={t("Page en modification")} />
+-- 
+2.43.0
+

@@ -1,0 +1,84 @@
+/* Dada design tokens, v0.1 (11 Dec 2026)
+   One file shared by every Dada brick: Pages (library + canvas), Deck, Write, Sheet.
+   Calm, Notion-like: white ground, warm near-black ink, serif titles + sans text,
+   grey meta pills, one accent, generous space, chrome that stays out of the way.
+   Copy this file (or @import it) and use only these variables in components. */
+
+:root{
+  color-scheme:light dark;
+
+  /* Ground and surfaces */
+  --d-bg:            light-dark(#ffffff, #191919);   /* page */
+  --d-bg-side:       light-dark(#f7f7f5, #202020);   /* sidebar, panels */
+  --d-bg-soft:       light-dark(#f1f1ef, #262626);   /* code, wells, selected row */
+  --d-bg-raised:     light-dark(#ffffff, #252525);   /* menus, dialogs, cards */
+  --d-hover:         light-dark(rgba(55,53,47,.06), rgba(255,255,255,.055));
+  --d-press:         light-dark(rgba(55,53,47,.11), rgba(255,255,255,.09));
+
+  /* Ink */
+  --d-ink:           light-dark(#1f1e1c, #ecebe8);   /* main text */
+  --d-ink-2:         light-dark(#73726e, #9b9b98);   /* secondary text, icons */
+  --d-ink-3:         light-dark(#a6a5a1, #6f6f6c);   /* placeholders, hints */
+  --d-line:          light-dark(#ebeae6, #2f2f2f);   /* dividers, borders */
+  --d-line-strong:   light-dark(#dcdbd7, #3d3d3d);
+
+  /* One accent: Dada red. Brand mark, comment pins, focus, selected state. Never big areas. */
+  --d-accent:        #e8473a;
+  --d-accent-soft:   light-dark(#fdecea, #3a2220);
+  --d-on-accent:     #ffffff;
+
+  /* Primary action = ink button (black on light, white on dark) */
+  --d-primary:       light-dark(#1f1e1c, #ecebe8);
+  --d-on-primary:    light-dark(#ffffff, #191919);
+
+  /* Brick tints, quiet: only for small icons and tags */
+  --d-canvas:        light-dark(#d4493c, #ff7b6e);  --d-canvas-soft: light-dark(#fbeceb, #3a2422);
+  --d-deck:          light-dark(#2e6fd8, #6ea2f5);  --d-deck-soft:   light-dark(#e8f0fc, #1e2b40);
+  --d-write:         light-dark(#b07d12, #e2b552);  --d-write-soft:  light-dark(#fbf3df, #3a3020);
+  --d-sheet:         light-dark(#2f8a5b, #6cc797);  --d-sheet-soft:  light-dark(#e6f4ec, #1f3328);
+
+  /* Status */
+  --d-ok:            light-dark(#2f8a5b, #6cc797);
+  --d-highlight:     light-dark(#fbf3db, #3f3a22);   /* commented text, like a marker */
+
+  /* Type: one family, system first so self-hosted installs need no font server */
+  --d-font:  Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", Helvetica, Arial, sans-serif;
+  --d-display: "Source Serif 4", "Iowan Old Style", ui-serif, Georgia, serif;   /* page titles and headings */
+  --d-mono:  "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --d-text-xs: 12px;   /* meta, badges */
+  --d-text-sm: 14px;   /* interface: sidebar, buttons, menus */
+  --d-text:    16px;   /* reading text */
+  --d-text-lg: 20px;   /* heading 3 */
+  --d-text-xl: 24px;   /* heading 2 */
+  --d-text-2xl:30px;   /* heading 1 */
+  --d-title:   44px;   /* page title, serif */
+  --d-leading: 1.6;
+  --d-leading-tight: 1.2;
+
+  /* Space: 4px steps */
+  --d-1:4px; --d-2:8px; --d-3:12px; --d-4:16px; --d-5:24px; --d-6:32px; --d-7:48px; --d-8:64px; --d-9:96px;
+
+  /* Shape and depth */
+  --d-radius-sm: 4px;   /* rows, inputs, buttons */
+  --d-radius:    6px;   /* cards */
+  --d-radius-lg: 10px;  /* dialogs, menus */
+  --d-shadow-menu: 0 0 0 1px light-dark(rgba(15,15,15,.05), rgba(255,255,255,.07)), 0 3px 6px light-dark(rgba(15,15,15,.08), rgba(0,0,0,.3)), 0 9px 24px light-dark(rgba(15,15,15,.14), rgba(0,0,0,.4));
+  --d-shadow-card: 0 0 0 1px var(--d-line);
+
+  /* Meta pills under a title: date, author, type */
+  --d-pill-bg:   var(--d-bg-soft);
+  --d-pill-ink:  var(--d-ink-2);
+
+  /* Layout */
+  --d-sidebar: 248px;
+  --d-topbar:  44px;
+  --d-page-max: 760px;     /* reading column (Write, page header) */
+  --d-page-wide: 1100px;   /* full width pages (Canvas, Deck, Sheet, library) */
+  --d-panel:   380px;      /* comments / versions side panel */
+
+  --d-ease: cubic-bezier(.2,0,0,1);
+  --d-fast: 120ms;
+}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}

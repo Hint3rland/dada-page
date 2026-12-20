@@ -1,0 +1,352 @@
+From d060d11986e54c9f2131e1730dcce14976eee8af Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 12 Dec 2026 14:06:04 +0000
+Subject: [PATCH 19/19] Dada Page: Projects and tasks in the sidebar,
+ proposals pill and versions timeline on a page
+
+---
+ apps/web/src/dada/core-pages.tsx | 129 +++++++++++++++++++++++++++++++
+ apps/web/src/dada/dada-shell.tsx |  54 +++++++++++--
+ apps/web/src/dada/i18n.ts        |   5 ++
+ apps/web/src/dada/motion.css     |   4 +
+ 4 files changed, 187 insertions(+), 5 deletions(-)
+ create mode 100644 apps/web/src/dada/core-pages.tsx
+
+diff --git a/apps/web/src/dada/core-pages.tsx b/apps/web/src/dada/core-pages.tsx
+new file mode 100644
+index 0000000..817387b
+--- /dev/null
++++ b/apps/web/src/dada/core-pages.tsx
+@@ -0,0 +1,129 @@
++import { useCallback, useEffect, useRef, useState } from "react";
++
++import { Icon } from "./icons.tsx";
++import { t } from "./i18n.ts";
++
++/**
++ * Projects, tasks, proposals and the signed versions timeline live in Dada core
++ * (/id/projects, /id/versions…). They open here, inside the app, in a frame without
++ * core's own header (?embed=1). Links between those pages stay in the frame; any
++ * other link leaves for the app.
++ */
++
++/** In-app address of a core page: /review/projets?p=/id/… */
++export const CORE_ROUTE = "/review/projets";
++
++export function readCorePath(): string | null {
++  if (window.location.pathname !== CORE_ROUTE) return null;
++  const p = new URLSearchParams(window.location.search).get("p") ?? "/id/projects";
++  return isCorePage(p) ? p : "/id/projects";
++}
++
++export function coreHref(path: string): string {
++  return path === "/id/projects" ? CORE_ROUTE : `${CORE_ROUTE}?p=${encodeURIComponent(path)}`;
++}
++
++function isCorePage(path: string): boolean {
++  return /^\/id\/(projects|tasks|proposals|versions)(\/|$|\?)/.test(path);
++}
++
++/** True when Dada core runs beside the library. */
++export function useCore(): boolean {
++  const [present, setPresent] = useState(false);
++  useEffect(() => {
++    let current = true;
++    fetch("/id/healthz", { credentials: "same-origin" }).then(
++      (response) => { if (current) setPresent(response.ok); },
++      () => undefined,
++    );
++    return () => {
++      current = false;
++    };
++  }, []);
++  return present;
++}
++
++export interface OpenProposal {
++  readonly id: string;
++  readonly by: string;
++  readonly summary: string;
++  readonly title: string;
++}
++
++/** Proposals waiting for a person on one page or deck. */
++export function useOpenProposals(enabled: boolean, kind: string, ref: string): readonly OpenProposal[] {
++  const [list, setList] = useState<readonly OpenProposal[]>([]);
++  useEffect(() => {
++    if (!enabled) return;
++    let current = true;
++    fetch(`/id/api/proposals?kind=${encodeURIComponent(kind)}&ref=${encodeURIComponent(ref)}&status=open`, { credentials: "same-origin" })
++      .then((r) => (r.ok ? r.json() : { proposals: [] }))
++      .then((data: { proposals?: OpenProposal[] }) => { if (current) setList(data.proposals ?? []); })
++      .catch(() => undefined);
++    return () => {
++      current = false;
++    };
++  }, [enabled, kind, ref]);
++  return list;
++}
++
++export function CoreView({
++  path,
++  onBack,
++  onMenu,
++  onOpenSide,
++  onPath,
++  theme,
++}: {
++  readonly path: string;
++  readonly onBack: (() => void) | null;
++  readonly onMenu: () => void;
++  readonly onOpenSide: (() => void) | null;
++  readonly onPath: (path: string) => void;
++  /** The app's theme setting; when it changes, the frame looks again at what the app shows. */
++  readonly theme: "dawn" | "moon";
++}) {
++  const ref = useRef<HTMLIFrameElement>(null);
++  const [title, setTitle] = useState(t("Projets"));
++  const src = `${path}${path.includes("?") ? "&" : "?"}embed=1`;
++  // Core's pages follow the light or dark look the app shows right now, not the system's.
++  const matchScheme = useCallback((): void => {
++    const doc = ref.current?.contentDocument;
++    const shell = ref.current?.closest(".dada-app") ?? document.documentElement;
++    if (doc === null || doc === undefined) return;
++    const shown = getComputedStyle(shell).colorScheme;
++    const dark = shown === "dark" || (shown !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
++    doc.documentElement.style.colorScheme = dark ? "dark" : "light";
++  }, []);
++  useEffect(matchScheme, [matchScheme, theme]);
++  const onLoad = (): void => {
++    const win = ref.current?.contentWindow;
++    const doc = ref.current?.contentDocument;
++    if (win === null || win === undefined || doc === null || doc === undefined) return;
++    setTitle(doc.title.replace(/ · .*$/, "") || t("Projets"));
++    matchScheme();
++    // Keep the app's address in step with the page shown in the frame.
++    const here = `${win.location.pathname}${win.location.search}`.replace(/[?&]embed=1/, "").replace(/\?$/, "");
++    if (isCorePage(here) && here !== path) onPath(here);
++    doc.addEventListener("click", (event) => {
++      const link = (event.target as Element | null)?.closest?.("a[href]");
++      if (link === null || link === undefined) return;
++      const href = link.getAttribute("href") ?? "";
++      if (href.startsWith("#") || (isCorePage(href.split("?")[0] ?? "") && link.getAttribute("target") === null)) return;
++      event.preventDefault();
++      window.location.assign(href);
++    });
++  };
++  return (
++    <>
++      <header className="dada-top">
++        <button aria-label={t("Menu")} className="dada-b dada-b--icon dada-mobile" onClick={onMenu} type="button"><Icon name="side" /></button>
++        {onOpenSide !== null ? <button aria-label={t("Déplier la barre latérale")} className="dada-b dada-b--icon dada-desktop" onClick={onOpenSide} type="button"><Icon name="side" /></button> : null}
++        {onBack !== null ? <button aria-label={t("Retour")} className="dada-b dada-b--icon" onClick={onBack} title={t("Retour")} type="button"><Icon name="back" /></button> : null}
++        <span className="dada-pagename">{title}</span>
++        <span className="dada-sp" />
++      </header>
++      <iframe className="dada-core-frame" key={path} onLoad={onLoad} ref={ref} src={src} title={title} />
++    </>
++  );
++}
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index 6ab23ce..12ce760 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -16,6 +16,7 @@ import { useReviewComments } from "../review/review-comments.tsx";
+ import { DadaComments } from "./comments.tsx";
+ import { ReviewPreview } from "../review/review-preview.tsx";
+ 
++import { CoreView, coreHref, readCorePath, useCore, useOpenProposals } from "./core-pages.tsx";
+ import { Icon, type IconName } from "./icons.tsx";
+ import { notifyMentions } from "./mentions.ts";
+ import { DadaSettings } from "./settings.tsx";
+@@ -118,6 +119,14 @@ export function DadaShell({
+ }) {
+   const [route, setRoute] = useState<Route>(readRoute);
+   const [settingsPath, setSettingsPath] = useState<string | null>(() => isSettingsPath(window.location.pathname) ? window.location.pathname : null);
++  const [corePath, setCorePath] = useState<string | null>(readCorePath);
++  const hasCore = useCore();
++  const openCore = useCallback((path: string): void => {
++    window.history.pushState(null, "", coreHref(path));
++    setCorePath(path);
++    setSettingsPath(null);
++    setMobileSide(false);
++  }, []);
+   const [sideOpen, setSideOpen] = useState(() => readStored(SIDE_KEY, "1") === "1");
+   const [mobileSide, setMobileSide] = useState(false);
+   const [newOpen, setNewOpen] = useState<NewAnchor | null>(null);
+@@ -158,6 +167,7 @@ export function DadaShell({
+     const onPop = (): void => {
+       setRoute(readRoute());
+       setSettingsPath(isSettingsPath(window.location.pathname) ? window.location.pathname : null);
++      setCorePath(readCorePath());
+     };
+     window.addEventListener("popstate", onPop);
+     const timer = window.setInterval(() => setNow(Date.now()), 60_000);
+@@ -199,6 +209,7 @@ export function DadaShell({
+     window.history.pushState(null, "", routeHref(next));
+     setRoute(next);
+     setSettingsPath(null);
++    setCorePath(null);
+     setMobileSide(false);
+     document.querySelector(".dada-scroll")?.scrollTo(0, 0);
+   }, []);
+@@ -215,6 +226,7 @@ export function DadaShell({
+   const openSettings = useCallback((path: string): void => {
+     window.history.pushState(null, "", path);
+     setSettingsPath(path);
++    setCorePath(null);
+     setMobileSide(false);
+   }, []);
+ 
+@@ -255,9 +267,14 @@ export function DadaShell({
+         <Icon name="plus" /><span>{t("Nouvelle page")}</span><Kbd keys={["N"]} />
+       </button>
+       <div className="dada-gap" />
+-      <button className={`dada-si ${settingsPath === null && route.artifactId === null && route.projectId === null && (route.folderId ?? null) === null ? "is-sel" : ""}`} onClick={() => navigate({ artifactId: null, projectId: null, versionId: null })} type="button">
++      <button className={`dada-si ${settingsPath === null && corePath === null && route.artifactId === null && route.projectId === null && (route.folderId ?? null) === null ? "is-sel" : ""}`} onClick={() => navigate({ artifactId: null, projectId: null, versionId: null })} type="button">
+         <Icon name="all" /><span>{t("Toutes les pages")}</span>
+       </button>
++      {hasCore ? (
++        <button className={`dada-si ${corePath !== null ? "is-sel" : ""}`} onClick={() => openCore("/id/projects")} type="button">
++          <Icon name="board" /><span>{t("Projets et tâches")}</span>
++        </button>
++      ) : null}
+       {tree !== null ? (
+         <FolderTree
+           onChanged={refreshTree}
+@@ -269,7 +286,7 @@ export function DadaShell({
+       ) : <div className="dada-sh4">{t("Dossiers")}</div>}
+       {tree !== null ? null : activeProjects.map((project) => (
+         <button
+-          className={`dada-si ${settingsPath === null && route.artifactId === null && route.projectId === project.id ? "is-sel" : ""}`}
++          className={`dada-si ${settingsPath === null && corePath === null && route.artifactId === null && route.projectId === project.id ? "is-sel" : ""}`}
+           key={project.id}
+           onClick={() => navigate({ artifactId: null, projectId: project.id, versionId: null })}
+           type="button"
+@@ -280,7 +297,7 @@ export function DadaShell({
+       {recent.length > 0 ? <div className="dada-sh4">{t("Récentes")}</div> : null}
+       {recent.map((item) => (
+         <button
+-          className={`dada-si dada-si--page ${route.artifactId === item.artifact.id ? "is-sel" : ""}`}
++          className={`dada-si dada-si--page ${corePath === null && settingsPath === null && route.artifactId === item.artifact.id ? "is-sel" : ""}`}
+           key={item.artifact.id}
+           onClick={() => navigate({ artifactId: item.artifact.id, projectId: item.artifact.projectId, versionId: null })}
+           type="button"
+@@ -302,8 +319,8 @@ export function DadaShell({
+   );
+ 
+   return (
+-    <div className={`dada-app ${sideOpen ? "" : "is-closed"} ${mobileSide ? "is-mobile-open" : ""} ${editing !== null || (settingsPath === null && route.artifactId !== null) ? "is-page" : ""}`}>
+-      {editing !== null || (settingsPath === null && route.artifactId !== null) ? null : sidebar}
++    <div className={`dada-app ${sideOpen ? "" : "is-closed"} ${mobileSide ? "is-mobile-open" : ""} ${editing !== null || (settingsPath === null && corePath === null && route.artifactId !== null) ? "is-page" : ""}`}>
++      {editing !== null || (settingsPath === null && corePath === null && route.artifactId !== null) ? null : sidebar}
+       {mobileSide ? <button aria-label={t("Fermer le menu")} className="dada-scrim" onClick={() => setMobileSide(false)} type="button" /> : null}
+       <div className="dada-main">
+         {editing !== null ? (
+@@ -313,6 +330,15 @@ export function DadaShell({
+             onPublished={(published) => void afterCreate(published, editing.existing?.name ?? "Page", "page")}
+             projectId={currentFolderProject}
+           />
++        ) : corePath !== null ? (
++          <CoreView
++            onBack={window.history.length > 1 ? () => window.history.back() : null}
++            onMenu={() => setMobileSide(true)}
++            onOpenSide={sideOpen ? null : toggleSide}
++            onPath={(next) => { window.history.replaceState(null, "", coreHref(next)); setCorePath(next); }}
++            path={corePath}
++            theme={theme}
++          />
+         ) : settingsPath !== null ? (
+           <DadaSettings
+             navigateHome={() => navigate({ artifactId: null, projectId: null, versionId: null })}
+@@ -329,6 +355,8 @@ export function DadaShell({
+         ) : route.artifactId !== null && route.projectId !== null ? (
+           <PageView
+             artifactId={route.artifactId}
++            hasCore={hasCore}
++            openCore={openCore}
+             key={route.artifactId}
+             navigate={navigate}
+             now={now}
+@@ -621,6 +649,8 @@ function Library({
+ 
+ function PageView({
+   artifactId,
++  hasCore,
++  openCore,
+   navigate,
+   onEdit,
+   now,
+@@ -632,6 +662,8 @@ function PageView({
+   versionId,
+ }: {
+   readonly artifactId: string;
++  readonly hasCore: boolean;
++  readonly openCore: (path: string) => void;
+   readonly navigate: (route: Route) => void;
+   readonly onEdit: (target: { readonly existing: EditTarget | null }) => void;
+   readonly now: number;
+@@ -648,6 +680,8 @@ function PageView({
+   const [error, setError] = useState<string | null>(null);
+   const [panel, setPanel] = useState<Panel | null>(null);
+   const [annotate, setAnnotate] = useState(false);
++  const coreKind = details?.artifact.tags.includes("deck") ? "deck" : "page";
++  const proposals = useOpenProposals(hasCore && details !== null, coreKind, artifactId);
+   const setNotice = useCallback((text: string): void => { toast(text); }, []);
+   const [textEditing, setTextEditing] = useState(false);
+ 
+@@ -810,6 +844,11 @@ function PageView({
+         <button aria-label={t("Retour à {folder}", { folder })} className="dada-b dada-b--icon" onClick={() => navigate({ artifactId: null, projectId, versionId: null })} title={t("Retour à {folder}", { folder })} type="button"><Icon name="back" /></button>
+         <span className="dada-pagename" title={name}>{name}</span>
+         <span className="dada-sp" />
++        {proposals.length > 0 ? (
++          <button className="dada-b dada-b--prop" onClick={() => openCore(proposals.length === 1 ? `/id/proposals/${proposals[0]!.id}` : `/id/versions/${coreKind}/${artifactId}`)} title={proposals[0]!.summary || proposals[0]!.title} type="button">
++            <Icon name="spark" /><span>{proposals.length === 1 ? t("{who} propose un changement", { who: proposals[0]!.by.split(" · ")[0] ?? "" }) : t("{n} propositions", { n: proposals.length })}</span>
++          </button>
++        ) : null}
+         <button className={`dada-b ${panel === "versions" ? "is-on" : ""}`} onClick={() => togglePanel("versions")} title="Versions" type="button">
+           <Icon name="clock" /><span className="dada-desktop">Versions</span>
+         </button>
+@@ -922,6 +961,11 @@ function PageView({
+               ) : panel === "versions" ? (
+                 <>
+                   <p className="dada-hint">{t("Chaque publication crée une version. Rien n'est jamais écrasé.")}</p>
++                  {hasCore ? (
++                    <button className="dada-b" onClick={() => openCore(`/id/versions/${coreKind}/${artifactId}`)} style={{ marginBottom: 10 }} type="button">
++                      <Icon name="clock" /><span>{t("Qui a fait quoi : la frise des versions")}</span>
++                    </button>
++                  ) : null}
+                   {versions.map((item) => (
+                     <button
+                       className={`dada-ver ${item.version.id === shownVersionId ? "is-sel" : ""}`}
+diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
+index 212197e..1c8ece7 100644
+--- a/apps/web/src/dada/i18n.ts
++++ b/apps/web/src/dada/i18n.ts
+@@ -29,6 +29,11 @@ export function t(fr: string, vars?: Readonly<Record<string, string | number>>):
+ }
+ 
+ const EN: Readonly<Record<string, string>> = {
++  "Projets et tâches": "Projects and tasks",
++  "Projets": "Projects",
++  "{who} propose un changement": "{who} suggests a change",
++  "{n} propositions": "{n} proposals",
++  "Qui a fait quoi : la frise des versions": "Who did what: the versions timeline",
+   "Répondre": "Reply",
+   "Voir dans la page": "Show in page",
+   "Chargement…": "Loading…",
+diff --git a/apps/web/src/dada/motion.css b/apps/web/src/dada/motion.css
+index c15ae61..8095dc8 100644
+--- a/apps/web/src/dada/motion.css
++++ b/apps/web/src/dada/motion.css
+@@ -297,3 +297,7 @@
+ /* Dark theme: the app toggles html.dark; our tokens use light-dark(), which follows color-scheme. */
+ :root.dark { color-scheme: dark; }
+ :root.dark .dada-thumb--write { background: #24221d; }
++
++/* Core pages (projects, tasks, proposals, versions) inside the app. */
++.dada-core-frame { border: 0; flex: 1; width: 100%; min-height: 0; height: 100%; background: transparent; }
++.dada-b--prop { background: var(--d-accent-soft, #fdecea); color: var(--d-accent, #e8473a); }
+-- 
+2.43.0
+

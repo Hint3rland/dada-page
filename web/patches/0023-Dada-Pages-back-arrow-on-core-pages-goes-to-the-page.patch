@@ -1,0 +1,56 @@
+From 3b4940fd83c6f4db65d23cc8125c7c4644d405cf Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 13 Dec 2026 09:25:29 +0000
+Subject: [PATCH 23/23] Dada Page: back arrow on core pages goes to the page
+ above (link rel=up, else the last crumb, else history)
+
+---
+ apps/web/src/dada/core-pages.tsx | 13 ++++++++++++-
+ 1 file changed, 12 insertions(+), 1 deletion(-)
+
+diff --git a/apps/web/src/dada/core-pages.tsx b/apps/web/src/dada/core-pages.tsx
+index 817387b..7aed830 100644
+--- a/apps/web/src/dada/core-pages.tsx
++++ b/apps/web/src/dada/core-pages.tsx
+@@ -85,6 +85,9 @@ export function CoreView({
+ }) {
+   const ref = useRef<HTMLIFrameElement>(null);
+   const [title, setTitle] = useState(t("Projets"));
++  // The page above this one, as core declares it (<link rel="up">): the back arrow goes there.
++  const [up, setUp] = useState<string | null>(null);
++  useEffect(() => setUp(null), [path]);
+   const src = `${path}${path.includes("?") ? "&" : "?"}embed=1`;
+   // Core's pages follow the light or dark look the app shows right now, not the system's.
+   const matchScheme = useCallback((): void => {
+@@ -101,6 +104,8 @@ export function CoreView({
+     const doc = ref.current?.contentDocument;
+     if (win === null || win === undefined || doc === null || doc === undefined) return;
+     setTitle(doc.title.replace(/ · .*$/, "") || t("Projets"));
++    const crumbs = [...doc.querySelectorAll<HTMLAnchorElement>(".crumbs a[href]")];
++    setUp(doc.querySelector('link[rel="up"]')?.getAttribute("href") ?? crumbs.at(-1)?.getAttribute("href") ?? null);
+     matchScheme();
+     // Keep the app's address in step with the page shown in the frame.
+     const here = `${win.location.pathname}${win.location.search}`.replace(/[?&]embed=1/, "").replace(/\?$/, "");
+@@ -114,12 +119,18 @@ export function CoreView({
+       window.location.assign(href);
+     });
+   };
++  const goBack = (): void => {
++    if (up === null) { onBack?.(); return; }
++    const target = up.replace(/[?&]embed=1/, "").replace(/\?$/, "");
++    if (isCorePage(target)) onPath(target);
++    else window.location.assign(target);
++  };
+   return (
+     <>
+       <header className="dada-top">
+         <button aria-label={t("Menu")} className="dada-b dada-b--icon dada-mobile" onClick={onMenu} type="button"><Icon name="side" /></button>
+         {onOpenSide !== null ? <button aria-label={t("Déplier la barre latérale")} className="dada-b dada-b--icon dada-desktop" onClick={onOpenSide} type="button"><Icon name="side" /></button> : null}
+-        {onBack !== null ? <button aria-label={t("Retour")} className="dada-b dada-b--icon" onClick={onBack} title={t("Retour")} type="button"><Icon name="back" /></button> : null}
++        {up !== null || onBack !== null ? <button aria-label={t("Retour")} className="dada-b dada-b--icon" onClick={goBack} title={t("Retour")} type="button"><Icon name="back" /></button> : null}
+         <span className="dada-pagename">{title}</span>
+         <span className="dada-sp" />
+       </header>
+-- 
+2.43.0
+

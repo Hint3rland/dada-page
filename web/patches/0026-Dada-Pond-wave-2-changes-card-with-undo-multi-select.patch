@@ -1,0 +1,1307 @@
+From b376cdcee698d624bde9a84f172622224acaf129 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 13 Dec 2026 23:04:57 +0000
+Subject: [PATCH] Dada: Pond wave 2 (changes card with undo, multi-select bar,
+ quick look on Space, G then a letter and the keys sheet, share in steps,
+ illustrated empty states, one accent in oklch) and wave 1 on the newer
+ screens
+
+---
+ apps/web/src/dada/agent-copy.tsx    |   5 +-
+ apps/web/src/dada/comments.tsx      |  12 +-
+ apps/web/src/dada/dada-shell.tsx    | 174 ++++++++-
+ apps/web/src/dada/i18n.ts           |  62 ++++
+ apps/web/src/dada/pond.css          |   6 +-
+ apps/web/src/dada/pond.tsx          |   4 +-
+ apps/web/src/dada/pond2.css         | 141 +++++++
+ apps/web/src/dada/pond2.tsx         | 549 ++++++++++++++++++++++++++++
+ apps/web/src/dada/settings-keys.tsx |   3 +-
+ apps/web/src/dada/settings.tsx      |  15 +
+ apps/web/src/dada/share.tsx         |  47 ++-
+ 11 files changed, 977 insertions(+), 41 deletions(-)
+ create mode 100644 apps/web/src/dada/pond2.css
+ create mode 100644 apps/web/src/dada/pond2.tsx
+
+diff --git a/apps/web/src/dada/agent-copy.tsx b/apps/web/src/dada/agent-copy.tsx
+index 2e6c704..54a7c16 100644
+--- a/apps/web/src/dada/agent-copy.tsx
++++ b/apps/web/src/dada/agent-copy.tsx
+@@ -5,6 +5,7 @@ import { api, type Project } from "@/api/client";
+ import { loadLibrary } from "./dada-shell.tsx";
+ import { lang, t } from "./i18n.ts";
+ import { Icon } from "./icons.tsx";
++import { Swap } from "./pond.tsx";
+ import { displayName, expiryLabel, levelLabel } from "./settings-keys.tsx";
+ 
+ /**
+@@ -34,8 +35,8 @@ export function CopyForAgent({ build }: { readonly build: () => Promise<string>
+       title={t("Copie le contexte de cette section pour le coller dans la conversation avec ton agent, puis écris ta demande.")}
+       type="button"
+     >
+-      <Icon name={state === "done" ? "check" : "copy"} size={14} />
+-      {state === "done" ? t("Copié") : state === "error" ? t("Pas copié") : t("Copier pour l'agent")}
++      <Swap icon value={state === "done" ? "ok" : "copy"}><Icon name={state === "done" ? "check" : "copy"} size={14} /></Swap>
++      <Swap value={state === "busy" ? "idle" : state}>{state === "done" ? t("Copié") : state === "error" ? t("Pas copié") : t("Copier pour l'agent")}</Swap>
+     </button>
+   );
+ }
+diff --git a/apps/web/src/dada/comments.tsx b/apps/web/src/dada/comments.tsx
+index e3d9382..e169060 100644
+--- a/apps/web/src/dada/comments.tsx
++++ b/apps/web/src/dada/comments.tsx
+@@ -6,6 +6,7 @@ import type { ReviewCommentSession } from "../review/review-comments.tsx";
+ import { agentInitial, CommentField, initials } from "./comment-bubble.tsx";
+ import { INTENTS, PRIORITIES, statusLabel, usePageMeta, type PageMeta } from "./comment-meta.ts";
+ import { t } from "./i18n.ts";
++import { Empty } from "./pond2.tsx";
+ 
+ /**
+  * Dada Page comments panel: a calm list in the style of Notion and the
+@@ -49,9 +50,14 @@ export function DadaComments({
+         </button>
+       </div>
+       {shown.length === 0 ? (
+-        <p className="dc-empty">
+-          {session.loading ? t("Chargement…") : view === "open" ? (resolved.length > 0 ? t("Tout est résolu.") : t("Pas encore de commentaire.")) : t("Aucun commentaire résolu.")}
+-        </p>
++        session.loading ? <p className="dc-empty">{t("Chargement…")}</p> : (
++          <Empty
++            art="comments"
++            compact
++            text={view === "open" ? (resolved.length > 0 ? t("Les fils résolus sont dans l'onglet Résolus.") : t("Appuie sur C, puis clique sur la page à l'endroit voulu.")) : undefined}
++            title={view === "open" ? (resolved.length > 0 ? t("Tout est résolu") : t("Pas encore de commentaire")) : t("Aucun commentaire résolu")}
++          />
++        )
+       ) : (
+         <ol className="dc-list">
+           {shown.map((thread) => (
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index f6aa57a..b234b4f 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -30,8 +30,10 @@ import { cachedTree, type LibraryTree, loadTree, PAGE_DRAG_TYPE, pagesIn, subtre
+ import "./dada.css";
+ import "./motion.css";
+ import "./pond.css";
++import "./pond2.css";
+ import { installPond, isTyping, Kbd, Swap, toast, ToastHost, type ToastAction } from "./pond.tsx";
+ import { lang, t } from "./i18n.ts";
++import { Empty, type Jump, JumpChip, KeySheet, PickBox, ProposalCard, QuickLook, SelectionBar, useJumps, useSelection } from "./pond2.tsx";
+ 
+ installPond();
+ 
+@@ -248,6 +250,24 @@ export function DadaShell({
+     });
+   };
+ 
++  const [keySheet, setKeySheet] = useState(false);
++  // The inbox jump only where core has an inbox.
++  const [hasInbox, setHasInbox] = useState(false);
++  useEffect(() => {
++    if (!hasCore) return;
++    let current = true;
++    fetch("/id/api/inbox/count", { credentials: "same-origin" }).then((response) => { if (current) setHasInbox(response.ok); }, () => undefined);
++    return () => { current = false; };
++  }, [hasCore]);
++  const showKeys = useCallback((): void => setKeySheet(true), []);
++  const jumps: readonly Jump[] = useMemo(() => [
++    { key: "t", label: t("Toutes les pages"), run: () => navigate({ artifactId: null, projectId: null, versionId: null }) },
++    ...(hasCore && hasInbox ? [{ key: "b", label: t("Boîte de réception"), run: () => openCore("/id/inbox") }] : []),
++    ...(hasCore ? [{ key: "p", label: t("Projets et tâches"), run: () => openCore("/id/projects") }] : []),
++    { key: "r", label: t("Réglages"), run: () => openSettings("/review/settings/profile") },
++  ], [hasCore, hasInbox, navigate, openCore, openSettings]);
++  const jumpWaiting = useJumps(jumps, showKeys);
++
+   const projectName = (projectId: string): string =>
+     projects.find((project) => project.id === projectId)?.name ?? t("Dossier");
+ 
+@@ -384,6 +404,7 @@ export function DadaShell({
+             onMenu={() => setMobileSide(true)}
+             onNew={(event) => openNew(event, "right")}
+             onOpenSide={sideOpen ? null : toggleSide}
++            onTreeChanged={refreshTree}
+             projectName={route.folderId != null ? (tree?.folders.find((folder) => folder.id === route.folderId)?.title ?? t("Dossier")) : route.projectId === null ? null : projectName(route.projectId)}
+             projects={route.projectId === null ? activeProjects : activeProjects.filter((project) => project.id === route.projectId)}
+           />
+@@ -401,6 +422,8 @@ export function DadaShell({
+         />
+       ) : null}
+       <ToastHost />
++      <JumpChip jumps={jumps} waiting={jumpWaiting} />
++      {keySheet ? <KeySheet jumps={jumps} onClose={() => setKeySheet(false)} /> : null}
+     </div>
+   );
+ }
+@@ -460,10 +483,12 @@ function Library({
+   onMenu,
+   onNew,
+   onOpenSide,
++  onTreeChanged,
+   projectName,
+   projects,
+ }: {
+   readonly folder: { readonly id: string; readonly tree: LibraryTree } | null;
++  readonly onTreeChanged: () => Promise<void>;
+   readonly navigate: (route: Route) => void;
+   readonly onFolders: (folderId: string) => void;
+   readonly now: number;
+@@ -528,6 +553,76 @@ function Library({
+     store(LAYOUT_KEY, next);
+   };
+ 
++  // Several pages at once: pick, file, copy links. Space: quick look at the page under the pointer.
++  const order = useMemo(() => (items ?? []).map((item) => item.artifact.id), [items]);
++  const picked = useSelection(order);
++  const pageUrl = (item: LibraryItem): string => `${window.location.origin}${routeHref({ artifactId: item.artifact.id, projectId: item.artifact.projectId, versionId: null })}`;
++  const barFolders = useMemo(() => {
++    const tree = folder?.tree ?? libTree;
++    if (tree === null) return [];
++    const out: { id: string; title: string; depth: number }[] = [];
++    const walk = (parent: string | null, depth: number): void => {
++      for (const entry of tree.folders.filter((each) => each.parent_id === parent).toSorted((a, b) => a.title.localeCompare(b.title, "fr"))) {
++        out.push({ depth, id: entry.id, title: entry.title });
++        walk(entry.id, depth + 1);
++      }
++    };
++    walk(null, 0);
++    return out;
++  }, [folder, libTree]);
++  const fileMany = async (folderId: string | null): Promise<void> => {
++    const chosen = (items ?? []).filter((item) => picked.ids.has(item.artifact.id));
++    const tree = folder?.tree ?? libTree;
++    const before = new Map(chosen.map((item) => [item.artifact.id, tree?.items.find((entry) => entry.ref === item.artifact.id)?.folder_id ?? null]));
++    const entry = (item: LibraryItem) => {
++      const kind = kindOf(item.artifact.tags);
++      return { kind: kind === "canvas" ? "page" : kind, ref: item.artifact.id, title: item.artifact.name, url: pageUrl(item) };
++    };
++    const { filePage } = await import("./folders.ts");
++    const refresh = async (): Promise<void> => { await onTreeChanged(); setLibTree(await loadTree()); };
++    try {
++      await Promise.all(chosen.map((item) => filePage(entry(item), folderId)));
++      await refresh();
++      picked.clear();
++      const name = folderId === null ? t("hors des dossiers") : (barFolders.find((each) => each.id === folderId)?.title ?? t("Dossier"));
++      toast(chosen.length === 1 ? t("« {title} » rangée dans {name}.", { name, title: chosen[0]!.artifact.name }) : t("{n} pages rangées dans {name}.", { n: chosen.length, name }), {
++        action: {
++          label: t("Annuler"),
++          run: () => {
++            void Promise.all(chosen.map((item) => filePage(entry(item), before.get(item.artifact.id) ?? null)))
++              .then(refresh)
++              .then(() => toast(t("C'est annulé.")), () => toast(t("Ça n'a pas marché.")));
++          },
++        },
++      });
++    } catch (caught) {
++      toast(caught instanceof Error ? caught.message : t("Ça n'a pas marché."));
++    }
++  };
++  const copyLinks = (): void => {
++    const links = (items ?? []).filter((item) => picked.ids.has(item.artifact.id)).map((item) => `${item.artifact.name} : ${pageUrl(item)}`).join("\n");
++    void navigator.clipboard.writeText(links).then(
++      () => toast(picked.ids.size === 1 ? t("Lien copié.") : t("{n} liens copiés.", { n: picked.ids.size })),
++      () => toast(t("Les liens n'ont pas pu être copiés.")),
++    );
++  };
++  const hovered = useRef<string | null>(null);
++  const [look, setLook] = useState<{ readonly id: string; readonly from: DOMRect | null } | null>(null);
++  useEffect(() => {
++    const onKey = (event: KeyboardEvent): void => {
++      if (event.key !== " " || look !== null || isTyping(event) || document.querySelector(".dada-modal, .dada-newmenu") !== null) return;
++      const focused = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>("[data-page-id]")?.dataset["pageId"] ?? null;
++      const id = focused ?? hovered.current;
++      if (id === null || !order.includes(id)) return;
++      event.preventDefault();
++      const card = document.querySelector<HTMLElement>(`[data-page-id="${CSS.escape(id)}"] .dada-thumb, tr[data-page-id="${CSS.escape(id)}"]`);
++      setLook({ from: card?.getBoundingClientRect() ?? null, id });
++    };
++    window.addEventListener("keydown", onKey);
++    return () => window.removeEventListener("keydown", onKey);
++  }, [look, order]);
++  const lookItem = look === null ? undefined : (items ?? []).find((item) => item.artifact.id === look.id);
++
+   return (
+     <>
+       <TopBar
+@@ -570,12 +665,25 @@ function Library({
+               ) : <span className="dada-skel__row" key={index} />)}
+             </div>
+           ) : items.length === 0 && writeDocs.length === 0 ? (
+-            <div className="dada-empty">
+-              <strong>{query === "" ? t("Aucune page ici pour l'instant") : t("Aucune page ne correspond")}</strong>
+-              {query === "" ? t("Demande à ton agent « publie ça sur Dada Page » : la page arrive ici.") : t("Essaie un autre mot.")}
+-            </div>
++            query !== "" ? (
++              <Empty art="search" text={t("Essaie un autre mot, ou cherche dans toutes les pages.")} title={t("Aucune page ne correspond à « {q} »", { q: query })} />
++            ) : folder !== null ? (
++              <Empty
++                action={<button className="dada-b" onClick={onNew} type="button"><Icon name="plus" />{t("Nouvelle page ici")}</button>}
++                art="folder"
++                text={subfolders.length > 0 ? t("Les pages sont rangées dans les dossiers au-dessus. Glisse une page ici pour l'y ranger.") : t("Glisse une page ici depuis la liste, ou crée-en une.")}
++                title={t("Ce dossier est vide")}
++              />
++            ) : (
++              <Empty
++                action={<button className="dada-b dada-b--primary" onClick={onNew} type="button"><Icon name="plus" />{t("Nouvelle page")}</button>}
++                art="pages"
++                text={t("Demande à ton agent « publie ça sur Dada Page » : la page arrive ici. Ou crée-la toi-même.")}
++                title={t("Aucune page ici pour l'instant")}
++              />
++            )
+           ) : layout === "grid" ? (
+-            <div className="dada-grid">
++            <div className={`dada-grid ${picked.active ? "d-picking" : ""}`}>
+               {writeDocs.map((entry) => (
+                 <a className="dada-card" href={`/id/library/go/${encodeURIComponent(entry.id)}`} key={entry.id}>
+                   <span className="dada-thumb dada-thumb--write"><KindIcon kind="write" size={28} /><span>{entry.title || t("Sans titre")}</span></span>
+@@ -587,17 +695,22 @@ function Library({
+               ))}
+               {items.map((item) => (
+                 <a
+-                  className="dada-card"
++                  className={`dada-card ${picked.ids.has(item.artifact.id) ? "is-picked" : ""}`}
++                  data-page-id={item.artifact.id}
+                   draggable
+                   onDragStart={(event) => dragPage(event, item)}
+                   href={routeHref({ artifactId: item.artifact.id, projectId: item.artifact.projectId, versionId: null })}
+                   key={item.artifact.id}
+                   onClick={(event) => {
++                    if (picked.active) { event.preventDefault(); picked.toggle(item.artifact.id, event.shiftKey); return; }
+                     if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+                     event.preventDefault();
+                     navigate({ artifactId: item.artifact.id, projectId: item.artifact.projectId, versionId: null });
+                   }}
++                  onMouseEnter={() => { hovered.current = item.artifact.id; }}
++                  onMouseLeave={() => { if (hovered.current === item.artifact.id) hovered.current = null; }}
+                 >
++                  <PickBox on={picked.ids.has(item.artifact.id)} onPick={(range) => picked.toggle(item.artifact.id, range)} />
+                   <Thumb artifactId={item.artifact.id} kind={kindOf(item.artifact.tags)} projectId={item.artifact.projectId} title={item.artifact.name} versionId={item.artifact.currentVersionId} />
+                   <span className="dada-card__body">
+                     <span className="dada-card__title">{item.artifact.name}</span>
+@@ -626,8 +739,18 @@ function Library({
+                   </tr>
+                 ))}
+                 {items.map((item) => (
+-                  <tr draggable key={item.artifact.id} onDragStart={(event) => dragPage(event, item)} onClick={() => navigate({ artifactId: item.artifact.id, projectId: item.artifact.projectId, versionId: null })}>
++                  <tr
++                    className={picked.ids.has(item.artifact.id) ? "is-picked" : ""}
++                    data-page-id={item.artifact.id}
++                    draggable
++                    key={item.artifact.id}
++                    onClick={(event) => { if (picked.active) { picked.toggle(item.artifact.id, event.shiftKey); return; } navigate({ artifactId: item.artifact.id, projectId: item.artifact.projectId, versionId: null }); }}
++                    onDragStart={(event) => dragPage(event, item)}
++                    onMouseEnter={() => { hovered.current = item.artifact.id; }}
++                    onMouseLeave={() => { if (hovered.current === item.artifact.id) hovered.current = null; }}
++                  >
+                     <td className="dada-table__name">
++                      <PickBox on={picked.ids.has(item.artifact.id)} onPick={(range) => picked.toggle(item.artifact.id, range)} />
+                       <a
+                         href={routeHref({ artifactId: item.artifact.id, projectId: item.artifact.projectId, versionId: null })}
+                         onClick={(event) => { event.preventDefault(); }}
+@@ -646,6 +769,32 @@ function Library({
+           )}
+         </div>
+       </div>
++      <SelectionBar
++        count={picked.ids.size}
++        folders={barFolders}
++        onAll={picked.all}
++        onClear={picked.clear}
++        onCopy={copyLinks}
++        onFile={(folderId) => void fileMany(folderId)}
++        total={order.length}
++      />
++      {look !== null && lookItem !== undefined ? (
++        <QuickLook
++          count={order.length}
++          from={look.from}
++          index={order.indexOf(look.id)}
++          key="look"
++          meta={<><KindIcon kind={kindOf(lookItem.artifact.tags)} size={14} />{formatRelativeTime(lookItem.artifact.createdAt, now)}{lookItem.versionCount > 1 ? ` · ${plural(lookItem.versionCount, "version", "versions")}` : ""}</>}
++          onClose={() => setLook(null)}
++          onMove={(step) => {
++            const next = order[(order.indexOf(look.id) + step + order.length) % order.length];
++            if (next !== undefined) setLook({ from: null, id: next });
++          }}
++          onOpen={() => { setLook(null); navigate({ artifactId: lookItem.artifact.id, projectId: lookItem.artifact.projectId, versionId: null }); }}
++          preview={<Thumb artifactId={lookItem.artifact.id} key={lookItem.artifact.id} kind={kindOf(lookItem.artifact.tags)} projectId={lookItem.artifact.projectId} title={lookItem.artifact.name} versionId={lookItem.artifact.currentVersionId} />}
++          title={lookItem.artifact.name}
++        />
++      ) : null}
+     </>
+   );
+ }
+@@ -847,11 +996,6 @@ function PageView({
+         <button aria-label={t("Retour à {folder}", { folder })} className="dada-b dada-b--icon" onClick={() => navigate({ artifactId: null, projectId, versionId: null })} title={t("Retour à {folder}", { folder })} type="button"><Icon name="back" /></button>
+         <span className="dada-pagename" title={name}>{name}</span>
+         <span className="dada-sp" />
+-        {proposals.length > 0 ? (
+-          <button className="dada-b dada-b--prop" onClick={() => openCore(proposals.length === 1 ? `/id/proposals/${proposals[0]!.id}` : `/id/versions/${coreKind}/${artifactId}`)} title={proposals[0]!.summary || proposals[0]!.title} type="button">
+-            <Icon name="pen" /><span>{proposals.length === 1 ? t("{who} propose un changement", { who: proposals[0]!.by.split(" · ")[0] ?? "" }) : t("{n} propositions", { n: proposals.length })}</span>
+-          </button>
+-        ) : null}
+         <button className={`dada-b ${panel === "versions" ? "is-on" : ""}`} onClick={() => togglePanel("versions")} title="Versions" type="button">
+           <Icon name="clock" /><span className="dada-desktop">Versions</span>
+         </button>
+@@ -896,6 +1040,12 @@ function PageView({
+       <div className={`dada-work ${panel !== null ? "has-panel" : ""}`}>
+         <div className="dada-stage">
+           {error !== null ? <div className="dada-empty"><strong>{t("Oups")}</strong>{error}</div> : null}
++          {proposals.length > 0 && !textEditing ? (
++            <ProposalCard
++              onOpen={(proposal) => openCore(proposal === null ? `/id/versions/${coreKind}/${artifactId}` : `/id/proposals/${proposal.id}`)}
++              proposals={proposals}
++            />
++          ) : null}
+           {textEditing && selected !== null && details !== null ? (
+             <TextEditMode
+               artifactId={artifactId}
+diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
+index db00c19..ccc8e94 100644
+--- a/apps/web/src/dada/i18n.ts
++++ b/apps/web/src/dada/i18n.ts
+@@ -29,6 +29,68 @@ export function t(fr: string, vars?: Readonly<Record<string, string | number>>):
+ }
+ 
+ const EN: Readonly<Record<string, string>> = {
++  // Pond wave 2
++  "Seuls les responsables du projet confirment ici.": "Only the project's leads can confirm here.",
++  "La décision n'a pas pu être envoyée.": "The decision could not be sent.",
++  "Changement confirmé. L'agent le publie ensuite.": "Change confirmed. The agent publishes it next.",
++  "Changement refusé.": "Change refused.",
++  "{n} changements à confirmer": "{n} changes to confirm",
++  "Changements à confirmer": "Changes to confirm",
++  "Précédent": "Previous",
++  "Suivant": "Next",
++  "Réduire": "Collapse",
++  "par {who}": "by {who}",
++  "Voir les changements": "See the changes",
++  "Refuser": "Refuse",
++  "Retirer de la sélection": "Remove from selection",
++  "Sélectionner": "Select",
++  "Pages sélectionnées": "Selected pages",
++  "1 page sélectionnée": "1 page selected",
++  "{n} pages sélectionnées": "{n} pages selected",
++  "Ranger dans…": "Move to…",
++  "Hors des dossiers": "Out of folders",
++  "Copier les liens": "Copy links",
++  "Tout": "All",
++  "Tout désélectionner": "Clear selection",
++  "Tout désélectionner (Échap)": "Clear selection (Esc)",
++  "Précédente (←)": "Previous (←)",
++  "Précédente": "Previous",
++  "Suivante (→)": "Next (→)",
++  "Suivante": "Next",
++  "Ouvrir": "Open",
++  "Fermer (Espace)": "Close (Space)",
++  "puis": "then",
++  "Commenter la page ouverte": "Comment on the open page",
++  "Aperçu rapide de la page survolée": "Quick look at the page under the pointer",
++  "Tout sélectionner (quand des pages sont choisies)": "Select all (once pages are picked)",
++  "Fermer, ou tout désélectionner": "Close, or clear the selection",
++  "Aller à : {where}": "Go to: {where}",
++  "Cette liste": "This list",
++  "hors des dossiers": "out of folders",
++  "{n} pages rangées dans {name}.": "{n} pages moved to {name}.",
++  "Lien copié.": "Link copied.",
++  "{n} liens copiés.": "{n} links copied.",
++  "Les liens n'ont pas pu être copiés.": "The links could not be copied.",
++  "Essaie un autre mot, ou cherche dans toutes les pages.": "Try another word, or search all pages.",
++  "Aucune page ne correspond à « {q} »": "No page matches “{q}”",
++  "Nouvelle page ici": "New page here",
++  "Les pages sont rangées dans les dossiers au-dessus. Glisse une page ici pour l'y ranger.": "Pages are in the folders above. Drop a page here to file it.",
++  "Glisse une page ici depuis la liste, ou crée-en une.": "Drop a page here from the list, or make one.",
++  "Ce dossier est vide": "This folder is empty",
++  "Demande à ton agent « publie ça sur Dada Page » : la page arrive ici. Ou crée-la toi-même.": "Ask your agent to “publish this on Dada Page”: the page lands here. Or make it yourself.",
++  "Une seule couleur : les teintes douces, le survol et le contour du focus en découlent. Le choix reste sur cet appareil, en attendant les thèmes d'équipe.": "One colour: soft tints, hover and the focus ring follow from it. Stays on this device until team themes take over.",
++  "Couleur d'accent": "Accent colour",
++  "Les fils résolus sont dans l'onglet Résolus.": "Resolved threads are in the Resolved tab.",
++  "Appuie sur C, puis clique sur la page à l'endroit voulu.": "Press C, then click the page where you want.",
++  "Tout est résolu": "Everything is resolved",
++  "Pas encore de commentaire": "No comments yet",
++  "Aucun commentaire résolu": "No resolved comments",
++  "Rouge Dada": "Dada red",
++  "Orange": "Orange",
++  "Vert": "Green",
++  "Bleu": "Blue",
++  "Violet": "Violet",
++  "Encre": "Ink",
+   "Projets et tâches": "Projects and tasks",
+   "Projets": "Projects",
+   "{who} propose un changement": "{who} suggests a change",
+diff --git a/apps/web/src/dada/pond.css b/apps/web/src/dada/pond.css
+index 99abb8f..20835b5 100644
+--- a/apps/web/src/dada/pond.css
++++ b/apps/web/src/dada/pond.css
+@@ -17,7 +17,7 @@
+ /* ---------- Sliding hover fill ---------- */
+ [data-hover-host] { isolation: isolate; }
+ /* Popups keep their own fixed or absolute position; only in-flow lists become the fill's frame. */
+-[data-hover-host]:not(.dada-newmenu, .dn-menu, .dada-fo__menu) { position: relative; }
++[data-hover-host]:not(.dada-newmenu, .dn-menu, .dada-fo__menu, .dcb-menu) { position: relative; }
+ .d-hover {
+   background: var(--d-hover);
+   left: 0;
+@@ -31,7 +31,9 @@
+ .d-hover[data-on] { opacity: 1; }
+ .d-hover[data-snap] { transition-property: opacity; }
+ /* The rows stop painting their own hover: the fill does it. Selected rows keep their colour. */
+-[data-hover-host] :is(.dada-si, .dada-fo, .dada-newmenu__it, .dn-menu__it, .dada-fo__menu > button, .ds-nav__item, .dada-share__row, .dada-ver):hover:not(.is-sel, .is-on, .is-over) { background: transparent; }
++[data-hover-host] :is(.dada-si, .dada-fo, .dada-newmenu__it, .dn-menu__it, .dada-fo__menu > button, .ds-nav__item, .dada-share__row, .dada-ver, .dada-share__option):hover:not(.is-sel, .is-on, .is-over, [aria-checked="true"]) { background: transparent; }
++[data-hover-host].dcb-menu li:not([aria-selected="true"]) button:hover { background: transparent; }
++.dcb-menu > li { position: relative; z-index: 1; }
+ [data-hover-host] .dn-menu__it.is-hi { background: var(--d-hover); }
+ 
+ /* ---------- Edges fade only where something is hidden ---------- */
+diff --git a/apps/web/src/dada/pond.tsx b/apps/web/src/dada/pond.tsx
+index e29b3b1..995acb9 100644
+--- a/apps/web/src/dada/pond.tsx
++++ b/apps/web/src/dada/pond.tsx
+@@ -64,8 +64,8 @@ function installFocusSource(): void {
+ /* ---------- One fill that slides between rows ---------- */
+ 
+ /** Lists that get the sliding fill, and the rows it can land on inside them. */
+-const HOVER_HOSTS = ".dada-side, .dada-newmenu, .dn-menu, .dada-fo__menu, .ds-nav, .dada-share__extra, .dada-panel__body";
+-const HOVER_ROWS = ".dada-si, .dada-fo, .dada-newmenu__it, .dn-menu__it, .dada-fo__menu > button, .ds-nav__item, .dada-share__row, .dada-ver";
++const HOVER_HOSTS = ".dada-side, .dada-newmenu, .dn-menu, .dada-fo__menu, .ds-nav, .dada-share__extra, .dada-panel__body, .dcb-menu, .d-steps__pane";
++const HOVER_ROWS = ".dada-si, .dada-fo, .dada-newmenu__it, .dn-menu__it, .dada-fo__menu > button, .ds-nav__item, .dada-share__row, .dada-ver, .dcb-menu > li, .dada-share__option";
+ 
+ function wireHover(host: HTMLElement): void {
+   if (host.dataset["hoverHost"] !== undefined) return;
+diff --git a/apps/web/src/dada/pond2.css b/apps/web/src/dada/pond2.css
+new file mode 100644
+index 0000000..049112d
+--- /dev/null
++++ b/apps/web/src/dada/pond2.css
+@@ -0,0 +1,141 @@
++/*
++ * Wave 2 adapted from Pond (Copyright (c) 2026 Raphael Salaja, MIT License,
++ * https://github.com/raphaelsalaja/pond): steps, changes card, selection bar,
++ * quick look, key sequences, empty states, accent derived in oklch.
++ */
++
++/* ---------- One accent: every tint follows --d-accent ---------- */
++@supports (color: oklch(from red l c h)) {
++  :root {
++    --d-accent-soft: light-dark(oklch(from var(--d-accent) 0.955 calc(c * 0.22) h), oklch(from var(--d-accent) 0.3 calc(c * 0.35) h));
++    --d-accent-hover: oklch(from var(--d-accent) calc(l - 0.05) c h);
++    --d-accent-ring: oklch(from var(--d-accent) l c h / 0.32);
++    --d-accent-text: light-dark(oklch(from var(--d-accent) min(l, 0.56) c h), oklch(from var(--d-accent) max(l, 0.74) c h));
++    /* White on dark accents, ink on light ones. */
++    --d-on-accent: oklch(from var(--d-accent) clamp(0, (0.7 - l) * 1000, 1) 0 0 / 1);
++  }
++  :root .dada-app :focus-visible { outline-color: var(--d-accent); }
++  .dn-error { background: color-mix(in oklch, var(--d-accent) 8%, transparent); }
++  .dada-logo, .ds-avatar, .dada-mention-avatar.is-agent, .dc-avatar.is-agent, .ds-btn--danger, .dada-top--page .dada-b small { color: var(--d-on-accent); }
++  .dada-share__link input:focus { outline-color: var(--d-accent-ring); }
++}
++
++.ds-accents { display: flex; gap: 8px; }
++.ds-accent { background: var(--sw); border: 0; border-radius: 50%; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.08) inset; cursor: pointer; height: 22px; padding: 0; position: relative; transition: transform var(--d-dur-fast) var(--d-ease-standard); width: 22px; }
++.ds-accent:hover { transform: scale(1.1); }
++.ds-accent[aria-checked="true"]::after { border: 2px solid var(--sw); border-radius: 50%; content: ""; inset: -4px; position: absolute; }
++
++/* ---------- Steps inside a dialog ---------- */
++.d-steps { overflow: hidden; position: relative; transition: height 250ms var(--d-glide, cubic-bezier(0.2, 0, 0, 1)); }
++.d-steps__pane { transition: transform 250ms var(--d-glide, cubic-bezier(0.2, 0, 0, 1)), opacity 200ms var(--d-ease-standard), filter 200ms var(--d-ease-standard); }
++.d-steps__pane[class*="is-out"] { left: 0; pointer-events: none; position: absolute; right: 0; top: 0; }
++.d-steps__pane.is-in-r, .d-steps__pane.is-out-r { filter: blur(2px); opacity: 0; transform: translateX(32px); }
++.d-steps__pane.is-in-l, .d-steps__pane.is-out-l { filter: blur(2px); opacity: 0; transform: translateX(-32px); }
++.dada-share__back { align-items: center; background: none; border: 0; border-radius: var(--d-radius); color: var(--d-ink); cursor: pointer; display: flex; font: 600 15px/1.2 var(--d-font); gap: 6px; margin: 0 0 8px -6px; padding: 4px 6px; }
++.dada-share__back svg { transform: rotate(180deg); }
++.dada-share__back:hover { background: var(--d-hover); }
++.dada-share__more svg { transform: none !important; }
++.dada-share__more .d-step-arrow { margin-left: auto; }
++
++/* ---------- Empty states ---------- */
++.d-empty { align-items: center; color: var(--d-ink-2); display: flex; flex-direction: column; font-size: 14px; gap: 6px; padding: 56px 24px; text-align: center; }
++.d-empty strong { color: var(--d-ink); font: 600 16px/1.3 var(--d-font); }
++.d-empty span { max-width: 360px; }
++.d-empty__art { color: var(--d-ink-3); margin-bottom: 10px; }
++.d-empty__art .d-empty__back { opacity: 0.45; }
++.d-empty__art .d-empty__mid { opacity: 0.7; }
++.d-empty__act { margin-top: 10px; }
++.d-empty.is-compact { padding: 28px 12px; font-size: 13px; }
++.d-empty.is-compact .d-empty__art { height: 64px; margin-bottom: 4px; width: 80px; }
++.d-empty.is-compact strong { font-size: 14px; }
++@media (prefers-reduced-motion: no-preference) {
++  :root:not([data-motion="reduce"]) .d-empty__art { animation: d-empty-in 450ms var(--d-glide, ease-out) both; }
++}
++@keyframes d-empty-in { from { opacity: 0; transform: translateY(6px) scale(0.97); } }
++
++/* ---------- Changes waiting for a person ---------- */
++.dada-work { position: relative; }
++.d-prop { background: var(--d-bg-raised, var(--d-bg)); border-radius: 14px; bottom: 20px; box-shadow: var(--d-shadow-menu, 0 8px 30px rgb(0 0 0 / 0.12)); left: 50%; max-width: calc(100% - 40px); padding: 12px 14px 12px; position: absolute; transform: translateX(-50%); width: 420px; z-index: 30; }
++@media (prefers-reduced-motion: no-preference) {
++  :root:not([data-motion="reduce"]) .d-prop { animation: d-prop-in 300ms var(--d-glide, ease-out) both; }
++}
++@keyframes d-prop-in { from { filter: blur(3px); opacity: 0; transform: translate(-50%, 12px) scale(0.98); } }
++.d-prop__head { align-items: center; display: flex; gap: 8px; }
++.d-prop__dot { background: var(--d-accent); border-radius: 50%; box-shadow: 0 0 0 3px var(--d-accent-soft); flex: none; height: 7px; width: 7px; }
++.d-prop__who { color: var(--d-ink-2); flex: 1; font-size: 13px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.d-prop__nav { align-items: center; color: var(--d-ink-3); display: flex; font-size: 12px; gap: 2px; font-variant-numeric: tabular-nums; }
++.d-prop__nav button, .d-prop__fold { align-items: center; background: none; border: 0; border-radius: 6px; color: var(--d-ink-2); cursor: pointer; display: grid; height: 24px; padding: 0; place-items: center; width: 24px; }
++.d-prop__nav button:first-child svg { transform: rotate(180deg); }
++.d-prop__fold svg { transform: rotate(90deg); }
++.d-prop__nav button:hover:not(:disabled), .d-prop__fold:hover { background: var(--d-hover); color: var(--d-ink); }
++.d-prop__nav button:disabled { opacity: 0.35; cursor: default; }
++.d-prop__sum { color: var(--d-ink); font: 500 15px/1.4 var(--d-font); margin: 8px 0 2px; }
++.d-prop__by { color: var(--d-ink-3); font-size: 12px; margin: 0; }
++.d-prop__acts { align-items: center; display: flex; gap: 6px; margin-top: 12px; }
++.d-prop--pill { align-items: center; border: 0; border-radius: 999px; color: var(--d-ink); cursor: pointer; display: flex; font: 500 13px/1 var(--d-font); gap: 8px; padding: 9px 12px; width: auto; }
++.d-prop--pill svg { color: var(--d-ink-3); transform: rotate(-90deg); }
++
++/* ---------- Picking several pages ---------- */
++.dada-card, .dada-table tr { position: relative; }
++.d-pick { align-items: center; background: var(--d-bg); border: 0; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--d-line-strong) inset, 0 1px 2px rgb(0 0 0 / 0.08); color: transparent; cursor: pointer; display: grid; height: 22px; opacity: 0; right: 10px; padding: 0; place-items: center; position: absolute; top: 10px; transform: scale(0.85); transition: opacity var(--d-dur-fast) var(--d-ease-standard), transform var(--d-dur-fast) var(--d-ease-standard), background-color var(--d-dur-fast) var(--d-ease-standard); width: 22px; z-index: 3; }
++.dada-card:hover .d-pick, .d-picking .d-pick, .d-pick:focus-visible { opacity: 1; transform: none; }
++.d-pick:hover { box-shadow: 0 0 0 1.5px var(--d-ink-2) inset; }
++.d-pick[aria-pressed="true"] { background: var(--d-accent); box-shadow: none; color: var(--d-on-accent, #fff); }
++.dada-card.is-picked { box-shadow: 0 0 0 2px var(--d-accent); }
++.dada-table .d-pick { left: auto; right: auto; position: relative; top: auto; display: inline-grid; margin-right: 8px; vertical-align: middle; height: 18px; width: 18px; }
++.dada-table tr:hover .d-pick { opacity: 1; transform: none; }
++.dada-table tr.is-picked td { background: var(--d-accent-soft); }
++
++.d-selbar { align-items: center; background: var(--d-primary); border-radius: 12px; bottom: 24px; box-shadow: 0 10px 30px rgb(0 0 0 / 0.18), 0 2px 6px rgb(0 0 0 / 0.1); color: var(--d-on-primary); display: flex; gap: 2px; left: 50%; opacity: 0; padding: 5px; pointer-events: none; position: fixed; transform: translate(-50%, 16px) scale(0.97); transition: opacity 200ms var(--d-ease-standard), transform 250ms var(--d-glide, ease-out), filter 200ms var(--d-ease-standard); filter: blur(2px); z-index: 60; }
++.d-selbar.is-on { filter: none; opacity: 1; pointer-events: auto; transform: translate(-50%, 0); }
++.d-selbar__count { font: 500 13px/1 var(--d-font); padding: 0 10px 0 8px; white-space: nowrap; font-variant-numeric: tabular-nums; }
++.d-selbar__sep { align-self: stretch; background: color-mix(in oklch, var(--d-on-primary) 18%, transparent); margin: 4px 3px; width: 1px; }
++.d-selbar__btn { align-items: center; background: none; border: 0; border-radius: 8px; color: inherit; cursor: pointer; display: flex; font: 500 13px/1 var(--d-font); gap: 6px; height: 30px; padding: 0 10px; white-space: nowrap; }
++.d-selbar__btn:hover:not(:disabled) { background: color-mix(in oklch, var(--d-on-primary) 12%, transparent); }
++.d-selbar__btn:disabled { opacity: 0.4; cursor: default; }
++.d-selbar__btn .d-kbd kbd { background: color-mix(in oklch, var(--d-on-primary) 14%, transparent); color: inherit; box-shadow: none; }
++.d-selbar__x { padding: 0; justify-content: center; width: 30px; }
++.d-selbar__wrap { position: relative; }
++.d-selbar__menu { bottom: calc(100% + 10px); left: 0; right: auto; top: auto; box-shadow: var(--d-shadow-menu, 0 8px 30px rgb(0 0 0 / 0.14)); max-height: 300px; min-width: 220px; overflow: auto; position: absolute; color: var(--d-ink); }
++
++/* ---------- Quick look ---------- */
++.d-look { background: rgb(0 0 0 / 0); display: grid; inset: 0; padding: 48px; place-items: center; position: fixed; transition: background-color 250ms var(--d-ease-standard); z-index: 80; }
++.d-look.is-on { background: rgb(0 0 0 / 0.32); }
++.d-look__panel { background: var(--d-bg); border-radius: 14px; box-shadow: 0 30px 80px rgb(0 0 0 / 0.3); display: flex; flex-direction: column; height: min(86vh, 820px); overflow: hidden; transition: transform 300ms var(--d-glide, cubic-bezier(0.2, 0, 0, 1)), opacity 200ms var(--d-ease-standard); width: min(1100px, 92vw); }
++.d-look:not(.is-on) .d-look__panel { opacity: 0.6; }
++.d-look__bar { align-items: center; border-bottom: 1px solid var(--d-line); display: flex; gap: 6px; padding: 8px 10px 8px 16px; }
++.d-look__bar strong { font: 600 14px/1.2 var(--d-font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.d-look__meta { align-items: center; color: var(--d-ink-3); display: flex; font-size: 12px; gap: 6px; white-space: nowrap; }
++.d-look__pos { color: var(--d-ink-3); font-size: 12px; font-variant-numeric: tabular-nums; margin-right: 4px; }
++.d-look__bar .dada-b:nth-of-type(1) svg { transform: rotate(180deg); }
++.d-look__view { flex: 1; min-height: 0; overflow: hidden; position: relative; }
++.d-look__view .dada-thumb { border-radius: 0; height: 100%; aspect-ratio: auto; width: 100%; }
++
++/* ---------- G then a letter, and the list of keys ---------- */
++.d-jump { align-items: center; background: var(--d-bg-raised, var(--d-bg)); border-radius: 10px; bottom: 20px; box-shadow: var(--d-shadow-menu, 0 8px 30px rgb(0 0 0 / 0.12)); color: var(--d-ink-2); display: flex; font-size: 12px; gap: 10px; left: 20px; opacity: 0; padding: 8px 12px; pointer-events: none; position: fixed; transform: translateY(8px); transition: opacity 150ms var(--d-ease-standard), transform 200ms var(--d-glide, ease-out); z-index: 70; }
++.d-jump.is-on { opacity: 1; transform: none; }
++.d-jump .d-kbd { opacity: 1 !important; position: static !important; }
++.d-jump__it { align-items: center; color: var(--d-ink); display: flex; gap: 5px; }
++.d-keys { max-width: 440px; width: 100%; }
++.d-keys ul { display: grid; gap: 2px; list-style: none; margin: 0; padding: 0 4px 4px; }
++.d-keys li { align-items: center; border-radius: 8px; display: flex; font-size: 14px; justify-content: space-between; padding: 7px 8px; }
++.d-keys li:nth-child(odd) { background: var(--d-bg-soft); }
++.d-keys .d-kbd { opacity: 1 !important; position: static !important; }
++
++@media (max-width: 760px) {
++  .d-jump, .d-pick { display: none; }
++  .d-look { padding: 0; }
++  .d-look__panel { border-radius: 0; height: 100%; width: 100%; }
++}
++
++/* Reduce motion: fades only. */
++:root[data-motion="reduce"] :is(.d-steps, .d-steps__pane, .d-selbar, .d-look__panel, .d-jump) { transition-property: opacity !important; }
++:root[data-motion="reduce"] .d-selbar { transform: translate(-50%, 0); filter: none; }
++@media (prefers-reduced-motion: reduce) {
++  :root:not([data-motion="full"]) :is(.d-steps, .d-steps__pane, .d-selbar, .d-look__panel, .d-jump) { transition-property: opacity; }
++  :root:not([data-motion="full"]) .d-selbar { transform: translate(-50%, 0); filter: none; }
++}
++.d-steps .dada-share__more { border-radius: var(--d-radius); margin: 8px 0 0; padding: 8px; width: 100%; }
++.d-steps .dada-share__more:hover { background: var(--d-hover); color: var(--d-ink); }
++.d-selbar__menu button { align-items: center; display: flex; gap: 8px; white-space: nowrap; }
++.d-selbar__menu button svg { color: var(--d-ink-2); flex: none; }
+diff --git a/apps/web/src/dada/pond2.tsx b/apps/web/src/dada/pond2.tsx
+new file mode 100644
+index 0000000..9a5e466
+--- /dev/null
++++ b/apps/web/src/dada/pond2.tsx
+@@ -0,0 +1,549 @@
++/**
++ * Wave 2 of the pieces adapted from Pond: steps that slide inside one dialog,
++ * the "changes waiting" card, the floating selection bar, quick look on Space,
++ * two-key jumps (G then a letter) with a sheet of every key, illustrated empty
++ * states and one accent colour that every tint derives from (oklch).
++ *
++ * Adapted from Pond (packages/ui: stepped-dialog, pending-changes, selection-bar,
++ * quick-look, key-sequence, empty-state; packages/theme: accent derivation),
++ * Copyright (c) 2026 Raphael Salaja, MIT License, https://github.com/raphaelsalaja/pond.
++ * Permission is hereby granted, free of charge, to any person obtaining a copy of
++ * this software and associated documentation files (the "Software"), to deal in
++ * the Software without restriction, subject to the conditions of the MIT License:
++ * the above copyright notice and this permission notice shall be included in all
++ * copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED "AS
++ * IS", WITHOUT WARRANTY OF ANY KIND.
++ */
++import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
++import type { ReactNode } from "react";
++
++import { t } from "./i18n.ts";
++import { Icon } from "./icons.tsx";
++import { isTyping, Kbd, reducedMotion, toast } from "./pond.tsx";
++
++/* ---------- Steps that slide inside one dialog ---------- */
++
++/**
++ * Shows one pane at a time. When `step` changes, the old pane slides out on one
++ * side, the new one comes in from the other, and the box eases to the new height.
++ * `depth` orders the steps: a deeper step comes from the right, going back from the left.
++ */
++export function Steps({ children, depth, step }: { readonly children: ReactNode; readonly depth: number; readonly step: string }) {
++  const box = useRef<HTMLDivElement>(null);
++  const [panes, setPanes] = useState<readonly { readonly key: string; readonly node: ReactNode; readonly state: "on" | "out-l" | "out-r" | "in-l" | "in-r" }[]>([{ key: step, node: children, state: "on" }]);
++  const last = useRef({ depth, step });
++
++  useLayoutEffect(() => {
++    if (step === last.current.step) {
++      setPanes((current) => current.map((pane) => (pane.key === step ? { key: pane.key, node: children, state: pane.state } : pane)));
++      return undefined;
++    }
++    const forward = depth >= last.current.depth;
++    last.current = { depth, step };
++    const el = box.current;
++    if (el === null || reducedMotion()) {
++      setPanes([{ key: step, node: children, state: "on" }]);
++      return undefined;
++    }
++    el.style.height = `${el.offsetHeight}px`;
++    setPanes((current) => [
++      ...current.filter((pane) => pane.key !== step).map((pane) => ({ ...pane, state: forward ? ("out-l" as const) : ("out-r" as const) })),
++      { key: step, node: children, state: forward ? "in-r" : "in-l" },
++    ]);
++    let frame = window.requestAnimationFrame(() => {
++      frame = window.requestAnimationFrame(() => {
++        const next = el.querySelector<HTMLElement>(`[data-step="${CSS.escape(step)}"]`);
++        if (next !== null) el.style.height = `${next.offsetHeight}px`;
++        setPanes((current) => current.map((pane) => (pane.key === step ? { ...pane, state: "on" } : pane)));
++      });
++    });
++    const timer = window.setTimeout(() => {
++      el.style.height = "";
++      setPanes((current) => current.filter((pane) => pane.key === step));
++    }, 300);
++    return () => {
++      window.cancelAnimationFrame(frame);
++      window.clearTimeout(timer);
++    };
++  // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [step, children]);
++
++  return (
++    <div className="d-steps" ref={box}>
++      {panes.map((pane) => (
++        <div aria-hidden={pane.state.startsWith("out") ? true : undefined} className={`d-steps__pane is-${pane.state}`} data-step={pane.key} key={pane.key}>
++          {pane.node}
++        </div>
++      ))}
++    </div>
++  );
++}
++
++/* ---------- Illustrated empty states ---------- */
++
++export type EmptyArt = "pages" | "folder" | "search" | "comments";
++
++/** Small line drawings: grey ink, one red dot. They stay quiet next to the text. */
++function Art({ art }: { readonly art: EmptyArt }) {
++  const common = { fill: "none", stroke: "currentColor", strokeLinecap: "round" as const, strokeLinejoin: "round" as const, strokeWidth: 1.5 };
++  return (
++    <svg aria-hidden="true" className={`d-empty__art is-${art}`} height="96" viewBox="0 0 120 96" width="120">
++      {art === "pages" ? (
++        <g {...common}>
++          <rect className="d-empty__back" height="58" rx="6" width="44" x="22" y="22" />
++          <rect className="d-empty__mid" height="58" rx="6" width="44" x="38" y="16" />
++          <rect fill="var(--d-bg)" height="58" rx="6" width="44" x="54" y="10" />
++          <path d="M62 24h22M62 32h28M62 40h18" />
++          <circle cx="92" cy="58" fill="var(--d-accent)" r="5" stroke="none" />
++        </g>
++      ) : art === "folder" ? (
++        <g {...common}>
++          <path d="M18 30a6 6 0 0 1 6-6h20l8 8h44a6 6 0 0 1 6 6v36a6 6 0 0 1-6 6H24a6 6 0 0 1-6-6z" />
++          <path className="d-empty__mid" d="M34 46h40M34 56h26" />
++          <circle cx="90" cy="64" fill="var(--d-accent)" r="5" stroke="none" />
++        </g>
++      ) : art === "search" ? (
++        <g {...common}>
++          <circle cx="52" cy="44" r="20" />
++          <path d="M67 59l18 18" strokeWidth="3" />
++          <path className="d-empty__mid" d="M44 44h16" />
++          <circle cx="88" cy="26" fill="var(--d-accent)" r="5" stroke="none" />
++        </g>
++      ) : (
++        <g {...common}>
++          <path d="M20 24h52a6 6 0 0 1 6 6v22a6 6 0 0 1-6 6H40l-12 10v-10h-8a6 6 0 0 1-6-6V30a6 6 0 0 1 6-6z" />
++          <path className="d-empty__mid" d="M58 50h36a6 6 0 0 1 6 6v16a6 6 0 0 1-6 6h-4v8l-10-8H58a6 6 0 0 1-6-6V56" />
++          <circle cx="36" cy="41" fill="var(--d-accent)" r="3.5" stroke="none" />
++          <circle cx="48" cy="41" r="2.5" />
++          <circle cx="60" cy="41" r="2.5" />
++        </g>
++      )}
++    </svg>
++  );
++}
++
++export function Empty({ action, art, compact = false, text, title }: {
++  readonly action?: ReactNode;
++  readonly art: EmptyArt;
++  readonly compact?: boolean;
++  readonly text?: ReactNode;
++  readonly title: ReactNode;
++}) {
++  return (
++    <div className={`d-empty ${compact ? "is-compact" : ""}`}>
++      <Art art={art} />
++      <strong>{title}</strong>
++      {text !== undefined ? <span>{text}</span> : null}
++      {action !== undefined ? <div className="d-empty__act">{action}</div> : null}
++    </div>
++  );
++}
++
++/* ---------- Changes waiting for a person ---------- */
++
++export interface WaitingProposal {
++  readonly id: string;
++  readonly by: string;
++  readonly summary: string;
++  readonly title: string;
++}
++
++const DECIDE_DELAY = 5000;
++
++/**
++ * A small card at the bottom of the page: who proposes what, Voir / Refuser /
++ * Confirmer. The decision waits five seconds behind a toast with « Annuler »
++ * before it reaches the server, so a wrong click costs nothing.
++ */
++export function ProposalCard({ onOpen, proposals }: {
++  readonly onOpen: (proposal: WaitingProposal | null) => void;
++  readonly proposals: readonly WaitingProposal[];
++}) {
++  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
++  const [index, setIndex] = useState(0);
++  const [folded, setFolded] = useState(false);
++  const timers = useRef(new Map<string, number>());
++
++  useEffect(() => () => {
++    // Leaving the page sends what was decided right away.
++    for (const [, timer] of timers.current) window.clearTimeout(timer);
++  }, []);
++
++  const list = proposals.filter((proposal) => !hidden.has(proposal.id));
++  const current = list[Math.min(index, list.length - 1)];
++
++  const decide = useCallback((proposal: WaitingProposal, action: "confirm" | "refuse"): void => {
++    setHidden((set) => new Set(set).add(proposal.id));
++    const send = async (): Promise<void> => {
++      timers.current.delete(proposal.id);
++      try {
++        const response = await fetch(`/id/api/proposals/${encodeURIComponent(proposal.id)}/${action}`, {
++          body: "{}",
++          credentials: "same-origin",
++          headers: { accept: "application/json", "content-type": "application/json" },
++          method: "POST",
++        });
++        if (!response.ok) {
++          const data = (await response.json().catch(() => ({}))) as { error?: string };
++          throw new Error(data.error === "Only the project's leads can confirm here." ? t("Seuls les responsables du projet confirment ici.") : t("La décision n'a pas pu être envoyée."));
++        }
++      } catch (caught) {
++        setHidden((set) => { const next = new Set(set); next.delete(proposal.id); return next; });
++        toast(caught instanceof Error ? caught.message : t("La décision n'a pas pu être envoyée."));
++      }
++    };
++    timers.current.set(proposal.id, window.setTimeout(() => void send(), DECIDE_DELAY));
++    toast(action === "confirm" ? t("Changement confirmé. L'agent le publie ensuite.") : t("Changement refusé."), {
++      action: {
++        label: t("Annuler"),
++        run: () => {
++          const timer = timers.current.get(proposal.id);
++          if (timer !== undefined) window.clearTimeout(timer);
++          timers.current.delete(proposal.id);
++          setHidden((set) => { const next = new Set(set); next.delete(proposal.id); return next; });
++        },
++      },
++    });
++  }, []);
++
++  if (current === undefined) return null;
++  const who = current.by.split(" · ")[0] ?? "";
++  const many = list.length > 1;
++
++  if (folded) {
++    return (
++      <button className="d-prop d-prop--pill" onClick={() => setFolded(false)} type="button">
++        <span className="d-prop__dot" />
++        {many ? t("{n} changements à confirmer", { n: list.length }) : t("{who} propose un changement", { who })}
++        <Icon name="chev" size={14} />
++      </button>
++    );
++  }
++
++  return (
++    <section aria-label={t("Changements à confirmer")} className="d-prop" role="region">
++      <div className="d-prop__head">
++        <span className="d-prop__dot" />
++        <span className="d-prop__who">{many ? t("{n} changements à confirmer", { n: list.length }) : t("{who} propose un changement", { who })}</span>
++        {many ? (
++          <span className="d-prop__nav">
++            <button aria-label={t("Précédent")} disabled={index <= 0} onClick={() => setIndex((value) => Math.max(0, value - 1))} type="button"><Icon name="chev" size={14} /></button>
++            <span>{Math.min(index, list.length - 1) + 1} / {list.length}</span>
++            <button aria-label={t("Suivant")} disabled={index >= list.length - 1} onClick={() => setIndex((value) => Math.min(list.length - 1, value + 1))} type="button"><Icon name="chev" size={14} /></button>
++          </span>
++        ) : null}
++        <button aria-label={t("Réduire")} className="d-prop__fold" onClick={() => setFolded(true)} type="button"><Icon name="chev" size={14} /></button>
++      </div>
++      <p className="d-prop__sum">{current.summary || current.title}</p>
++      {many ? <p className="d-prop__by">{t("par {who}", { who })}</p> : null}
++      <div className="d-prop__acts">
++        <button className="dada-b" onClick={() => onOpen(current)} type="button">{t("Voir les changements")}</button>
++        <span className="dada-sp" />
++        <button className="dada-b" onClick={() => decide(current, "refuse")} type="button">{t("Refuser")}</button>
++        <button className="dada-b dada-b--primary" onClick={() => decide(current, "confirm")} type="button"><Icon name="check" size={14} />{t("Confirmer")}</button>
++      </div>
++    </section>
++  );
++}
++
++/* ---------- Picking several pages ---------- */
++
++export interface Selection {
++  readonly ids: ReadonlySet<string>;
++  readonly active: boolean;
++  readonly toggle: (id: string, range: boolean) => void;
++  readonly all: () => void;
++  readonly clear: () => void;
++}
++
++/** Click a card's corner to pick it; Shift picks a range; Escape lets go; ⌘A picks all. */
++export function useSelection(order: readonly string[]): Selection {
++  const [ids, setIds] = useState<ReadonlySet<string>>(new Set());
++  const anchor = useRef<string | null>(null);
++  const orderRef = useRef(order);
++  orderRef.current = order;
++
++  useEffect(() => {
++    // Drop picks that left the list (search, another folder).
++    setIds((current) => {
++      const keep = [...current].filter((id) => order.includes(id));
++      return keep.length === current.size ? current : new Set(keep);
++    });
++  }, [order]);
++
++  const toggle = useCallback((id: string, range: boolean): void => {
++    const from = anchor.current;
++    setIds((current) => {
++      const next = new Set(current);
++      const list = orderRef.current;
++      if (range && from !== null && list.includes(from)) {
++        const a = list.indexOf(from);
++        const b = list.indexOf(id);
++        for (const each of list.slice(Math.min(a, b), Math.max(a, b) + 1)) next.add(each);
++      } else if (next.has(id)) next.delete(id);
++      else next.add(id);
++      return next;
++    });
++    anchor.current = id;
++  }, []);
++  const all = useCallback((): void => setIds(new Set(orderRef.current)), []);
++  const clear = useCallback((): void => setIds(new Set()), []);
++
++  useEffect(() => {
++    const onKey = (event: KeyboardEvent): void => {
++      if (isTyping(event) || document.querySelector(".dada-modal, .d-look") !== null) return;
++      if (event.key === "Escape" && ids.size > 0) { event.preventDefault(); clear(); }
++      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "a" && ids.size > 0) { event.preventDefault(); all(); }
++    };
++    window.addEventListener("keydown", onKey);
++    return () => window.removeEventListener("keydown", onKey);
++  }, [all, clear, ids.size]);
++
++  return { active: ids.size > 0, all, clear, ids, toggle };
++}
++
++/** The round tick in a card's corner. */
++export function PickBox({ on, onPick }: { readonly on: boolean; readonly onPick: (range: boolean) => void }) {
++  return (
++    <button
++      aria-label={on ? t("Retirer de la sélection") : t("Sélectionner")}
++      aria-pressed={on}
++      className="d-pick"
++      onClick={(event) => { event.preventDefault(); event.stopPropagation(); onPick(event.shiftKey); }}
++      type="button"
++    >
++      <svg aria-hidden="true" fill="none" height="12" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" viewBox="0 0 12 12" width="12"><path d="M2.5 6.2l2.3 2.3 4.7-4.8" /></svg>
++    </button>
++  );
++}
++
++export interface BarFolder { readonly id: string; readonly title: string; readonly depth: number }
++
++/** Floats at the bottom while pages are picked: how many, file them, copy their links, let go. */
++export function SelectionBar({ count, folders, onAll, onClear, onCopy, onFile, total }: {
++  readonly count: number;
++  readonly folders: readonly BarFolder[];
++  readonly onAll: () => void;
++  readonly onClear: () => void;
++  readonly onCopy: () => void;
++  readonly onFile: (folderId: string | null) => void;
++  readonly total: number;
++}) {
++  const [menu, setMenu] = useState(false);
++  const [shown, setShown] = useState(count);
++  if (count > 0 && count !== shown) setShown(count);
++  useEffect(() => { if (count === 0) setMenu(false); }, [count]);
++  useEffect(() => {
++    if (!menu) return undefined;
++    const close = (event: MouseEvent): void => { if (!(event.target as Element | null)?.closest(".d-selbar__menu, .d-selbar__file")) setMenu(false); };
++    window.addEventListener("mousedown", close);
++    return () => window.removeEventListener("mousedown", close);
++  }, [menu]);
++
++  return (
++    <div aria-hidden={count === 0} className={`d-selbar ${count > 0 ? "is-on" : ""}`} role="toolbar" aria-label={t("Pages sélectionnées")}>
++      <span className="d-selbar__count">{shown <= 1 ? t("1 page sélectionnée") : t("{n} pages sélectionnées", { n: shown })}</span>
++      <span className="d-selbar__sep" />
++      <div className="d-selbar__wrap">
++        <button className="d-selbar__btn d-selbar__file" disabled={folders.length === 0} onClick={() => setMenu((value) => !value)} tabIndex={count > 0 ? 0 : -1} type="button"><Icon name="folder" size={14} />{t("Ranger dans…")}</button>
++        {menu ? (
++          <div className="d-selbar__menu dada-fo__menu" role="menu">
++            <button onClick={() => { setMenu(false); onFile(null); }} role="menuitem" type="button">{t("Hors des dossiers")}</button>
++            {folders.map((folder) => (
++              <button key={folder.id} onClick={() => { setMenu(false); onFile(folder.id); }} role="menuitem" style={{ paddingLeft: 10 + folder.depth * 14 }} type="button"><Icon name="folder" size={14} />{folder.title}</button>
++            ))}
++          </div>
++        ) : null}
++      </div>
++      <button className="d-selbar__btn" onClick={onCopy} tabIndex={count > 0 ? 0 : -1} type="button"><Icon name="copy" size={14} />{t("Copier les liens")}</button>
++      {count < total ? <button className="d-selbar__btn" onClick={onAll} tabIndex={count > 0 ? 0 : -1} type="button">{t("Tout")}<Kbd keys={["mod", "A"]} /></button> : null}
++      <span className="d-selbar__sep" />
++      <button aria-label={t("Tout désélectionner")} className="d-selbar__btn d-selbar__x" onClick={onClear} tabIndex={count > 0 ? 0 : -1} title={t("Tout désélectionner (Échap)")} type="button"><Icon name="x" size={14} /></button>
++    </div>
++  );
++}
++
++/* ---------- Quick look on Space ---------- */
++
++/**
++ * A large preview over the list, grown from the card it came from. Space or
++ * Escape closes it, the arrows go to the next page, Enter opens it.
++ */
++export function QuickLook({ count, from, index, meta, onClose, onMove, onOpen, preview, title }: {
++  readonly count: number;
++  readonly from: DOMRect | null;
++  readonly index: number;
++  readonly meta: ReactNode;
++  readonly onClose: () => void;
++  readonly onMove: (step: number) => void;
++  readonly onOpen: () => void;
++  readonly preview: ReactNode;
++  readonly title: string;
++}) {
++  const panel = useRef<HTMLDivElement>(null);
++  const [on, setOn] = useState(false);
++
++  useLayoutEffect(() => {
++    const el = panel.current;
++    if (el === null) return;
++    if (from !== null && !reducedMotion()) {
++      const box = el.getBoundingClientRect();
++      const scale = Math.max(0.2, from.width / box.width);
++      el.style.transformOrigin = "top left";
++      el.style.transform = `translate(${from.left - box.left}px, ${from.top - box.top}px) scale(${scale})`;
++    }
++    const frame = window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
++      el.style.transform = "";
++      setOn(true);
++    }));
++    return () => window.cancelAnimationFrame(frame);
++  // Only when it opens.
++  // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, []);
++
++  useEffect(() => {
++    const onKey = (event: KeyboardEvent): void => {
++      if (event.key === " " || event.key === "Escape") { event.preventDefault(); onClose(); }
++      else if (event.key === "ArrowRight" || event.key === "ArrowDown") { event.preventDefault(); onMove(1); }
++      else if (event.key === "ArrowLeft" || event.key === "ArrowUp") { event.preventDefault(); onMove(-1); }
++      else if (event.key === "Enter") { event.preventDefault(); onOpen(); }
++    };
++    window.addEventListener("keydown", onKey, true);
++    return () => window.removeEventListener("keydown", onKey, true);
++  }, [onClose, onMove, onOpen]);
++
++  return (
++    <div className={`d-look ${on ? "is-on" : ""}`} onClick={(event) => { if (event.target === event.currentTarget) onClose(); }} role="presentation">
++      <div aria-label={title} aria-modal="true" className="d-look__panel" ref={panel} role="dialog">
++        <div className="d-look__bar">
++          <strong>{title}</strong>
++          <span className="d-look__meta">{meta}</span>
++          <span className="dada-sp" />
++          <span className="d-look__pos">{index + 1} / {count}</span>
++          <button className="dada-b" onClick={() => onMove(-1)} title={t("Précédente (←)")} type="button" aria-label={t("Précédente")}><Icon name="chev" size={14} /></button>
++          <button className="dada-b" onClick={() => onMove(1)} title={t("Suivante (→)")} type="button" aria-label={t("Suivante")}><Icon name="chev" size={14} /></button>
++          <button className="dada-b dada-b--primary" onClick={onOpen} type="button">{t("Ouvrir")}<Kbd keys={["↵"]} /></button>
++          <button aria-label={t("Fermer")} className="dada-b dada-b--icon" onClick={onClose} title={t("Fermer (Espace)")} type="button"><Icon name="x" /></button>
++        </div>
++        <div className="d-look__view">{preview}</div>
++      </div>
++    </div>
++  );
++}
++
++/* ---------- G then a letter, and the sheet of every key ---------- */
++
++export interface Jump { readonly key: string; readonly label: string; readonly run: () => void }
++
++/**
++ * Press G, then a letter, within a second and a half. A small chip shows that
++ * the app waits for the second key. « ? » opens the list of every key.
++ */
++export function useJumps(jumps: readonly Jump[], onSheet: () => void): boolean {
++  const [waiting, setWaiting] = useState(false);
++  const ref = useRef(jumps);
++  ref.current = jumps;
++  useEffect(() => {
++    let timer = 0;
++    let armed = false;
++    const disarm = (): void => { armed = false; setWaiting(false); window.clearTimeout(timer); };
++    const onKey = (event: KeyboardEvent): void => {
++      if (event.metaKey || event.ctrlKey || event.altKey || isTyping(event)) return;
++      if (document.querySelector(".dada-modal, .d-look, .dada-newmenu") !== null) return;
++      const key = event.key.toLowerCase();
++      if (armed) {
++        const jump = ref.current.find((each) => each.key === key);
++        disarm();
++        if (jump !== undefined) { event.preventDefault(); jump.run(); }
++        return;
++      }
++      if (key === "g") {
++        armed = true;
++        setWaiting(true);
++        timer = window.setTimeout(disarm, 1500);
++      } else if (event.key === "?") {
++        event.preventDefault();
++        onSheet();
++      }
++    };
++    window.addEventListener("keydown", onKey);
++    return () => { window.removeEventListener("keydown", onKey); window.clearTimeout(timer); };
++  }, [onSheet]);
++  return waiting;
++}
++
++export function JumpChip({ jumps, waiting }: { readonly jumps: readonly Jump[]; readonly waiting: boolean }) {
++  return (
++    <div aria-hidden={!waiting} className={`d-jump ${waiting ? "is-on" : ""}`}>
++      <Kbd keys={["G"]} /><span>{t("puis")}</span>
++      {jumps.map((jump) => <span className="d-jump__it" key={jump.key}><Kbd keys={[jump.key.toUpperCase()]} />{jump.label}</span>)}
++    </div>
++  );
++}
++
++export function KeySheet({ jumps, onClose }: { readonly jumps: readonly Jump[]; readonly onClose: () => void }) {
++  useEffect(() => {
++    const onKey = (event: KeyboardEvent): void => { if (event.key === "Escape" || event.key === "?") { event.preventDefault(); onClose(); } };
++    window.addEventListener("keydown", onKey, true);
++    return () => window.removeEventListener("keydown", onKey, true);
++  }, [onClose]);
++  const rows: readonly (readonly [readonly string[], string])[] = [
++    [["N"], t("Nouvelle page")],
++    [["mod", "K"], t("Chercher")],
++    [["C"], t("Commenter la page ouverte")],
++    [["Espace"], t("Aperçu rapide de la page survolée")],
++    [["mod", "A"], t("Tout sélectionner (quand des pages sont choisies)")],
++    [["Échap"], t("Fermer, ou tout désélectionner")],
++    ...jumps.map((jump) => [["G", jump.key.toUpperCase()], t("Aller à : {where}", { where: jump.label })] as const),
++    [["?"], t("Cette liste")],
++  ];
++  return (
++    <div className="dada-modal" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }} role="presentation">
++      <div aria-label={t("Raccourcis clavier")} aria-modal="true" className="dada-dialog d-keys" role="dialog">
++        <div className="dada-dialog__head">
++          <h2>{t("Raccourcis clavier")}</h2>
++          <button aria-label={t("Fermer")} className="dada-b dada-b--icon" onClick={onClose} type="button"><Icon name="x" /></button>
++        </div>
++        <ul>
++          {rows.map(([keys, label]) => <li key={label}><span>{label}</span><Kbd keys={keys} /></li>)}
++        </ul>
++      </div>
++    </div>
++  );
++}
++
++/* ---------- One accent colour ---------- */
++
++export const ACCENTS: readonly { readonly id: string; readonly label: string; readonly value: string }[] = [
++  { id: "dada", label: "Rouge Dada", value: "#e8473a" },
++  { id: "orange", label: "Orange", value: "oklch(0.68 0.17 50)" },
++  { id: "green", label: "Vert", value: "oklch(0.6 0.13 155)" },
++  { id: "blue", label: "Bleu", value: "oklch(0.58 0.16 255)" },
++  { id: "violet", label: "Violet", value: "oklch(0.56 0.18 295)" },
++  { id: "ink", label: "Encre", value: "oklch(0.3 0.01 80)" },
++];
++const ACCENT_KEY = "dada.accent";
++
++export function readAccent(): string {
++  try {
++    const id = window.localStorage.getItem(ACCENT_KEY);
++    return ACCENTS.some((accent) => accent.id === id) ? (id as string) : "dada";
++  } catch {
++    return "dada";
++  }
++}
++
++/** Sets the one colour; soft tints, hover, focus ring and text-on-accent all follow from it in CSS. */
++export function setAccent(id: string): void {
++  try { window.localStorage.setItem(ACCENT_KEY, id); } catch { /* this visit only */ }
++  applyAccent(id);
++}
++
++function applyAccent(id: string): void {
++  const accent = ACCENTS.find((each) => each.id === id);
++  const root = document.documentElement;
++  if (accent === undefined || accent.id === "dada") root.style.removeProperty("--d-accent");
++  else root.style.setProperty("--d-accent", accent.value);
++}
++
++applyAccent(readAccent());
+diff --git a/apps/web/src/dada/settings-keys.tsx b/apps/web/src/dada/settings-keys.tsx
+index 84ea27e..e2724a4 100644
+--- a/apps/web/src/dada/settings-keys.tsx
++++ b/apps/web/src/dada/settings-keys.tsx
+@@ -4,6 +4,7 @@ import { api, type IssuedApiKey, type ManagedApiKey, type PrincipalCapability }
+ import { formatTimestamp } from "@/lib/presentation";
+ 
+ import { lang, t } from "./i18n.ts";
++import { Swap } from "./pond.tsx";
+ import { Icon } from "./icons.tsx";
+ 
+ type Level = "read" | "publish" | "full";
+@@ -101,7 +102,7 @@ export function KeysScreen() {
+               <span className="ds-row__desc">{t("Elle ne s'affichera plus. Garde-la dans un endroit sûr, jamais dans un chat.")}</span>
+             </div>
+             <div className="ds-row__control">
+-              <button className="dada-b ds-btn dada-b--primary" onClick={() => { void navigator.clipboard.writeText(issued.token).then(() => setCopied(true)); }} type="button"><Icon name="copy" size={14} />{copied ? t("Copiée") : t("Copier")}</button>
++              <button className="dada-b ds-btn dada-b--primary" onClick={() => { void navigator.clipboard.writeText(issued.token).then(() => setCopied(true)); }} type="button"><Swap icon value={copied ? "ok" : "copy"}><Icon name={copied ? "check" : "copy"} size={14} /></Swap><Swap value={copied ? "ok" : "copy"}>{copied ? t("Copiée") : t("Copier")}</Swap></button>
+               <button className="dada-b ds-btn" onClick={() => { setIssued(null); setCopied(false); }} type="button">{t("Fermer")}</button>
+             </div>
+           </div>
+diff --git a/apps/web/src/dada/settings.tsx b/apps/web/src/dada/settings.tsx
+index 34fa5cc..6cd439d 100644
+--- a/apps/web/src/dada/settings.tsx
++++ b/apps/web/src/dada/settings.tsx
+@@ -7,6 +7,7 @@ import { SettingsContent } from "../review/review-settings.tsx";
+ import { loadLibrary } from "./dada-shell.tsx";
+ import { Icon, type IconName } from "./icons.tsx";
+ import { type MotionChoice, readMotion, setMotion, Swap } from "./pond.tsx";
++import { ACCENTS, readAccent, setAccent } from "./pond2.tsx";
+ import { type Lang, lang, setLang, t } from "./i18n.ts";
+ import { KeysScreen } from "./settings-keys.tsx";
+ import { agentContext, CopyForAgent } from "./agent-copy.tsx";
+@@ -233,6 +234,7 @@ function ProfileScreen({ onThemeChange, session, theme }: {
+           </div>
+         </Row>
+         <MotionRow />
++        <AccentRow />
+         <LangRow />
+       </Group>
+       <Group title="Session">
+@@ -280,6 +282,19 @@ function MotionRow() {
+   );
+ }
+ 
++function AccentRow() {
++  const [choice, setChoice] = useState(readAccent);
++  return (
++    <Row description={t("Une seule couleur : les teintes douces, le survol et le contour du focus en découlent. Le choix reste sur cet appareil, en attendant les thèmes d'équipe.")} title={t("Couleur d'accent")}>
++      <div aria-label={t("Couleur d'accent")} className="ds-accents" role="radiogroup">
++        {ACCENTS.map((accent) => (
++          <button aria-checked={choice === accent.id} aria-label={t(accent.label)} className="ds-accent" key={accent.id} onClick={() => { setChoice(accent.id); setAccent(accent.id); }} role="radio" style={{ "--sw": accent.value } as React.CSSProperties} title={t(accent.label)} type="button" />
++        ))}
++      </div>
++    </Row>
++  );
++}
++
+ function PublicPagesScreen({ canChange, projects }: { readonly canChange: boolean; readonly projects: readonly Project[] }) {
+   const [items, setItems] = useState<readonly Artifact[] | null>(null);
+   const [busy, setBusy] = useState<string | null>(null);
+diff --git a/apps/web/src/dada/share.tsx b/apps/web/src/dada/share.tsx
+index 525ae21..586c162 100644
+--- a/apps/web/src/dada/share.tsx
++++ b/apps/web/src/dada/share.tsx
+@@ -4,6 +4,7 @@ import { api, type AccessSetting, type Artifact, type ArtifactDetails, type Arti
+ 
+ import { Icon } from "./icons.tsx";
+ import { Swap } from "./pond.tsx";
++import { Steps } from "./pond2.tsx";
+ import { t } from "./i18n.ts";
+ 
+ type Copied = "link" | "version" | "raw" | "agent" | null;
+@@ -94,6 +95,27 @@ export function DadaShare({
+               <button aria-label={t("Fermer")} className="dada-b dada-b--icon" onClick={() => setOpen(false)} type="button"><Icon name="x" /></button>
+             </div>
+ 
++            <Steps depth={more ? 1 : 0} step={more ? "more" : "main"}>
++              {more ? (
++                <>
++                  <button className="dada-share__back" onClick={() => setMore(false)} type="button"><Icon name="chev" size={14} />{t("Plus d'options")}</button>
++                  <div className="dada-share__extra">
++                {version !== null ? (
++                  <ShareRow copied={copied === "version"} label={t("Cette version précise")} onCopy={() => void copy(version.links.review, "version")} />
++                ) : null}
++                {version !== null ? (
++                  <ShareRow copied={copied === "raw"} label={t("La page seule, sans les outils")} onCopy={() => void copy(version.links.version, "raw")} />
++                ) : null}
++                {agentPrompt !== "" ? (
++                  <ShareRow copied={copied === "agent"} label={t("Consigne pour un agent")} onCopy={() => void copy(agentPrompt, "agent")} />
++                ) : null}
++                {download !== null ? (
++                  <a className="dada-share__row" download href={download}><span>{t("Télécharger")}</span><Icon name="dl" /></a>
++                ) : null}
++              </div>
++                </>
++              ) : (
++                <>
+             <div className="dada-share__label">{t("Qui peut ouvrir la page")}</div>
+             <div className="dada-share__options" role="radiogroup">
+               <button aria-checked={access === "account_required"} className="dada-share__option" disabled={pending} onClick={() => void changeAccess("account_required")} role="radio" type="button">
+@@ -117,25 +139,12 @@ export function DadaShare({
+             <p className="dada-share__note">{access === "public_link" ? t("S'ouvre sans compte et montre toujours la dernière version.") : t("Pour les membres de l'équipe. Montre toujours la dernière version.")}</p>
+             {message !== null ? <p className="dada-share__msg" role="status">{message}</p> : null}
+ 
+-            <button aria-expanded={more} className="dada-share__more" onClick={() => setMore((value) => !value)} type="button">
+-              <Icon name="chev" />Plus d'options
+-            </button>
+-            {more ? (
+-              <div className="dada-share__extra">
+-                {version !== null ? (
+-                  <ShareRow copied={copied === "version"} label={t("Cette version précise")} onCopy={() => void copy(version.links.review, "version")} />
+-                ) : null}
+-                {version !== null ? (
+-                  <ShareRow copied={copied === "raw"} label={t("La page seule, sans les outils")} onCopy={() => void copy(version.links.version, "raw")} />
+-                ) : null}
+-                {agentPrompt !== "" ? (
+-                  <ShareRow copied={copied === "agent"} label={t("Consigne pour un agent")} onCopy={() => void copy(agentPrompt, "agent")} />
+-                ) : null}
+-                {download !== null ? (
+-                  <a className="dada-share__row" download href={download}><span>{t("Télécharger")}</span><Icon name="dl" /></a>
+-                ) : null}
+-              </div>
+-            ) : null}
++                  <button className="dada-share__more" onClick={() => setMore(true)} type="button">
++                    {t("Plus d'options")}<span className="d-step-arrow"><Icon name="chev" size={14} /></span>
++                  </button>
++                </>
++              )}
++            </Steps>
+           </div>
+         </div>
+       ) : null}
+-- 
+2.43.0
+

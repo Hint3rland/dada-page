@@ -1,0 +1,123 @@
+<body>
+
+{{HEADER}}
+<main id="main">
+
+<!-- Héros -->
+<div class="row canvas" id="top">
+  <div class="frame">
+    <div class="hero">
+      <a class="pill" href="#comparer"><b>Nouveau</b> L'alternative ouverte aux Artifacts de Claude ›</a>
+      <h1>Vos artifacts IA, <br>en open source.</h1>
+      <p class="sub">Avec Claude, ChatGPT ou votre propre agent.<br>Sur votre serveur, partagés avec toute l'équipe.</p>
+      <div class="cta">
+        <a class="btn dark" href="#installer">Installer gratuitement <kbd>I</kbd></a>
+        <a class="btn light" href="{{ROOT}}docs/index.html#mcp">Brancher mon agent <kbd>A</kbd></a>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- Défilé -->
+<div class="row rgw" aria-label="Exemples de pages créées par des agents"><div class="rg-bg" aria-hidden="true"><i class="g1"></i></div>
+  <div class="rg" id="ring"><button type="button" class="rg-i" data-k="web" data-t="Fiche presse" data-a="Claude" data-p="Fais une fiche presse pour la lampe Aube, ton doux, une seule page."><span class="win"><img src="img/web-lampe.webp" width="1920" height="1440" alt="Fiche presse, une page Web dans Dada Page" decoding="async"></span><span class="rg-l"><span class="fic">{{IC_web}}</span>Fiche presse<em>Web</em></span></button><button type="button" class="rg-i" data-k="deck" data-t="Bilan du trimestre" data-a="ChatGPT" data-p="Prépare le bilan du trimestre en slides, avec nos photos de la lampe."><span class="win"><img src="img/deck.webp" width="1920" height="1440" alt="Bilan du trimestre, une page Deck dans Dada Page" decoding="async"></span><span class="rg-l"><span class="fic">{{IC_deck}}</span>Bilan du trimestre<em>Deck</em></span></button><button type="button" class="rg-i" data-k="sheet" data-t="Suivi des plans" data-a="Codex" data-p="Range les plans du tournage en Kanban, par statut."><span class="win"><img src="img/kanban.webp" width="1920" height="1440" alt="Suivi des plans, une page Sheet dans Dada Page" decoding="async"></span><span class="rg-l"><span class="fic">{{IC_sheet}}</span>Suivi des plans<em>Sheet</em></span></button><button type="button" class="rg-i" data-k="web" data-t="Maquette d'appli" data-a="Claude Code" data-p="Dessine deux écrans cliquables pour réserver un atelier."><span class="win"><img src="img/web-resa.webp" width="1920" height="1440" alt="Maquette d'appli, une page Web dans Dada Page" decoding="async"></span><span class="rg-l"><span class="fic">{{IC_web}}</span>Maquette d'appli<em>Web</em></span></button><button type="button" class="rg-i" data-k="doc" data-t="Brief de campagne" data-a="Claude" data-p="Écris le brief de la campagne printemps, avec un tableau des livrables."><span class="win"><img src="img/doc.webp" width="1920" height="1440" alt="Brief de campagne, une page Doc dans Dada Page" decoding="async"></span><span class="rg-l"><span class="fic">{{IC_doc}}</span>Brief de campagne<em>Doc</em></span></button><button type="button" class="rg-i" data-k="canvas" data-t="Lancement Lampe Aube" data-a="ChatGPT" data-p="Pose le site, le deck, la newsletter et les ventes sur un même tableau."><span class="win"><img src="img/canvas.webp" width="1920" height="1440" alt="Lancement Lampe Aube, une page Canvas dans Dada Page" decoding="async"></span><span class="rg-l"><span class="fic">{{IC_canvas}}</span>Lancement Lampe Aube<em>Canvas</em></span></button><button type="button" class="rg-i" data-k="sheet" data-t="Planning tournage" data-a="Votre agent" data-p="Fais le planning du tournage : lieu, statut, qui, dates."><span class="win"><img src="img/sheet.webp" width="1920" height="1440" alt="Planning tournage, une page Sheet dans Dada Page" decoding="async"></span><span class="rg-l"><span class="fic">{{IC_sheet}}</span>Planning tournage<em>Sheet</em></span></button><button type="button" class="rg-i" data-k="web" data-t="Ventes de décembre" data-a="Grok" data-p="Fais le tableau de bord des ventes de décembre, avec les chiffres clés en haut."><span class="win"><img src="img/web-dash.webp" width="1920" height="1440" alt="Ventes de décembre, un tableau de bord Web dans Dada Page" decoding="async"></span><span class="rg-l"><span class="fic">{{IC_web}}</span>Ventes de décembre<em>Web</em></span></button></div>
+</div>
+<dialog class="qv" id="qv"><form method="dialog"><button class="qv-x" aria-label="Fermer">×</button></form><div class="qv-ask"><span class="qv-who"></span><span class="qv-txt"></span><i class="qv-caret"></i></div><div class="qv-w"></div><div class="qv-t"><span class="fic"></span><div><b></b><p></p></div><a class="btn dark" href="#">Voir le format</a></div></dialog>
+
+<!-- Briques -->
+<div class="row" id="briques">
+  <div class="frame">
+    {{FMT_PANEL}}
+  </div>
+</div>
+
+<!-- Agents -->
+<div class="row" id="agents">
+  <div class="frame">
+    <div class="head center"><h2>Votre équipe et vos agents,<br>sur la même page.</h2></div>
+    <div class="nst" id="scene">
+      <span class="nf n1">{{LG_CLAUDE}}</span><span class="nf n2 rd">{{LG_GPT}}</span><span class="nf n3">{{LG_GROK}}</span><span class="nf n7 rd">{{LG_HERMES}}</span>
+      <span class="nf n4 rd av" style="background:#c08a3e">L</span><span class="nf n6 rd av" style="background:#2f8a5b">S</span>
+      <div class="np">
+        <div class="np-cv"></div>
+        <div class="np-b">
+          <div class="np-ic"><svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2.5v2M9 13.5v2M2.5 9h2M13.5 9h2M4.4 4.4l1.4 1.4M12.2 12.2l1.4 1.4M4.4 13.6l1.4-1.4M12.2 5.8l1.4-1.4"/><circle cx="9" cy="9" r="2.6"/></svg></div>
+          <div class="np-top"><h3>Brief créatif</h3><span class="ver" id="scVer">Version 3</span></div>
+          <div class="np-meta"><span>{{IC_doc}}Doc</span><span>Lancement printemps</span><span class="who3"><i style="background:#c08a3e">L</i><i style="background:#2f8a5b">S</i><i class="ag">{{LG_CLAUDE}}</i><i class="ag">{{LG_GPT}}</i></span></div>
+          <div class="dc">
+            <p>Une campagne <span class="del">très colorée</span><span class="ins" id="scIns"></span><span class="cur c-claude" id="cClaude"><b>Claude</b></span>, tournée en extérieur, au lever du jour.</p>
+            <p class="hl">Trois films courts, une affiche, un site.<span class="pin" id="scPin">1</span></p>
+            <div class="imgs" id="scImgs"><i></i><i></i><i></i><span class="cur c-gpt"><b>ChatGPT</b></span></div>
+            <div class="sugg" id="scSugg"><span>Claude propose 2 changements</span><button type="button" class="ok" id="scOk">Accepter</button><button type="button" id="scNo">Refuser</button></div>
+          </div>
+        </div>
+      </div>
+      <div class="nb nb1" id="b1"><div class="who">Léa <svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.5" fill="currentColor"/><circle cx="8" cy="6.3" r="2.4" fill="#fff"/><path d="M3.8 12.6c.9-1.7 2.4-2.6 4.2-2.6s3.3.9 4.2 2.6" fill="#fff"/></svg></div><p><span class="at">@Claude</span> moins coloré, plus doux. <span class="at">@ChatGPT</span> ajoute des images.</p></div>
+      <div class="nb nb2 mono" id="b2"><div class="who">Claude {{LG_CLAUDE}}</div><p>C'est fait. 2 changements à valider…</p></div>
+    </div>
+    <ol class="stp"><li><b>Branchez</b> Claude, ChatGPT ou votre agent.</li><li><b>Demandez</b> comme d'habitude.</li><li><b>Validez</b> chaque changement.</li></ol>
+  </div>
+</div>
+
+ <!-- Comparer -->
+<div class="row" id="comparer">
+  <div class="frame">
+    <div class="head"><div class="lbl">Comparer</div><h2>Plus ouvert que les Artifacts.</h2></div>
+    <div class="cmp3"><table><thead><tr><th></th><th class="us"><span class="hd"><span class="hl0">{{LOGO}}</span>Dada Page</span></th><th><span class="hd"><span class="hl1">{{LG_CLAUDE}}</span>Artifacts de Claude</span></th><th><span class="hd"><span class="hl1">{{LG_GPT}}</span>Canvas de ChatGPT</span></th><th><span class="hd"><span class="hl2" style="background:#5b3bd6">G</span>Gamma</span></th><th><span class="hd"><span class="hl2" style="background:#fff;color:#111;box-shadow:0 0 0 1px #ddd">N</span>Notion</span></th></tr></thead><tbody><tr><th scope="row"><b>Tous vos agents</b><small>Claude, ChatGPT, Grok, Hermes…</small></th><td class="us" data-l="Dada Page"><span class="ck y"><svg viewBox="0 0 16 16"><path d="M4 8.4l2.6 2.6L12 5.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><small>Tout agent MCP</small></td><td data-l="Artifacts de Claude"><span class="ck pa"><svg viewBox="0 0 16 16"><path d="M4.5 8h7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><small>Claude seul</small></td><td data-l="Canvas de ChatGPT"><span class="ck pa"><svg viewBox="0 0 16 16"><path d="M4.5 8h7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><small>ChatGPT seul</small></td><td data-l="Gamma"><span class="ck x"><svg viewBox="0 0 16 16"><path d="M5.5 5.5l5 5M10.5 5.5l-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span></td><td data-l="Notion"><span class="ck pa"><svg viewBox="0 0 16 16"><path d="M4.5 8h7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><small>Via connecteur</small></td></tr><tr><th scope="row"><b>Pages HTML libres</b><small>Scripts, vidéo, outils</small></th><td class="us" data-l="Dada Page"><span class="ck y"><svg viewBox="0 0 16 16"><path d="M4 8.4l2.6 2.6L12 5.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span></td><td data-l="Artifacts de Claude"><span class="ck y"><svg viewBox="0 0 16 16"><path d="M4 8.4l2.6 2.6L12 5.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span></td><td data-l="Canvas de ChatGPT"><span class="ck y"><svg viewBox="0 0 16 16"><path d="M4 8.4l2.6 2.6L12 5.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span></td><td data-l="Gamma"><span class="ck x"><svg viewBox="0 0 16 16"><path d="M5.5 5.5l5 5M10.5 5.5l-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span></td><td data-l="Notion"><span class="ck x"><svg viewBox="0 0 16 16"><path d="M5.5 5.5l5 5M10.5 5.5l-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span></td></tr><tr><th scope="row"><b>Slides, docs, tableaux</b><small>Dans un même projet</small></th><td class="us" data-l="Dada Page"><span class="ck y"><svg viewBox="0 0 16 16"><path d="M4 8.4l2.6 2.6L12 5.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><small>Les cinq formats</small></td><td data-l="Artifacts de Claude"><span class="ck x"><svg viewBox="0 0 16 16"><path d="M5.5 5.5l5 5M10.5 5.5l-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span></td><td data-l="Canvas de ChatGPT"><span class="ck pa"><svg viewBox="0 0 16 16"><path d="M4.5 8h7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><small>Docs</small></td><td data-l="Gamma"><span class="ck pa"><svg viewBox="0 0 16 16"><path d="M4.5 8h7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><small>Slides, docs</small></td><td data-l="Notion"><span class="ck pa"><svg viewBox="0 0 16 16"><path d="M4.5 8h7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><small>Docs, bases</small></td></tr><tr><th scope="row"><b>Sur votre serveur</b><small>Votre domaine, vos données</small></th><td class="us" data-l="Dada Page"><span class="ck y"><svg viewBox="0 0 16 16"><path d="M4 8.4l2.6 2.6L12 5.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span></td><td data-l="Artifacts de Claude"><span class="ck x"><svg viewBox="0 0 16 16"><path d="M5.5 5.5l5 5M10.5 5.5l-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span></td><td data-l="Canvas de ChatGPT"><span class="ck x"><svg viewBox="0 0 16 16"><path d="M5.5 5.5l5 5M10.5 5.5l-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span></td><td data-l="Gamma"><span class="ck x"><svg viewBox="0 0 16 16"><path d="M5.5 5.5l5 5M10.5 5.5l-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span></td><td data-l="Notion"><span class="ck x"><svg viewBox="0 0 16 16"><path d="M5.5 5.5l5 5M10.5 5.5l-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span></td></tr><tr><th scope="row"><b>Code ouvert</b><small>Auditable, modifiable</small></th><td class="us" data-l="Dada Page"><span class="ck y"><svg viewBox="0 0 16 16"><path d="M4 8.4l2.6 2.6L12 5.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><small>AGPL</small></td><td data-l="Artifacts de Claude"><span class="ck x"><svg viewBox="0 0 16 16"><path d="M5.5 5.5l5 5M10.5 5.5l-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span></td><td data-l="Canvas de ChatGPT"><span class="ck x"><svg viewBox="0 0 16 16"><path d="M5.5 5.5l5 5M10.5 5.5l-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span></td><td data-l="Gamma"><span class="ck x"><svg viewBox="0 0 16 16"><path d="M5.5 5.5l5 5M10.5 5.5l-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span></td><td data-l="Notion"><span class="ck x"><svg viewBox="0 0 16 16"><path d="M5.5 5.5l5 5M10.5 5.5l-5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span></td></tr><tr><th scope="row"><b>Partage d'équipe</b><small>Quel que soit l'agent</small></th><td class="us" data-l="Dada Page"><span class="ck y"><svg viewBox="0 0 16 16"><path d="M4 8.4l2.6 2.6L12 5.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span><small>Claude, ChatGPT et les autres</small></td><td data-l="Artifacts de Claude"><span class="ck pa"><svg viewBox="0 0 16 16"><path d="M4.5 8h7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><small>Dans Claude seulement</small></td><td data-l="Canvas de ChatGPT"><span class="ck pa"><svg viewBox="0 0 16 16"><path d="M4.5 8h7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg></span><small>Dans ChatGPT seulement</small></td><td data-l="Gamma"><span class="ck y"><svg viewBox="0 0 16 16"><path d="M4 8.4l2.6 2.6L12 5.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span></td><td data-l="Notion"><span class="ck y"><svg viewBox="0 0 16 16"><path d="M4 8.4l2.6 2.6L12 5.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></span></td></tr></tbody></table></div>
+    <p class="cmpnote">Selon les pages publiques de chaque produit, décembre 2026. Les marques citées appartiennent à leurs détenteurs. Dada Page n'est affilié à aucun d'eux.</p>
+  </div>
+</div>
+
+ <!-- Licence -->
+<div class="row" id="licence">
+  <div class="frame">
+    <div class="head"><h2>Gratuit chez vous.<br>Simple chez nous.</h2></div>
+    <div class="pr pr-s">
+      <a class="prc" href="{{ROOT}}docs/index.html#installer" id="installer">
+        <span class="prk">Sur votre serveur</span>
+        <div class="prp"><b>Gratuit</b><span>pour toujours</span></div>
+        <p class="prs">Le code complet, sur votre machine.</p>
+        <span class="btn light prb">Installer</span>
+      </a>
+      <a class="prc hot" href="{{ROOT}}prix.html">
+        <div class="prh"><span class="prk">Hébergé en Suisse</span>{{OFFRE}}</div>
+        {{PRIX_COURT}}
+        <span class="btn dark prb">Voir l'offre</span>
+      </a>
+    </div>
+    <p class="pr-more"><a href="{{ROOT}}prix.html">Tous les détails des prix <span>→</span></a></p>
+    <p class="ent">Grande organisation ? SSO, journal d'audit, support dédié : <a href="mailto:contact@hint3rland.com">écrivez-nous</a>.</p>
+    <p class="note">Plus de 50 personnes ? Rien ne vous oblige à payer, mais une licence fait vivre le projet.</p>
+  </div>
+</div>
+
+ <!-- FAQ -->
+<div class="row" id="faq">
+  <div class="frame">
+    <div class="head"><h2>Questions.</h2></div>
+    <div class="faq"><details><summary>Est-ce une alternative aux Artifacts de Claude ?</summary><p>Oui. Les Artifacts restent dans Claude. Dada Page reçoit ce que crée Claude, mais aussi ChatGPT et d'autres agents, et le range dans les projets de votre équipe, sous votre adresse.</p></details><details><summary>Faut-il savoir coder ?</summary><p>Non. Vous parlez à votre agent comme d'habitude, et vous travaillez dans le navigateur. Seule l'installation sur votre propre serveur demande une personne technique, une fois.</p></details><details><summary>Quels agents fonctionnent ?</summary><p>Claude, ChatGPT, et tout agent compatible MCP, le standard ouvert qui relie les agents aux outils. Chaque agent signe son travail.</p></details><details><summary>Où sont mes données ?</summary><p>Sur votre serveur si vous l'installez vous-même, ou chez nous en Suisse avec l'offre hébergée. Nous ne les utilisons jamais pour entraîner une IA.</p></details><details><summary>C'est vraiment gratuit ?</summary><p>Oui, entreprises comprises. Le code est sous licence AGPL : si vous modifiez Dada Page et le proposez à d'autres en ligne, vous partagez vos modifications. Sinon, vous n'avez rien à faire.</p></details></div>
+  </div>
+</div>
+
+ <!-- Appel final -->
+<div class="row">
+  <div class="frame">
+    <div class="fin2">
+      <h2>Votre prochain artifact<br>commence ici.</h2>
+      <div class="cta">
+        <a class="btn dark" href="#installer">Installer gratuitement <kbd>I</kbd></a>
+        <a class="btn light" href="https://github.com/Hint3rland/dada-page">Voir le code <kbd>G</kbd></a>
+      </div>
+    </div>
+  </div>
+</div>
+</main>
+
+{{FOOTER}}
+
+<script>
+{{PAGEJS}}
+</script>
+</body>
+</html>

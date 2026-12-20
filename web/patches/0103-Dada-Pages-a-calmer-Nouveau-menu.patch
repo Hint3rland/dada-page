@@ -1,0 +1,85 @@
+From 572905df921d18846ecc7db73d8b411c45eb4e9e Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 17 Dec 2026 20:40:04 +0000
+Subject: [PATCH] Dada Page: a calmer Nouveau menu (thin grey icons, a hint on
+ each kind, three groups) and clearer Deck and Canvas icons
+
+---
+ apps/web/src/dada/dada-shell.tsx | 17 +++++++++--------
+ apps/web/src/dada/icons.tsx      |  4 ++--
+ 2 files changed, 11 insertions(+), 10 deletions(-)
+
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index 2417b0c..4797db5 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -1535,7 +1535,7 @@ function NewPageMenu({ anchor, folderId, onClose, onConnector, onCreated, onFold
+     }
+   };
+ 
+-  const width = 248;
++  const width = 300;
+   const left = Math.max(8, Math.min(anchor.align === "right" ? anchor.rect.right - width : anchor.rect.left, window.innerWidth - width - 8));
+   const style = { left, top: anchor.rect.bottom + 6, width };
+   const onArrow = (event: React.KeyboardEvent): void => {
+@@ -1549,20 +1549,18 @@ function NewPageMenu({ anchor, folderId, onClose, onConnector, onCreated, onFold
+   return (
+     <div className={`dada-newmenu is-${anchor.align}`} onKeyDown={onArrow} ref={menuRef} role="menu" style={style}>
+       <button className="dada-newmenu__it" disabled={busy !== null} onClick={onWrite} role="menuitem" type="button">
+-        <KindIcon kind="write" /><span>Doc</span>
++        <Icon name="doc" /><span>Doc</span><kbd>{t("texte, notes")}</kbd>
+       </button>
+       <button className="dada-newmenu__it" disabled={busy !== null} onClick={() => void newDeck()} role="menuitem" type="button">
+-        <KindIcon kind="deck" /><span>{busy === "deck" ? t("Création…") : "Deck"}</span>
++        <Icon name="deck" /><span>{busy === "deck" ? t("Création…") : "Deck"}</span><kbd>{t("présentation")}</kbd>
+       </button>
+       <button className="dada-newmenu__it" disabled={busy !== null} onClick={() => void newCanvas()} role="menuitem" type="button">
+-        <KindIcon kind="board" /><span>{busy === "canvas" ? t("Création…") : "Canvas"}</span><kbd>{t("tableau infini")}</kbd>
++        <Icon name="board" /><span>{busy === "canvas" ? t("Création…") : "Canvas"}</span><kbd>{t("tableau infini")}</kbd>
+       </button>
+       <button className="dada-newmenu__it" disabled={busy !== null} onClick={() => void newSheet()} role="menuitem" type="button">
+-        <KindIcon kind="sheet" /><span>{busy === "sheet" ? t("Création…") : "Sheet"}</span><kbd>{t("tableau, kanban, frise")}</kbd>
+-      </button>
+-      <button className="dada-newmenu__it" disabled={busy !== null} onClick={() => fileRef.current?.click()} role="menuitem" type="button">
+-        <Icon name="upload" /><span>{busy === "import" ? t("Import…") : t("Importer")}</span><kbd>HTML, image, PDF</kbd>
++        <Icon name="sheet" /><span>{busy === "sheet" ? t("Création…") : "Sheet"}</span><kbd>{t("tableau, kanban, frise")}</kbd>
+       </button>
++      <div className="dada-newmenu__sep" />
+       {folderId === null ? null : naming ? (
+         <form className="dada-newmenu__name" onSubmit={(event) => {
+           event.preventDefault();
+@@ -1581,6 +1579,9 @@ function NewPageMenu({ anchor, folderId, onClose, onConnector, onCreated, onFold
+           <Icon name="folder" /><span>{t("Dossier")}</span>
+         </button>
+       )}
++      <button className="dada-newmenu__it" disabled={busy !== null} onClick={() => fileRef.current?.click()} role="menuitem" type="button">
++        <Icon name="upload" /><span>{busy === "import" ? t("Import…") : t("Importer")}</span><kbd>HTML, image, PDF</kbd>
++      </button>
+       <input accept=".html,.htm,text/html,image/*,application/pdf" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file !== undefined) void importFile(file); event.target.value = ""; }} ref={fileRef} type="file" />
+       {error === null ? null : <p className="dada-newmenu__error">{error}</p>}
+       <div className="dada-newmenu__sep" />
+diff --git a/apps/web/src/dada/icons.tsx b/apps/web/src/dada/icons.tsx
+index df0445d..4bdfff4 100644
+--- a/apps/web/src/dada/icons.tsx
++++ b/apps/web/src/dada/icons.tsx
+@@ -20,7 +20,7 @@ const drawings = {
+   image: "<path d=\"M 4.625 3.375 L 13.375 3.375 A 2.25 2.25 0 0 1 15.625 5.625 L 15.625 12.375 A 2.25 2.25 0 0 1 13.375 14.625 L 4.625 14.625 A 2.25 2.25 0 0 1 2.375 12.375 L 2.375 5.625 A 2.25 2.25 0 0 1 4.625 3.375 Z\"/><path d=\"M 2.375 11.25 L 5.625 8.5 A 1.25 1.25 0 0 1 7.375 8.625 L 12.75 14.625\"/><path d=\"M 10.75 7 A 1.25 1.25 0 1 0 13.25 7 A 1.25 1.25 0 1 0 10.75 7 Z\" fill=\"currentColor\" stroke=\"none\"/>",
+   upload: "<path d=\"M 9 10.75 V 2.375\"/><path d=\"M 5.5 5.875 L 8.125 3.25 A 1.25 1.25 0 0 1 9.875 3.25 L 12.5 5.875\"/><path d=\"M 2.375 11.25 L 2.375 13.375 A 2.25 2.25 0 0 0 4.625 15.625 L 13.375 15.625 A 2.25 2.25 0 0 0 15.625 13.375 L 15.625 11.25\"/>",
+   pen: "<path d=\"M 4.125 14.5 L 6.75 13.625 A 0.625 0.625 0 0 0 7 13.5 L 14.125 6.375 A 1.25 1.25 0 0 0 14.125 4.625 L 13.375 3.875 A 1.25 1.25 0 0 0 11.625 3.875 L 4.5 11 A 0.625 0.625 0 0 0 4.375 11.25 L 3.5 13.875 A 0.5 0.5 0 0 0 4.125 14.5 Z\"/><path d=\"M 10.25 5.375 L 12.625 7.75\"/>",
+-  deck: "<path d=\"M 4.625 2.375 L 13.375 2.375 A 2.25 2.25 0 0 1 15.625 4.625 L 15.625 9.625 A 2.25 2.25 0 0 1 13.375 11.875 L 4.625 11.875 A 2.25 2.25 0 0 1 2.375 9.625 L 2.375 4.625 A 2.25 2.25 0 0 1 4.625 2.375 Z\"/><path d=\"M 9 11.875 V 15.625\"/><path d=\"M 6.25 15.625 H 11.75\"/>",
++  deck: "<path d=\"M 4.375 5.875 H 11.625 A 2 2 0 0 1 13.625 7.875 V 13.625 A 2 2 0 0 1 11.625 15.625 H 4.375 A 2 2 0 0 1 2.375 13.625 V 7.875 A 2 2 0 0 1 4.375 5.875 Z\"/><path d=\"M 5.375 5.875 V 3.875 A 1.5 1.5 0 0 1 6.875 2.375 H 14.125 A 1.5 1.5 0 0 1 15.625 3.875 V 11.125 A 1.5 1.5 0 0 1 14.125 12.625 H 13.625\"/>",
+   user: "<path d=\"M 6 5.75 A 3 3 0 1 0 12 5.75 A 3 3 0 1 0 6 5.75 Z\"/><path d=\"M 3.875 15.625 A 5.125 4.5 0 0 1 14.125 15.625 Z\"/>",
+   users: "<path d=\"M 6 5.75 A 3 3 0 1 0 12 5.75 A 3 3 0 1 0 6 5.75 Z\"/><path d=\"M 8.75 15.625 L 3.875 15.625 A 5.125 4.5 0 0 1 8.5 11.125\"/><path d=\"M 10.625 13.125 H 15.625 M 13.125 10.625 V 15.625\"/>",
+   key: "<path d=\"M 2.375 12.25 A 3.375 3.375 0 1 0 9.125 12.25 A 3.375 3.375 0 1 0 2.375 12.25 Z\"/><path d=\"M 8.125 9.875 L 14.75 3.25\"/><path d=\"M 14 4 L 15.25 5.125\"/><path d=\"M 12.125 5.875 L 13.125 7\"/>",
+@@ -47,7 +47,7 @@ const drawings = {
+   copy: "<path d=\"M 8.375 6.125 L 13.375 6.125 A 2.25 2.25 0 0 1 15.625 8.375 L 15.625 13.375 A 2.25 2.25 0 0 1 13.375 15.625 L 8.375 15.625 A 2.25 2.25 0 0 1 6.125 13.375 L 6.125 8.375 A 2.25 2.25 0 0 1 8.375 6.125 Z\"/><path d=\"M 4.875 11.875 L 4.625 11.875 A 2.25 2.25 0 0 1 2.375 9.625 L 2.375 4.625 A 2.25 2.25 0 0 1 4.625 2.375 L 9.625 2.375 A 2.25 2.25 0 0 1 11.875 4.625 L 11.875 4.875\"/>",
+   chev: "<path d=\"M 7 4.875 L 10.25 8.125 A 1.25 1.25 0 0 1 10.25 9.875 L 7 13.125\"/>",
+   code: "<path d=\"M 6.5 4.75 L 3.25 8.125 A 1.25 1.25 0 0 0 3.25 9.875 L 6.5 13.25\"/><path d=\"M 11.5 4.75 L 14.75 8.125 A 1.25 1.25 0 0 1 14.75 9.875 L 11.5 13.25\"/><path d=\"M 9 3.375 V 14.625\"/>",
+-  board: "<path d=\"M 4.625 2.375 L 13.375 2.375 A 2.25 2.25 0 0 1 15.625 4.625 L 15.625 13.375 A 2.25 2.25 0 0 1 13.375 15.625 L 4.625 15.625 A 2.25 2.25 0 0 1 2.375 13.375 L 2.375 4.625 A 2.25 2.25 0 0 1 4.625 2.375 Z\"/><path d=\"M 6 6 L 10.75 6 A 1.25 1.25 0 0 1 12 7.25 L 12 12\"/><path d=\"M 4.75 6 A 1.25 1.25 0 1 0 7.25 6 A 1.25 1.25 0 1 0 4.75 6 Z\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M 10.75 12 A 1.25 1.25 0 1 0 13.25 12 A 1.25 1.25 0 1 0 10.75 12 Z\" fill=\"currentColor\" stroke=\"none\"/>",
++  board: "<path d=\"M 3.625 2.375 H 7.625 A 1.25 1.25 0 0 1 8.875 3.625 V 7.625 A 1.25 1.25 0 0 1 7.625 8.875 H 3.625 A 1.25 1.25 0 0 1 2.375 7.625 V 3.625 A 1.25 1.25 0 0 1 3.625 2.375 Z\"/><path d=\"M 10.125 12.875 A 2.75 2.75 0 1 0 15.625 12.875 A 2.75 2.75 0 1 0 10.125 12.875 Z\"/><path d=\"M 8.875 5.625 H 10.875 A 2 2 0 0 1 12.875 7.625 V 10.125\"/>",
+   sheet: "<path d=\"M 4.625 3.375 L 13.375 3.375 A 2.25 2.25 0 0 1 15.625 5.625 L 15.625 12.375 A 2.25 2.25 0 0 1 13.375 14.625 L 4.625 14.625 A 2.25 2.25 0 0 1 2.375 12.375 L 2.375 5.625 A 2.25 2.25 0 0 1 4.625 3.375 Z\"/><path d=\"M 2.375 6.875 H 15.625\"/><path d=\"M 6.625 6.875 V 14.625\"/><path d=\"M 2.375 10.75 H 15.625\"/>",
+   doc: "<path d=\"M 5.625 2.375 L 12.375 2.375 A 2.25 2.25 0 0 1 14.625 4.625 L 14.625 13.375 A 2.25 2.25 0 0 1 12.375 15.625 L 5.625 15.625 A 2.25 2.25 0 0 1 3.375 13.375 L 3.375 4.625 A 2.25 2.25 0 0 1 5.625 2.375 Z\"/><path d=\"M 6.375 6.25 H 11.625\"/><path d=\"M 6.375 9 H 11.625\"/><path d=\"M 6.375 11.75 H 9.625\"/>",
+   chevDown: "<path d=\"M 4.875 7 L 8.125 10.25 A 1.25 1.25 0 0 0 9.875 10.25 L 13.125 7\"/>",
+-- 
+2.43.0
+

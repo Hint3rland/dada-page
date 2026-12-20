@@ -1,0 +1,16 @@
+# Dada Page
+
+> Dada Page est l'espace open source (AGPL-3.0) où une équipe garde ce que ses agents créent : pages Web, présentations (Deck), documents (Doc), tableaux infinis (Canvas) et tableaux de données (Sheet). Les agents publient par un connecteur MCP, à l'adresse https://<app>/connect/mcp. Auto-hébergé avec Docker, ou hébergé en Suisse.
+
+## Documentation
+
+- [Documentation complète, en Markdown](https://dadapage.com/docs/dada-page.md) : installer, brancher un agent par MCP, tous les outils, règles des agents, sécurité, licence.
+- [Code source](https://github.com/Hint3rland/dada-page) : README, CONTRIBUTING, SECURITY.
+
+## Formats
+
+- [Web](https://dadapage.com/formats/web.html) : Moodboards, one-pagers, petits outils, pages vivantes : tout ce que votre agent sait coder, publié sous votre adresse, avec un lien qui ne change jamais.
+- [Deck](https://dadapage.com/formats/deck.html) : Votre agent écrit les slides, vous corrigez directement dans la slide. Exportez en PDF ou en PowerPoint quand c'est prêt.
+- [Doc](https://dadapage.com/formats/doc.html) : Briefs, notes, scénarios, comptes rendus. L'agent écrit ou suggère, l'équipe accepte, refuse ou commente, en direct.
+- [Canvas](https://dadapage.com/formats/canvas.html) : Posez pages, notes et images côte à côte, comme dans Figma. Plusieurs agents travaillent en même temps, chacun dans sa zone.
+- [Sheet](https://dadapage.com/formats/sheet.html) : Plannings, castings, budgets, repérages. Des colonnes typées et trois vues : Tableau, Kanban et Frise.
