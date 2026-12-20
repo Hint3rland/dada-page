@@ -1,0 +1,124 @@
+From 7bff420c45d48e269b428cb013c1566fddf591e7 Mon Sep 17 00:00:00 2001
+From: christophedbr <88616489+christophedbr@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 13:16:13 +0000
+Subject: [PATCH] =?UTF-8?q?Dada:=20ic=C3=B4ne=20d'onglet=20=3D=20logo=20Da?=
+ =?UTF-8?q?da=20Page,=20ou=20l'ic=C3=B4ne=20du=20format=20de=20la=20page?=
+ =?UTF-8?q?=20ouverte=20(Deck,=20Doc,=20Sheet,=20Canvas,=20Web)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/web/public/favicon.svg      | 14 +------------
+ apps/web/src/dada/dada-shell.tsx |  8 +++++++
+ apps/web/src/dada/favicon.ts     | 36 ++++++++++++++++++++++++++++++++
+ apps/web/src/dada/icons.tsx      |  5 +++++
+ 4 files changed, 50 insertions(+), 13 deletions(-)
+ create mode 100644 apps/web/src/dada/favicon.ts
+
+diff --git a/apps/web/public/favicon.svg b/apps/web/public/favicon.svg
+index eb40f9c..529038e 100644
+--- a/apps/web/public/favicon.svg
++++ b/apps/web/public/favicon.svg
+@@ -1,13 +1 @@
+-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+-  <rect width="32" height="32" fill="#4a25d9" />
+-  <g
+-    fill="none"
+-    stroke="#fff"
+-    stroke-linejoin="round"
+-    stroke-width="2"
+-  >
+-    <circle cx="16" cy="9" r="4" />
+-    <rect x="6" y="18" width="9" height="8" rx="2" />
+-    <path d="M21 17.5 27 26H17z" />
+-  </g>
+-</svg>
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240"><rect width="240" height="240" rx="54" fill="#17132B"/><g transform="translate(-55 -56) scale(1.45)"><path fill="#D9634C" d="M88.895 66.523L102.353 62.664A60 60 0 0 1 135.429 178.016L121.972 181.874L117.415 165.983A30 30 0 0 0 102.663 114.539Z"/><path fill="#F4F3EF" d="M102.663 114.539A30 30 0 1 0 117.415 165.983Z"/></g></svg>
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index d9a0900..18cd6bf 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -18,6 +18,7 @@ import { useReviewComments } from "../review/review-comments.tsx";
+ import { DadaComments } from "./comments.tsx";
+ import { ReviewPreview } from "../review/review-preview.tsx";
+ import { ArtifactMark } from "../review/artifact-mark.tsx";
++import { setTabIcon } from "./favicon.ts";
+ 
+ import { CoreView, coreHref, readCorePath, useCore, useInboxCount, useOpenProposals } from "./core-pages.tsx";
+ import { Icon, type IconName } from "./icons.tsx";
+@@ -1039,6 +1040,13 @@ function PageView({
+   readonly versionId: string | null;
+ }) {
+   const [details, setDetails] = useState<ArtifactDetails | null>(null);
++  // The browser tab shows the format of the page in view; back to the logo when it leaves.
++  const tabKind = active && details !== null ? kindOf(details.artifact.tags) : null;
++  useEffect(() => {
++    if (tabKind === null) return;
++    setTabIcon(tabKind);
++    return () => setTabIcon(null);
++  }, [tabKind]);
+   const [versions, setVersions] = useState<readonly VersionItem[]>([]);
+   const [selected, setSelected] = useState<ArtifactVersion | null>(null);
+   const [error, setError] = useState<string | null>(null);
+diff --git a/apps/web/src/dada/favicon.ts b/apps/web/src/dada/favicon.ts
+new file mode 100644
+index 0000000..4f25b0f
+--- /dev/null
++++ b/apps/web/src/dada/favicon.ts
+@@ -0,0 +1,36 @@
++import { iconPaths, type IconName } from "./icons.tsx";
++import type { ThumbKind } from "./thumb.tsx";
++
++/**
++ * The browser tab icon. On a page it shows the page's format (Deck, Doc, Sheet, Canvas, Web),
++ * in the same colour and drawing as in the app. Everywhere else it is the Dada Page logo.
++ */
++const FORMAT: Record<ThumbKind, { readonly color: string; readonly icon: IconName }> = {
++  board: { color: "#8b5cf6", icon: "board" },
++  canvas: { color: "#d9634c", icon: "code" },
++  deck: { color: "#2f6fe0", icon: "deck" },
++  sheet: { color: "#2f9e5b", icon: "sheet" },
++  write: { color: "#c8900e", icon: "doc" },
++};
++
++const LOGO = "/favicon.svg";
++
++function formatIcon(kind: ThumbKind): string {
++  const { color, icon } = FORMAT[kind];
++  // A coloured tile with the format's line icon in white, thick enough to read at 16 px.
++  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="7" fill="${color}"/><g transform="translate(4.5 4.5) scale(1.278)" fill="none" stroke="#fff" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${iconPaths(icon)}</g></svg>`;
++  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
++}
++
++/** Shows the icon of a page format, or the Dada Page logo when kind is null. */
++export function setTabIcon(kind: ThumbKind | null): void {
++  if (typeof document === "undefined") return;
++  let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
++  if (link === null) {
++    link = document.createElement("link");
++    link.rel = "icon";
++    document.head.append(link);
++  }
++  link.type = "image/svg+xml";
++  link.href = kind === null ? LOGO : formatIcon(kind);
++}
+diff --git a/apps/web/src/dada/icons.tsx b/apps/web/src/dada/icons.tsx
+index 9243a5a..82b5392 100644
+--- a/apps/web/src/dada/icons.tsx
++++ b/apps/web/src/dada/icons.tsx
+@@ -78,6 +78,11 @@ const drawings = {
+ 
+ export type IconName = keyof typeof drawings;
+ 
++/** The inner SVG of an icon (paths only, 18 x 18 grid), for places outside React such as the tab icon. */
++export function iconPaths(name: IconName): string {
++  return drawings[name];
++}
++
+ export function Icon({ name, size = 16 }: { readonly name: IconName; readonly size?: number }) {
+   return (
+     <svg
+-- 
+2.43.0
+

@@ -560,13 +560,16 @@ export const navExtras: { href: string; label: string }[] = [];
 
 function head(title: string): string {
   return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(title)} · ${esc(PRODUCT)}</title>${FONTS}<style>${STYLE}</style></head><body>`;
+<title>${esc(title)} · ${esc(PRODUCT)}</title>${FAVICON}${FONTS}<style>${STYLE}</style></head><body>`;
 }
 
 /** The Dada Page logo, same drawing as dadapage.com. */
 export function logoSvg(style = ""): string {
   return `<svg class="logo" viewBox="0 0 240 240" aria-hidden="true"${style ? ` style="${style}"` : ""}><rect width="240" height="240" rx="54" fill="#17132B"/><g transform="translate(-55 -56) scale(1.45)"><path fill="#D9634C" d="M88.895 66.523L102.353 62.664A60 60 0 0 1 135.429 178.016L121.972 181.874L117.415 165.983A30 30 0 0 0 102.663 114.539Z"/><path fill="#F4F3EF" d="M102.663 114.539A30 30 0 1 0 117.415 165.983Z"/></g></svg>`;
 }
+
+/** The browser tab icon: the same logo, as a data URL so it does not depend on another service. */
+export const FAVICON = `<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,${encodeURIComponent(logoSvg().replace(' class="logo"', ' xmlns="http://www.w3.org/2000/svg"').replace(' aria-hidden="true"', ""))}">`;
 
 const brand = `<a class="brand" href="/id">${logoSvg()}${esc(PRODUCT)}</a>`;
 

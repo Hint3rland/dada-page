@@ -1,6 +1,6 @@
 import type { Role, User } from "./db.ts";
 import type { Entry, Folder, Item, Library, Viewer } from "./library.ts";
-import { esc, logoSvg } from "./views.ts";
+import { esc, FAVICON, logoSvg } from "./views.ts";
 
 /** The library pages: a Notion-like sidebar tree of projects and folders, and a calm main column. */
 
@@ -57,7 +57,7 @@ export function libraryPage(ctx: Ctx): string {
   }
   const error = "error" in view && view.error ? `<div class="error">${esc(view.error)}</div>` : "";
   return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(title)} · Dada Page</title><style>${STYLE}</style></head><body>
+<title>${esc(title)} · Dada Page</title>${FAVICON}<style>${STYLE}</style></head><body>
 <aside class="side">
   <a class="brand" href="/id">${logoSvg()}${esc(ctx.teamName)}</a>
   <a class="row" href="/">▦&nbsp; Bibliothèque</a>
