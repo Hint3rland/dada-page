@@ -9,6 +9,9 @@ EnvironmentFile=/etc/dada-provisioner.env
 ExecStart=/usr/bin/node /opt/dada-page/deploy/hosted/provisioner.mjs run
 Restart=always
 RestartSec=10
+# The encrypted folders (gocryptfs) are started by this service. On a restart or an update, stop only
+# node, not them: otherwise every organisation loses its data until it is opened again.
+KillMode=process
 
 [Install]
 WantedBy=multi-user.target

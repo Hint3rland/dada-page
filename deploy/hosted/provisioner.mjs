@@ -126,6 +126,15 @@ export class Provisioner {
       return false;
     }
   }
+  /** True when the folder can be listed (a dead FUSE mount throws ENOTCONN). */
+  readable(dir) {
+    try {
+      readdirSync(dir);
+      return true;
+    } catch {
+      return false;
+    }
+  }
   /** Opens (and the first time makes) the organisation's encrypted folder. The key goes through stdin only. */
   async open(p, keyB64) {
     mkdirSync(p.data, { recursive: true, mode: 0o700 });
@@ -282,10 +291,15 @@ ${job.app_host}, *.${job.content_domain} {
     for (const c of this.cells()) {
       const p = this.paths(c.slug);
       try {
-        if (this.s.encrypt && !(await this.mounted(p.data))) {
+        if (!this.s.encrypt) continue;
+        // A mount left behind by a stopped gocryptfs answers "transport endpoint is not connected":
+        // take it down, open the folder again, and restart the containers so they see the new mount.
+        const stale = (await this.mounted(p.data)) && !this.readable(p.data);
+        if (stale) await this.run("fusermount", ["-uz", p.data]).catch(() => this.run("umount", ["-l", p.data]));
+        if (stale || !(await this.mounted(p.data))) {
           await this.open(p, await this.key(c.id));
-          await this.compose(p, ["up", "-d"]);
-          this.log(`unlocked: ${c.slug}`);
+          await this.compose(p, stale ? ["up", "-d", "--force-recreate"] : ["up", "-d"]);
+          this.log(`${stale ? "reopened" : "unlocked"}: ${c.slug}`);
         }
       } catch (error) {
         this.log(`unlock ${c.slug}: ${error.message}`);
@@ -377,7 +391,8 @@ ${job.app_host}, *.${job.content_domain} {
       try {
         await this.backupOne(c);
         writeFileSync(envPath, this.withVersion(saved, version), { mode: 0o600 });
-        await this.compose(p, ["pull", "--quiet"]);
+        // Images built on this machine are not in a registry: a failed pull keeps the local ones.
+        await this.compose(p, ["pull", "--quiet", "--ignore-pull-failures"]);
         await this.compose(p, ["up", "-d", "--remove-orphans"]);
         await this.waitHealthy(c.corePort);
         await this.report(c.id, "ready", { version, disk_bytes: await this.diskBytes(p) });
