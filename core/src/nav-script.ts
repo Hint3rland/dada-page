@@ -77,7 +77,7 @@ export const NAV_SCRIPT = String.raw`(() => {
 .bar.docked { --on: color-mix(in srgb, var(--dn-tx, #37352f) 10%, transparent); }
 a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 6px; }
 .add:focus:not(:focus-visible) { outline: 0; }
-/* « Détacher » on a tab, and « + » after the tabs, for people who may change the set. */
+/* « Fermer » (×) on a tab, and « + » after the tabs, for people who may change the set. */
 /* Its place is kept when hidden, so a tab never changes size under the pointer (18 Dec). */
 .unlink { display: flex; visibility: hidden; align-items: center; justify-content: center; width: 18px; height: 18px; margin: 0 -6px 0 0; border-radius: 4px; color: var(--mut); cursor: pointer; }
 .unlink svg { width: 13px; height: 13px; opacity: 1; }
@@ -158,7 +158,8 @@ ${"`"};
   const icon = (kind) => '<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">' + (PATHS[kind] || PATHS.page) + "</svg>";
   const SVG = (d) => '<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">' + d + "</svg>";
   const PLUS = SVG('<path d="M9 3.5v11M3.5 9h11"/>');
-  const UNLINK = SVG('<path d="M7.5 10.5 5.7 12.3a2.3 2.3 0 0 1-3.2-3.2l1.8-1.8M10.5 7.5l1.8-1.8a2.3 2.3 0 0 1 3.2 3.2l-1.8 1.8M3 3l1.5 1.5M15 15l-1.5-1.5M6.5 2.5v1.5M2.5 6.5H4M11.5 15.5V14M15.5 11.5H14"/>');
+  // « Fermer » a tab, like a browser's (20 Dec: the broken-link icon did not read).
+  const CLOSE = SVG('<path d="M5 5l8 8M13 5l-8 8"/>');
   const SEARCH = SVG('<circle cx="8" cy="8" r="5"/><path d="m15 15-3.4-3.4"/>');
 
   const send = (method, url, body) => fetch(url, {
@@ -186,6 +187,24 @@ ${"`"};
       ? send("POST", "/id/write/api/docs", { title, folder_id: folder }).then((b) => send("POST", setPath() + "/tabs", { kind: "write", ref: b.id, title, url: "/id/write/d/" + b.id }))
       : send("POST", kind === "sheet" ? "/id/api/sheet" : "/id/api/canvas", { title, folder_id: folder }).then((b) => send("POST", setPath() + "/tabs", { item_id: b.item_id })))
       .then((b) => b.set);
+  };
+
+  // Close a tab: the page leaves the set but stays in its folder. Closing the open page's own tab moves to the
+  // next tab (or the one before), as a browser does, so the set stays on screen (20 Dec).
+  const closeTab = (itemId) => {
+    const before = lastSet ? lastSet.tabs.map((t) => t.item_id) : [];
+    const at = before.indexOf(itemId);
+    const wasOpen = lastSet && lastSet.current === itemId;
+    return send("DELETE", setPath() + "/tabs/" + encodeURIComponent(itemId)).then((b) => {
+      const set = b && b.set;
+      const left = set ? set.tabs : [];
+      if (wasOpen && left.length) {
+        const next = left[Math.min(Math.max(at, 0), left.length - 1)];
+        if (next) { location.assign(next.url); return set; }
+      }
+      refresh();
+      return set;
+    });
   };
 
   let pop = null;
@@ -257,7 +276,7 @@ ${"`"};
     const unlink = e.target.closest("[data-unlink]");
     if (unlink) {
       e.preventDefault(); e.stopPropagation();
-      send("DELETE", setPath() + "/tabs/" + encodeURIComponent(unlink.dataset.unlink)).then(refresh).catch(() => undefined);
+      closeTab(unlink.dataset.unlink).catch(() => undefined);
       return;
     }
     const add = e.target.closest(".add");
@@ -333,7 +352,8 @@ ${"`"};
       const tab = find();
       if (!tab) return fail(new Error("Aucun onglet ne correspond."));
       if (!lastSet.can_edit) return fail(new Error("Tu ne peux pas changer cet ensemble."));
-      return send("DELETE", setPath() + "/tabs/" + encodeURIComponent(tab.item_id)).then((b) => { answer({ ok: true, set: shape(b && b.set ? { ...b.set, can_edit: lastSet.can_edit } : null) }); refresh(); }).catch(fail);
+      const canEdit = lastSet.can_edit;
+      return closeTab(tab.item_id).then((set) => answer({ ok: true, set: shape(set ? { ...set, can_edit: canEdit } : null) })).catch(fail);
     }
     fail(new Error("Action inconnue : list, open, add ou remove."));
   });
@@ -410,7 +430,7 @@ ${"`"};
     const tabs = set.tabs.map((t) =>
       '<a class="tab" href="' + esc(t.url) + '"' + (t.item_id === set.current ? ' aria-current="page"' : "") + ' title="' + esc(t.label) + '">' +
       icon(t.kind) + "<span>" + esc(t.label) + "</span>" +
-      (set.can_edit && !set.starting ? '<span class="unlink" role="button" tabindex="-1" data-unlink="' + esc(t.item_id) + '" title="Détacher de l\'ensemble (la page reste dans le dossier)" aria-label="Détacher ' + esc(t.label) + '">' + UNLINK + "</span>" : "") +
+      (set.can_edit && !set.starting ? '<span class="unlink" role="button" tabindex="-1" data-unlink="' + esc(t.item_id) + '" title="Fermer l\'onglet (la page reste dans le dossier)" aria-label="Fermer ' + esc(t.label) + '">' + CLOSE + "</span>" : "") +
       "</a>").join("");
     // A constructed style sheet: allowed by pages whose CSP refuses inline <style> (the app's shell).
     if (!sheet && "adoptedStyleSheets" in Document.prototype) {
