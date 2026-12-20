@@ -170,6 +170,7 @@ main.vw.embed{height:100vh}
 .vw-canvas .pane>span{font-size:12px;color:var(--d-ink-2);letter-spacing:.02em}
 .paper{flex:1;min-height:420px;background:#fff;border-radius:10px;box-shadow:0 0 0 1px var(--d-line),0 2px 10px rgba(0,0,0,.06);overflow:hidden}
 .paper iframe{width:100%;height:100%;border:0;display:block;background:#fff}
+.rv-fit{position:relative}.rv-fit iframe{position:absolute;top:0;left:0;transform-origin:0 0}
 .paper.text{overflow:auto;background:var(--d-bg)}
 .paper .doc{max-width:680px;margin:0 auto;padding:40px 36px;font:16px/1.65 var(--d-serif)}
 .paper .doc p{margin:0 0 12px}.paper .doc h3{font:400 21px/1.3 var(--d-display);margin:18px 0 8px}
@@ -528,6 +529,10 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-copy]');if
 const i=document.getElementById(b.dataset.copy);const label=b.dataset.label||(b.dataset.label=b.textContent);
 const done=()=>{b.textContent='Copié';setTimeout(()=>b.textContent=label,1500)};
 navigator.clipboard.writeText(i.value).then(done,()=>{const t=document.createElement('textarea');t.value=i.value;document.body.appendChild(t);t.select();document.execCommand('copy');t.remove();done()})});
+(()=>{/* Side by side: a page is laid out at 1280 px wide, then shrunk to fit its half, so it keeps its desktop layout. */
+const fit=()=>document.querySelectorAll('.rv-fit').forEach(b=>{const f=b.querySelector('iframe');if(!f)return;const w=b.clientWidth,h=b.clientHeight,s=Math.min(1,w/1280);
+const W=Math.round(w/s)+'px',H=Math.round(h/s)+'px',T='scale('+s+')';if(f.style.width!==W)f.style.width=W;if(f.style.height!==H)f.style.height=H;if(f.style.transform!==T)f.style.transform=T});
+addEventListener('resize',fit);new MutationObserver(fit).observe(document.documentElement,{childList:true,subtree:true});fit();})();
 (()=>{/* Proposal review: buttons on each change set hidden picks; the Confirm button and the recap follow; J / K move between changes. */
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const picks=()=>$$('.rv-tri[data-n]');const total=()=>picks().length||$$('.rv-ch').length;let cur=0;
