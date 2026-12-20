@@ -16,6 +16,7 @@ import { mountDeckEditor } from "./deck-editor.js";
 import { mountExportSource } from "./export-source.js";
 import { MediaClient } from "./media-tools.js";
 import { SetupClient } from "./setup-tools.js";
+import { SourceClient } from "./source-tools.js";
 import { UsageMeter } from "./usage.js";
 
 /**
@@ -146,6 +147,13 @@ function setupFor(personToken: string | undefined): SetupClient | undefined {
   if (internalSecret && !issuer) return new SetupClient(libraryUrl, { internalSecret, user: env("LIBRARY_USER") });
   return undefined;
 }
+/** The person's linked Drive files and Obsidian notes (Réglages > Connexions). */
+function sourcesFor(personToken: string | undefined): SourceClient | undefined {
+  if (!libraryUrl) return undefined;
+  if (issuer && personToken) return new SourceClient(libraryUrl, { personToken });
+  if (internalSecret && !issuer) return new SourceClient(libraryUrl, { internalSecret, user: env("LIBRARY_USER") });
+  return undefined;
+}
 setThemeFilesBase(libraryUrl);
 
 app.all(mcpPath, auth, async (req: Request, res: Response) => {
@@ -169,6 +177,7 @@ app.all(mcpPath, auth, async (req: Request, res: Response) => {
     themes: themesFor(req.auth?.token),
     media: mediaFor(req.auth?.token),
     setup: setupFor(req.auth?.token),
+    sources: sourcesFor(req.auth?.token),
     caller,
     // The agent app only ("Claude", "ChatGPT"), never the name a person gave their agent.
     usage: { meter, client: agentName(userAgent) ?? "autre" },
