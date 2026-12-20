@@ -60,7 +60,7 @@ label{display:block;font-size:14px;font-weight:600;margin:20px 0 6px}.field{disp
 
 function shell(lang: Lang, body: string): string {
   const t = TEXT[lang];
-  return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${t.title}</title><style>${CSS}</style></head><body><main>${LOGO}${body}<footer><a href="https://dadapage.com/confidentialite.html">${t.privacy}</a><a href="https://dadapage.com/conditions.html">${t.terms}</a></footer></main></body></html>`;
+  return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><link rel="icon" href="/favicon.png"><title>${t.title}</title><style>${CSS}</style></head><body><main>${LOGO}${body}<footer><a href="https://dadapage.com/confidentialite.html">${t.privacy}</a><a href="https://dadapage.com/conditions.html">${t.terms}</a></footer></main></body></html>`;
 }
 
 export function page(lang: Lang, kind: "home" | "choose" | "error", data: Record<string, string | undefined>): string {

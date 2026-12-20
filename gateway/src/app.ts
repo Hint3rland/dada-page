@@ -1,6 +1,7 @@
 import express, { type Request, type Response } from "express";
 import limiter from "express-rate-limit";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { Readable } from "node:stream";
 import { authorizeUrl, discover, exchangeCode, pkce, refresh, register, type OrgServer } from "./org.ts";
 import { page } from "./pages.ts";
@@ -15,6 +16,8 @@ import { newSecret, type Client, type Grant, type Store } from "./store.ts";
  * organisation's connector with the organisation's token. The door keeps no content and logs no
  * request body: it only keeps who may pass, and to which organisation (tokens encrypted).
  */
+
+const ICON = readFileSync(new URL("../assets/icon.png", import.meta.url));
 
 export interface GatewayConfig {
   /** The door's own address, e.g. https://mcp.dadapage.com */
@@ -125,6 +128,10 @@ export function createGateway(store: Store, config: GatewayConfig) {
   });
   app.get("/healthz", (_req, res) => {
     res.json({ ok: true });
+  });
+  // The icon agent directories show next to the connector (they read the server's favicon).
+  app.get(["/favicon.ico", "/favicon.png", "/icon.png", "/apple-touch-icon.png"], (_req, res) => {
+    res.type("png").set("Cache-Control", "public, max-age=86400").send(ICON);
   });
   app.get("/", (req, res) => {
     res.type("html").send(page(lang(req), "home", { base }));

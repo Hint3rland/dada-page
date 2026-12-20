@@ -5,6 +5,7 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY tsconfig.json ./
 COPY src ./src
+COPY assets ./assets
 RUN mkdir -p /data && chown node:node /data
 USER node
 ENV GATEWAY_DATA=/data/gateway.db PORT=4100
