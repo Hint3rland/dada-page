@@ -144,10 +144,9 @@ describe("passwordless sign-in (self-host with e-mail)", () => {
     const signed = await signInWithCode(guest, mailer, "lea@freelance.test", path);
     expect(signed.path).toBe(`/id/welcome?next=${encodeURIComponent(path)}`);
     expect((await guest.post("/id/welcome", { name: "Léa", next: path })).headers.get("location")).toBe(path);
-    expect(await (await guest.get(path)).text()).toContain("Rejoindre Studio");
-    const joined = await guest.post(path, {});
-    expect(joined.headers.get("location")).toBe("/id?welcome=1");
+    // The code proved the address: the invitation sent to it is taken at once, no click needed.
     expect(bridge.admitted).toContain("lea@freelance.test");
+    expect(store.membership(store.firstWorkspace()!.id, store.userByEmail("lea@freelance.test")!.id)?.role).toBe("member");
   });
 
   it("signs in with Google when the address is verified", async () => {

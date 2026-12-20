@@ -5,6 +5,7 @@ import type { PageContext } from "./app.ts";
 import { normalizeEmail, type User, type Workspace } from "./db.ts";
 import { memberLimitMessage } from "./hosted.ts";
 import { signInMail, type Mailer } from "./mail.ts";
+import { teamRank } from "./project-access.ts";
 import { finishSocial, SocialError, startSocial, type SocialProvider } from "./social.ts";
 import { authPage, errorBox, esc, icons, PRODUCT } from "./views.ts";
 
@@ -122,8 +123,22 @@ export function signInRoutes(deps: SignInDeps): SignIn {
     return "Cette adresse n'a pas encore accès. Demande un lien d'invitation à ton équipe.";
   };
 
-  /** Teams open to this person's domain: join them as a member. */
+  /** Teams open to this person's domain, and team invitations sent to this very address: join them. */
   const autoJoin = async (user: User) => {
+    // The address was just verified (code, hub, Google…): an invitation sent to it needs no link.
+    // Project invitations keep their link, which also opens the project.
+    for (const invite of store.invitesForEmail(user.email)) {
+      if (invite.project_id) continue;
+      const already = store.membership(invite.workspace_id, user.id);
+      const role = already && already.status === "active" && teamRank(already.role) >= teamRank(invite.role) ? already.role : invite.role;
+      try {
+        await bridge.admit(invite.workspace_id, user.email, user.name || user.email, role);
+        store.addMember(invite.workspace_id, user.id, role);
+        store.markInviteAccepted(invite.id);
+      } catch (error) {
+        console.error("invite on sign-in:", error);
+      }
+    }
     const domain = emailDomain(user.email);
     if (!domain || isPublicDomain(domain)) return;
     for (const ws of store.workspacesForDomain(domain)) {
@@ -508,9 +523,11 @@ export function signInRoutes(deps: SignInDeps): SignIn {
     );
   });
 
-  router.get("/id/no-access", (req, res) => {
+  router.get("/id/no-access", async (req, res) => {
     const user = currentUser(req);
     if (!user) return res.redirect("/id/login");
+    // An invitation may have arrived since: take it now.
+    if (!store.membershipsOf(user.id).length && store.invitesForEmail(user.email).length) await autoJoin(user);
     if (store.membershipsOf(user.id).length) return res.redirect("/id");
     res.send(
       authPage({
