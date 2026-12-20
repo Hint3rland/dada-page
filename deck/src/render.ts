@@ -5,6 +5,9 @@ import { RUNTIME_JS } from "./runtime.js";
 import { BASE_CSS, deckThemeCss } from "./style.js";
 import type { Deck, DeckInput, Lang, Slide } from "./types.js";
 
+/** Browser tab icon: the Deck format icon of the app (blue tile, white slides). */
+const DECK_ICON = "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Crect%20width%3D%2232%22%20height%3D%2232%22%20rx%3D%227%22%20fill%3D%22%232f6fe0%22/%3E%3Cg%20transform%3D%22translate%284.5%204.5%29%20scale%281.278%29%22%20fill%3D%22none%22%20stroke%3D%22%23fff%22%20stroke-width%3D%221.6%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpath%20d%3D%22M%204.375%205.875%20H%2011.625%20A%202%202%200%200%201%2013.625%207.875%20V%2013.625%20A%202%202%200%200%201%2011.625%2015.625%20H%204.375%20A%202%202%200%200%201%202.375%2013.625%20V%207.875%20A%202%202%200%200%201%204.375%205.875%20Z%22/%3E%3Cpath%20d%3D%22M%205.375%205.875%20V%203.875%20A%201.5%201.5%200%200%201%206.875%202.375%20H%2014.125%20A%201.5%201.5%200%200%201%2015.625%203.875%20V%2011.125%20A%201.5%201.5%200%200%201%2014.125%2012.625%20H%2013.625%22/%3E%3C/g%3E%3C/svg%3E";
+
 /** The id of the script tag that carries the deck's own data inside the page. */
 export const SOURCE_ID = "dada-deck-source";
 export const GENERATOR = "Dada Deck 0.3";
@@ -191,6 +194,7 @@ ${renderSlide(s, i, deck, asset)}
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="generator" content="${GENERATOR}">
 <title>${escapeHtml(deck.title)}</title>
+<link rel="icon" type="image/svg+xml" href="${DECK_ICON}">
 <style>${INSTRUMENT_SERIF_FACE}${deckThemeCss(deck, asset)}${BASE_CSS}</style>
 </head>
 <body>
