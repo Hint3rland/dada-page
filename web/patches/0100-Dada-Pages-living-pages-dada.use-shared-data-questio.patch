@@ -1,0 +1,705 @@
+From 5c00c54935f1e0c0c5bce5126b1e1a14f2503e8e Mon Sep 17 00:00:00 2001
+From: Dada Page <dev@dadapage.com>
+Date: Fri, 11 Dec 2026 14:55:11 +0000
+Subject: [PATCH] Dada Page: living pages (dada.use, shared data, questions to
+ the agent)
+
+Every HTML page shown in the viewer gets a small 'dada' script. Its calls go
+up through the review frame to the shell, which asks the person once per
+page (Autoriser / Pas maintenant) and talks to Dada core (/id/api/live)
+with the person's session. The page never holds a credential, and the
+page id is decided by the shell, not by the page.
+---
+ apps/web/src/dada/live-bridge.ts           | 319 +++++++++++++++++++++
+ apps/web/src/dada/live-consent.tsx         |  85 ++++++
+ apps/web/src/dada/live.css                 |   6 +
+ apps/web/src/review-frame/dada-client.ts   | 143 +++++++++
+ apps/web/src/review-frame/review-frame.tsx |  33 ++-
+ apps/web/src/review/review-preview.tsx     |  18 +-
+ 6 files changed, 597 insertions(+), 7 deletions(-)
+ create mode 100644 apps/web/src/dada/live-bridge.ts
+ create mode 100644 apps/web/src/dada/live-consent.tsx
+ create mode 100644 apps/web/src/dada/live.css
+ create mode 100644 apps/web/src/review-frame/dada-client.ts
+
+diff --git a/apps/web/src/dada/live-bridge.ts b/apps/web/src/dada/live-bridge.ts
+new file mode 100644
+index 0000000..bfa48be
+--- /dev/null
++++ b/apps/web/src/dada/live-bridge.ts
+@@ -0,0 +1,319 @@
++/**
++ * Living pages, viewer side: answers the `dada.*` calls a published page makes.
++ *
++ * The page runs in a sandbox inside the review frame. The review frame passes its messages up
++ * unchanged ({type: "dada-live", payload}); this bridge checks each one, asks the person for
++ * consent when the page needs it, and calls Dada core (/id/api/live) with the person's own
++ * session. Answers and events go back down the same way.
++ *
++ * The page id is the artifact being shown, decided here, never by the page.
++ */
++
++import { z } from "zod";
++
++const capabilitySchema = z.enum(["data", "agent", "ai"]);
++export type Capability = z.infer<typeof capabilitySchema>;
++
++/**
++ * A call from the page, checked here at the boundary (core checks every value again).
++ * `__dada` is the marker the page's script puts on its messages.
++ */
++export const pageCallSchema = z.object({
++  // oxlint-disable-next-line no-underscore-dangle -- the wire marker of the page protocol
++  __dada: z.literal(1),
++  args: z.object({
++    all: z.boolean().optional(),
++    capabilities: z.array(z.string().max(16)).max(8).optional(),
++    context: z.json().optional(),
++    ifSeq: z.number().int().nullable().optional(),
++    key: z.string().max(128).optional(),
++    on: z.boolean().optional(),
++    owner: z.string().max(128).nullable().optional(),
++    prefix: z.string().max(128).optional(),
++    prompt: z.string().max(20_000).optional(),
++    scope: z.enum(["shared", "mine", "private"]).nullable().optional(),
++    system: z.string().max(4000).nullable().optional(),
++    text: z.string().max(4000).optional(),
++    value: z.json().optional(),
++  }),
++  id: z.string().min(1).max(64),
++  op: z.string().min(1).max(32),
++});
++export type PageCall = z.infer<typeof pageCallSchema>;
++type CallArgs = PageCall["args"];
++
++/** What goes back to the page. */
++export type PageReply =
++  | {readonly __dada: 1; readonly id: string; readonly ok: true; readonly result: unknown}
++  | {readonly __dada: 1; readonly id: string; readonly ok: false; readonly code: string; readonly error: string}
++  | {readonly __dada: 1; readonly event: "data"; readonly items: readonly unknown[]}
++  | {readonly __dada: 1; readonly event: "answer"; readonly request: unknown};
++
++interface State {
++  readonly me: {readonly id: string; readonly name: string};
++  readonly consent: readonly string[] | null;
++  readonly offers: Record<Capability, boolean>;
++  readonly seq: number;
++}
++
++interface Request {
++  readonly id: string;
++  readonly status: "open" | "answered";
++}
++
++class BridgeError extends Error {
++  readonly code: string;
++  constructor(code: string, message: string) {
++    super(message);
++    this.code = code;
++  }
++}
++
++/** Asks the person whether this page may use these capabilities. Resolves with what they allowed. */
++export type AskConsent = (capabilities: readonly Capability[]) => Promise<readonly Capability[]>;
++
++export interface LiveBridgeOptions {
++  readonly pageId: string;
++  readonly send: (reply: PageReply) => void;
++  readonly askConsent: AskConsent;
++  readonly fetchImpl?: typeof fetch;
++  /** How often to look for changes while the page watches, in ms. */
++  readonly dataPollMs?: number;
++  readonly answerPollMs?: number;
++}
++
++const ERROR_CODES = new Map<number, string>(Object.entries({
++  400: "invalid",
++  401: "signed_out",
++  403: "not_allowed",
++  404: "not_found",
++  409: "conflict",
++  413: "too_big",
++  422: "declined",
++  429: "rate_limited",
++  501: "not_configured",
++}).map(([status, code]) => [Number(status), code]));
++
++export class LiveBridge {
++  private state: State | null = null;
++  private consentInFlight: Promise<readonly Capability[]> | null = null;
++  private dataTimer: ReturnType<typeof setInterval> | null = null;
++  private answerTimer: ReturnType<typeof setInterval> | null = null;
++  private seq = 0;
++  private openRequests = new Set<string>();
++  private stopped = false;
++  private declinedThisView = false;
++  private readonly fetchImpl: typeof fetch;
++  private readonly options: LiveBridgeOptions;
++
++  constructor(options: LiveBridgeOptions) {
++    this.options = options;
++    this.fetchImpl = options.fetchImpl ?? ((input, init) => fetch(input, init));
++  }
++
++  stop(): void {
++    this.stopped = true;
++    void this.watchData(false);
++    void this.watchAnswers(false);
++  }
++
++  /** Handles one call and sends the reply. Never throws. */
++  async handle(call: PageCall): Promise<void> {
++    try {
++      const result = await this.run(call.op, call.args);
++      if (!this.stopped) this.options.send({__dada: 1, id: call.id, ok: true, result: result ?? null});
++    } catch (cause) {
++      if (this.stopped) return;
++      const error = cause instanceof BridgeError ? cause : new BridgeError("error", "Dada Page could not do this.");
++      this.options.send({__dada: 1, code: error.code, error: error.message, id: call.id, ok: false});
++    }
++  }
++
++  private base(): string {
++    return `/id/api/live/pages/${encodeURIComponent(this.options.pageId)}`;
++  }
++
++  private async api<T>(method: string, path: string, body?: object): Promise<T> {
++    const init: RequestInit = {
++      credentials: "same-origin",
++      headers: body === undefined ? {accept: "application/json"} : {accept: "application/json", "content-type": "application/json"},
++      method,
++    };
++    if (body !== undefined) init.body = JSON.stringify(body);
++    const response = await this.fetchImpl(path, init);
++    const data: unknown = await response.json().catch(() => ({}));
++    if (!response.ok) {
++      const parsed = z.object({error: z.string()}).safeParse(data);
++      throw new BridgeError(ERROR_CODES.get(response.status) ?? "error", parsed.success ? parsed.data.error : `Dada Page answered ${response.status}.`);
++    }
++    // SAFETY: core's JSON API answers with the shape documented for each route in core/src/live-routes.ts;
++    // the page receives these values as data, and core checked them on the way in.
++    return data as T;
++  }
++
++  private async loadState(): Promise<State> {
++    this.state ??= await this.api<State>("GET", `${this.base()}/state`);
++    return this.state;
++  }
++
++  private async need(capability: Capability): Promise<void> {
++    const state = await this.loadState();
++    if (!state.consent?.includes(capability)) {
++      throw new BridgeError("not_allowed", `Call dada.use(["${capability}"]) first: the person must allow it.`);
++    }
++  }
++
++  private async use(requested: readonly Capability[]) {
++    const state = await this.loadState();
++    const offered = requested.filter((c) => state.offers[c]);
++    const already = new Set(state.consent ?? []);
++    const missing = offered.filter((c) => !already.has(c));
++    // Ask one question at a time, only for what is missing, and not again in this view after
++    // "Not now" (the next visit asks again).
++    if (missing.length > 0 && !this.declinedThisView) {
++      this.consentInFlight ??= this.options.askConsent(missing).finally(() => {
++        this.consentInFlight = null;
++      });
++      const granted = (await this.consentInFlight).filter((c) => missing.includes(c));
++      if (granted.length === 0) this.declinedThisView = true;
++      else {
++        const saved = await this.api<{consent: string[]}>("PUT", `${this.base()}/consent`, {capabilities: [...already, ...granted]});
++        this.state = {...state, consent: saved.consent};
++      }
++    }
++    const consent = this.state?.consent ?? [];
++    return {
++      available: true,
++      granted: requested.filter((c) => consent.includes(c)),
++      me: state.me,
++      offers: state.offers,
++    };
++  }
++
++  private async run(op: string, args: CallArgs): Promise<unknown> {
++    switch (op) {
++      case "use": {
++        const caps = (args.capabilities ?? []).flatMap((c) => {
++          const parsed = capabilitySchema.safeParse(c);
++          return parsed.success ? [parsed.data] : [];
++        });
++        if (caps.length === 0) throw new BridgeError("invalid", 'Ask for "data", "agent" or "ai".');
++        return this.use(caps);
++      }
++      case "data.get": {
++        const params = new URLSearchParams({prefix: args.key ?? ""});
++        const scope = args.scope ?? undefined;
++        if (scope) params.set("scope", scope);
++        const {items} = await this.api<{items: {key: string; owner: {id: string} | null}[]}>("GET", `${this.base()}/data?${params}`);
++        const owner = args.owner ?? (scope && scope !== "shared" ? (await this.loadState()).me.id : undefined);
++        return items.find((item) => item.key === args.key && (owner === undefined || item.owner?.id === owner)) ?? null;
++      }
++      case "data.list": {
++        const params = new URLSearchParams();
++        const prefix = args.prefix;
++        const scope = args.scope ?? undefined;
++        if (prefix) params.set("prefix", prefix);
++        if (scope) params.set("scope", scope);
++        const {items} = await this.api<{items: unknown[]}>("GET", `${this.base()}/data?${params}`);
++        return items;
++      }
++      case "data.set":
++        await this.need("data");
++        return this.api("PUT", `${this.base()}/data`, {
++          if_seq: args.ifSeq ?? undefined,
++          key: args.key,
++          scope: args.scope ?? undefined,
++          value: args.value === undefined ? null : args.value,
++        });
++      case "data.delete":
++        await this.need("data");
++        return this.api("POST", `${this.base()}/data/delete`, {key: args.key, scope: args.scope ?? undefined});
++      case "data.watch":
++        await this.watchData(args.on === true);
++        return {watching: args.on === true};
++      case "agent.ask": {
++        await this.need("agent");
++        const request = await this.api<Request>("POST", `${this.base()}/requests`, {context: args.context, text: args.text});
++        this.openRequests.add(request.id);
++        return request;
++      }
++      case "agent.requests": {
++        const {requests} = await this.api<{requests: Request[]}>("GET", `${this.base()}/requests${args.all === true ? "?all=1" : ""}`);
++        for (const r of requests) if (r.status === "open") this.openRequests.add(r.id);
++        return requests;
++      }
++      case "agent.watch":
++        await this.watchAnswers(args.on === true);
++        return {watching: args.on === true};
++      case "ai.complete": {
++        await this.need("ai");
++        const {text} = await this.api<{text: string}>("POST", `${this.base()}/ai`, {prompt: args.prompt, system: args.system});
++        return text;
++      }
++      default:
++        throw new BridgeError("invalid", `Unknown call "${op}".`);
++    }
++  }
++
++  private async watchData(on: boolean): Promise<void> {
++    if (!on) {
++      if (this.dataTimer !== null) clearInterval(this.dataTimer);
++      this.dataTimer = null;
++      return;
++    }
++    if (this.dataTimer !== null) return;
++    this.seq = (await this.api<{seq: number}>("GET", `${this.base()}/changes?since=${Number.MAX_SAFE_INTEGER}`)).seq;
++    let busy = false;
++    this.dataTimer = setInterval(() => {
++      if (busy || this.stopped || document.hidden) return;
++      busy = true;
++      void this.api<{items: unknown[]; seq: number}>("GET", `${this.base()}/changes?since=${this.seq}`)
++        .then(({items, seq}) => {
++          this.seq = seq;
++          if (items.length > 0 && !this.stopped) this.options.send({__dada: 1, event: "data", items});
++          return seq;
++        })
++        .catch(() => {})
++        .finally(() => {
++          busy = false;
++        });
++    }, this.options.dataPollMs ?? 2500);
++  }
++
++  private async watchAnswers(on: boolean): Promise<void> {
++    if (!on) {
++      if (this.answerTimer !== null) clearInterval(this.answerTimer);
++      this.answerTimer = null;
++      return;
++    }
++    if (this.answerTimer !== null) return;
++    const {requests} = await this.api<{requests: Request[]}>("GET", `${this.base()}/requests`);
++    for (const r of requests) if (r.status === "open") this.openRequests.add(r.id);
++    let busy = false;
++    this.answerTimer = setInterval(() => {
++      if (busy || this.stopped || document.hidden || this.openRequests.size === 0) return;
++      busy = true;
++      void this.api<{requests: Request[]}>("GET", `${this.base()}/requests`)
++        .then(({requests: latest}) => {
++          for (const r of latest) {
++            if (r.status === "answered" && this.openRequests.has(r.id)) {
++              this.openRequests.delete(r.id);
++              if (!this.stopped) this.options.send({__dada: 1, event: "answer", request: r});
++            }
++          }
++          return latest.length;
++        })
++        .catch(() => {})
++        .finally(() => {
++          busy = false;
++        });
++    }, this.options.answerPollMs ?? 5000);
++  }
++}
++
++/** Plain-language lines for the consent card. */
++export const CAPABILITY_TEXT = {
++  agent: "envoyer des questions à l'agent",
++  ai: "obtenir des réponses instantanées de l'IA",
++  data: "enregistrer des données partagées avec l'équipe (vos réponses, votes, modifications)",
++} satisfies Record<Capability, string>;
+diff --git a/apps/web/src/dada/live-consent.tsx b/apps/web/src/dada/live-consent.tsx
+new file mode 100644
+index 0000000..7b40ea7
+--- /dev/null
++++ b/apps/web/src/dada/live-consent.tsx
+@@ -0,0 +1,85 @@
++import { useEffect, useRef, useState, type RefObject } from "react";
++
++import { z } from "zod";
++
++import "./live.css";
++import { CAPABILITY_TEXT, LiveBridge, pageCallSchema, type Capability, type PageReply } from "./live-bridge.ts";
++
++/** What the review frame passes up: the page's own call, wrapped. */
++const upEnvelopeSchema = z.object({payload: pageCallSchema, type: z.literal("dada-live"), v: z.literal(1)});
++
++interface LivePage {
++  readonly ask: ConsentAsk | null;
++}
++
++interface ConsentAsk {
++  readonly capabilities: readonly Capability[];
++  readonly resolve: (granted: readonly Capability[]) => void;
++}
++
++/**
++ * Connects a shown page to Dada core: listens to the review frame for `dada.*` calls, answers
++ * them, and returns the consent question to show when the page asks for something new.
++ */
++export function useLivePage(
++  pageId: string,
++  frameRef: RefObject<HTMLIFrameElement | null>,
++): LivePage {
++  const [ask, setAsk] = useState<ConsentAsk | null>(null);
++  const askRef = useRef<ConsentAsk | null>(null);
++
++  useEffect(() => {
++    const send = (reply: PageReply) => {
++      frameRef.current?.contentWindow?.postMessage({payload: reply, type: "dada-live", v: 1}, window.location.origin);
++    };
++    const bridge = new LiveBridge({
++      askConsent: (capabilities) =>
++        new Promise((resolve) => {
++          const next: ConsentAsk = {
++            capabilities,
++            resolve: (granted) => {
++              askRef.current = null;
++              setAsk(null);
++              resolve(granted);
++            },
++          };
++          askRef.current = next;
++          setAsk(next);
++        }),
++      pageId,
++      send,
++    });
++    const onMessage = (event: MessageEvent<unknown>) => {
++      if (event.source !== frameRef.current?.contentWindow) return;
++      if (event.origin !== window.location.origin) return;
++      const parsed = upEnvelopeSchema.safeParse(event.data);
++      if (parsed.success) void bridge.handle(parsed.data.payload);
++    };
++    window.addEventListener("message", onMessage);
++    return () => {
++      window.removeEventListener("message", onMessage);
++      bridge.stop();
++      askRef.current?.resolve([]);
++    };
++  }, [frameRef, pageId]);
++
++  return {ask};
++}
++
++/** The small card that asks the person whether this page may do more than show itself. */
++export function LiveConsentCard({ask}: {readonly ask: ConsentAsk | null}): React.ReactNode {
++  if (ask === null) return null;
++  return (
++    <div aria-live="polite" className="dada-live-consent" role="dialog" aria-label="Autoriser cette page">
++      <p className="dada-live-consent__title">Cette page veut :</p>
++      <ul className="dada-live-consent__list">
++        {ask.capabilities.map((c) => <li key={c}>{CAPABILITY_TEXT[c]}</li>)}
++      </ul>
++      <p className="dada-live-consent__note">Elle agit en votre nom, seulement sur cette page.</p>
++      <div className="dada-live-consent__actions">
++        <button className="dada-b" onClick={() => ask.resolve([])} type="button">Pas maintenant</button>
++        <button className="dada-b dada-b--primary" onClick={() => ask.resolve(ask.capabilities)} type="button">Autoriser</button>
++      </div>
++    </div>
++  );
++}
+diff --git a/apps/web/src/dada/live.css b/apps/web/src/dada/live.css
+new file mode 100644
+index 0000000..1423ba0
+--- /dev/null
++++ b/apps/web/src/dada/live.css
+@@ -0,0 +1,6 @@
++/* Living pages: the page asks to save data or talk to the agent. */
++.dada-live-consent { background: var(--d-bg-raised); border-radius: var(--d-radius-lg); bottom: var(--d-5); box-shadow: var(--d-shadow-menu); color: var(--d-ink); font: 14px/1.5 var(--d-font); left: 50%; max-width: calc(100% - 32px); padding: var(--d-4) var(--d-4) var(--d-3); position: absolute; transform: translateX(-50%); width: 400px; z-index: 30; }
++.dada-live-consent__title { font-weight: 600; margin: 0 0 var(--d-1); }
++.dada-live-consent__list { list-style: disc; margin: 0 0 var(--d-2); padding-left: 20px; }
++.dada-live-consent__note { color: var(--d-ink-2); font-size: 13px; margin: 0 0 var(--d-3); }
++.dada-live-consent__actions { display: flex; gap: var(--d-2); justify-content: flex-end; }
+diff --git a/apps/web/src/review-frame/dada-client.ts b/apps/web/src/review-frame/dada-client.ts
+new file mode 100644
+index 0000000..9603ab4
+--- /dev/null
++++ b/apps/web/src/review-frame/dada-client.ts
+@@ -0,0 +1,143 @@
++/**
++ * Dada Page: the `dada` object a published page uses to come alive.
++ *
++ * This script is put at the top of every HTML page shown in Dada Page. The page runs in a
++ * sandbox with no address of its own, so it cannot reach the server: each call is a message to
++ * the viewer around it, which checks it, asks the person once for consent, and talks to the
++ * server for the page. The page never sees a cookie or a token.
++ *
++ *   const ok = await dada.use(["data", "agent"]);   // ask once; ok.granted lists what was allowed
++ *   await dada.data.set("titre", "Repérages");        // one value shared by everyone
++ *   await dada.data.set("vote", "jeudi", {scope: "mine"});   // one value per person, everyone reads
++ *   const votes = await dada.data.list("vote");       // [{key, value, owner: {name}, ...}]
++ *   dada.data.watch(() => render());                  // someone else changed something
++ *   const q = await dada.agent.ask("Ajoute samedi");  // a question waiting for the agent
++ *   dada.agent.onAnswer((r) => show(r.answer));
++ *   const text = await dada.ai.complete("Résume…");   // instant answer, if the install has an AI key
++ *
++ * Outside Dada Page (a file opened on its own) `dada.available` is false and calls reject.
++ */
++export const DADA_CLIENT_SCRIPT = String.raw`(function () {
++  if (window.dada && window.dada.__dada) return;
++  var framed = window.parent && window.parent !== window;
++  var pending = {};
++  var counter = 0;
++  var dataWatchers = [];
++  var answerWatchers = [];
++  var readyResolve;
++  var info = null;
++
++  function DadaError(code, message) {
++    var e = new Error(message);
++    e.name = "DadaError";
++    e.code = code;
++    return e;
++  }
++
++  function call(op, args, timeoutMs) {
++    if (!framed) return Promise.reject(DadaError("unavailable", "This page is not open in Dada Page."));
++    return new Promise(function (resolve, reject) {
++      var id = "c" + (++counter) + "-" + Math.random().toString(36).slice(2, 8);
++      var timer = setTimeout(function () {
++        delete pending[id];
++        reject(DadaError("timeout", "Dada Page did not answer."));
++      }, timeoutMs || 30000);
++      pending[id] = { resolve: resolve, reject: reject, timer: timer };
++      window.parent.postMessage({ __dada: 1, id: id, op: op, args: args || {} }, "*");
++    });
++  }
++
++  window.addEventListener("message", function (event) {
++    if (event.source !== window.parent) return;
++    var m = event.data;
++    if (!m || m.__dada !== 1) return;
++    if (m.event === "data") {
++      for (var i = 0; i < dataWatchers.length; i++) {
++        var w = dataWatchers[i];
++        var items = w.prefix ? m.items.filter(function (it) { return it.key.indexOf(w.prefix) === 0; }) : m.items;
++        if (items.length) try { w.fn(items); } catch (e) { console.error(e); }
++      }
++      return;
++    }
++    if (m.event === "answer") {
++      for (var j = 0; j < answerWatchers.length; j++) try { answerWatchers[j](m.request); } catch (e) { console.error(e); }
++      return;
++    }
++    var p = m.id && pending[m.id];
++    if (!p) return;
++    delete pending[m.id];
++    clearTimeout(p.timer);
++    if (m.ok) p.resolve(m.result);
++    else p.reject(DadaError(m.code || "error", m.error || "Dada Page refused."));
++  });
++
++  function opts(o) { return o || {}; }
++
++  var dada = {
++    __dada: 1,
++    available: framed,
++    /** Ask the person, once per page, for what this page needs: "data", "agent", "ai". */
++    use: function (capabilities) {
++      var caps = Array.isArray(capabilities) ? capabilities : [capabilities || "data"];
++      // The person may take a while to decide.
++      return call("use", { capabilities: caps }, 10 * 60 * 1000).then(function (r) { info = r; return r; });
++    },
++    /** Who is looking at the page: {id, name}, or null before dada.use(). */
++    me: function () { return info ? info.me : null; },
++    data: {
++      get: function (key, o) {
++        return call("data.get", { key: key, scope: opts(o).scope, owner: opts(o).owner }).then(function (item) { return item ? item.value : undefined; });
++      },
++      item: function (key, o) { return call("data.get", { key: key, scope: opts(o).scope, owner: opts(o).owner }); },
++      list: function (prefix, o) { return call("data.list", { prefix: prefix || "", scope: opts(o).scope }); },
++      set: function (key, value, o) { return call("data.set", { key: key, value: value, scope: opts(o).scope, ifSeq: opts(o).ifSeq }); },
++      delete: function (key, o) { return call("data.delete", { key: key, scope: opts(o).scope }); },
++      /** Calls fn(changedItems) when someone (or the agent) changes this page's data. Returns a stop function. */
++      watch: function (fn, o) {
++        var w = { fn: fn, prefix: opts(o).prefix || "" };
++        dataWatchers.push(w);
++        if (dataWatchers.length === 1) call("data.watch", { on: true }).catch(function () {});
++        return function () {
++          dataWatchers = dataWatchers.filter(function (x) { return x !== w; });
++          if (!dataWatchers.length) call("data.watch", { on: false }).catch(function () {});
++        };
++      }
++    },
++    agent: {
++      /** Leave a question or task for the agent. Resolves with the request ({id, status: "open"}). */
++      ask: function (text, context) { return call("agent.ask", { text: text, context: context }); },
++      /** This person's questions on this page, newest first, with answers when there are some. */
++      requests: function (o) { return call("agent.requests", { all: !!opts(o).all }); },
++      /** Calls fn(request) when one of this person's questions gets an answer. Returns a stop function. */
++      onAnswer: function (fn) {
++        answerWatchers.push(fn);
++        if (answerWatchers.length === 1) call("agent.watch", { on: true }).catch(function () {});
++        return function () {
++          answerWatchers = answerWatchers.filter(function (x) { return x !== fn; });
++          if (!answerWatchers.length) call("agent.watch", { on: false }).catch(function () {});
++        };
++      }
++    },
++    ai: {
++      /** An instant answer from the AI set up on this install. Rejects with code "not_configured" otherwise. */
++      complete: function (prompt, o) { return call("ai.complete", { prompt: prompt, system: opts(o).system }, 120000); }
++    }
++  };
++  window.dada = dada;
++})();`;
++
++/** Put the `dada` script first in the page's head, before the page's own scripts. */
++export function withDadaClient(html: string): string {
++  const tag = `<script>${DADA_CLIENT_SCRIPT}</script>`;
++  const head = /<head(\s[^>]*)?>/iu.exec(html);
++  if (head) {
++    const at = head.index + head[0].length;
++    return html.slice(0, at) + tag + html.slice(at);
++  }
++  const doctype = /^\s*<!doctype[^>]*>/iu.exec(html);
++  if (doctype) {
++    const at = doctype.index + doctype[0].length;
++    return html.slice(0, at) + tag + html.slice(at);
++  }
++  return tag + html;
++}
+diff --git a/apps/web/src/review-frame/review-frame.tsx b/apps/web/src/review-frame/review-frame.tsx
+index b8a81b0..27da0f8 100644
+--- a/apps/web/src/review-frame/review-frame.tsx
++++ b/apps/web/src/review-frame/review-frame.tsx
+@@ -7,6 +7,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
+ 
+ import { prepareForEdit } from "../dada/edit-text.ts";
+ import { withBaseHref } from "./base-href.ts";
++import { z } from "zod";
++
++import { withDadaClient } from "./dada-client.ts";
++
++/** A message from the page's `dada` script (checked in full by the shell). */
++// oxlint-disable-next-line no-underscore-dangle -- the wire marker of the page protocol
++const pageMessageSchema = z.object({__dada: z.literal(1)}).loose();
++/** An answer or event from the shell for the page. */
++const hostLiveSchema = z.object({payload: z.object({__dada: z.literal(1)}).loose(), type: z.literal("dada-live"), v: z.literal(1)});
+ import {
+   hostMessageSchema,
+   reviewAnchorFrom,
+@@ -52,7 +61,7 @@ function sessionFrom(init: ReviewInit): ReviewSession {
+     annotateModeActive: init.annotateModeActive ?? true,
+     annotations: init.annotations.map(toAnnotation),
+     entryPath: init.entryPath,
+-    html: withBaseHref(init.html, init.baseHref),
++    html: withDadaClient(withBaseHref(init.html, init.baseHref)),
+     readOnly: init.readOnly,
+     supportsAnnotateMode: init.annotateModeActive !== undefined,
+   };
+@@ -86,6 +95,28 @@ export function ReviewFrame(): React.ReactNode {
+     window.parent.postMessage(message, window.location.origin);
+   }, []);
+ 
++  // Living pages: pass the page's dada.* calls up to the application shell, and its answers
++  // back down. The page is a sandboxed frame with no origin of its own ("null"), so it is
++  // recognised by its window: one of the frames this document holds.
++  useEffect(() => {
++    if (window.parent === window) return () => {};
++    const isOwnFrame = (source: MessageEventSource | null): source is Window =>
++      source !== null && [...document.querySelectorAll("iframe")].some((f) => f.contentWindow === source);
++    const onMessage = (event: MessageEvent<unknown>): void => {
++      const fromPage = pageMessageSchema.safeParse(event.data);
++      if (fromPage.success && isOwnFrame(event.source)) {
++        window.parent.postMessage({payload: fromPage.data, type: "dada-live", v: 1}, window.location.origin);
++        return;
++      }
++      const fromHost = hostLiveSchema.safeParse(event.data);
++      if (fromHost.success && event.source === window.parent && event.origin === window.location.origin) {
++        for (const frame of document.querySelectorAll("iframe")) frame.contentWindow?.postMessage(fromHost.data.payload, "*");
++      }
++    };
++    window.addEventListener("message", onMessage);
++    return () => window.removeEventListener("message", onMessage);
++  }, []);
++
+   useEffect(() => {
+     // Framed by the application shell or nothing: a top-level review frame has
+     // no host to authenticate against, so it never listens and never speaks.
+diff --git a/apps/web/src/review/review-preview.tsx b/apps/web/src/review/review-preview.tsx
+index 8989fcc..8bed575 100644
+--- a/apps/web/src/review/review-preview.tsx
++++ b/apps/web/src/review/review-preview.tsx
+@@ -14,6 +14,7 @@ import {
+   type ReviewAnchor,
+   type ReviewAnnotation,
+ } from "@/review-frame/protocol";
++import { LiveConsentCard, useLivePage } from "@/dada/live-consent";
+ 
+ interface PreviewDocument {
+   readonly baseHref: string;
+@@ -226,6 +227,8 @@ function HtmlPreview({
+   const [error, setError] = useState<Error | null>(null);
+   const frameRef = useRef<HTMLIFrameElement | null>(null);
+   const initialisedRef = useRef(false);
++  // Living pages: the page's dada.* calls (shared data, questions to the agent).
++  const live = useLivePage(artifactId, frameRef);
+ 
+   const postToFrame = useCallback((message: HostMessage): void => {
+     const frame = frameRef.current?.contentWindow;
+@@ -398,12 +401,15 @@ function HtmlPreview({
+     );
+   }
+   return (
+-    <iframe
+-      className="as-artifact-frame"
+-      ref={frameRef}
+-      src="/review-frame"
+-      title={`${version.version.artifactId} version ${version.version.number}`}
+-    />
++    <>
++      <iframe
++        className="as-artifact-frame"
++        ref={frameRef}
++        src="/review-frame"
++        title={`${version.version.artifactId} version ${version.version.number}`}
++      />
++      <LiveConsentCard ask={live.ask} />
++    </>
+   );
+ }
+ 
+-- 
+2.43.0
+

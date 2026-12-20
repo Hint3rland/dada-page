@@ -1,0 +1,138 @@
+From 23ffb5bbadeeb1a2d9473afcf479013a2d7ae8fe Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 14 Dec 2026 08:06:12 +0000
+Subject: [PATCH] Dada Page: Canvas in the Nouveau menu and in the library
+ (opens the board)
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01LJQ6maNS1gp8WuebejpAcU
+---
+ apps/web/src/dada/dada-shell.tsx | 37 +++++++++++++++++++++++++-------
+ apps/web/src/dada/i18n.ts        |  4 ++++
+ apps/web/src/dada/motion.css     |  3 +++
+ 3 files changed, 36 insertions(+), 8 deletions(-)
+
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index b234b4f..5c548de 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -519,7 +519,7 @@ function Library({
+     const known = new Set((allItems ?? []).map((item) => item.artifact.id));
+     const inside = folder === null ? null : subtree(tree, folder.id);
+     const needle = query.trim().toLowerCase();
+-    return tree.items.filter((entry) => entry.kind === "write" && !known.has(entry.ref)
++    return tree.items.filter((entry) => (entry.kind === "write" || entry.kind === "board") && !known.has(entry.ref)
+       && (inside === null || (entry.folder_id !== null && inside.has(entry.folder_id)))
+       && (needle === "" || entry.title.toLowerCase().includes(needle)));
+   }, [allItems, folder, libTree, query]);
+@@ -686,10 +686,10 @@ function Library({
+             <div className={`dada-grid ${picked.active ? "d-picking" : ""}`}>
+               {writeDocs.map((entry) => (
+                 <a className="dada-card" href={`/id/library/go/${encodeURIComponent(entry.id)}`} key={entry.id}>
+-                  <span className="dada-thumb dada-thumb--write"><KindIcon kind="write" size={28} /><span>{entry.title || t("Sans titre")}</span></span>
++                  <span className={`dada-thumb dada-thumb--${entry.kind === "board" ? "board" : "write"}`}><KindIcon kind={entry.kind === "board" ? "board" : "write"} size={28} /><span>{entry.title || t("Sans titre")}</span></span>
+                   <span className="dada-card__body">
+                     <span className="dada-card__title">{entry.title || t("Sans titre")}</span>
+-                    <span className="dada-card__meta"><KindIcon kind="write" size={14} /><span>Doc</span></span>
++                    <span className="dada-card__meta"><KindIcon kind={entry.kind === "board" ? "board" : "write"} size={14} /><span>{entry.kind === "board" ? "Canvas" : "Doc"}</span></span>
+                   </span>
+                 </a>
+               ))}
+@@ -732,7 +732,7 @@ function Library({
+               <tbody>
+                 {writeDocs.map((entry) => (
+                   <tr key={entry.id} onClick={() => window.location.assign(`/id/library/go/${encodeURIComponent(entry.id)}`)}>
+-                    <td className="dada-table__name"><a href={`/id/library/go/${encodeURIComponent(entry.id)}`}><KindIcon kind="write" />{entry.title || t("Sans titre")}</a></td>
++                    <td className="dada-table__name"><a href={`/id/library/go/${encodeURIComponent(entry.id)}`}><KindIcon kind={entry.kind === "board" ? "board" : "write"} />{entry.title || t("Sans titre")}</a></td>
+                     <td className="dada-hm dada-muted">—</td>
+                     <td className="dada-hm dada-muted">{t("Équipe")}</td>
+                     <td className="dada-muted">—</td>
+@@ -1168,7 +1168,7 @@ function FolderCard({ folderId, onOpen, title, tree }: {
+ }) {
+   const inside = subtree(tree, folderId);
+   const pages = tree.items.filter((item) => item.folder_id !== null && inside.has(item.folder_id));
+-  const kinds = pages.slice(0, 3).map((item) => (item.kind === "deck" ? "deck" : item.kind === "write" ? "write" : "canvas"));
++  const kinds = pages.slice(0, 3).map((item) => (item.kind === "deck" ? "deck" : item.kind === "write" ? "write" : item.kind === "board" ? "board" : "canvas"));
+   const folders = tree.folders.filter((entry) => entry.parent_id === folderId).length;
+   const main = kinds[0] ?? "none";
+   const count = [
+@@ -1223,7 +1223,7 @@ function NewPageMenu({ anchor, folderId, onClose, onConnector, onCreated, onWrit
+ }) {
+   const fileRef = useRef<HTMLInputElement>(null);
+   const menuRef = useRef<HTMLDivElement>(null);
+-  const [busy, setBusy] = useState<"deck" | "import" | null>(null);
++  const [busy, setBusy] = useState<"canvas" | "deck" | "import" | null>(null);
+   const [error, setError] = useState<string | null>(null);
+   useEffect(() => {
+     const onKey = (event: KeyboardEvent): void => {
+@@ -1287,6 +1287,27 @@ function NewPageMenu({ anchor, folderId, onClose, onConnector, onCreated, onWrit
+     }
+   };
+ 
++  const newCanvas = async (): Promise<void> => {
++    setBusy("canvas");
++    setError(null);
++    try {
++      const response = await fetch("/id/api/canvas", {
++        body: JSON.stringify({ title: t("Nouveau canvas"), ...(folderId === null ? {} : { folder_id: folderId }) }),
++        credentials: "same-origin",
++        headers: { accept: "application/json", "content-type": "application/json" },
++        method: "POST",
++      });
++      const body = (await response.json().catch(() => null)) as { link?: string; error?: string } | null;
++      if (!response.ok || body?.link === undefined) {
++        throw new Error(response.status === 404 && body?.error === undefined ? t("Le Canvas arrive bientôt sur ce serveur.") : body?.error ?? t("Le canvas n'a pas pu être créé."));
++      }
++      window.location.assign(body.link);
++    } catch (caught) {
++      setError(caught instanceof Error ? caught.message : t("Le canvas n'a pas pu être créé."));
++      setBusy(null);
++    }
++  };
++
+   const width = 248;
+   const left = Math.max(8, Math.min(anchor.align === "right" ? anchor.rect.right - width : anchor.rect.left, window.innerWidth - width - 8));
+   const style = { left, top: anchor.rect.bottom + 6, width };
+@@ -1306,8 +1327,8 @@ function NewPageMenu({ anchor, folderId, onClose, onConnector, onCreated, onWrit
+       <button className="dada-newmenu__it" disabled={busy !== null} onClick={() => void newDeck()} role="menuitem" type="button">
+         <KindIcon kind="deck" /><span>{busy === "deck" ? t("Création…") : "Deck"}</span>
+       </button>
+-      <button className="dada-newmenu__it" disabled role="menuitem" title={t("En préparation")} type="button">
+-        <KindIcon kind="board" /><span>Canvas</span><kbd>{t("Bientôt")}</kbd>
++      <button className="dada-newmenu__it" disabled={busy !== null} onClick={() => void newCanvas()} role="menuitem" type="button">
++        <KindIcon kind="board" /><span>{busy === "canvas" ? t("Création…") : "Canvas"}</span><kbd>{t("tableau infini")}</kbd>
+       </button>
+       <button className="dada-newmenu__it" disabled={busy !== null} onClick={() => fileRef.current?.click()} role="menuitem" type="button">
+         <Icon name="upload" /><span>{busy === "import" ? t("Import…") : t("Importer")}</span><kbd>HTML, image, PDF</kbd>
+diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
+index ccc8e94..cfebf36 100644
+--- a/apps/web/src/dada/i18n.ts
++++ b/apps/web/src/dada/i18n.ts
+@@ -179,6 +179,10 @@ const EN: Readonly<Record<string, string>> = {
+   "Nouveau deck": "New deck",
+   "Les decks vides arrivent bientôt sur ce serveur.": "Empty decks are coming soon to this server.",
+   "Le deck n'a pas pu être créé.": "The deck could not be created.",
++  "Le canvas n'a pas pu être créé.": "The canvas could not be created.",
++  "Le Canvas arrive bientôt sur ce serveur.": "Canvas is coming soon to this server.",
++  "Nouveau canvas": "New canvas",
++  "tableau infini": "infinite board",
+   "Création…": "Creating…",
+   "En préparation": "In the works",
+   "Import…": "Importing…",
+diff --git a/apps/web/src/dada/motion.css b/apps/web/src/dada/motion.css
+index 456bede..95d8d6a 100644
+--- a/apps/web/src/dada/motion.css
++++ b/apps/web/src/dada/motion.css
+@@ -298,6 +298,9 @@
+ /* Dark theme: the app toggles html.dark; our tokens use light-dark(), which follows color-scheme. */
+ :root.dark { color-scheme: dark; }
+ :root.dark .dada-thumb--write { background: #24221d; }
++.dada-thumb--board { align-items: flex-start; background: #f7f4ff radial-gradient(circle, #d9d3f0 0.8px, transparent 1px) 0 0 / 12px 12px; color: var(--d-ink, #1f1e1c); display: flex; flex-direction: column; gap: 10px; justify-content: flex-start; padding: 18px 20px; }
++.dada-thumb--board > span:last-child { font-family: "Source Serif 4", Georgia, serif; font-size: 17px; font-weight: 600; line-height: 1.25; }
++:root.dark .dada-thumb--board { background: #221f2c radial-gradient(circle, #3a3450 0.8px, transparent 1px) 0 0 / 12px 12px; }
+ 
+ /* Core pages (projects, tasks, proposals, versions) inside the app. */
+ .dada-core-frame { border: 0; flex: 1; width: 100%; min-height: 0; height: 100%; background: transparent; }
+-- 
+2.43.0
+

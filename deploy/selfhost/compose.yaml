@@ -1,0 +1,198 @@
+# Dada Page, self-hosted. One server, one command: docker compose up -d
+# Read README.md first. Settings live in .env (copy .env.example).
+#
+# Images: DADA_VERSION in .env picks a published release (e.g. v1.2.0), pulled from the registry.
+# Without it, the images are built from this folder's source ("dev"): docker compose up -d --build.
+# ./update.sh moves an install to a newer release, with a backup first.
+
+name: dada-pages
+
+x-ca: &trust-local-ca
+  # Only matters when DADA_CADDY_GLOBAL=local_certs (trial on a private machine): the services then
+  # trust Caddy's own certificate authority. With real certificates the file is empty and ignored.
+  NODE_EXTRA_CA_CERTS: /local-ca/root.crt
+
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      DADA_DOMAIN: ${DADA_DOMAIN:?Set DADA_DOMAIN in .env}
+      DADA_CONTENT_DOMAIN: ${DADA_CONTENT_DOMAIN:?Set DADA_CONTENT_DOMAIN in .env}
+      DADA_OWNER_EMAIL: ${DADA_OWNER_EMAIL:?Set DADA_OWNER_EMAIL in .env}
+      DADA_CADDY_GLOBAL: ${DADA_CADDY_GLOBAL:-}
+      # "ondemand" (default): one certificate per page address, on first visit.
+      # "cloudflare": one wildcard certificate for the content domain. See compose.cloudflare.yaml.
+      DADA_CONTENT_TLS: ${DADA_CONTENT_TLS:-ondemand}
+      CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        caddy run --config /etc/caddy/Caddyfile --adapter caddyfile & pid=$$!
+        : > /local-ca/root.crt
+        for i in $$(seq 1 30); do
+          if [ -f /data/caddy/pki/authorities/local/root.crt ]; then cp /data/caddy/pki/authorities/local/root.crt /local-ca/root.crt; break; fi
+          [ -z "$$DADA_CADDY_GLOBAL" ] && break
+          sleep 1
+        done
+        chmod 644 /local-ca/root.crt; touch /local-ca/ready
+        wait $$pid
+    healthcheck:
+      test: ["CMD", "test", "-f", "/local-ca/ready"]
+      interval: 2s
+      retries: 30
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+      - local-ca:/local-ca
+    networks:
+      default:
+        # Services reach the public app address through Caddy, inside the network.
+        aliases:
+          - ${DADA_DOMAIN}
+
+  core:
+    build: ../../core
+    image: ${DADA_IMAGE_PREFIX:-ghcr.io/hint3rland/dada-pages}-core:${DADA_VERSION:-dev}
+    restart: unless-stopped
+    environment:
+      <<: *trust-local-ca
+      DADA_PUBLIC_URL: https://${DADA_DOMAIN}
+      DADA_CONTENT_DOMAIN: ${DADA_CONTENT_DOMAIN}
+      DADA_OWNER_EMAIL: ${DADA_OWNER_EMAIL}
+      DADA_MODE: selfhost
+      DADA_INTERNAL_SECRET: ${DADA_INTERNAL_SECRET:?Run ./setup.sh or set DADA_INTERNAL_SECRET}
+      DADA_PRODUCT_NAME: ${DADA_PRODUCT_NAME:-Dada Page}
+      # New versions: core checks GitHub releases and shows admins a banner. "off" stops the check.
+      DADA_UPDATE_CHECK: ${DADA_UPDATE_CHECK:-}
+      DADA_UPDATE_REPO: ${DADA_UPDATE_REPO:-}
+      DADA_AUTO_UPDATE: ${DADA_AUTO_UPDATE:-}
+      # E-mail is optional. Without it: passwords, a first-access link in the log, invitation links.
+      DADA_MAIL_TRANSPORT: ${DADA_MAIL_TRANSPORT:-}
+      DADA_MAIL_FROM: ${DADA_MAIL_FROM:-}
+      # Bug reports from agents (Signalements page). Sharing with the Dada Page team is off until an admin ticks it.
+      DADA_REPORTS_UPSTREAM: ${DADA_REPORTS_UPSTREAM:-}
+      DADA_REPORTS_INBOX: ${DADA_REPORTS_INBOX:-}
+      DADA_REPORTS_INBOX_ADMINS: ${DADA_REPORTS_INBOX_ADMINS:-}
+      SMTP_URL: ${SMTP_URL:-}
+      DADA_AI_API_KEY: ${DADA_AI_API_KEY:-}
+      DADA_AI_MODEL: ${DADA_AI_MODEL:-}
+      DADA_AI_PER_HOUR: ${DADA_AI_PER_HOUR:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      # Optional "Continuer avec Google / Microsoft".
+      DADA_GOOGLE_CLIENT_ID: ${DADA_GOOGLE_CLIENT_ID:-}
+      DADA_GOOGLE_CLIENT_SECRET: ${DADA_GOOGLE_CLIENT_SECRET:-}
+      DADA_MICROSOFT_CLIENT_ID: ${DADA_MICROSOFT_CLIENT_ID:-}
+      DADA_MICROSOFT_CLIENT_SECRET: ${DADA_MICROSOFT_CLIENT_SECRET:-}
+    volumes:
+      - core-data:/data
+      - local-ca:/local-ca:ro
+    depends_on:
+      caddy:
+        condition: service_healthy
+
+  artifact-server:
+    # Upstream image, unchanged, pinned to v0.1.2 by digest. ./update.sh sets ARTIFACT_SERVER_IMAGE to the
+    # release's own library image (<prefix>-library:<version>, with the Dada Page interface).
+    image: ${ARTIFACT_SERVER_IMAGE:-ghcr.io/plannotator/artifact-server@sha256:e832267831dddd905d158aeeb6b331ef314c7d4737c8769d7bd335b91bd43055}
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        if [ ! -f /var/lib/artifact-server/data/installation.json ]; then
+          node dist/cli/main.js init --admin-email "$$DADA_OWNER_EMAIL" --data /var/lib/artifact-server/data
+        fi
+        exec node dist/cli/main.js start-compact --data /var/lib/artifact-server/data --host 0.0.0.0 --port 8787
+    environment:
+      <<: *trust-local-ca
+      DADA_OWNER_EMAIL: ${DADA_OWNER_EMAIL}
+      ARTIFACT_SERVER_ORIGIN: https://${DADA_DOMAIN}
+      ARTIFACT_SERVER_CONTENT_DOMAIN: ${DADA_CONTENT_DOMAIN}
+      # Sign-in goes through core (OpenID Connect). No password is stored in artifact-server.
+      ARTIFACT_SERVER_OIDC_ISSUER: https://${DADA_DOMAIN}/id
+      ARTIFACT_SERVER_OIDC_CLIENT_ID: artifact-server
+      ARTIFACT_SERVER_SESSION_LIFETIME_HOURS: ${ARTIFACT_SERVER_SESSION_LIFETIME_HOURS:-168}
+    volumes:
+      - library-data:/var/lib/artifact-server
+      - local-ca:/local-ca:ro
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    user: "1000:1000"
+    depends_on:
+      core:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  # The connector people add to Claude or ChatGPT (https://<DADA_DOMAIN>/connect/mcp).
+  # Turned on with: docker compose --profile agents up -d   (connector/, deck/ and skills/ are in main)
+  connector:
+    profiles: ["agents"]
+    build:
+      context: ../..
+      dockerfile: deploy/selfhost/connector.Dockerfile
+    image: ${DADA_IMAGE_PREFIX:-ghcr.io/hint3rland/dada-pages}-connector:${DADA_VERSION:-dev}
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        export ARTIFACT_SERVER_TOKEN="$$(cat /library/data/secrets/api-token)"
+        exec npx tsx src/main.ts
+    environment:
+      <<: *trust-local-ca
+      # Through Caddy: artifact-server only answers on its public origin.
+      ARTIFACT_SERVER_URL: https://${DADA_DOMAIN}
+      OAUTH_ISSUER: https://${DADA_DOMAIN}/id
+      # Lets the connector act in the library as the signed-in person (token exchange with core).
+      DADA_INTERNAL_SECRET: ${DADA_INTERNAL_SECRET}
+      CONNECTOR_RESOURCE_URL: https://${DADA_DOMAIN}/connect/mcp
+      WRITE_MCP_URL: http://write:3002/mcp
+      # Projects and folders, on the private network.
+      LIBRARY_URL: http://core:4000/id
+      FRAME_DOMAINS: https://${DADA_DOMAIN}
+      DATA_DIR: /data
+    volumes:
+      - library-data:/library:ro
+      - connector-data:/data
+      - local-ca:/local-ca:ro
+    depends_on:
+      artifact-server:
+        condition: service_healthy
+
+  # Dada Write live editing server (https://<DADA_DOMAIN>/id/write/, under /id for the sign-in cookie).
+  # Only members signed in to core may open documents; the agent endpoint is reached by the connector only.
+  write:
+    profiles: ["agents"]
+    build:
+      context: ../..
+      dockerfile: deploy/selfhost/write.Dockerfile
+    image: ${DADA_IMAGE_PREFIX:-ghcr.io/hint3rland/dada-pages}-write:${DADA_VERSION:-dev}
+    restart: unless-stopped
+    environment:
+      DATA_DIR: /data
+      PUBLIC_URL: https://${DADA_DOMAIN}/id/write
+      # Sign-in through core, and the library for @ links and filing documents.
+      CORE_URL: http://core:4000
+      LIBRARY_URL: http://core:4000/id
+      DADA_INTERNAL_SECRET: ${DADA_INTERNAL_SECRET}
+    volumes:
+      - write-data:/data
+
+volumes:
+  local-ca:
+  caddy-data:
+  caddy-config:
+  core-data:
+  library-data:
+  connector-data:
+  write-data:

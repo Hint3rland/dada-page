@@ -1,0 +1,476 @@
+import { CAPS } from "./project-access.ts";
+import express, { type Express, type NextFunction, type Request, type Response } from "express";
+import type { Role, Store, User } from "./db.ts";
+import { latestUrl, Library, LibraryError, type Entry, type Folder, type Item, type Viewer } from "./library.ts";
+import { libraryPage, type LibraryView } from "./library-views.ts";
+import { mentionsRouter, type MentionDeps } from "./mentions.ts";
+import { NAV_CSS, NAV_SCRIPT } from "./nav-script.ts";
+import { Covers, coversRouter } from "./covers.ts";
+
+/**
+ * HTTP for the library tree.
+ *
+ * JSON API under /id/api/library, for the web app, the connector and Dada Write:
+ *   GET    /tree                         every folder and item the caller may see
+ *   GET    /search?q=                    projects, folders and items by name (the @ menu)
+ *   GET    /resolve/:id                  one project, folder or item
+ *   POST   /folders                      {name, parent_id?} or {path: "Projet/Dossier"} (creates missing parents)
+ *   PATCH  /folders/:id                  {name?, parent_id?, icon?, description?}
+ *   DELETE /folders/:id                  only when empty
+ *   PUT    /folders/:id/access           {restricted, members: [email or user id]}
+ *   POST   /items                        {kind, ref, title, url?, folder_id? | folder?} (same kind+ref updates it)
+ *   PATCH  /items/:id                    {folder_id?, folder?, title?}
+ *   PUT    /links                        {from, to: [ids]}  replaces what `from` links to
+ *   GET    /links?to=<id>                what links to it;  ?from=<id> what it links to
+ *   GET    /folders/:id/set              the set made from this folder (its tabs), or {set: null}
+ *   PUT    /folders/:id/set              {tabs: [{item_id, label?}]}  makes the folder a set; [] turns it off
+ *   GET    /set-for?ref=&kind=  or ?item=  the set to show on a page (the tab bar), or {set: null}; can_edit
+ *   POST   /folders/:id/set/tabs  {item_id} or {kind, ref, title, url}: adds a tab (« + »)
+ *   DELETE /folders/:id/set/tabs/:item  detaches a tab (the page stays)
+ *   GET    /folders/:id/set/candidates?q=  pages of the project that could become a tab
+ *   GET    /covers                       every card cover the caller may see, by ref (covers.ts)
+ *   GET    /covers/:ref/image            the small copy of a cover
+ *   PUT    /covers/:ref                  {kind, source: auto|chosen, version?, image (data: URL) | url | text}
+ *   DELETE /covers/:ref                  back to automatic
+ *
+ * Callers: a signed-in browser (session cookie), the connector (the person's bearer token),
+ * or another Dada service on the private network (x-dada-internal-secret, acting for x-dada-user).
+ *
+ * Pages: /id/library (projects), /id/library/f/:id (a folder), /id/library/i/:id (an item),
+ * /id/library/go/:id (a stable link that opens anything by id).
+ */
+
+export interface LibraryDeps {
+  store: Store;
+  library: Library;
+  /** The person in the browser, from the session cookie. */
+  currentUser: (req: Request) => User | null;
+  /** The team the person is working in, and their role in it. */
+  currentWorkspace: (user: User, req: Request) => { workspace: { id: string; name: string }; role: Role } | null;
+  /** The person behind a bearer token or an internal call, if valid. */
+  bearerUser: (req: Request) => Promise<User | null>;
+  /** Sends the browser to sign in when needed. */
+  requireUser: (req: Request, res: Response) => User | null;
+  sameOrigin: (req: Request, res: Response, next: NextFunction) => void;
+  /** @mentions in comments: who to suggest, and the e-mails. */
+  mentions?: Omit<MentionDeps, "store">;
+}
+
+export function mountLibrary(app: Express, deps: LibraryDeps): void {
+  const { store, library } = deps;
+  const json = express.json({ limit: "256kb" });
+  const form = express.urlencoded({ extended: false });
+
+  const viewerFor = (user: User | null, req: Request): Viewer | null => {
+    if (!user) return null;
+    const ws = deps.currentWorkspace(user, req);
+    return ws ? { userId: user.id, workspaceId: ws.workspace.id, role: ws.role } : null;
+  };
+
+  const api = express.Router();
+  const authenticate = async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      let user = await deps.bearerUser(req);
+      if (!user) {
+        user = deps.currentUser(req);
+        // Browser writes must come from this site.
+        if (user && req.method !== "GET") {
+          const origin = req.get("origin");
+          const host = `${req.protocol}://${req.get("host")}`;
+          if (origin && origin !== host && !origin.startsWith(host)) return res.status(403).json({ error: "Cross-site request refused." });
+          if (!req.is("application/json")) return res.status(415).json({ error: "Send JSON." });
+        }
+      }
+      const viewer = viewerFor(user, req);
+      if (!viewer) return res.status(401).json({ error: "Sign in first." });
+      res.locals.viewer = viewer;
+      next();
+    } catch (error) {
+      next(error);
+    }
+  };
+  api.use(authenticate);
+  if (deps.mentions) app.use("/id/api/mentions", authenticate, mentionsRouter({ store, ...deps.mentions }));
+  const v = (res: Response) => res.locals.viewer as Viewer;
+  const covers = new Covers(library.db, library);
+  api.use("/covers", coversRouter(covers, v));
+  const handle = (fn: (req: Request, res: Response) => unknown) => (req: Request, res: Response) => {
+    try {
+      const out = fn(req, res);
+      if (!res.headersSent) res.json(out);
+    } catch (error) {
+      if (error instanceof LibraryError) return res.status(error.status).json({ error: error.message });
+      console.error(error);
+      res.status(500).json({ error: "Something went wrong." });
+    }
+  };
+  const folderParam = (viewer: Viewer, body: Record<string, unknown>): string | null | undefined => {
+    if (body.folder_id !== undefined) return body.folder_id ? String(body.folder_id) : null;
+    if (body.folder !== undefined) {
+      if (!body.folder) return null;
+      const f = library.findFolder(viewer, String(body.folder));
+      if (!f) throw new LibraryError(404, `No folder "${body.folder}". Create it first.`);
+      return f.id;
+    }
+    return undefined;
+  };
+
+  api.get(
+    "/tree",
+    handle((_req, res) => {
+      const viewer = v(res);
+      const { folders, items } = library.tree(viewer);
+      const byId = new Map(folders.map((f) => [f.id, f]));
+      const sets = new Set(library.setFolders(viewer));
+      return {
+        folders: folders.map((f) => ({
+          ...library.entryForFolder(f, byId),
+          parent_id: f.parent_id,
+          set: sets.has(f.id),
+          ...(sets.has(f.id) ? { tabs: (library.setOf(viewer, f.id)?.tabs ?? []).map((t) => ({ item_id: t.item_id, label: t.label })) } : {}),
+          icon: f.icon,
+          restricted: !!f.restricted,
+          ...(f.parent_id ? {} : { role: library.roleAt(viewer, f.id), open: library.access.isOpen(f), archived: !!f.archived_at }),
+        })),
+        items: items.map((i) => ({ ...library.entryForItem(i, byId), ref: i.ref, updated_at: i.updated_at })),
+      };
+    }),
+  );
+  /** The person's role where something would be published: in a project (by path or id), or outside any project. */
+  api.get(
+    "/role",
+    handle((req, res) => {
+      const viewer = v(res);
+      const raw = String(req.query.folder ?? "").trim();
+      // An unknown path would be created: what counts is the project at its start (or making a new one).
+      const folder = raw ? (library.findFolder(viewer, raw) ?? library.findFolder(viewer, raw.split("/")[0]!.trim())) : null;
+      // A new project would be the person's own (they would lead it); guests cannot make one.
+      const at = folder ? folder.id : null;
+      const role = folder ? library.roleAt(viewer, at) : raw ? (viewer.role === "guest" ? null : "lead") : library.roleAt(viewer, null);
+      const caps = folder || !raw ? library.capsAt(viewer, at) : new Set(role ? CAPS : []);
+      return { role, rights: [...caps], can: Object.fromEntries(CAPS.map((c) => [c, caps.has(c)])) };
+    }),
+  );
+  api.get(
+    "/search",
+    handle((req, res) => ({ results: library.search(v(res), String(req.query.q ?? ""), Math.min(50, Number(req.query.limit) || 20)) })),
+  );
+  api.get(
+    "/resolve/:id",
+    handle((req, res) => {
+      const entry = library.resolve(v(res), String(req.params.id));
+      if (!entry) throw new LibraryError(404, "Not found.");
+      return entry;
+    }),
+  );
+  api.post(
+    "/folders",
+    json,
+    handle((req, res) => {
+      const viewer = v(res);
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const folder = body.path
+        ? library.ensurePath(viewer, String(body.path))
+        : library.createFolder(viewer, {
+            name: String(body.name ?? ""),
+            parentId: folderParam(viewer, { folder_id: body.parent_id, folder: body.parent }) ?? null,
+            icon: body.icon as string | undefined,
+            description: body.description as string | undefined,
+          });
+      res.status(201);
+      return library.entryForFolder(folder);
+    }),
+  );
+  api.patch(
+    "/folders/:id",
+    json,
+    handle((req, res) => {
+      const viewer = v(res);
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const parentId = body.parent_id !== undefined || body.parent !== undefined ? folderParam(viewer, { folder_id: body.parent_id, folder: body.parent }) : undefined;
+      let f = library.updateFolder(viewer, String(req.params.id), {
+        name: body.name as string | undefined,
+        parentId,
+        icon: body.icon as string | undefined,
+        description: body.description as string | undefined,
+      });
+      if (typeof body.archived === "boolean") f = library.archiveProject(viewer, f.id, body.archived);
+      return { ...library.entryForFolder(f), archived: !!f.archived_at };
+    }),
+  );
+  api.delete(
+    "/folders/:id",
+    handle((req, res) => {
+      library.deleteFolder(v(res), String(req.params.id));
+      return { ok: true };
+    }),
+  );
+  api.put(
+    "/folders/:id/access",
+    json,
+    handle((req, res) => {
+      const body = (req.body ?? {}) as { restricted?: boolean; members?: string[] };
+      const userIds = (body.members ?? []).map((m) => (String(m).includes("@") ? store.userByEmail(String(m))?.id : store.userById(String(m))?.id)).filter(Boolean) as string[];
+      library.setAccess(v(res), String(req.params.id), { restricted: !!body.restricted, userIds });
+      return { ok: true, restricted: !!body.restricted, members: library.accessOf(String(req.params.id)) };
+    }),
+  );
+  api.post(
+    "/items",
+    json,
+    handle((req, res) => {
+      const viewer = v(res);
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const item = library.upsertItem(viewer, {
+        kind: String(body.kind ?? ""),
+        ref: String(body.ref ?? ""),
+        title: String(body.title ?? ""),
+        url: body.url as string | undefined,
+        folderId: folderParam(viewer, body),
+      });
+      return library.entryForItem(item);
+    }),
+  );
+  api.patch(
+    "/items/:id",
+    json,
+    handle((req, res) => {
+      const viewer = v(res);
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const item = library.updateItem(viewer, String(req.params.id), { folderId: folderParam(viewer, body), title: body.title as string | undefined });
+      return library.entryForItem(item);
+    }),
+  );
+  api.put(
+    "/links",
+    json,
+    handle((req, res) => {
+      const body = (req.body ?? {}) as { from?: string; to?: string[] };
+      const to = library.setLinks(v(res), String(body.from ?? ""), Array.isArray(body.to) ? body.to : []);
+      return { from: body.from, to };
+    }),
+  );
+  api.get(
+    "/links",
+    handle((req, res) => {
+      if (req.query.to) return { links: library.backlinks(v(res), String(req.query.to)) };
+      if (req.query.from) return { links: library.outlinks(v(res), String(req.query.from)) };
+      throw new LibraryError(400, "Give ?to=<id> or ?from=<id>.");
+    }),
+  );
+  api.get(
+    "/folders/:id/set",
+    handle((req, res) => {
+      const viewer = v(res);
+      if (!library.canSeeFolder(viewer, String(req.params.id))) throw new LibraryError(404, "Folder not found.");
+      return { set: library.setOf(viewer, String(req.params.id)) };
+    }),
+  );
+  api.put(
+    "/folders/:id/set",
+    json,
+    handle((req, res) => {
+      const body = (req.body ?? {}) as { tabs?: { item_id?: string; label?: string }[] };
+      if (!Array.isArray(body.tabs)) throw new LibraryError(400, "Give tabs: [{item_id, label?}], in order. An empty list turns the set off.");
+      const tabs = body.tabs.map((tab) => ({ item_id: String(tab?.item_id ?? ""), label: tab?.label === undefined ? undefined : String(tab.label) }));
+      return { set: library.saveSet(v(res), String(req.params.id), tabs) };
+    }),
+  );
+  api.post(
+    "/folders/:id/set/tabs",
+    json,
+    handle((req, res) => {
+      const b = (req.body ?? {}) as Record<string, unknown>;
+      const str2 = (x: unknown) => (typeof x === "string" ? x : undefined);
+      return { set: library.addToSet(v(res), String(req.params.id), { item_id: str2(b.item_id), kind: str2(b.kind), ref: str2(b.ref), title: str2(b.title), url: str2(b.url) ?? null }) };
+    }),
+  );
+  api.delete(
+    "/folders/:id/set/tabs/:item",
+    handle((req, res) => ({ set: library.removeFromSet(v(res), String(req.params.id), String(req.params.item)) })),
+  );
+  api.get(
+    "/folders/:id/set/candidates",
+    handle((req, res) => {
+      res.set("cache-control", "no-store");
+      return { pages: library.setCandidates(v(res), String(req.params.id), String(req.query.q ?? "")) };
+    }),
+  );
+  api.get(
+    "/set-for",
+    handle((req, res) => {
+      res.set("cache-control", "no-store");
+      const viewer = v(res);
+      const page = { itemId: str(req.query.item), ref: str(req.query.ref), kind: str(req.query.kind) };
+      const set = library.setForPage(viewer, page);
+      // can_edit: the tab bar shows « + » and « Détacher » only to people who may change the set.
+      if (set && set.tabs.length >= 2) return { set: { ...set, can_edit: library.allowed(viewer, set.folder.id, "edit") } };
+      // A page alone: one tab and « + », to start grouping it with other pages.
+      const start = library.setStarter(viewer, page);
+      return { set: start ? { ...start, can_edit: true } : null };
+    }),
+  );
+  app.use("/id/api/library", api);
+
+  // The floating tab bar of sets, the same in every brick: <script src="/id/nav.js" data-ref="…" data-kind="…" defer>.
+  app.get("/id/nav.js", (_req, res) => {
+    res.type("application/javascript").set("cache-control", "public, max-age=300").send(NAV_SCRIPT);
+  });
+
+  // Pages that carry the tab bar ask the browser to cross-fade from one tab to the next instead of flashing a
+  // blank page (cross-document view transitions; browsers without them just load the page as before).
+  app.get("/id/nav.css", (_req, res) => {
+    res.type("text/css").set("cache-control", "public, max-age=300").send(NAV_CSS);
+  });
+
+  // ---------- pages ----------
+  const browserViewer = (req: Request, res: Response): { user: User; viewer: Viewer; teamName: string } | null => {
+    const user = deps.requireUser(req, res);
+    if (!user) return null;
+    const ws = deps.currentWorkspace(user, req)!;
+    return { user, viewer: { userId: user.id, workspaceId: ws.workspace.id, role: ws.role }, teamName: ws.workspace.name };
+  };
+  const render = (req: Request, res: Response, view: LibraryView, status = 200) => {
+    const who = browserViewer(req, res);
+    if (!who) return;
+    const { folders, items } = library.tree(who.viewer);
+    res.status(status).send(
+      libraryPage({
+        user: who.user,
+        teamName: who.teamName,
+        role: who.viewer.role,
+        folders,
+        items,
+        members: store.members(who.viewer.workspaceId).filter((m) => m.status === "active"),
+        library,
+        viewer: who.viewer,
+        view,
+      }),
+    );
+  };
+
+  app.get("/id/library", (req, res) => render(req, res, { kind: "home", error: str(req.query.error) }));
+  app.get("/id/library/f/:id", (req, res) => {
+    const who = browserViewer(req, res);
+    if (!who) return;
+    const folder = library.visibleFolders(who.viewer).get(String(req.params.id));
+    if (!folder) return render(req, res, { kind: "missing" }, 404);
+    render(req, res, { kind: "folder", folder, error: str(req.query.error) });
+  });
+  app.get("/id/library/i/:id", (req, res) => {
+    const who = browserViewer(req, res);
+    if (!who) return;
+    const item = library.item(String(req.params.id));
+    if (!item || !library.canSeeItem(who.viewer, item)) return render(req, res, { kind: "missing" }, 404);
+    render(req, res, { kind: "item", item, error: str(req.query.error) });
+  });
+  // Back from a page to the folder that holds it (any brick: ?ref=<the id the brick knows>&kind=write…).
+  app.get("/id/library/back", (req, res) => {
+    const who = browserViewer(req, res);
+    if (!who) return;
+    const ref = str(req.query.ref);
+    const kinds = ["write", "sheet", "board", "deck", "page"] as const;
+    const wanted = str(req.query.kind);
+    let item: Item | null = null;
+    if (ref) for (const kind of kinds) if ((!wanted || wanted === kind) && (item = library.itemByRef(who.viewer.workspaceId, kind, ref))) break;
+    const folderId = item && library.canSeeItem(who.viewer, item) ? item.folder_id : null;
+    res.redirect(folderId ? `/review?folder=${encodeURIComponent(folderId)}` : "/review");
+  });
+  app.get("/id/library/go/:id", (req, res) => {
+    const who = browserViewer(req, res);
+    if (!who) return;
+    const entry = library.resolve(who.viewer, String(req.params.id));
+    if (!entry) return render(req, res, { kind: "missing" }, 404);
+    res.redirect(latestUrl(entry.url));
+  });
+
+  // Form posts from the pages (no JavaScript needed).
+  const formAction = (fn: (viewer: Viewer, body: Record<string, string>) => string) => (req: Request, res: Response) => {
+    const who = browserViewer(req, res);
+    if (!who) return;
+    const back = safeBack(String(req.body?.back ?? "/id/library"));
+    try {
+      res.redirect(fn(who.viewer, (req.body ?? {}) as Record<string, string>) || back);
+    } catch (error) {
+      if (!(error instanceof LibraryError)) throw error;
+      res.redirect(`${back}${back.includes("?") ? "&" : "?"}error=${encodeURIComponent(frenchError(error.message))}`);
+    }
+  };
+  app.post(
+    "/id/library/new-folder",
+    form,
+    deps.sameOrigin,
+    formAction((viewer, b) => `/id/library/f/${library.createFolder(viewer, { name: b.name ?? "", parentId: b.parent_id || null }).id}`),
+  );
+  app.post(
+    "/id/library/f/:id/edit",
+    form,
+    deps.sameOrigin,
+    formAction((viewer, b) => {
+      return `/id/library/f/${library.updateFolder(viewer, b.id ?? "", { name: b.name, description: b.description, icon: b.icon }).id}`;
+    }),
+  );
+  app.post(
+    "/id/library/move-folder",
+    form,
+    deps.sameOrigin,
+    formAction((viewer, b) => `/id/library/f/${library.updateFolder(viewer, b.id ?? "", { parentId: b.parent_id || null }).id}`),
+  );
+  app.post(
+    "/id/library/delete-folder",
+    form,
+    deps.sameOrigin,
+    formAction((viewer, b) => {
+      const parent = library.folder(b.id ?? "")?.parent_id;
+      library.deleteFolder(viewer, b.id ?? "");
+      return parent ? `/id/library/f/${parent}` : "/id/library";
+    }),
+  );
+  app.post(
+    "/id/library/access",
+    form,
+    deps.sameOrigin,
+    (req, res, next) => {
+      // Checkboxes arrive as one value or many.
+      const raw = (req.body ?? {}) as Record<string, string | string[]>;
+      req.body = { ...raw, members: ([] as string[]).concat(raw.members ?? []).join(",") };
+      next();
+    },
+    formAction((viewer, b) => {
+      library.setAccess(viewer, b.id ?? "", { restricted: b.restricted === "1", userIds: (b.members ?? "").split(",").filter(Boolean) });
+      return `/id/library/f/${b.id}`;
+    }),
+  );
+  app.post(
+    "/id/library/move-item",
+    form,
+    deps.sameOrigin,
+    formAction((viewer, b) => {
+      const item = library.updateItem(viewer, b.id ?? "", { folderId: b.folder_id || null });
+      return safeBack(b.back ?? "") || `/id/library/i/${item.id}`;
+    }),
+  );
+}
+
+function str(v: unknown): string | undefined {
+  return typeof v === "string" && v ? v.slice(0, 300) : undefined;
+}
+
+function safeBack(path: string): string {
+  return path.startsWith("/id/library") && !path.startsWith("//") ? path.split("?")[0]! : "/id/library";
+}
+
+const FRENCH: Record<string, string> = {
+  "A name is required.": "Il faut un nom.",
+  'Names cannot contain "/".': "Un nom ne peut pas contenir « / ».",
+  "A folder cannot go inside itself.": "Un dossier ne peut pas aller dans lui-même.",
+  "This folder is not empty. Move what it holds first.": "Ce dossier n'est pas vide. Déplacez d'abord ce qu'il contient.",
+  "Only its creator, owners and admins can change who sees this folder.": "Seuls son créateur, les propriétaires et les admins peuvent changer qui voit ce dossier.",
+  "Folder not found.": "Dossier introuvable.",
+  "Item not found.": "Élément introuvable.",
+};
+function frenchError(message: string): string {
+  return FRENCH[message] ?? message;
+}
+
+export type { Entry, Folder, Item };

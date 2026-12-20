@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{TITLE}} · Canvas</title>
+<link rel="stylesheet" href="/id/canvas-app/board.css">
+<!--theme-->
+<script type="application/json" id="boot">{{BOOT}}</script>
+<link rel="stylesheet" href="/id/nav.css">
+</head>
+<body>
+<div class="app" id="app">
+  <aside class="side">
+    <div class="ws">
+      <i data-i="board" class="k board"></i>
+      <span class="wst"><span id="title" title="Double-clic pour renommer"></span><small id="folder"></small></span>
+      <span class="sp"></span>
+      <button class="b icon" id="closeSide" aria-label="Replier le panneau" title="Replier le panneau (\)"><i data-i="side"></i></button>
+    </div>
+    <div class="sh4 lay">Pages<button class="b icon mini" id="addPage" aria-label="Ajouter une page" title="Ajouter une page"><i data-i="plus"></i></button></div>
+    <div id="pageList" class="tree"></div>
+    <div class="sh4 lay sepl">Calques<span id="layCount"></span></div>
+    <div id="outline" class="tree"></div>
+  </aside>
+
+  <section class="main">
+    <header class="top">
+      <button class="b icon" id="openSide" aria-label="Ouvrir le panneau" style="display:none"><i data-i="side"></i></button>
+      <a class="b icon" id="back" aria-label="Retour à la bibliothèque" title="Retour"><i data-i="back"></i></a>
+      <div class="crumb" data-dada-nav-title><span class="cur"><span id="crumbTitle"></span><i>/</i><span id="curPage"></span></span><span class="when" id="when"></span></div>
+      <div data-dada-nav-slot></div>
+      <span class="sync" id="sync" title="Enregistré"></span>
+      <button class="b icon" id="exportBtn" aria-label="Exporter" title="Exporter (PDF, image, Markdown)"><i data-i="download"></i></button>
+      <button class="b icon" id="verBtn" aria-label="Versions" title="Versions"><i data-i="clock"></i></button>
+      <button class="b icon" id="cmtBtn" aria-label="Commentaires" title="Commentaires"><i data-i="cmt"></i></button>
+      <span class="sepv2"></span>
+      <button class="b icon" id="playBtn" aria-label="Présenter" title="Présenter les sections une par une"><i data-i="play"></i></button>
+      <button class="b primary" id="shareBtn" title="Partager"><i data-i="share"></i>Partager</button>
+    </header>
+
+    <div class="stage" id="stage">
+      <div class="dots" id="dots"></div>
+      <div class="world" id="world"><svg class="links" id="links"></svg></div>
+      <div class="empty" id="empty"><div><b>Page vide</b>Posez une page de la bibliothèque (P), un post-it (N) ou une section (S),<br>ou demandez à l'agent de commencer.</div></div>
+      <div class="drop" id="drop"><div>Déposez l'image ici</div></div>
+    </div>
+
+    <div class="hud hintbar" id="hint">Glisser le fond pour bouger · <kbd>⌘</kbd> + molette pour zoomer · double-clic sur une page pour l'utiliser, <kbd>Échap</kbd> pour sortir</div>
+
+    <div class="hud tools" id="tools" role="toolbar" aria-label="Outils">
+      <button class="b tip on" data-tool="select" data-tip="Sélection · V"><svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor"><path d="M4 2.5l10 6.2-4.4 1 2.6 4.6-1.8 1-2.6-4.6L4.6 14z"/></svg></button>
+      <button class="b tip" data-tool="hand" data-tip="Main · H"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M6 9V4.5a1.2 1.2 0 012.4 0V8m0-4.5V3a1.2 1.2 0 012.4 0v5m0-4a1.2 1.2 0 012.4 0v5.5c0 3-2 5.5-5 5.5-2.2 0-3.4-1-4.6-3L3 10.6a1.2 1.2 0 012-1.3L6 10.5"/></svg></button>
+      <span class="sepv"></span>
+      <button class="b tip" data-tool="sticky" data-tip="Post-it · N"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 3h12v8l-4 4H3z"/><path d="M11 15v-4h4"/></svg></button>
+      <button class="b tip" data-tool="text" data-tip="Texte · T"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 4h10M9 4v11"/></svg></button>
+      <button class="b tip" data-tool="shape" data-tip="Forme · R"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="4" width="12" height="10" rx="2.5"/></svg></button>
+      <button class="b tip" data-tool="arrow" data-tip="Flèche · A"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 15L15 3M8 3h7v7"/></svg></button>
+      <button class="b tip" data-tool="section" data-tip="Section · S"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="5" width="13" height="10" rx="2"/><path d="M2.5 2.8h6"/></svg></button>
+      <button class="b tip" data-tool="frame" data-tip="Poser une page de la bibliothèque · P"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="5" y="2" width="8" height="14" rx="2"/><path d="M8 13.5h2"/></svg></button>
+      <button class="b tip" data-tool="image" data-tip="Image · I"><i data-i="image"></i></button>
+      <button class="b tip" data-tool="comment" data-tip="Commentaire · C"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M3 3.5h12v8.5H9l-3.5 3v-3H3z"/></svg></button>
+      <span class="sepv"></span>
+      <button class="b ask" id="askBtn" title="Demander à l'agent"><span class="av agent">A</span><span class="lbl">Demander à l'agent</span></button>
+    </div>
+    <input type="file" id="fileIn" accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml" hidden>
+
+    <div class="hud askbox" id="ask">
+      <div id="answers"></div>
+      <textarea id="askText" rows="2" placeholder="Que doit faire l'agent sur ce canvas ? Par exemple : une 3e version de la piste B, plus nocturne."></textarea>
+      <div class="row"><span class="chip" id="askScope"></span><span class="sp"></span><button class="b" id="askCancel">Fermer</button><button class="b primary" id="askSend">Envoyer</button></div>
+      <p class="askhelp">La demande part dans la boîte de réception de vos agents (Claude, ChatGPT…). L'agent réserve une zone visible avant de travailler, puis répond ici.</p>
+    </div>
+
+    <div class="hud zoom">
+      <button class="b icon" id="zOut" aria-label="Dézoomer"><svg width="14" height="14" viewBox="0 0 14 14" stroke="currentColor" stroke-width="1.6"><path d="M3 7h8"/></svg></button>
+      <span class="pct" id="pct">100 %</span>
+      <button class="b icon" id="zIn" aria-label="Zoomer"><svg width="14" height="14" viewBox="0 0 14 14" stroke="currentColor" stroke-width="1.6"><path d="M3 7h8M7 3v8"/></svg></button>
+      <button class="b" id="zFit" title="Tout voir (⇧1)">Tout voir</button>
+    </div>
+
+    <div class="hud toast" id="toast"><span id="toastText"></span><button class="b" id="toastUndo">Annuler</button></div>
+  </section>
+</div>
+
+<div class="menu" id="menu"></div>
+<div class="bubble" id="bubble"></div>
+<div class="modal" id="picker"><div class="box">
+  <div class="mhead"><b>Poser depuis la bibliothèque</b><button class="b icon" id="pickClose" aria-label="Fermer"><i data-i="x"></i></button></div>
+  <input id="pickQ" placeholder="Chercher une page, un deck, un doc…">
+  <div class="plist" id="pickList"></div>
+  <p class="phelp">Une page Web ou un deck se pose dans un cadre vivant ; un Doc, un Canvas ou un Sheet se pose comme une carte de lien. Rien n'est copié : la page garde ses versions.</p>
+</div></div>
+<div class="big" id="big"><div class="box"><iframe id="bigFrame" sandbox="allow-scripts allow-forms allow-popups" title="Page en grand"></iframe><button class="x" id="bigClose" aria-label="Fermer">✕</button></div></div>
+<script src="/id/canvas-app/board.js"></script>
+<script src="/id/export-menu.js" defer></script>
+<script src="/id/nav.js" defer></script>
+</body>
+</html>

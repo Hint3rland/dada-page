@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{TITLE}}</title>
+<link rel="stylesheet" href="/id/mediatheque-app/mediatheque.css">
+<!--theme-->
+<script type="application/json" id="boot">{{BOOT}}</script>
+</head>
+<body>
+<header class="top">
+  <a class="b icon" id="back" aria-label="Retour" title="Retour"><i data-i="back"></i></a>
+  <nav class="crumb" id="crumb"></nav>
+  <span class="sp"></span>
+  <label class="search"><i data-i="search"></i><input id="q" type="search" placeholder="Chercher dans les médias" autocomplete="off"></label>
+  <button class="b icon" id="themeBtn" aria-label="Clair ou sombre" title="Clair ou sombre"><i data-i="moon"></i></button>
+  <button class="b primary" id="addBtn"><i data-i="plus"></i><span>Ajouter</span></button>
+</header>
+
+<main id="main">
+  <div class="head">
+    <h1 class="title" id="title"></h1>
+    <div class="bar">
+      <div class="tabs" id="tabs">
+        <button class="tab" data-view="cards">Vue d'ensemble</button>
+        <button class="tab" data-view="all">Tous les médias <span class="n" id="total"></span></button>
+      </div>
+      <span class="sp"></span>
+      <div class="tools" id="tools">
+        <button class="b" id="kindBtn"><i data-i="filter"></i><span id="kindLbl">Tout</span></button>
+        <button class="b" id="groupBtn"><i data-i="group"></i><span class="hide-s">Regrouper par</span><span class="val" id="groupLbl">Rien</span></button>
+        <button class="b" id="sortBtn"><i data-i="sort"></i><span id="sortLbl">Récents</span></button>
+        <input type="range" id="size" min="110" max="320" step="10" aria-label="Taille des vignettes" title="Taille des vignettes">
+      </div>
+    </div>
+    <div class="chips" id="chips"></div>
+  </div>
+  <div id="view"></div>
+  <div class="more" id="more"></div>
+</main>
+
+<div class="selbar" id="selbar">
+  <span id="selCount"></span>
+  <span class="sepv"></span>
+  <button class="b" id="selTag"><i data-i="tag"></i><span>Étiqueter</span></button>
+  <button class="b" id="selStatus"><i data-i="status"></i><span>Statut</span></button>
+  <button class="b" id="selMove"><i data-i="folder"></i><span>Déplacer</span></button>
+  <button class="b" id="selDel"><i data-i="trash"></i><span>Supprimer</span></button>
+  <span class="sepv"></span>
+  <button class="b icon" id="selClear" aria-label="Tout désélectionner" title="Tout désélectionner"><i data-i="x"></i></button>
+</div>
+
+<div class="viewer" id="viewer" hidden>
+  <div class="stage">
+    <div class="vtop">
+      <button class="vb" id="vClose"><i data-i="back"></i><span>Retour</span></button>
+      <span class="vpos" id="vPos"></span>
+      <span class="sp"></span>
+      <a class="vb" id="vOriginal" target="_blank" rel="noopener"><span>Ouvrir l'original</span></a>
+    </div>
+    <button class="nav prev" id="vPrev" aria-label="Précédent"><i data-i="left"></i></button>
+    <div class="media" id="vMedia"></div>
+    <button class="nav next" id="vNext" aria-label="Suivant"><i data-i="right"></i></button>
+    <div class="strip" id="vStrip"></div>
+  </div>
+  <aside class="side" id="vSide"></aside>
+</div>
+
+<div class="modal" id="up" hidden>
+  <div class="dialog">
+    <div class="dh"><h2>Ajouter des médias</h2><button class="b icon" id="upClose" aria-label="Fermer"><i data-i="x"></i></button></div>
+    <div class="drop" id="drop">
+      <p><b>Déposez des photos, des vidéos ou un dossier ici</b></p>
+      <p class="muted">ou <button class="lnk" id="pickFiles">choisir des fichiers</button> · <button class="lnk" id="pickFolder">choisir un dossier</button></p>
+    </div>
+    <div class="field"><label for="upFolder">Ranger dans</label><select id="upFolder"></select></div>
+    <div class="field col">
+      <span class="lab">L'original</span>
+      <label class="opt"><input type="radio" name="keep" value="here" checked><span><b>Le garder sur Dada</b><small id="keepHelp"></small></span></label>
+      <label class="opt"><input type="radio" name="keep" value="disk"><span><b>Il reste sur mon disque</b><small>Seuls les aperçus vont sur Dada, avec l'adresse de l'original.</small></span></label>
+      <input id="diskName" class="txt" placeholder="Nom du disque, par exemple « Disque rushes 4 To »" hidden>
+    </div>
+    <div class="queue" id="queue"></div>
+    <div class="df"><span class="muted" id="upSum"></span><span class="sp"></span><button class="b" id="upCancel">Fermer</button><button class="b primary" id="upGo" disabled>Envoyer</button></div>
+  </div>
+</div>
+<input type="file" id="fileIn" multiple accept="image/*,video/*,audio/*,application/pdf" hidden>
+<input type="file" id="dirIn" webkitdirectory multiple hidden>
+
+<div class="pop" id="pop"></div>
+<div class="dropveil" id="dropveil"><div>Déposez pour ajouter à <b id="dropTo"></b></div></div>
+<div class="toast" id="toast"></div>
+<script src="/id/mediatheque-app/mediatheque.js"></script>
+</body>
+</html>

@@ -1,0 +1,428 @@
+/**
+ * The floating tab bar of a set (/id/nav.js). Every brick loads it the same way, so the bar looks and
+ * behaves the same on a Web page, a Doc, a Deck, a Sheet or a Canvas:
+ *
+ *   <script src="/id/nav.js" data-ref="<the id the brick knows>" data-kind="write" defer></script>
+ *
+ * or, in a single-page app, `window.dadaNav.show({ ref, kind })` and `window.dadaNav.hide()`.
+ * It asks core which set holds the page (/id/api/library/set-for) and draws nothing when none does.
+ * A brick that has a top bar puts an empty `<div data-dada-nav-slot></div>` in it: the tabs are drawn there, on the
+ * bar's one line, and the elements marked `data-dada-nav-title` (the page's own title) are hidden, since the current
+ * tab already names the page. A page without a slot gets a thin strip across its top instead: its body gets a band
+ * for it (padding-top), <html> carries the class `has-dada-nav` and the variable --dada-nav-h (the band's height),
+ * which a brick whose root is 100vh tall takes off. A click opens the other page in the same tab, at its newest version.
+ */
+/** /id/nav.css, linked in the <head> of every brick: one tab to the next cross-fades instead of flashing white. */
+export const NAV_CSS = `@view-transition { navigation: auto; }
+::view-transition-group(root) { animation-duration: .18s; }
+`;
+
+export const NAV_SCRIPT = String.raw`(() => {
+  if (window.dadaNav || window.top !== window) return;
+  const me = document.currentScript;
+  const HEIGHT = 40;
+  let host = null, sheet = null, asked = 0, lastKey = "", lastSet = null, hidden = [];
+
+  const css = ${"`"}
+:host { all: initial; }
+.bar { position: fixed; top: 0; left: 0; right: 0; z-index: 2147483000;
+  display: flex; align-items: stretch; height: ${"${HEIGHT}"}px; box-sizing: border-box; padding: 0 12px;
+  background: var(--bg); color: var(--tx); box-shadow: inset 0 -1px 0 var(--line);
+  font: 13px/1 "Inter Variable", Inter, ui-sans-serif, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
+  -webkit-font-smoothing: antialiased; }
+.bar { --bg: #fff; --tx: #37352f; --mut: #73726e; --line: #e9e9e7; --hov: rgba(55,53,47,.06); --accent: #2f6fe0; }
+.bar.dark { --bg: #191919; --tx: #e6e6e4; --mut: #9b9a97; --line: #2f2f2f; --hov: rgba(255,255,255,.06); --accent: #5b8def; }
+.bar.docked { --tx: var(--dn-tx, #37352f); --mut: color-mix(in srgb, var(--dn-tx, #37352f) 62%, transparent);
+  --line: color-mix(in srgb, var(--dn-tx, #37352f) 22%, transparent); --hov: color-mix(in srgb, var(--dn-tx, #37352f) 7%, transparent); }
+.bar.docked { position: static; height: 100%; padding: 0; background: transparent; box-shadow: none; font-size: 14px; min-width: 0; max-width: 100%; }
+.set { display: flex; align-items: center; gap: 6px; margin: auto 0; height: 28px; padding: 0 8px 0 6px; border-radius: 6px;
+  color: var(--mut); font-weight: 500; text-decoration: none; white-space: nowrap; max-width: 200px; flex: none; }
+.set:hover { background: var(--hov); color: var(--tx); }
+.set span { overflow: hidden; text-overflow: ellipsis; }
+.set svg { flex: none; width: 15px; height: 15px; }
+.sep { display: none; }
+/* Tabs drawn like a browser's (17 Dec: underlined links did not read as tabs): an icon of the page's kind and
+   its name, thin lines between the tabs, the open one a filled rounded block. */
+.tabs { display: flex; align-items: center; align-self: center; height: 32px; margin-left: 4px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
+.tabs::-webkit-scrollbar { display: none; }
+.tab { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; border-radius: 8px; color: var(--mut); text-decoration: none;
+  white-space: nowrap; font-size: 13px; font-weight: 500; position: relative; transition: background-color .12s, color .12s; }
+.tab svg { flex: none; width: 14px; height: 14px; opacity: .85; }
+.tab + .tab::before { content: ""; position: absolute; left: -1px; top: 8px; bottom: 8px; width: 1px; background: var(--line); }
+.tab:hover { color: var(--tx); background: var(--hov); }
+.tab[aria-current="page"] { color: var(--tx); background: var(--on); }
+.tab:hover::before, .tab:hover + .tab::before, .tab[aria-current="page"]::before, .tab[aria-current="page"] + .tab::before { opacity: 0; }
+.bar { --on: rgba(55,53,47,.08); }
+.bar.dark { --on: rgba(255,255,255,.1); }
+.bar.docked { --on: color-mix(in srgb, var(--dn-tx, #37352f) 10%, transparent); }
+a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 6px; }
+.add:focus:not(:focus-visible) { outline: 0; }
+/* « Détacher » on a tab, and « + » after the tabs, for people who may change the set. */
+/* Its place is kept when hidden, so a tab never changes size under the pointer (18 Dec). */
+.unlink { display: flex; visibility: hidden; align-items: center; justify-content: center; width: 18px; height: 18px; margin: 0 -6px 0 0; border-radius: 4px; color: var(--mut); cursor: pointer; }
+.unlink svg { width: 13px; height: 13px; opacity: 1; }
+.tab:hover .unlink, .tab:focus-visible .unlink { visibility: visible; }
+.unlink:hover { background: var(--hov); color: var(--tx); }
+.add { flex: none; align-self: center; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin-left: 2px;
+  border: 0; border-radius: 7px; background: none; color: var(--mut); cursor: pointer; }
+.add:hover, .add[aria-expanded="true"] { background: var(--hov); color: var(--tx); }
+.add svg { width: 15px; height: 15px; }
+.pop { position: fixed; z-index: 2147483001; width: 380px; max-width: calc(100vw - 16px); box-sizing: border-box; padding: 10px;
+  border-radius: 14px; background: var(--pbg); color: var(--ptx); box-shadow: 0 12px 40px rgba(15,15,15,.18), 0 0 0 1px var(--pline);
+  font: 13px/1.3 "Inter Variable", Inter, ui-sans-serif, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; -webkit-font-smoothing: antialiased; }
+.pop { --pbg: #fff; --ptx: #37352f; --pmut: #73726e; --pline: rgba(15,15,15,.08); --pfield: rgba(55,53,47,.06); --ptile: rgba(55,53,47,.045); --phov: rgba(55,53,47,.08); }
+.pop.dark { --pbg: #252525; --ptx: #e6e6e4; --pmut: #9b9a97; --pline: rgba(255,255,255,.09); --pfield: rgba(255,255,255,.07); --ptile: rgba(255,255,255,.05); --phov: rgba(255,255,255,.09); }
+.find { display: flex; align-items: center; gap: 9px; height: 40px; padding: 0 14px; border-radius: 20px; background: var(--pfield); color: var(--pmut); }
+.find svg { flex: none; width: 16px; height: 16px; }
+.find input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--ptx); font: inherit; font-size: 14px; }
+.h { margin: 14px 4px 6px; color: var(--pmut); font-size: 12px; font-weight: 500; }
+.list { display: flex; flex-direction: column; max-height: 220px; overflow-y: auto; }
+.row { display: flex; align-items: center; gap: 9px; height: 34px; padding: 0 8px; border: 0; border-radius: 8px; background: none; color: var(--ptx);
+  font: inherit; text-align: left; cursor: pointer; }
+.row:hover, .row:focus-visible { background: var(--phov); outline: 0; }
+.row svg { flex: none; width: 15px; height: 15px; color: var(--pmut); }
+.row b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row small { margin-left: auto; padding-left: 8px; color: var(--pmut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%; }
+.none { padding: 6px 8px; color: var(--pmut); }
+.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.tile { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 14px 14px 12px; border: 0; border-radius: 12px; background: var(--ptile);
+  color: var(--ptx); font: inherit; font-size: 13.5px; font-weight: 500; cursor: pointer; text-align: left; }
+.tile:hover, .tile:focus-visible { background: var(--phov); outline: 0; }
+.tile svg { width: 18px; height: 18px; }
+.tile[disabled] { opacity: .5; cursor: progress; }
+.err { margin: 8px 4px 0; color: #d44c47; }
+/* In a brick's bar the « ← » next to the tabs already goes back to the folder: no folder name there (17 Dec). */
+.bar.docked .set { display: none; }
+.bar.docked .tabs { margin-left: 0; }
+/* The tabs take the room up to Partager, then scroll sideways (trackpad, or the mouse wheel); a fade says there is more. */
+.tabs { flex: 0 1 auto; position: relative; }
+.bar.docked { width: 100%; }
+.tabs.more-r { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); }
+.tabs.more-l { -webkit-mask-image: linear-gradient(to right, transparent, #000 32px); mask-image: linear-gradient(to right, transparent, #000 32px); }
+.tabs.more-l.more-r { -webkit-mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent); }
+@media (max-width: 760px) { .set, .sep { display: none; } }
+@media print { .bar { display: none; } }
+${"`"};
+
+  const isDark = () => {
+    const root = document.documentElement;
+    if (root.classList.contains("dark") || root.dataset.theme === "dark") return true;
+    if (root.classList.contains("light") || root.dataset.theme === "light") return false;
+    try {
+      const saved = localStorage.getItem("artifact-review-theme");
+      if (saved === "moon") return true;
+      if (saved === "sun") return false;
+    } catch {}
+    return matchMedia("(prefers-color-scheme: dark)").matches;
+  };
+
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+
+  // The colour behind an element: the first ancestor with a background that is not transparent.
+  const backgroundOf = (el) => {
+    for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
+      const c = getComputedStyle(n).backgroundColor;
+      if (c && c !== "transparent" && !/rgba\([^)]*,\s*0\)$/.test(c)) return c;
+    }
+    return isDark() ? "#191919" : "#fff";
+  };
+  const darkColor = (c) => { const m = String(c).match(/\d+(\.\d+)?/g); return !!m && m.length >= 3 && (0.299 * m[0] + 0.587 * m[1] + 0.114 * m[2]) < 128; };
+  // The icon of a page's kind, the same shapes as the library's.
+  const PATHS = {
+    page: '<circle cx="9" cy="9" r="6.5"/><path d="M2.5 9h13M9 2.5c2 2 2.8 4.2 2.8 6.5S11 13.5 9 15.5M9 2.5C7 4.5 6.2 6.7 6.2 9S7 13.5 9 15.5"/>',
+    deck: '<rect x="2.5" y="3.5" width="13" height="9" rx="1.5"/><path d="M9 12.5v2.5M6 15h6"/>',
+    write: '<path d="M4.5 2.5h6l3 3v10h-9z"/><path d="M7 8.5h4M7 11h4"/>',
+    sheet: '<rect x="2.5" y="3.5" width="13" height="11" rx="1.5"/><path d="M2.5 7.5h13M2.5 11h13M7 7.5v7"/>',
+    board: '<rect x="2.5" y="2.5" width="13" height="13" rx="2"/><path d="M6 6h3v3M12 12H9V9"/>',
+  };
+  const icon = (kind) => '<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">' + (PATHS[kind] || PATHS.page) + "</svg>";
+  const SVG = (d) => '<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">' + d + "</svg>";
+  const PLUS = SVG('<path d="M9 3.5v11M3.5 9h11"/>');
+  const UNLINK = SVG('<path d="M7.5 10.5 5.7 12.3a2.3 2.3 0 0 1-3.2-3.2l1.8-1.8M10.5 7.5l1.8-1.8a2.3 2.3 0 0 1 3.2 3.2l-1.8 1.8M3 3l1.5 1.5M15 15l-1.5-1.5M6.5 2.5v1.5M2.5 6.5H4M11.5 15.5V14M15.5 11.5H14"/>');
+  const SEARCH = SVG('<circle cx="8" cy="8" r="5"/><path d="m15 15-3.4-3.4"/>');
+
+  const send = (method, url, body) => fetch(url, {
+    method, credentials: "same-origin",
+    headers: { accept: "application/json", "content-type": "application/json" },
+    body: JSON.stringify(body === undefined ? {} : body),
+  }).then(async (r) => { const b = await r.json().catch(() => null); if (!r.ok) throw new Error((b && b.error) || "Ça n'a pas marché."); return b; });
+  const setPath = () => "/id/api/library/folders/" + encodeURIComponent(lastSet.folder.id) + "/set";
+  const openTab = (set, itemId) => { const tab = set && set.tabs.find((t) => t.item_id === itemId); if (tab) location.assign(tab.url); };
+  const refresh = () => { const k = lastKey; lastKey = ""; if (k) show(Object.fromEntries(new URLSearchParams(k))); };
+
+  let pop = null;
+  const closePop = () => {
+    if (!pop) return;
+    pop.remove(); pop = null;
+    const add = host && host.shadowRoot.querySelector(".add");
+    if (add) add.setAttribute("aria-expanded", "false");
+    document.removeEventListener("pointerdown", outside, true);
+  };
+  const outside = (e) => { if (pop && !e.composedPath().includes(pop) && !e.composedPath().some((n) => n.classList && n.classList.contains && n.classList.contains("add"))) closePop(); };
+
+  // « + »: look for a page of the project to add as a tab, or make a new one in the set's folder.
+  const openPop = (button) => {
+    if (pop) return closePop();
+    const r = button.getBoundingClientRect();
+    pop = document.createElement("div");
+    pop.className = "pop" + (darkColor(backgroundOf(button.getRootNode().host || button)) ? " dark" : "");
+    pop.setAttribute("role", "dialog");
+    pop.setAttribute("aria-label", "Ajouter un onglet");
+    pop.innerHTML =
+      '<label class="find">' + SEARCH + '<input placeholder="Chercher une page, ou nommer la nouvelle" aria-label="Chercher une page"></label>' +
+      '<div class="h">Pages du projet</div><div class="list"></div>' +
+      '<div class="h">Nouveau</div><div class="tiles">' +
+      '<button class="tile" type="button" data-new="write">' + icon("write") + "Doc</button>" +
+      '<button class="tile" type="button" data-new="sheet">' + icon("sheet") + "Sheet</button>" +
+      '<button class="tile" type="button" data-new="board">' + icon("board") + "Canvas</button></div>" +
+      '<div class="err" hidden></div>';
+    host.shadowRoot.appendChild(pop);
+    const left = Math.max(8, Math.min(r.left - 8, innerWidth - pop.offsetWidth - 8));
+    pop.style.setProperty("left", left + "px");
+    pop.style.setProperty("top", r.bottom + 6 + "px");
+    button.setAttribute("aria-expanded", "true");
+    document.addEventListener("pointerdown", outside, true);
+    const input = pop.querySelector("input"), list = pop.querySelector(".list"), err = pop.querySelector(".err");
+    const fail = (e) => { err.hidden = false; err.textContent = e.message; pop.querySelectorAll("[disabled]").forEach((b) => b.removeAttribute("disabled")); };
+    let asking = 0;
+    const load = () => {
+      const mine = ++asking;
+      fetch(setPath() + "/candidates?q=" + encodeURIComponent(input.value), { credentials: "same-origin", headers: { accept: "application/json" } })
+        .then((r) => r.json()).then((b) => {
+          if (mine !== asking || !pop) return;
+          const pages = ((b && b.pages) || []).filter((p) => !lastSet || p.item_id !== lastSet.current);
+          list.innerHTML = pages.length ? pages.map((p) => '<button class="row" type="button" data-pick="' + esc(p.item_id) + '">' + icon(p.kind) + "<b>" + esc(p.title) + "</b>" + (p.folder ? "<small>" + esc(p.folder) + "</small>" : "") + "</button>").join("")
+            : '<div class="none">' + (input.value ? "Aucune page de ce nom. Crée-la en dessous." : "Toutes les pages du projet sont déjà là.") + "</div>";
+        }).catch(() => undefined);
+    };
+    input.addEventListener("input", load);
+    pop.addEventListener("keydown", (e) => { if (e.key === "Escape") { closePop(); button.focus(); } });
+    pop.addEventListener("click", (e) => {
+      const pick = e.target.closest("[data-pick]"), make = e.target.closest("[data-new]");
+      // A page alone becomes the set's first tab before the one added.
+      const first = () => (lastSet && lastSet.starting ? send("POST", setPath() + "/tabs", { item_id: lastSet.current }) : Promise.resolve());
+      if (pick) {
+        pick.setAttribute("disabled", "");
+        first().then(() => send("POST", setPath() + "/tabs", { item_id: pick.dataset.pick })).then((b) => openTab(b.set, pick.dataset.pick)).catch(fail);
+      } else if (make) {
+        pop.querySelectorAll("[data-new]").forEach((b) => b.setAttribute("disabled", ""));
+        const kind = make.dataset.new, folder = lastSet.folder.id;
+        const title = input.value.trim() || (kind === "write" ? "Sans titre" : kind === "sheet" ? "Nouveau sheet" : "Nouveau canvas");
+        const made = first().then(() => kind === "write"
+          ? send("POST", "/id/write/api/docs", { title, folder_id: folder }).then((b) => send("POST", setPath() + "/tabs", { kind: "write", ref: b.id, title, url: "/id/write/d/" + b.id }))
+          : send("POST", kind === "sheet" ? "/id/api/sheet" : "/id/api/canvas", { title, folder_id: folder }).then((b) => send("POST", setPath() + "/tabs", { item_id: b.item_id })));
+        made.then((b) => { const t = b.set && b.set.tabs[b.set.tabs.length - 1]; if (t) location.assign(t.url); }).catch(fail);
+      }
+    });
+    load();
+    input.focus();
+  };
+
+  function onClick(e) {
+    const unlink = e.target.closest("[data-unlink]");
+    if (unlink) {
+      e.preventDefault(); e.stopPropagation();
+      send("DELETE", setPath() + "/tabs/" + encodeURIComponent(unlink.dataset.unlink)).then(refresh).catch(() => undefined);
+      return;
+    }
+    const add = e.target.closest(".add");
+    if (add) return openPop(add);
+    // Between two pages of the same single-page app (the Web pages, in /review), only the content changes:
+    // the address moves and the app follows it (popstate), without reloading the page or the bar.
+    const tab = e.target.closest("a.tab");
+    if (!tab || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    const to = new URL(tab.getAttribute("href"), location.href);
+    if (to.origin !== location.origin || to.pathname !== "/review" || location.pathname !== "/review") return;
+    e.preventDefault();
+    if (tab.getAttribute("aria-current") === "page") return;
+    for (const t of host.shadowRoot.querySelectorAll("a.tab")) t.removeAttribute("aria-current");
+    tab.setAttribute("aria-current", "page");
+    const picked = lastSet && lastSet.tabs.find((t) => t.url === tab.getAttribute("href"));
+    if (picked) lastSet = { ...lastSet, current: picked.item_id };
+    history.pushState(null, "", to.pathname + to.search + to.hash);
+    dispatchEvent(new PopStateEvent("popstate"));
+  }
+
+  const slotOf = () => document.querySelector("[data-dada-nav-slot]");
+  const unband = () => {
+    document.documentElement.classList.remove("has-dada-nav");
+    document.documentElement.style.removeProperty("--dada-nav-h");
+    if (document.body) { document.body.style.removeProperty("padding-top"); document.body.style.removeProperty("box-sizing"); }
+  };
+  const unhideTitles = () => { for (const el of hidden) el.style.removeProperty("display"); hidden = []; };
+
+  const hide = () => {
+    closePop();
+    asked++;
+    lastKey = "";
+    lastSet = null;
+    if (host) host.remove();
+    host = null;
+    unhideTitles();
+    unband();
+  };
+
+  const draw = (set) => {
+    closePop();
+    lastSet = set;
+    const slot = slotOf();
+    if (!host) {
+      host = document.createElement("dada-nav");
+      host.attachShadow({ mode: "open" });
+    }
+    if (slot) {
+      // Docked in the brick's own top bar: the slot stretches to the bar's height, the tabs' line sits on its border.
+      for (const [k, v] of [["display", "flex"], ["align-self", "stretch"], ["min-width", "0"], ["flex", "1 1 auto"], ["overflow", "hidden"]]) slot.style.setProperty(k, v);
+      host.style.setProperty("display", "flex");
+      host.style.setProperty("min-width", "0");
+      host.style.setProperty("flex", "1 1 auto");
+      if (host.parentNode !== slot) slot.appendChild(host);
+      // Docked, the tabs take the colour of the bar's own text, whatever theme the brick shows.
+      host.style.setProperty("--dn-tx", getComputedStyle(slot.parentElement || slot).color);
+      host.style.setProperty("--dn-bg", backgroundOf(slot));
+      unhideTitles();
+      for (const el of document.querySelectorAll("[data-dada-nav-title]")) {
+        if (el.style.display !== "none") { el.style.setProperty("display", "none"); hidden.push(el); }
+      }
+      unband();
+    } else {
+      host.style.removeProperty("display");
+      if (host.parentNode !== document.body) document.body.appendChild(host);
+      unhideTitles();
+    }
+    const folderLink = "/review?folder=" + encodeURIComponent(set.folder.id);
+    const tabs = set.tabs.map((t) =>
+      '<a class="tab" href="' + esc(t.url) + '"' + (t.item_id === set.current ? ' aria-current="page"' : "") + ' title="' + esc(t.label) + '">' +
+      icon(t.kind) + "<span>" + esc(t.label) + "</span>" +
+      (set.can_edit && !set.starting ? '<span class="unlink" role="button" tabindex="-1" data-unlink="' + esc(t.item_id) + '" title="Détacher de l\'ensemble (la page reste dans le dossier)" aria-label="Détacher ' + esc(t.label) + '">' + UNLINK + "</span>" : "") +
+      "</a>").join("");
+    // A constructed style sheet: allowed by pages whose CSP refuses inline <style> (the app's shell).
+    if (!sheet && "adoptedStyleSheets" in Document.prototype) {
+      try { sheet = new CSSStyleSheet(); sheet.replaceSync(css); } catch { sheet = null; }
+    }
+    if (sheet) host.shadowRoot.adoptedStyleSheets = [sheet];
+    host.shadowRoot.innerHTML = (sheet ? "" : "<style>" + css + "</style>") +
+      '<nav class="bar' + (slot ? " docked" : "") + ((slot ? darkColor(backgroundOf(slot)) : isDark()) ? " dark" : "") + '" aria-label="' + esc(set.folder.title) + '">' +
+      '<a class="set" href="' + folderLink + '" title="' + esc((set.project ? set.project.title + " · " : "") + set.folder.title) + '">' +
+      '<svg width="15" height="15" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5.5a1.5 1.5 0 0 1 1.5-1.5h3l1.5 1.5H14a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 13Z"/></svg>' +
+      "<span>" + esc(set.folder.title) + '</span></a><span class="sep" aria-hidden="true">/</span>' +
+      '<div class="tabs">' + tabs + "</div>" +
+      (set.can_edit ? '<button class="add" type="button" aria-haspopup="dialog" aria-expanded="false" title="' + (set.starting ? "Regrouper avec d\'autres pages, en onglets" : "Ajouter un onglet") + '" aria-label="Ajouter un onglet">' + PLUS + "</button>" : "") +
+      "</nav>";
+    if (!host.dataset.wired) {
+      host.dataset.wired = "1";
+      host.shadowRoot.addEventListener("click", onClick);
+      // Under the mouse, the other tab's page starts loading already, so the click opens it sooner.
+      host.shadowRoot.addEventListener("pointerover", (e) => {
+        const a = e.target.closest && e.target.closest("a.tab");
+        if (!a || a.getAttribute("aria-current") === "page" || a.dataset.warm) return;
+        a.dataset.warm = "1";
+        const to = new URL(a.getAttribute("href"), location.href);
+        if (to.origin !== location.origin || (to.pathname === "/review" && location.pathname === "/review")) return;
+        const link = document.createElement("link");
+        link.rel = "prefetch"; link.href = to.href;
+        document.head.appendChild(link);
+      });
+    }
+    // (No view-transition-name on the bar: it would make it a stacking context, and the « + » panel would slide
+    // under the brick. The whole page cross-fades instead, see /id/nav.css.)
+    const strip = host.shadowRoot.querySelector(".tabs");
+    const edges = () => {
+      strip.classList.toggle("more-l", strip.scrollLeft > 2);
+      strip.classList.toggle("more-r", strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 2);
+    };
+    strip.addEventListener("scroll", edges, { passive: true });
+    // A mouse wheel scrolls the tabs sideways too.
+    strip.addEventListener("wheel", (e) => {
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && strip.scrollWidth > strip.clientWidth) { strip.scrollLeft += e.deltaY; e.preventDefault(); }
+    }, { passive: false });
+    const current = host.shadowRoot.querySelector('[aria-current="page"]');
+    if (current) strip.scrollLeft = Math.max(0, current.offsetLeft - (strip.clientWidth - current.offsetWidth) / 2);
+    requestAnimationFrame(edges);
+    if (!slot) {
+      // A strip across the top of the page: the brick starts below it.
+      document.documentElement.classList.add("has-dada-nav");
+      document.documentElement.style.setProperty("--dada-nav-h", HEIGHT + "px");
+      document.body.style.setProperty("box-sizing", "border-box");
+      document.body.style.setProperty("padding-top", HEIGHT + "px");
+    }
+  };
+
+  const show = (page) => {
+    const q = new URLSearchParams();
+    if (page && page.item) q.set("item", page.item);
+    if (page && page.ref) q.set("ref", page.ref);
+    if (page && page.kind) q.set("kind", page.kind);
+    const key = q.toString();
+    if (!key) return hide();
+    if (key === lastKey && host) return;
+    const mine = ++asked;
+    lastKey = key;
+    fetch("/id/api/library/set-for?" + key, { credentials: "same-origin", headers: { accept: "application/json" } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((body) => {
+        if (mine !== asked) return;
+        const set = body && body.set;
+        // A page alone (set.starting) gets its one tab and « + » only where the brick has a top bar to hold them.
+        if (!set || (set.starting ? !slotOf() : set.tabs.length < 2)) { const k = lastKey; hide(); lastKey = k; return; }
+        draw(set);
+      })
+      .catch(() => undefined);
+  };
+
+  // Follow the app's light or dark theme.
+  const followTheme = () => {
+    const bar = host && host.shadowRoot.querySelector(".bar");
+    if (bar) bar.classList.toggle("dark", host.parentNode && host.parentNode !== document.body ? darkColor(backgroundOf(host.parentNode)) : isDark());
+    if (bar && host.parentNode && host.parentNode !== document.body) setTimeout(() => {
+      if (!host || !host.parentNode || host.parentNode === document.body) return;
+      host.style.setProperty("--dn-tx", getComputedStyle(host.parentNode.parentElement || host.parentNode).color);
+      host.style.setProperty("--dn-bg", backgroundOf(host.parentNode));
+    }, 50);
+  };
+  new MutationObserver(followTheme).observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-theme"] });
+  // Pages that follow the system through CSS alone change no class: listen to the system too.
+  try { matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => setTimeout(followTheme, 30)); } catch {}
+  // Hidden while something is shown full screen (a deck being presented).
+  document.addEventListener("fullscreenchange", () => { if (host) host.style.display = document.fullscreenElement ? "none" : ""; });
+
+  // Which page is open, read from the address when the brick does not say it.
+  const fromAddress = () => {
+    const path = location.pathname;
+    let m;
+    if ((m = path.match(/\/id\/write\/d\/([^/?#]+)/))) return { ref: decodeURIComponent(m[1]), kind: "write" };
+    if ((m = path.match(/^\/id\/sheet\/([^/?#]+)/))) return { ref: decodeURIComponent(m[1]), kind: "sheet" };
+    if ((m = path.match(/^\/id\/canvas\/([^/?#]+)/))) return { ref: decodeURIComponent(m[1]), kind: "board" };
+    if ((m = path.match(/^\/id\/deck\/([^/?#]+)/)) && m[1] !== "new") return { ref: decodeURIComponent(m[1]) };
+    if (path === "/review" || path.startsWith("/review/")) {
+      const artifact = new URLSearchParams(location.search).get("artifact");
+      return artifact ? { ref: artifact } : null;
+    }
+    return null;
+  };
+  let manual = false;
+  const follow = () => { if (!manual) { const page = fromAddress(); if (page) show(page); else if (host || lastKey) hide(); } };
+
+  window.dadaNav = { show: (page) => { manual = true; show(page); }, hide: () => { manual = true; hide(); }, auto: () => { manual = false; lastKey = ""; follow(); } };
+  const start = () => {
+    let href = location.href;
+    // Single-page apps change the address without reloading, and draw their top bar (and its slot) after it,
+    // or draw it again.
+    setInterval(() => {
+      if (location.href !== href) { href = location.href; follow(); }
+      else if (lastSet && host && (slotOf() ? host.parentNode !== slotOf() : !host.isConnected)) draw(lastSet);
+    }, 400);
+    addEventListener("popstate", follow);
+    // The app draws its top bar again when the page changes: move the tabs into the new slot at once, before
+    // the screen is painted, so the bar never blinks out (18 Dec; the 400 ms check above was visible).
+    new MutationObserver(() => {
+      if (!lastSet || !host) return;
+      const slot = slotOf();
+      if (slot ? host.parentNode !== slot : !host.isConnected) draw(lastSet);
+    }).observe(document.body, { childList: true, subtree: true });
+    const ref = me && me.dataset.ref, item = me && me.dataset.item;
+    if (ref || item) { manual = true; show({ ref, item, kind: me.dataset.kind }); return; }
+    follow();
+  };
+  if (document.body) start(); else document.addEventListener("DOMContentLoaded", start);
+})();`;

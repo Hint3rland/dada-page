@@ -1,0 +1,1713 @@
+From 44c2528333e2f18200184dbdf24bd49101586ca5 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 23:21:40 +0000
+Subject: [PATCH 14/14] Dada Page: Nouvelle page menu stays under its button;
+ interface in English or French
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01LJQ6meXXZQJ793tcwSqczz
+---
+ apps/web/src/dada/comments.tsx    |  23 +--
+ apps/web/src/dada/dada-shell.tsx  | 143 +++++++--------
+ apps/web/src/dada/folder-tree.tsx |  35 ++--
+ apps/web/src/dada/folders.ts      |   9 +-
+ apps/web/src/dada/i18n.ts         | 282 ++++++++++++++++++++++++++++++
+ apps/web/src/dada/note-editor.tsx |  89 +++++-----
+ apps/web/src/dada/pond.css        |   4 +-
+ apps/web/src/dada/pond.tsx        |   3 +-
+ apps/web/src/dada/settings.tsx    | 107 +++++++-----
+ apps/web/src/dada/share.tsx       |  39 +++--
+ apps/web/src/dada/text-edit.tsx   |  15 +-
+ apps/web/src/dada/thumb.tsx       |   3 +-
+ apps/web/src/lib/presentation.ts  |   5 +-
+ 13 files changed, 534 insertions(+), 223 deletions(-)
+ create mode 100644 apps/web/src/dada/i18n.ts
+
+diff --git a/apps/web/src/dada/comments.tsx b/apps/web/src/dada/comments.tsx
+index 1d46b22..399d0e8 100644
+--- a/apps/web/src/dada/comments.tsx
++++ b/apps/web/src/dada/comments.tsx
+@@ -6,6 +6,7 @@ import { useCommentDraft } from "@/components/comments/comment-drafts";
+ import { maximumCommentBodyCharacters } from "@/components/comments/comment-limits";
+ import { formatRelativeTime } from "@/lib/presentation";
+ import type { ReviewCommentSession } from "../review/review-comments.tsx";
++import { t } from "./i18n.ts";
+ 
+ /**
+  * Dada Page comments panel: a calm list in the style of Notion and the
+@@ -48,7 +49,7 @@ export function DadaComments({
+       </div>
+       {shown.length === 0 ? (
+         <p className="dc-empty">
+-          {session.loading ? "Chargement…" : view === "open" ? (resolved.length > 0 ? "Tout est résolu." : "Pas encore de commentaire.") : "Aucun commentaire résolu."}
++          {session.loading ? t("Chargement…") : view === "open" ? (resolved.length > 0 ? t("Tout est résolu.") : t("Pas encore de commentaire.")) : t("Aucun commentaire résolu.")}
+         </p>
+       ) : (
+         <ol className="dc-list">
+@@ -87,7 +88,7 @@ function NewComment({ artifactId, principalId, session, versionId }: {
+         initialBody={draft.initialBody}
+         inputId={`dada-new-${versionId}`}
+         key={`new-${versionId}-${draft.restored ? "draft" : "empty"}`}
+-        label="Commentaire sur toute la page"
++        label={t("Commentaire sur toute la page")}
+         maximumCharacters={maximumCommentBodyCharacters}
+         onBodyChange={draft.onBodyChange}
+         onCancel={null}
+@@ -97,7 +98,7 @@ function NewComment({ artifactId, principalId, session, versionId }: {
+           if (saved) draft.onPosted();
+           return saved;
+         }}
+-        submitLabel="Publier"
++        submitLabel={t("Publier")}
+       />
+     </div>
+   );
+@@ -135,11 +136,11 @@ function Thread({ canComment, canDeleteAny, now, principalId, quote, replies, se
+         <ReplyBox artifactId={session.artifactId} onDone={() => setReplying(false)} principalId={principalId} session={session} thread={thread} />
+       ) : (
+         <div className="dc-actions">
+-          {canComment && thread.state === "open" ? <button onClick={() => setReplying(true)} type="button">Répondre</button> : null}
++          {canComment && thread.state === "open" ? <button onClick={() => setReplying(true)} type="button">{t("Répondre")}</button> : null}
+           {canComment ? (
+-            <button onClick={() => void session.changeState(thread)} type="button">{thread.state === "open" ? "Résoudre" : "Rouvrir"}</button>
++            <button onClick={() => void session.changeState(thread)} type="button">{thread.state === "open" ? t("Résoudre") : t("Rouvrir")}</button>
+           ) : null}
+-          {anchored ? <button onClick={() => session.selectThread(thread.id)} type="button">Voir dans la page</button> : null}
++          {anchored ? <button onClick={() => session.selectThread(thread.id)} type="button">{t("Voir dans la page")}</button> : null}
+         </div>
+       )}
+     </li>
+@@ -175,7 +176,7 @@ function Reply({ canDelete, now, reply, session }: {
+     <div className="dc-reply">
+       <Message author={reply.author.displayName} at={reply.createdAt} body={reply.body} now={now} />
+       {canDelete ? (
+-        <button aria-label="Supprimer la réponse" className="dc-reply__del" onClick={() => void session.deleteReply(reply)} title="Supprimer" type="button">×</button>
++        <button aria-label={t("Supprimer la réponse")} className="dc-reply__del" onClick={() => void session.deleteReply(reply)} title={t("Supprimer")} type="button">×</button>
+       ) : null}
+     </div>
+   );
+@@ -192,11 +193,11 @@ function ReplyBox({ artifactId, onDone, principalId, session, thread }: {
+   return (
+     <div className="dc-replybox">
+       <CommentComposer
+-        cancelLabel="Annuler"
++        cancelLabel={t("Annuler")}
+         draftRestored={draft.restored}
+         initialBody={draft.initialBody}
+         inputId={`dada-reply-${thread.id}`}
+-        label="Répondre"
++        label={t("Répondre")}
+         maximumCharacters={maximumCommentBodyCharacters}
+         onBodyChange={draft.onBodyChange}
+         onCancel={onDone}
+@@ -209,7 +210,7 @@ function ReplyBox({ artifactId, onDone, principalId, session, thread }: {
+           }
+           return saved;
+         }}
+-        submitLabel="Répondre"
++        submitLabel={t("Répondre")}
+       />
+     </div>
+   );
+@@ -226,5 +227,5 @@ function highlightMentions(text: string) {
+ }
+ 
+ function frenchError(message: string): string {
+-  return /[a-z]/u.test(message) && !/[éèàç]/u.test(message) ? "Les commentaires n’ont pas pu être chargés. Réessaie dans un instant." : message;
++  return /[a-z]/u.test(message) && !/[éèàç]/u.test(message) ? t("Les commentaires n’ont pas pu être chargés. Réessaie dans un instant.") : message;
+ }
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index f7795c7..56638e4 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -30,6 +30,7 @@ import "./dada.css";
+ import "./motion.css";
+ import "./pond.css";
+ import { installPond, isTyping, Kbd, Swap, toast, ToastHost, type ToastAction } from "./pond.tsx";
++import { lang, t } from "./i18n.ts";
+ 
+ installPond();
+ 
+@@ -95,10 +96,10 @@ function store(key: string, value: string): void {
+ const accessIcon = (access: Artifact["accessSetting"]): IconName =>
+   access === "public_link" ? "globe" : "lock";
+ const accessLabel = (access: Artifact["accessSetting"]): string =>
+-  access === "public_link" ? "Lien public" : "Équipe";
++  access === "public_link" ? t("Lien public") : t("Équipe");
+ 
+ function plural(count: number, one: string, many: string): string {
+-  return `${count} ${count === 1 ? one : many}`;
++  return `${count} ${t(count === 1 ? one : many)}`;
+ }
+ 
+ /** The Dada Page application shell around artifact-server's review pieces. */
+@@ -235,7 +236,7 @@ export function DadaShell({
+   };
+ 
+   const projectName = (projectId: string): string =>
+-    projects.find((project) => project.id === projectId)?.name ?? "Dossier";
++    projects.find((project) => project.id === projectId)?.name ?? t("Dossier");
+ 
+   const sidebar = (
+     <aside className="dada-side" aria-label="Navigation">
+@@ -243,19 +244,19 @@ export function DadaShell({
+         <span className="dada-logo">D</span>
+         <span>Dada Page</span>
+         <span className="dada-sp" />
+-        <button aria-label="Replier la barre latérale" className="dada-b dada-b--icon dada-desktop" onClick={toggleSide} title="Replier (Ctrl ou Cmd + \)" type="button">
++        <button aria-label={t("Replier la barre latérale")} className="dada-b dada-b--icon dada-desktop" onClick={toggleSide} title={t("Replier (Ctrl ou Cmd + \\)")} type="button">
+           <Icon name="side" />
+         </button>
+       </div>
+       <button aria-keyshortcuts="Meta+K Control+K" className="dada-si" onClick={() => focusSearchRef.current()} type="button">
+-        <Icon name="search" /><span>Rechercher</span><Kbd keys={["mod", "K"]} />
++        <Icon name="search" /><span>{t("Rechercher")}</span><Kbd keys={["mod", "K"]} />
+       </button>
+       <button aria-expanded={newOpen !== null} aria-haspopup="menu" aria-keyshortcuts="N" className="dada-si" data-new-page="" onClick={(event) => openNew(event)} type="button">
+-        <Icon name="plus" /><span>Nouvelle page</span><Kbd keys={["N"]} />
++        <Icon name="plus" /><span>{t("Nouvelle page")}</span><Kbd keys={["N"]} />
+       </button>
+       <div className="dada-gap" />
+       <button className={`dada-si ${settingsPath === null && route.artifactId === null && route.projectId === null && (route.folderId ?? null) === null ? "is-sel" : ""}`} onClick={() => navigate({ artifactId: null, projectId: null, versionId: null })} type="button">
+-        <Icon name="all" /><span>Toutes les pages</span>
++        <Icon name="all" /><span>{t("Toutes les pages")}</span>
+       </button>
+       {tree !== null ? (
+         <FolderTree
+@@ -265,7 +266,7 @@ export function DadaShell({
+           selectedId={settingsPath === null && route.artifactId === null ? route.folderId ?? null : null}
+           tree={tree}
+         />
+-      ) : <div className="dada-sh4">Dossiers</div>}
++      ) : <div className="dada-sh4">{t("Dossiers")}</div>}
+       {tree !== null ? null : activeProjects.map((project) => (
+         <button
+           className={`dada-si ${settingsPath === null && route.artifactId === null && route.projectId === project.id ? "is-sel" : ""}`}
+@@ -273,10 +274,10 @@ export function DadaShell({
+           onClick={() => navigate({ artifactId: null, projectId: project.id, versionId: null })}
+           type="button"
+         >
+-          <Icon name="folder" /><span>{project.name === "Default" ? "Général" : project.name}</span>
++          <Icon name="folder" /><span>{project.name === "Default" ? t("Général") : project.name}</span>
+         </button>
+       ))}
+-      {recent.length > 0 ? <div className="dada-sh4">Récentes</div> : null}
++      {recent.length > 0 ? <div className="dada-sh4">{t("Récentes")}</div> : null}
+       {recent.map((item) => (
+         <button
+           className={`dada-si dada-si--page ${route.artifactId === item.artifact.id ? "is-sel" : ""}`}
+@@ -288,14 +289,14 @@ export function DadaShell({
+         </button>
+       ))}
+       <div className="dada-side__foot">
+-        <button className={`dada-si ${settingsPath !== null ? "is-sel" : ""}`} onClick={() => openSettings("/review/settings/profile")} type="button"><Icon name="gear" /><span>Réglages</span></button>
++        <button className={`dada-si ${settingsPath !== null ? "is-sel" : ""}`} onClick={() => openSettings("/review/settings/profile")} type="button"><Icon name="gear" /><span>{t("Réglages")}</span></button>
+         <button className="dada-si" onClick={onThemeChange} type="button">
+-          <Icon name="moon" /><span>{theme === "moon" ? "Thème clair" : "Thème sombre"}</span>
++          <Icon name="moon" /><span>{theme === "moon" ? t("Thème clair") : t("Thème sombre")}</span>
+         </button>
+         <button className="dada-si" onClick={() => void api.logout().finally(() => window.location.assign("/review"))} type="button">
+-          <Icon name="out" /><span>Se déconnecter</span>
++          <Icon name="out" /><span>{t("Se déconnecter")}</span>
+         </button>
+-        <div className="dada-who">{session.principal.displayName === "Local administrator" ? "Administrateur" : (session.principal.displayName ?? "Connecté")}</div>
++        <div className="dada-who">{session.principal.displayName === "Local administrator" ? t("Administrateur") : (session.principal.displayName ?? t("Connecté"))}</div>
+       </div>
+     </aside>
+   );
+@@ -303,7 +304,7 @@ export function DadaShell({
+   return (
+     <div className={`dada-app ${sideOpen ? "" : "is-closed"} ${mobileSide ? "is-mobile-open" : ""} ${editing !== null || (settingsPath === null && route.artifactId !== null) ? "is-page" : ""}`}>
+       {editing !== null || (settingsPath === null && route.artifactId !== null) ? null : sidebar}
+-      {mobileSide ? <button aria-label="Fermer le menu" className="dada-scrim" onClick={() => setMobileSide(false)} type="button" /> : null}
++      {mobileSide ? <button aria-label={t("Fermer le menu")} className="dada-scrim" onClick={() => setMobileSide(false)} type="button" /> : null}
+       <div className="dada-main">
+         {editing !== null ? (
+           <NoteEditor
+@@ -349,7 +350,7 @@ export function DadaShell({
+             onMenu={() => setMobileSide(true)}
+             onNew={(event) => openNew(event, "right")}
+             onOpenSide={sideOpen ? null : toggleSide}
+-            projectName={route.folderId != null ? (tree?.folders.find((folder) => folder.id === route.folderId)?.title ?? "Dossier") : route.projectId === null ? null : projectName(route.projectId)}
++            projectName={route.folderId != null ? (tree?.folders.find((folder) => folder.id === route.folderId)?.title ?? t("Dossier")) : route.projectId === null ? null : projectName(route.projectId)}
+             projects={route.projectId === null ? activeProjects : activeProjects.filter((project) => project.id === route.projectId)}
+           />
+         )}
+@@ -399,10 +400,10 @@ function TopBar({
+   return (
+     <header className="dada-top">
+       {onOpenSide !== null ? (
+-        <button aria-label="Ouvrir la barre latérale" className="dada-b dada-b--icon dada-desktop" onClick={onOpenSide} title="Ouvrir (Ctrl ou Cmd + \)" type="button"><Icon name="side" /></button>
++        <button aria-label={t("Ouvrir la barre latérale")} className="dada-b dada-b--icon dada-desktop" onClick={onOpenSide} title={t("Ouvrir (Ctrl ou Cmd + \\)")} type="button"><Icon name="side" /></button>
+       ) : null}
+       <button aria-label="Menu" className="dada-b dada-b--icon dada-mobile" onClick={onMenu} type="button"><Icon name="side" /></button>
+-      <nav className="dada-crumb" aria-label="Fil d'Ariane">{children}</nav>
++      <nav className="dada-crumb" aria-label={t("Fil d'Ariane")}>{children}</nav>
+       {right}
+     </header>
+   );
+@@ -461,7 +462,7 @@ function Library({
+           if (query === "") libraryCache.set(cacheKey, loaded);
+           if (current) { setLoadedItems({ key: cacheKey, list: loaded }); setError(null); }
+         },
+-        (caught: unknown) => { if (current) setError(caught instanceof Error ? caught.message : "Chargement impossible."); },
++        (caught: unknown) => { if (current) setError(caught instanceof Error ? caught.message : t("Chargement impossible.")); },
+       );
+     }, query === "" ? 0 : 250);
+     return () => {
+@@ -470,7 +471,7 @@ function Library({
+     };
+   }, [cacheKey, query]);
+ 
+-  const title = projectName === null ? "Toutes les pages" : projectName === "Default" ? "Général" : projectName;
++  const title = projectName === null ? t("Toutes les pages") : projectName === "Default" ? t("Général") : projectName;
+   const open = (items ?? []).reduce((sum, item) => sum + item.commentCount, 0);
+   const chooseLayout = (next: Layout): void => {
+     setLayout(next);
+@@ -482,7 +483,7 @@ function Library({
+       <TopBar
+         onMenu={onMenu}
+         onOpenSide={onOpenSide}
+-        right={<button aria-haspopup="menu" aria-keyshortcuts="N" className="dada-b dada-b--primary" data-new-page="" onClick={onNew} title="Nouvelle page (N)" type="button"><Icon name="plus" />Nouvelle page<Kbd keys={["N"]} /></button>}
++        right={<button aria-haspopup="menu" aria-keyshortcuts="N" className="dada-b dada-b--primary" data-new-page="" onClick={onNew} title="Nouvelle page (N)" type="button"><Icon name="plus" />{t("Nouvelle page")}<Kbd keys={["N"]} /></button>}
+       >
+         <span className="dada-b dada-crumb__cur">{title}</span>
+       </TopBar>
+@@ -494,12 +495,12 @@ function Library({
+             {open > 0 ? <span className="dada-pill"><Icon name="cmt" size={13} />{plural(open, "commentaire", "commentaires")}</span> : null}
+           </div>
+           <div className="dada-views">
+-            <button className={`dada-b ${layout === "grid" ? "is-sel" : ""}`} onClick={() => chooseLayout("grid")} type="button"><Icon name="all" />Galerie</button>
+-            <button className={`dada-b ${layout === "list" ? "is-sel" : ""}`} onClick={() => chooseLayout("list")} type="button"><Icon name="list" />Liste</button>
++            <button className={`dada-b ${layout === "grid" ? "is-sel" : ""}`} onClick={() => chooseLayout("grid")} type="button"><Icon name="all" />{t("Galerie")}</button>
++            <button className={`dada-b ${layout === "list" ? "is-sel" : ""}`} onClick={() => chooseLayout("list")} type="button"><Icon name="list" />{t("Liste")}</button>
+             <span className="dada-sp" />
+             <label className="dada-find">
+               <Icon name="search" />
+-              <input aria-label="Chercher une page" id="dada-q" onChange={(event) => setQuery(event.target.value)} placeholder="Chercher" type="search" value={query} />
++              <input aria-label={t("Chercher une page")} id="dada-q" onChange={(event) => setQuery(event.target.value)} placeholder={t("Chercher")} type="search" value={query} />
+               {query === "" ? <Kbd keys={["mod", "K"]} /> : null}
+             </label>
+           </div>
+@@ -514,9 +515,9 @@ function Library({
+             </div>
+           ) : null}
+           {error !== null ? (
+-            <div className="dada-empty"><strong>La liste n'a pas pu se charger</strong>{error}</div>
++            <div className="dada-empty"><strong>{t("La liste n'a pas pu se charger")}</strong>{error}</div>
+           ) : items === null ? (
+-            <div aria-busy="true" aria-label="Chargement" className={layout === "grid" ? "dada-grid" : "dada-rows"}>
++            <div aria-busy="true" aria-label={t("Chargement")} className={layout === "grid" ? "dada-grid" : "dada-rows"}>
+               {[0, 1, 2, 3, 4, 5].map((index) => layout === "grid" ? (
+                 <span className="dada-card dada-skel" key={index}><span className="dada-thumb" /><span className="dada-card__body"><span className="dada-skel__line" /><span className="dada-skel__line is-short" /></span></span>
+               ) : <span className="dada-skel__row" key={index} />)}
+@@ -558,7 +559,7 @@ function Library({
+             </div>
+           ) : (
+             <table className="dada-table">
+-              <thead><tr><th>Nom</th><th className="dada-hm">Versions</th><th className="dada-hm">Accès</th><th>Créée</th></tr></thead>
++              <thead><tr><th>{t("Nom")}</th><th className="dada-hm">Versions</th><th className="dada-hm">{t("Accès")}</th><th>{t("Créée")}</th></tr></thead>
+               <tbody>
+                 {items.map((item) => (
+                   <tr draggable key={item.artifact.id} onDragStart={(event) => dragPage(event, item)} onClick={() => navigate({ artifactId: item.artifact.id, projectId: item.artifact.projectId, versionId: null })}>
+@@ -631,8 +632,8 @@ function PageView({
+       setError(null);
+     } catch (caught) {
+       setError(caught instanceof ApiError && caught.status === 404
+-        ? "Cette page n'existe pas, ou tu n'y as pas accès."
+-        : caught instanceof Error ? caught.message : "La page n'a pas pu se charger.");
++        ? t("Cette page n'existe pas, ou tu n'y as pas accès.")
++        : caught instanceof Error ? caught.message : t("La page n'a pas pu se charger."));
+     }
+   }, [artifactId, projectId]);
+ 
+@@ -649,7 +650,7 @@ function PageView({
+     }
+     api.version(projectId, artifactId, shownVersionId).then(
+       (loaded) => { if (current) setSelected(loaded); },
+-      () => { if (current) setError("Cette version n'a pas pu se charger."); },
++      () => { if (current) setError(t("Cette version n'a pas pu se charger.")); },
+     );
+     return () => {
+       current = false;
+@@ -706,7 +707,7 @@ function PageView({
+       }
+     } catch {
+       popup?.close();
+-      setNotice("La page n'a pas pu s'ouvrir seule.");
++      setNotice(t("La page n'a pas pu s'ouvrir seule."));
+     }
+   };
+ 
+@@ -716,11 +717,11 @@ function PageView({
+       await api.restore(projectId, artifactId, currentVersionId, selected.version.id, crypto.randomUUID());
+       await load();
+       navigate({ artifactId, projectId, versionId: null });
+-      setNotice(`Version ${selected.version.number} rétablie. L'ancienne reste dans l'historique.`);
++      setNotice(t("Version {n} rétablie. L'ancienne reste dans l'historique.", { n: selected.version.number }));
+     } catch (caught) {
+       setNotice(caught instanceof ApiError && caught.status === 409
+         ? "Une nouvelle version est arrivée entre-temps. Rien n'a changé ; la liste est à jour."
+-        : "La version n'a pas pu être rétablie.");
++        : t("La version n'a pas pu être rétablie."));
+       void load();
+     }
+   };
+@@ -745,16 +746,16 @@ function PageView({
+     : api.versionArchiveUrl(projectId, artifactId, selected.version.id);
+ 
+   const name = details?.artifact.name ?? "Page";
+-  const folder = projectName === "Default" ? "Général" : projectName;
++  const folder = projectName === "Default" ? t("Général") : projectName;
+ 
+   const present = (): void => {
+-    void document.querySelector(".dada-frame")?.requestFullscreen?.().catch(() => setNotice("Plein écran refusé par le navigateur."));
++    void document.querySelector(".dada-frame")?.requestFullscreen?.().catch(() => setNotice(t("Plein écran refusé par le navigateur.")));
+   };
+ 
+   return (
+     <>
+       <header className="dada-top dada-top--page">
+-        <button aria-label={`Retour à ${folder}`} className="dada-b dada-b--icon" onClick={() => navigate({ artifactId: null, projectId, versionId: null })} title={`Retour à ${folder}`} type="button"><Icon name="back" /></button>
++        <button aria-label={t("Retour à {folder}", { folder })} className="dada-b dada-b--icon" onClick={() => navigate({ artifactId: null, projectId, versionId: null })} title={t("Retour à {folder}", { folder })} type="button"><Icon name="back" /></button>
+         <span className="dada-pagename" title={name}>{name}</span>
+         <span className="dada-sp" />
+         <button className={`dada-b ${panel === "versions" ? "is-on" : ""}`} onClick={() => togglePanel("versions")} title="Versions" type="button">
+@@ -762,10 +763,10 @@ function PageView({
+         </button>
+         {isHtml && canComment ? (
+           <button aria-keyshortcuts="C" aria-pressed={annotate} className={`dada-b ${annotate ? "is-on" : ""}`} onClick={() => setAnnotate((active) => !active)} title="Cliquer sur la page pour commenter (C)" type="button">
+-            <Icon name="cmt" /><span className="dada-desktop"><Swap value={annotate ? "on" : "off"}>{annotate ? "Commentaire actif" : "Commenter"}</Swap></span><Kbd keys={["C"]} />
++            <Icon name="cmt" /><span className="dada-desktop"><Swap value={annotate ? "on" : "off"}>{annotate ? t("Commentaire actif") : t("Commenter")}</Swap></span><Kbd keys={["C"]} />
+           </button>
+         ) : null}
+-        <button aria-label="Commentaires" className={`dada-b ${panel === "comments" ? "is-on" : ""}`} onClick={() => togglePanel("comments")} title="Tous les commentaires" type="button">
++        <button aria-label={t("Commentaires")} className={`dada-b ${panel === "comments" ? "is-on" : ""}`} onClick={() => togglePanel("comments")} title={t("Tous les commentaires")} type="button">
+           <Icon name="list" />{openCount > 0 ? <small><Swap value={String(openCount)}>{openCount}</Swap></small> : null}
+         </button>
+         {details !== null && canManage && isHtml && !details.artifact.tags.includes("deck") && !isOld ? (
+@@ -775,42 +776,42 @@ function PageView({
+               if (details.artifact.tags.includes(NOTE_TAG)) onEdit({ existing: { artifactId, currentVersionId: details.artifact.currentVersionId, name: details.artifact.name, projectId } });
+               else { setAnnotate(false); setTextEditing((on) => !on); }
+             }}
+-            title="Modifier le texte de la page"
++            title={t("Modifier le texte de la page")}
+             type="button"
+-          ><Icon name="pen" /><span className="dada-desktop">Modifier</span></button>
++          ><Icon name="pen" /><span className="dada-desktop">{t("Modifier")}</span></button>
+         ) : null}
+         {details?.artifact.tags.includes("deck") && canManage ? (
+-          <a className="dada-b" href={`/id/deck/${encodeURIComponent(artifactId)}`} title="Modifier les textes du deck"><Icon name="page" /><span className="dada-desktop">Modifier</span></a>
++          <a className="dada-b" href={`/id/deck/${encodeURIComponent(artifactId)}`} title={t("Modifier les textes du deck")}><Icon name="page" /><span className="dada-desktop">{t("Modifier")}</span></a>
+         ) : null}
+         <span className="dada-sep" />
+-        <button aria-label="Présenter" className="dada-b dada-b--icon" onClick={present} title="Présenter en plein écran" type="button"><Icon name="play" /></button>
++        <button aria-label={t("Présenter")} className="dada-b dada-b--icon" onClick={present} title={t("Présenter en plein écran")} type="button"><Icon name="play" /></button>
+         <DadaShare
+           details={details}
+           download={download}
+           onArtifactChanged={(artifact) => setDetails((current) => current === null ? current : { ...current, artifact })}
+           version={selected}
+         />
+-        <button aria-label="Infos" className={`dada-b dada-b--icon ${panel === "info" ? "is-on" : ""}`} onClick={() => togglePanel("info")} title="Infos, ouvrir seule, télécharger" type="button"><Icon name="dots" /></button>
++        <button aria-label={t("Infos")} className={`dada-b dada-b--icon ${panel === "info" ? "is-on" : ""}`} onClick={() => togglePanel("info")} title={t("Infos, ouvrir seule, télécharger")} type="button"><Icon name="dots" /></button>
+       </header>
+       {isOld && selected !== null ? (
+         <div className="dada-banner dada-banner--bar">
+           <Icon name="clock" />
+           <span>Tu regardes la version {selected.version.number}, du {formatTimestamp(selected.version.createdAt)}.</span>
+           <span className="dada-sp" />
+-          <button className="dada-b" onClick={() => navigate({ artifactId, projectId, versionId: null })} type="button">Revenir à l'actuelle</button>
+-          {canManage ? <button className="dada-b dada-b--primary" onClick={() => void restore()} type="button">Rétablir</button> : null}
++          <button className="dada-b" onClick={() => navigate({ artifactId, projectId, versionId: null })} type="button">{t("Revenir à l'actuelle")}</button>
++          {canManage ? <button className="dada-b dada-b--primary" onClick={() => void restore()} type="button">{t("Rétablir")}</button> : null}
+         </div>
+       ) : null}
+       <div className={`dada-work ${panel !== null ? "has-panel" : ""}`}>
+         <div className="dada-stage">
+-          {error !== null ? <div className="dada-empty"><strong>Oups</strong>{error}</div> : null}
++          {error !== null ? <div className="dada-empty"><strong>{t("Oups")}</strong>{error}</div> : null}
+           {textEditing && selected !== null && details !== null ? (
+             <TextEditMode
+               artifactId={artifactId}
+               name={details.artifact.name}
+               onCancel={() => setTextEditing(false)}
+               onNote={() => { setTextEditing(false); onEdit({ existing: { artifactId, currentVersionId: details.artifact.currentVersionId, name: details.artifact.name, projectId } }); }}
+-              onSaved={() => { setTextEditing(false); setNotice("Nouvelle version enregistrée."); navigate({ artifactId, projectId, versionId: null }); void load(); }}
++              onSaved={() => { setTextEditing(false); setNotice(t("Nouvelle version enregistrée.")); navigate({ artifactId, projectId, versionId: null }); void load(); }}
+               projectId={projectId}
+               version={selected}
+             />
+@@ -845,15 +846,15 @@ function PageView({
+           </div>
+         </div>
+         {panel !== null ? (
+-          <aside className="dada-panel" aria-label={panel === "comments" ? "Commentaires" : panel === "versions" ? "Versions" : "Infos"}>
++          <aside className="dada-panel" aria-label={panel === "comments" ? t("Commentaires") : panel === "versions" ? "Versions" : t("Infos")}>
+             <div className="dada-panel__head">
+-              <h3>{panel === "comments" ? "Commentaires" : panel === "versions" ? "Versions" : "Infos"}</h3>
+-              <button aria-label="Fermer" className="dada-b dada-b--icon" onClick={() => setPanel(null)} type="button"><Icon name="x" /></button>
++              <h3>{panel === "comments" ? t("Commentaires") : panel === "versions" ? "Versions" : t("Infos")}</h3>
++              <button aria-label={t("Fermer")} className="dada-b dada-b--icon" onClick={() => setPanel(null)} type="button"><Icon name="x" /></button>
+             </div>
+             <div className="dada-panel__body">
+               {panel === "comments" ? (
+                 <>
+-                  {canComment && isHtml ? <p className="dada-hint">{annotate ? "Clique sur un élément de la page, ou sélectionne du texte." : "Clique sur « Commenter » en haut, puis sur la page. Claude lit les commentaires et peut faire la correction."}</p> : null}
++                  {canComment && isHtml ? <p className="dada-hint">{annotate ? t("Clique sur un élément de la page, ou sélectionne du texte.") : t("Clique sur « Commenter » en haut, puis sur la page. Claude lit les commentaires et peut faire la correction.")}</p> : null}
+                   <DadaComments
+                     canComment={canComment}
+                     canDeleteAny={canDeleteAny}
+@@ -864,7 +865,7 @@ function PageView({
+                 </>
+               ) : panel === "versions" ? (
+                 <>
+-                  <p className="dada-hint">Chaque publication crée une version. Rien n'est jamais écrasé.</p>
++                  <p className="dada-hint">{t("Chaque publication crée une version. Rien n'est jamais écrasé.")}</p>
+                   {versions.map((item) => (
+                     <button
+                       className={`dada-ver ${item.version.id === shownVersionId ? "is-sel" : ""}`}
+@@ -872,7 +873,7 @@ function PageView({
+                       onClick={() => navigate({ artifactId, projectId, versionId: item.version.id === currentVersionId ? null : item.version.id })}
+                       type="button"
+                     >
+-                      <strong>{item.version.id === currentVersionId ? `Version ${item.version.number} · actuelle` : `Version ${item.version.number}`}</strong>
++                      <strong>{item.version.id === currentVersionId ? t("Version {n} · actuelle", { n: item.version.number }) : `Version ${item.version.number}`}</strong>
+                       <span className="dada-ver__when">{formatRelativeTime(item.version.createdAt, now)}</span>
+                       <span className="dada-ver__note">{formatTimestamp(item.version.createdAt)}</span>
+                     </button>
+@@ -881,18 +882,18 @@ function PageView({
+               ) : (
+                 <>
+                 <div className="dada-actions">
+-                  <button className="dada-b" onClick={() => void openAlone()} type="button"><Icon name="open" />Ouvrir seule dans un onglet</button>
+-                  {download !== null ? <a className="dada-b" download href={download}><Icon name="dl" />Télécharger</a> : null}
++                  <button className="dada-b" onClick={() => void openAlone()} type="button"><Icon name="open" />{t("Ouvrir seule dans un onglet")}</button>
++                  {download !== null ? <a className="dada-b" download href={download}><Icon name="dl" />{t("Télécharger")}</a> : null}
+                 </div>
+                 <dl className="dada-dl">
+-                  <dt>Modifiée</dt><dd>{details === null ? "…" : formatRelativeTime(versions[0]?.version.createdAt ?? details.artifact.createdAt, now)}</dd>
++                  <dt>{t("Modifiée")}</dt><dd>{details === null ? "…" : formatRelativeTime(versions[0]?.version.createdAt ?? details.artifact.createdAt, now)}</dd>
+                   <dt>Version</dt><dd>{number === null ? "…" : `${number}${isOld ? "" : " (actuelle)"}`}</dd>
+-                  <dt>Dossier</dt><dd>{folder}</dd>
+-                  <dt>Créée</dt><dd>{details === null ? "…" : formatTimestamp(details.artifact.createdAt)}</dd>
+-                  <dt>Accès</dt><dd>{details === null ? "…" : accessLabel(details.artifact.accessSetting)}</dd>
++                  <dt>{t("Dossier")}</dt><dd>{folder}</dd>
++                  <dt>{t("Créée")}</dt><dd>{details === null ? "…" : formatTimestamp(details.artifact.createdAt)}</dd>
++                  <dt>{t("Accès")}</dt><dd>{details === null ? "…" : accessLabel(details.artifact.accessSetting)}</dd>
+                   <dt>Versions</dt><dd>{versions.length}</dd>
+-                  <dt>Fichiers</dt><dd>{selected?.manifest.entries.length ?? "…"}</dd>
+-                  <dt>Adresse</dt><dd className="dada-mono">{details?.links.artifact ?? "…"}</dd>
++                  <dt>{t("Fichiers")}</dt><dd>{selected?.manifest.entries.length ?? "…"}</dd>
++                  <dt>{t("Adresse")}</dt><dd className="dada-mono">{details?.links.artifact ?? "…"}</dd>
+                 </dl>
+                 </>
+               )}
+@@ -937,7 +938,7 @@ function NewPageMenu({ anchor, folderId, onClose, onConnector, onCreated, onWrit
+ 
+   const importFile = async (file: File): Promise<void> => {
+     if (file.size > 25_000_000) {
+-      setError("Fichier trop lourd (25 Mo au plus).");
++      setError(t("Fichier trop lourd (25 Mo au plus)."));
+       return;
+     }
+     setBusy("import");
+@@ -955,7 +956,7 @@ function NewPageMenu({ anchor, folderId, onClose, onConnector, onCreated, onWrit
+       });
+       onCreated(published, name);
+     } catch (caught) {
+-      setError(caught instanceof Error ? caught.message : "L'import n'a pas marché.");
++      setError(caught instanceof Error ? caught.message : t("L'import n'a pas marché."));
+       setBusy(null);
+     }
+   };
+@@ -965,18 +966,18 @@ function NewPageMenu({ anchor, folderId, onClose, onConnector, onCreated, onWrit
+     setError(null);
+     try {
+       const response = await fetch("/id/deck/new", {
+-        body: JSON.stringify({ lang: "fr", title: "Nouveau deck", ...(folderId === null ? {} : { folder_id: folderId }) }),
++        body: JSON.stringify({ lang, title: t("Nouveau deck"), ...(folderId === null ? {} : { folder_id: folderId }) }),
+         credentials: "same-origin",
+         headers: { accept: "application/json", "content-type": "application/json" },
+         method: "POST",
+       });
+       const body = (await response.json().catch(() => null)) as { edit_url?: string; error?: string } | null;
+       if (!response.ok || body?.edit_url === undefined) {
+-        throw new Error(response.status === 404 && body?.error === undefined ? "Les decks vides arrivent bientôt sur ce serveur." : body?.error ?? "Le deck n'a pas pu être créé.");
++        throw new Error(response.status === 404 && body?.error === undefined ? t("Les decks vides arrivent bientôt sur ce serveur.") : body?.error ?? t("Le deck n'a pas pu être créé."));
+       }
+       window.location.assign(body.edit_url);
+     } catch (caught) {
+-      setError(caught instanceof Error ? caught.message : "Le deck n'a pas pu être créé.");
++      setError(caught instanceof Error ? caught.message : t("Le deck n'a pas pu être créé."));
+       setBusy(null);
+     }
+   };
+@@ -998,19 +999,19 @@ function NewPageMenu({ anchor, folderId, onClose, onConnector, onCreated, onWrit
+         <KindIcon kind="write" /><span>Page</span>
+       </button>
+       <button className="dada-newmenu__it" disabled={busy !== null} onClick={() => void newDeck()} role="menuitem" type="button">
+-        <KindIcon kind="deck" /><span>{busy === "deck" ? "Création…" : "Deck"}</span>
++        <KindIcon kind="deck" /><span>{busy === "deck" ? t("Création…") : "Deck"}</span>
+       </button>
+-      <button className="dada-newmenu__it" disabled role="menuitem" title="En préparation" type="button">
+-        <KindIcon kind="board" /><span>Canvas libre</span><kbd>Bientôt</kbd>
++      <button className="dada-newmenu__it" disabled role="menuitem" title={t("En préparation")} type="button">
++        <KindIcon kind="board" /><span>{t("Canvas libre")}</span><kbd>{t("Bientôt")}</kbd>
+       </button>
+       <button className="dada-newmenu__it" disabled={busy !== null} onClick={() => fileRef.current?.click()} role="menuitem" type="button">
+-        <Icon name="upload" /><span>{busy === "import" ? "Import…" : "Importer"}</span><kbd>HTML, image, PDF</kbd>
++        <Icon name="upload" /><span>{busy === "import" ? t("Import…") : t("Importer")}</span><kbd>HTML, image, PDF</kbd>
+       </button>
+       <input accept=".html,.htm,text/html,image/*,application/pdf" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file !== undefined) void importFile(file); event.target.value = ""; }} ref={fileRef} type="file" />
+       {error === null ? null : <p className="dada-newmenu__error">{error}</p>}
+       <div className="dada-newmenu__sep" />
+       <button className="dada-newmenu__it is-quiet" disabled={busy !== null} onClick={onConnector} role="menuitem" type="button">
+-        <Icon name="spark" /><span>Faire avec Claude ou ChatGPT</span>
++        <Icon name="spark" /><span>{t("Faire avec Claude ou ChatGPT")}</span>
+       </button>
+     </div>
+   );
+diff --git a/apps/web/src/dada/folder-tree.tsx b/apps/web/src/dada/folder-tree.tsx
+index d9551ae..53a1a6d 100644
+--- a/apps/web/src/dada/folder-tree.tsx
++++ b/apps/web/src/dada/folder-tree.tsx
+@@ -12,6 +12,7 @@ import {
+   renameFolder,
+ } from "./folders.ts";
+ import type { ToastAction } from "./pond.tsx";
++import { t } from "./i18n.ts";
+ 
+ const FOLDER_DRAG_TYPE = "application/x-dada-folder";
+ const OPEN_KEY = "dada-open-folders";
+@@ -63,12 +64,12 @@ export function FolderTree({
+       await onChanged();
+       if (done !== undefined) {
+         onToast(done, undo === undefined ? undefined : {
+-          label: "Annuler",
+-          run: () => run(undo, "C'est annulé."),
++          label: t("Annuler"),
++          run: () => run(undo, t("C'est annulé.")),
+         });
+       }
+     } catch (caught) {
+-      onToast(caught instanceof Error ? caught.message : "Ça n'a pas marché.");
++      onToast(caught instanceof Error ? caught.message : t("Ça n'a pas marché."));
+     }
+   };
+ 
+@@ -80,17 +81,17 @@ export function FolderTree({
+     setOver(null);
+     const page = event.dataTransfer.getData(PAGE_DRAG_TYPE);
+     const folderId = event.dataTransfer.getData(FOLDER_DRAG_TYPE);
+-    const name = target?.title ?? "Dossiers";
++    const name = target?.title ?? t("Dossiers");
+     if (page !== "") {
+       const parsed = JSON.parse(page) as { ref: string; title: string; kind: string; url: string };
+       const before = tree.items.find((item) => item.ref === parsed.ref)?.folder_id ?? null;
+       if (before === (target?.id ?? null)) return;
+-      void run(() => filePage(parsed, target?.id ?? null), `« ${parsed.title} » rangée dans ${name}.`, () => filePage(parsed, before));
++      void run(() => filePage(parsed, target?.id ?? null), t("« {title} » rangée dans {name}.", { name, title: parsed.title }), () => filePage(parsed, before));
+       if (target !== null) toggle(target.id, true);
+     } else if (folderId !== "" && folderId !== target?.id) {
+       const before = tree.folders.find((entry) => entry.id === folderId)?.parent_id ?? null;
+       if (before === (target?.id ?? null)) return;
+-      void run(() => moveFolder(folderId, target?.id ?? null), `Dossier déplacé dans ${name}.`, () => moveFolder(folderId, before));
++      void run(() => moveFolder(folderId, target?.id ?? null), t("Dossier déplacé dans {name}.", { name }), () => moveFolder(folderId, before));
+     }
+   };
+ 
+@@ -120,7 +121,7 @@ export function FolderTree({
+           style={{ paddingLeft: 4 + depth * 14 }}
+           {...dropProps(folder)}
+         >
+-          <button aria-label={isOpen ? "Replier" : "Déplier"} className={`dada-fo__chev ${kids.length === 0 ? "is-empty" : ""} ${isOpen ? "is-open" : ""}`} onClick={() => toggle(folder.id)} type="button">
++          <button aria-label={isOpen ? t("Replier") : t("Déplier")} className={`dada-fo__chev ${kids.length === 0 ? "is-empty" : ""} ${isOpen ? "is-open" : ""}`} onClick={() => toggle(folder.id)} type="button">
+             <Icon name="chev" size={12} />
+           </button>
+           {renaming === folder.id ? (
+@@ -129,7 +130,7 @@ export function FolderTree({
+               onCancel={() => setRenaming(null)}
+               onSubmit={(name) => {
+                 setRenaming(null);
+-                if (name !== folder.title) void run(() => renameFolder(folder.id, name), `Renommé en « ${name} ».`, () => renameFolder(folder.id, folder.title));
++                if (name !== folder.title) void run(() => renameFolder(folder.id, name), t("Renommé en « {name} ».", { name }), () => renameFolder(folder.id, folder.title));
+               }}
+             />
+           ) : (
+@@ -138,14 +139,14 @@ export function FolderTree({
+             </button>
+           )}
+           <span className="dada-fo__tools">
+-            <button aria-label="Plus d'actions" onClick={() => setMenu(menu === folder.id ? null : folder.id)} title="Renommer, supprimer" type="button"><Icon name="dots" size={14} /></button>
+-            <button aria-label="Nouveau sous-dossier" onClick={() => { setCreatingIn(folder.id); toggle(folder.id, true); }} title="Nouveau sous-dossier" type="button"><Icon name="plus" size={14} /></button>
++            <button aria-label={t("Plus d'actions")} onClick={() => setMenu(menu === folder.id ? null : folder.id)} title={t("Renommer, supprimer")} type="button"><Icon name="dots" size={14} /></button>
++            <button aria-label={t("Nouveau sous-dossier")} onClick={() => { setCreatingIn(folder.id); toggle(folder.id, true); }} title={t("Nouveau sous-dossier")} type="button"><Icon name="plus" size={14} /></button>
+           </span>
+           {menu === folder.id ? (
+             <Menu onClose={() => setMenu(null)}>
+-              <button onClick={() => { setMenu(null); setRenaming(folder.id); }} type="button">Renommer</button>
+-              <button onClick={() => { setMenu(null); setCreatingIn(folder.id); toggle(folder.id, true); }} type="button">Nouveau sous-dossier</button>
+-              <button className="is-danger" onClick={() => { setMenu(null); void run(() => deleteFolder(folder.id), `Dossier « ${folder.title} » supprimé.`, () => createFolder(folder.title, folder.parent_id)); }} type="button">Supprimer (si vide)</button>
++              <button onClick={() => { setMenu(null); setRenaming(folder.id); }} type="button">{t("Renommer")}</button>
++              <button onClick={() => { setMenu(null); setCreatingIn(folder.id); toggle(folder.id, true); }} type="button">{t("Nouveau sous-dossier")}</button>
++              <button className="is-danger" onClick={() => { setMenu(null); void run(() => deleteFolder(folder.id), t("Dossier « {title} » supprimé.", { title: folder.title }), () => createFolder(folder.title, folder.parent_id)); }} type="button">{t("Supprimer (si vide)")}</button>
+             </Menu>
+           ) : null}
+         </div>
+@@ -170,7 +171,7 @@ export function FolderTree({
+           setCreatingIn(null);
+           void run(() => createFolder(name, parentId));
+         }}
+-        placeholder="Nom du dossier"
++        placeholder={t("Nom du dossier")}
+       />
+     </div>
+   );
+@@ -179,13 +180,13 @@ export function FolderTree({
+   return (
+     <div className="dada-folders">
+       <div className={`dada-sh4 dada-sh4--tools ${over === "root" ? "is-over" : ""}`} {...dropProps(null)}>
+-        <span>Dossiers</span>
+-        <button aria-label="Nouveau dossier" onClick={() => setCreatingIn("root")} title="Nouveau dossier" type="button"><Icon name="plus" size={14} /></button>
++        <span>{t("Dossiers")}</span>
++        <button aria-label={t("Nouveau dossier")} onClick={() => setCreatingIn("root")} title={t("Nouveau dossier")} type="button"><Icon name="plus" size={14} /></button>
+       </div>
+       {roots.map((folder) => row(folder, 0))}
+       {creatingIn === "root" ? creator(null, 0) : null}
+       {roots.length === 0 && creatingIn !== "root" ? (
+-        <button className="dada-si dada-si--ghost" onClick={() => setCreatingIn("root")} type="button"><Icon name="plus" /><span>Nouveau dossier</span></button>
++        <button className="dada-si dada-si--ghost" onClick={() => setCreatingIn("root")} type="button"><Icon name="plus" /><span>{t("Nouveau dossier")}</span></button>
+       ) : null}
+     </div>
+   );
+diff --git a/apps/web/src/dada/folders.ts b/apps/web/src/dada/folders.ts
+index 266d04c..d2d9247 100644
+--- a/apps/web/src/dada/folders.ts
++++ b/apps/web/src/dada/folders.ts
+@@ -1,3 +1,4 @@
++import { t } from "./i18n.ts";
+ /**
+  * Nested folders from Dada core (/id/api/library). The library tree lives in
+  * core, not in artifact-server: a page is filed by an item whose `ref` is the
+@@ -64,10 +65,10 @@ async function send(method: string, path: string, body?: unknown): Promise<unkno
+ }
+ 
+ function frenchError(message: string): string {
+-  if (/empty/iu.test(message)) return "Ce dossier n'est pas vide.";
+-  if (/exists|already/iu.test(message)) return "Un dossier porte déjà ce nom ici.";
+-  if (/sign in/iu.test(message)) return "Connecte-toi d'abord.";
+-  return "Ça n'a pas marché. Réessaie.";
++  if (/empty/iu.test(message)) return t("Ce dossier n'est pas vide.");
++  if (/exists|already/iu.test(message)) return t("Un dossier porte déjà ce nom ici.");
++  if (/sign in/iu.test(message)) return t("Connecte-toi d'abord.");
++  return t("Ça n'a pas marché. Réessaie.");
+ }
+ 
+ export function createFolder(name: string, parentId: string | null): Promise<unknown> {
+diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
+new file mode 100644
+index 0000000..686c3b7
+--- /dev/null
++++ b/apps/web/src/dada/i18n.ts
+@@ -0,0 +1,282 @@
++/**
++ * Interface language. French is written in the code; English comes from this
++ * table, keyed by the French text. The choice stays on the device and applies
++ * after a reload, so module-level labels pick it up too.
++ */
++export type Lang = "fr" | "en";
++const KEY = "dada-lang";
++
++function initial(): Lang {
++  try {
++    const stored = window.localStorage.getItem(KEY);
++    if (stored === "fr" || stored === "en") return stored;
++  } catch { /* storage off */ }
++  return "fr";
++}
++
++export const lang: Lang = typeof window === "undefined" ? "fr" : initial();
++if (typeof document !== "undefined") document.documentElement.lang = lang;
++
++export function setLang(next: Lang): void {
++  try { window.localStorage.setItem(KEY, next); } catch { /* storage off */ }
++  window.location.reload();
++}
++
++/** Translate a French interface text; {name} slots are filled from vars. */
++export function t(fr: string, vars?: Readonly<Record<string, string | number>>): string {
++  const text = lang === "en" ? (EN[fr] ?? fr) : fr;
++  return vars === undefined ? text : text.replace(/\{(\w+)\}/gu, (_, key: string) => String(vars[key] ?? ""));
++}
++
++const EN: Readonly<Record<string, string>> = {
++  "Répondre": "Reply",
++  "Voir dans la page": "Show in page",
++  "Chargement…": "Loading…",
++  "Tout est résolu.": "Everything is resolved.",
++  "commentaire": "comment",
++  "commentaires": "comments",
++  "Pas encore de commentaire.": "No comments yet.",
++  "Aucun commentaire résolu.": "No resolved comments.",
++  "Commentaire sur toute la page": "Comment on the whole page",
++  "Publier": "Publish",
++  "Résoudre": "Resolve",
++  "Rouvrir": "Reopen",
++  "Supprimer la réponse": "Delete reply",
++  "Supprimer": "Delete",
++  "Annuler": "Cancel",
++  "Les commentaires n’ont pas pu être chargés. Réessaie dans un instant.": "Comments could not be loaded. Try again in a moment.",
++  "Rechercher": "Search",
++  "Nouvelle page": "New page",
++  "Toutes les pages": "All pages",
++  "Dossiers": "Folders",
++  "Récentes": "Recent",
++  "Réglages": "Settings",
++  "Se déconnecter": "Sign out",
++  "Galerie": "Gallery",
++  "Liste": "List",
++  "La liste n'a pas pu se charger": "The list could not load",
++  "Nom": "Name",
++  "Accès": "Access",
++  "Créée": "Created",
++  "Modifier": "Edit",
++  "Revenir à l'actuelle": "Back to current",
++  "Rétablir": "Restore",
++  "Oups": "Oops",
++  "Chaque publication crée une version. Rien n'est jamais écrasé.": "Every publish creates a version. Nothing is ever overwritten.",
++  "Ouvrir seule dans un onglet": "Open alone in a tab",
++  "Télécharger": "Download",
++  "Modifiée": "Modified",
++  "Dossier": "Folder",
++  "Fichiers": "Files",
++  "Adresse": "Address",
++  "Canvas libre": "Free canvas",
++  "Bientôt": "Soon",
++  "Faire avec Claude ou ChatGPT": "Make it with Claude or ChatGPT",
++  "Lien public": "Public link",
++  "Équipe": "Team",
++  "Replier la barre latérale": "Collapse sidebar",
++  "Replier (Ctrl ou Cmd + \\)": "Collapse (Ctrl or Cmd + \\)",
++  "Général": "General",
++  "Thème clair": "Light theme",
++  "Thème sombre": "Dark theme",
++  "Administrateur": "Administrator",
++  "Connecté": "Signed in",
++  "Fermer le menu": "Close menu",
++  "Ouvrir la barre latérale": "Open sidebar",
++  "Ouvrir (Ctrl ou Cmd + \\)": "Open (Ctrl or Cmd + \\)",
++  "Fil d'Ariane": "Breadcrumb",
++  "Chargement impossible.": "Could not load.",
++  "Chercher une page": "Search for a page",
++  "Chercher": "Search",
++  "Chargement": "Loading",
++  "Cette page n'existe pas, ou tu n'y as pas accès.": "This page does not exist, or you have no access to it.",
++  "La page n'a pas pu se charger.": "The page could not load.",
++  "Cette version n'a pas pu se charger.": "This version could not load.",
++  "La page n'a pas pu s'ouvrir seule.": "The page could not open on its own.",
++  "La version n'a pas pu être rétablie.": "The version could not be restored.",
++  "Plein écran refusé par le navigateur.": "Full screen refused by the browser.",
++  "Commentaire actif": "Commenting",
++  "Commenter": "Comment",
++  "Commentaires": "Comments",
++  "Modifier le texte de la page": "Edit the page text",
++  "Modifier les textes du deck": "Edit the deck text",
++  "Présenter": "Present",
++  "Présenter en plein écran": "Present full screen",
++  "Infos": "Info",
++  "Nouvelle version enregistrée.": "New version saved.",
++  "Fermer": "Close",
++  "Clique sur un élément de la page, ou sélectionne du texte.": "Click an element of the page, or select text.",
++  "Clique sur « Commenter » en haut, puis sur la page. Claude lit les commentaires et peut faire la correction.": "Click “Comment” at the top, then on the page. Claude reads comments and can make the fix.",
++  "Fichier trop lourd (25 Mo au plus).": "File too large (25 MB max).",
++  "L'import n'a pas marché.": "The import failed.",
++  "Nouveau deck": "New deck",
++  "Les decks vides arrivent bientôt sur ce serveur.": "Empty decks are coming soon to this server.",
++  "Le deck n'a pas pu être créé.": "The deck could not be created.",
++  "Création…": "Creating…",
++  "En préparation": "In the works",
++  "Import…": "Importing…",
++  "Importer": "Import",
++  "Infos, ouvrir seule, télécharger": "Info, open alone, download",
++  "Tous les commentaires": "All comments",
++  "Cliquer sur la page pour commenter": "Click the page to comment",
++  "Retour": "Back",
++  "Rendre publique": "Make public",
++  "Sans titre": "Untitled",
++  "Renommer": "Rename",
++  "Nouveau sous-dossier": "New subfolder",
++  "Supprimer (si vide)": "Delete (if empty)",
++  "Nouveau dossier": "New folder",
++  "C'est annulé.": "Undone.",
++  "Ça n'a pas marché.": "That didn't work.",
++  "Replier": "Collapse",
++  "Déplier": "Expand",
++  "Plus d'actions": "More actions",
++  "Renommer, supprimer": "Rename, delete",
++  "Nom du dossier": "Folder name",
++  "Ce dossier n'est pas vide.": "This folder is not empty.",
++  "Un dossier porte déjà ce nom ici.": "A folder with this name already exists here.",
++  "Connecte-toi d'abord.": "Sign in first.",
++  "Ça n'a pas marché. Réessaie.": "That didn't work. Try again.",
++  "Agent IA": "AI agent",
++  "Relier": "Link",
++  "Blocs": "Blocks",
++  "Raccourcis clavier": "Keyboard shortcuts",
++  "Titre 1": "Heading 1",
++  "Titre 2": "Heading 2",
++  "Titre 3": "Heading 3",
++  "Citation": "Quote",
++  "Bloc de code": "Code block",
++  "Liste à puces": "Bulleted list",
++  "Liste numérotée": "Numbered list",
++  "Cases à cocher": "Checklist",
++  "Lien": "Link",
++  "Séparateur": "Divider",
++  "Gras": "Bold",
++  "Italique": "Italic",
++  "Souligné": "Underline",
++  "Barré": "Strikethrough",
++  "Texte": "Text",
++  "Titre 1, 2, 3": "Heading 1, 2, 3",
++  "Menu des blocs": "Block menu",
++  "Sommaire": "Contents",
++  "Cette page n'a pas été écrite ici : demande à Claude de la modifier.": "This page was not written here: ask Claude to change it.",
++  "Sélectionne d'abord le texte à relier.": "Select the text to link first.",
++  "Image trop lourde (4 Mo au plus).": "Image too large (4 MB max).",
++  "La publication n'a pas marché.": "Publishing failed.",
++  "Effacer la mise en forme": "Clear formatting",
++  "Fermer sans publier": "Close without publishing",
++  "Publication…": "Publishing…",
++  "Brouillon": "Draft",
++  "Nouvelle version": "New version",
++  "Publier la version": "Publish version",
++  "Titre": "Title",
++  "Contenu": "Content",
++  "Écris, ou tape « / » pour choisir un bloc.": "Write, or type “/” to pick a block.",
++  "Texte sélectionné": "Selected text",
++  "Adresse du lien": "Link address",
++  "Colle une adresse": "Paste an address",
++  "Mise en forme": "Formatting",
++  "Listes": "Lists",
++  "Insérer": "Insert",
++  "Plus": "More",
++  "Style du bloc": "Block style",
++  "- espace": "- space",
++  "1. espace": "1. space",
++  "[] espace": "[] space",
++  "> espace": "> space",
++  "Entrée": "Enter",
++  "Ctrl ou Cmd + Entrée": "Ctrl or Cmd + Enter",
++  "Clair": "Light",
++  "Sombre": "Dark",
++  "Aucune page publique. Une page devient publique depuis « Partager ».": "No public pages. A page becomes public from “Share”.",
++  "Ouvrir la page": "Open the page",
++  "Réglages, puis Connecteurs.": "Settings, then Connectors.",
++  "« Ajouter un connecteur personnalisé ».": "“Add custom connector”.",
++  "Nom : Dada Page. Colle l'adresse.": "Name: Dada Page. Paste the address.",
++  "Connecte-toi avec ton compte.": "Sign in with your account.",
++  "Réglages, puis Applications.": "Settings, then Apps.",
++  "Mode développeur, puis « Créer ».": "Developer mode, then “Create”.",
++  "Ensuite, dis « publie ça sur Dada Page » dans la conversation. Jamais de mot de passe ni de clé dans le chat : la connexion se fait dans une fenêtre à part.": "Then say “publish this on Dada Page” in the conversation. Never a password or key in the chat: sign-in happens in a separate window.",
++  "Ton nom, ton adresse et l'apparence.": "Your name, address and appearance.",
++  "Compte": "Account",
++  "Profil": "Profile",
++  "Les personnes de l'espace, leurs rôles et les invitations.": "People in the workspace, their roles and invitations.",
++  "Espace": "Workspace",
++  "Les personnes qui peuvent ouvrir les pages réservées à l'équipe.": "People who can open team-only pages.",
++  "Membres": "Members",
++  "Les pages que toute personne avec le lien peut ouvrir.": "Pages anyone with the link can open.",
++  "Pages publiques": "Public pages",
++  "Les dossiers de l'espace.": "The workspace folders.",
++  "Publier depuis une conversation, en un mot.": "Publish from a conversation, in one word.",
++  "Connexions": "Connections",
++  "Claude et ChatGPT": "Claude and ChatGPT",
++  "Pour les scripts et les outils. Une clé ne s'affiche qu'une fois.": "For scripts and tools. A key is shown only once.",
++  "Clés d'accès": "Access keys",
++  "Sections des réglages": "Settings sections",
++  "Membre": "Member",
++  "Ton nom dans les commentaires et les mentions.": "Your name in comments and mentions.",
++  "Ce que tu peux faire dans l'espace.": "What you can do in the workspace.",
++  "Rôle": "Role",
++  "Apparence": "Appearance",
++  "Clair le jour, sombre le soir. Le choix reste sur cet appareil.": "Light by day, dark by night. The choice stays on this device.",
++  "Thème": "Theme",
++  "Langue": "Language",
++  "La langue de toute l'interface. Le choix reste sur cet appareil.": "The language of the whole interface. The choice stays on this device.",
++  "Sur cet appareil seulement.": "On this device only.",
++  "Comme le système": "Like the system",
++  "Réduites": "Reduced",
++  "Complètes": "Full",
++  "Réduites : les éléments apparaissent en fondu, sans glisser ni rebondir. Le choix reste sur cet appareil.": "Reduced: elements fade in, without sliding or bouncing. The choice stays on this device.",
++  "La liste n'a pas pu se charger.": "The list could not load.",
++  "Le changement n'a pas marché. Réessaie.": "The change failed. Try again.",
++  "La même adresse pour Claude et ChatGPT.": "The same address for Claude and ChatGPT.",
++  "Adresse du connecteur": "Connector address",
++  "Copiée": "Copied",
++  "Copier": "Copy",
++  "Dans Claude": "In Claude",
++  "Dans ChatGPT": "In ChatGPT",
++  "Réserver à l'équipe": "Team only",
++  "Nom affiché": "Display name",
++  "Qui peut ouvrir la page": "Who can open the page",
++  "L'équipe": "The team",
++  "Il faut un compte de l'espace.": "A workspace account is needed.",
++  "Toute personne avec le lien": "Anyone with the link",
++  "Sans compte, en lecture.": "No account, read only.",
++  "Plus d'options": "More options",
++  "Le lien n'a pas pu être copié. Sélectionne-le à la main.": "The link could not be copied. Select it by hand.",
++  "Toute personne qui a le lien peut maintenant ouvrir la page.": "Anyone with the link can now open the page.",
++  "Il faut maintenant un compte de l'équipe pour ouvrir la page.": "A team account is now needed to open the page.",
++  "L'accès n'a pas pu être modifié.": "Access could not be changed.",
++  "Avec le connecteur Dada Page : lis les commentaires (read_comments), corrige, puis publie une nouvelle version sur le même lien.": "With the Dada Page connector: read the comments (read_comments), fix, then publish a new version on the same link.",
++  "Partager": "Share",
++  "Lien de la page": "Page link",
++  "Lien copié": "Link copied",
++  "Copier le lien": "Copy link",
++  "S'ouvre sans compte et montre toujours la dernière version.": "Opens without an account and always shows the latest version.",
++  "Pour les membres de l'équipe. Montre toujours la dernière version.": "For team members. Always shows the latest version.",
++  "Cette version précise": "This exact version",
++  "La page seule, sans les outils": "The page alone, without the tools",
++  "Consigne pour un agent (Claude, ChatGPT…)": "Instruction for an agent (Claude, ChatGPT…)",
++  "Copié": "Copied",
++  "Enregistrer la version": "Save version",
++  "La page n'a pas pu être ouverte en modification.": "The page could not be opened for editing.",
++  "L'enregistrement n'a pas marché.": "Saving failed.",
++  "Modification du texte": "Text editing",
++  "Pas de texte modifiable sur cette page : demande la modification à Claude.": "No editable text on this page: ask Claude for the change.",
++  "Enregistrement…": "Saving…",
++  "Clique dans un texte pour le modifier.": "Click any text to edit it.",
++  "1 texte modifié": "1 text edited",
++  "Ctrl ou Cmd + S": "Ctrl or Cmd + S",
++  "Page en modification": "Page being edited",
++  "Abandonner les modifications": "Discard changes",
++  "{count} textes modifiés": "{count} texts edited",
++  "Version {n} rétablie. L'ancienne reste dans l'historique.": "Version {n} restored. The old one stays in the history.",
++  "Retour à {folder}": "Back to {folder}",
++  "Version {n} · actuelle": "Version {n} · current",
++  "« {title} » rangée dans {name}.": "“{title}” filed in {name}.",
++  "Dossier déplacé dans {name}.": "Folder moved to {name}.",
++  "Renommé en « {name} ».": "Renamed to “{name}”.",
++  "Dossier « {title} » supprimé.": "Folder “{title}” deleted.",
++  "Fichier {path} illisible.": "File {path} unreadable.",
++  "Relis la page « {name} » sur Dada Page (version {n}).": "Review the page “{name}” on Dada Page (version {n})."
++};
+diff --git a/apps/web/src/dada/note-editor.tsx b/apps/web/src/dada/note-editor.tsx
+index 7efdb13..560208e 100644
+--- a/apps/web/src/dada/note-editor.tsx
++++ b/apps/web/src/dada/note-editor.tsx
+@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
+ import { api } from "@/api/client";
+ import { Icon, type IconName } from "./icons.tsx";
+ import { type Published, publishFiles, utf8 } from "./publish.ts";
++import { t } from "./i18n.ts";
+ 
+ /** A page written in the app: title + rich text, published as one self-contained HTML file. */
+ export const NOTE_TAG = "note";
+@@ -79,7 +80,7 @@ export function noteHtml(title: string, body: string): string {
+     entries.push(`<li><a class="l${heading.tagName.slice(1)}" href="#${heading.id}"><i></i><span>${escapeHtml(text)}</span></a></li>`);
+   }
+   const content = doc.querySelector("article")?.innerHTML ?? body;
+-  const toc = entries.length < 2 ? "" : `<nav class="dada-toc" aria-label="Sommaire"><ol><li><a class="l1" href="#top"><i></i><span>${escapeHtml(title)}</span></a></li>${entries.join("")}</ol></nav><script>${NOTE_TOC_SCRIPT}</script>`;
++  const toc = entries.length < 2 ? "" : `<nav class="dada-toc" aria-label={t("Sommaire")}><ol><li><a class="l1" href="#top"><i></i><span>${escapeHtml(title)}</span></a></li>${entries.join("")}</ol></nav><script>${NOTE_TOC_SCRIPT}</script>`;
+   return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="generator" content="Dada Page"><title>${escapeHtml(title)}</title><style>${NOTE_CSS}</style></head><body>${toc}<main><h1 class="dada-note-title" id="top">${escapeHtml(title)}</h1><article id="dada-note">${content}</article></main></body></html>`;
+ }
+ 
+@@ -117,27 +118,27 @@ interface Choice {
+ }
+ 
+ const STYLES: readonly (Choice & { readonly block: BlockKind })[] = [
+-  { block: "p", hint: `${MOD}${ALT}0`, icon: "text", id: "p", keys: ["texte", "paragraphe"], label: "Texte" },
+-  { block: "h1", hint: `${MOD}${ALT}1`, icon: "h1", id: "h1", keys: ["titre", "h1"], label: "Titre 1" },
+-  { block: "h2", hint: `${MOD}${ALT}2`, icon: "h2", id: "h2", keys: ["titre", "h2", "sous-titre"], label: "Titre 2" },
+-  { block: "h3", hint: `${MOD}${ALT}3`, icon: "h3", id: "h3", keys: ["titre", "h3"], label: "Titre 3" },
+-  { block: "blockquote", hint: "> espace", icon: "quote", id: "blockquote", keys: ["citation", "quote"], label: "Citation" },
+-  { block: "pre", icon: "code", id: "pre", keys: ["code"], label: "Bloc de code" },
++  { block: "p", hint: `${MOD}${ALT}0`, icon: "text", id: "p", keys: ["texte", "paragraphe"], label: t("Texte") },
++  { block: "h1", hint: `${MOD}${ALT}1`, icon: "h1", id: "h1", keys: ["titre", "h1"], label: t("Titre 1") },
++  { block: "h2", hint: `${MOD}${ALT}2`, icon: "h2", id: "h2", keys: ["titre", "h2", "sous-titre"], label: t("Titre 2") },
++  { block: "h3", hint: `${MOD}${ALT}3`, icon: "h3", id: "h3", keys: ["titre", "h3"], label: t("Titre 3") },
++  { block: "blockquote", hint: t("> espace"), icon: "quote", id: "blockquote", keys: ["citation", "quote"], label: t("Citation") },
++  { block: "pre", icon: "code", id: "pre", keys: ["code"], label: t("Bloc de code") },
+ ];
+ const LISTS: readonly (Choice & { readonly block: BlockKind })[] = [
+-  { block: "ul", hint: "- espace", icon: "list", id: "ul", keys: ["liste", "puces"], label: "Liste à puces" },
+-  { block: "ol", hint: "1. espace", icon: "ol", id: "ol", keys: ["liste", "numérotée"], label: "Liste numérotée" },
+-  { block: "todo", hint: "[] espace", icon: "todo", id: "todo", keys: ["cases", "tâches", "todo"], label: "Cases à cocher" },
++  { block: "ul", hint: t("- espace"), icon: "list", id: "ul", keys: ["liste", "puces"], label: t("Liste à puces") },
++  { block: "ol", hint: t("1. espace"), icon: "ol", id: "ol", keys: ["liste", "numérotée"], label: t("Liste numérotée") },
++  { block: "todo", hint: t("[] espace"), icon: "todo", id: "todo", keys: ["cases", "tâches", "todo"], label: t("Cases à cocher") },
+ ];
+ const INSERTS: readonly Choice[] = [
+   { icon: "image", id: "image", keys: ["image", "photo"], label: "Image" },
+-  { hint: `${MOD}K`, icon: "link", id: "link", keys: ["lien"], label: "Lien" },
+-  { hint: "---", icon: "minus", id: "hr", keys: ["séparateur", "ligne"], label: "Séparateur" },
++  { hint: `${MOD}K`, icon: "link", id: "link", keys: ["lien"], label: t("Lien") },
++  { hint: "---", icon: "minus", id: "hr", keys: ["séparateur", "ligne"], label: t("Séparateur") },
+ ];
+ const SHORTCUTS: readonly (readonly [string, string])[] = [
+-  ["Gras", `${MOD}B`], ["Italique", `${MOD}I`], ["Souligné", `${MOD}U`], ["Barré", `${MOD}${SHIFT}X`], ["Code", `${MOD}E`], ["Lien", `${MOD}K`],
+-  ["Texte", `${MOD}${ALT}0`], ["Titre 1, 2, 3", `${MOD}${ALT}1, 2, 3`], ["Liste à puces", `${MOD}${SHIFT}8`], ["Liste numérotée", `${MOD}${SHIFT}7`],
+-  ["Menu des blocs", "/"], ["Publier", `${MOD}Entrée`],
++  [t("Gras"), `${MOD}B`], [t("Italique"), `${MOD}I`], [t("Souligné"), `${MOD}U`], [t("Barré"), `${MOD}${SHIFT}X`], ["Code", `${MOD}E`], [t("Lien"), `${MOD}K`],
++  [t("Texte"), `${MOD}${ALT}0`], [t("Titre 1, 2, 3"), `${MOD}${ALT}1, 2, 3`], [t("Liste à puces"), `${MOD}${SHIFT}8`], [t("Liste numérotée"), `${MOD}${SHIFT}7`],
++  [t("Menu des blocs"), "/"], [t("Publier"), `${MOD}Entrée`],
+ ];
+ 
+ function norm(text: string): string {
+@@ -212,7 +213,7 @@ function Toc({ headings, scrollRef, title }: { readonly headings: readonly Headi
+     scroller.scrollTo({ behavior: "smooth", top: y });
+   };
+   return (
+-    <nav aria-label="Sommaire" className="dn-toc">
++    <nav aria-label={t("Sommaire")} className="dn-toc">
+       <ol>
+         <li><button className={`l1 ${active === -1 ? "is-on" : ""}`} onClick={() => go(null)} type="button"><i /><span>{title.trim() === "" ? "Sans titre" : title}</span></button></li>
+         {headings.map((heading, index) => (
+@@ -285,7 +286,7 @@ export function NoteEditor({
+         refreshHeadings();
+         setReady(true);
+       } catch {
+-        if (current) setError("Cette page n'a pas été écrite ici : demande à Claude de la modifier.");
++        if (current) setError(t("Cette page n'a pas été écrite ici : demande à Claude de la modifier."));
+       }
+     })();
+     return () => { current = false; };
+@@ -469,7 +470,7 @@ export function NoteEditor({
+     const selection = window.getSelection();
+     const range = selection !== null && selection.rangeCount > 0 ? selection.getRangeAt(0).cloneRange() : null;
+     if (range === null || range.collapsed || !bodyRef.current?.contains(range.commonAncestorContainer)) {
+-      setError("Sélectionne d'abord le texte à relier.");
++      setError(t("Sélectionne d'abord le texte à relier."));
+       window.setTimeout(() => setError(null), 2500);
+       return;
+     }
+@@ -492,7 +493,7 @@ export function NoteEditor({
+ 
+   const addImage = (file: File): void => {
+     if (file.size > 4_000_000) {
+-      setError("Image trop lourde (4 Mo au plus).");
++      setError(t("Image trop lourde (4 Mo au plus)."));
+       return;
+     }
+     const reader = new FileReader();
+@@ -671,7 +672,7 @@ export function NoteEditor({
+       });
+       onPublished(published);
+     } catch (caught) {
+-      setError(caught instanceof Error ? caught.message : "La publication n'a pas marché.");
++      setError(caught instanceof Error ? caught.message : t("La publication n'a pas marché."));
+       setBusy(false);
+     }
+   };
+@@ -687,24 +688,24 @@ export function NoteEditor({
+     return () => window.removeEventListener("keydown", onKey);
+   });
+ 
+-  const styleLabel = [...STYLES, ...LISTS].find((choice) => choice.block === block)?.label ?? "Texte";
++  const styleLabel = [...STYLES, ...LISTS].find((choice) => choice.block === block)?.label ?? t("Texte");
+   const styleIcon = [...STYLES, ...LISTS].find((choice) => choice.block === block)?.icon ?? "text";
+   const slashList = slash === null ? [] : slashChoices(slash.query);
+   const more: readonly Choice[] = [
+-    { hint: `${MOD}Z`, icon: "undo", id: "undo", label: "Annuler" },
+-    { icon: "text", id: "clear", label: "Effacer la mise en forme" },
+-    { icon: "type", id: "help", label: "Raccourcis clavier" },
++    { hint: `${MOD}Z`, icon: "undo", id: "undo", label: t("Annuler") },
++    { icon: "text", id: "clear", label: t("Effacer la mise en forme") },
++    { icon: "type", id: "help", label: t("Raccourcis clavier") },
+   ];
+   const keep = (event: React.MouseEvent): void => event.preventDefault();
+ 
+   return (
+     <div className="dn" ref={rootRef}>
+       <header className="dada-top dn-top">
+-        <button className="dada-b" onClick={onCancel} type="button"><Icon name="back" />{existing === null ? "Annuler" : "Fermer sans publier"}</button>
++        <button className="dada-b" onClick={onCancel} type="button"><Icon name="back" />{existing === null ? t("Annuler") : t("Fermer sans publier")}</button>
+         <span className="dada-sp" />
+-        <span className="dn-status">{busy ? "Publication…" : existing === null ? "Brouillon" : "Nouvelle version"}</span>
++        <span className="dn-status">{busy ? t("Publication…") : existing === null ? t("Brouillon") : t("Nouvelle version")}</span>
+         <button className="dada-b dada-b--primary" disabled={busy || !ready} onClick={() => void publish()} title={`${MOD}Entrée`} type="button">
+-          {existing === null ? "Publier" : "Publier la version"}
++          {existing === null ? t("Publier") : t("Publier la version")}
+         </button>
+       </header>
+       <Toc headings={headings} scrollRef={scrollRef} title={title} />
+@@ -712,20 +713,20 @@ export function NoteEditor({
+         <div className="dn-page">
+           {error === null ? null : <p className="dn-error">{error}</p>}
+           <textarea
+-            aria-label="Titre"
++            aria-label={t("Titre")}
+             className="dn-title"
+             onChange={(event) => setTitle(event.target.value.replace(/\n/gu, ""))}
+             onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); bodyRef.current?.focus(); } }}
+-            placeholder="Sans titre"
++            placeholder={t("Sans titre")}
+             ref={titleRef}
+             rows={1}
+             value={title}
+           />
+           <div
+-            aria-label="Contenu"
++            aria-label={t("Contenu")}
+             className={`dn-body ${empty ? "is-empty" : ""}`}
+             contentEditable={ready}
+-            data-placeholder="Écris, ou tape « / » pour choisir un bloc."
++            data-placeholder={t("Écris, ou tape « / » pour choisir un bloc.")}
+             onClick={onBodyClick}
+             onInput={onInput}
+             onKeyDown={onKeyDown}
+@@ -746,8 +747,8 @@ export function NoteEditor({
+       </div>
+ 
+       {bubble !== null && linking === null && slash === null ? (
+-        <div className="dn-bubble" onMouseDown={keep} role="toolbar" aria-label="Texte sélectionné" style={{ left: bubble.left, top: bubble.top }}>
+-          <Dropdown active={block} choices={[...STYLES, ...LISTS]} icon={styleIcon} label={styleLabel} onPick={(id) => setBlockKind(([...STYLES, ...LISTS].find((c) => c.id === id)?.block) ?? "p")} title="Style du bloc" />
++        <div className="dn-bubble" onMouseDown={keep} role="toolbar" aria-label={t("Texte sélectionné")} style={{ left: bubble.left, top: bubble.top }}>
++          <Dropdown active={block} choices={[...STYLES, ...LISTS]} icon={styleIcon} label={styleLabel} onPick={(id) => setBlockKind(([...STYLES, ...LISTS].find((c) => c.id === id)?.block) ?? "p")} title={t("Style du bloc")} />
+           <span className="dn-sep" />
+           <button aria-pressed={marks.bold} className="dn-tb" onClick={() => exec("bold")} title={`Gras  ${MOD}B`} type="button"><Icon name="bold" /></button>
+           <button aria-pressed={marks.italic} className="dn-tb" onClick={() => exec("italic")} title={`Italique  ${MOD}I`} type="button"><Icon name="italic" /></button>
+@@ -762,14 +763,14 @@ export function NoteEditor({
+       {linking !== null ? (
+         <div className="dn-bubble dn-linkbox" style={{ left: linking.left, top: linking.top }}>
+           <Icon name="link" />
+-          <input aria-label="Adresse du lien" autoFocus onBlur={() => setLinking(null)} onChange={(event) => setLinkUrl(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); applyLink(); } if (event.key === "Escape") { event.preventDefault(); setLinking(null); } }} placeholder="Colle une adresse" value={linkUrl} />
+-          <button className="dn-linkbox__ok" onMouseDown={(event) => { event.preventDefault(); applyLink(); }} type="button">Relier</button>
++          <input aria-label={t("Adresse du lien")} autoFocus onBlur={() => setLinking(null)} onChange={(event) => setLinkUrl(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); applyLink(); } if (event.key === "Escape") { event.preventDefault(); setLinking(null); } }} placeholder={t("Colle une adresse")} value={linkUrl} />
++          <button className="dn-linkbox__ok" onMouseDown={(event) => { event.preventDefault(); applyLink(); }} type="button">{t("Relier")}</button>
+         </div>
+       ) : null}
+ 
+       {slash !== null && slashList.length > 0 ? (
+-        <div className="dn-menu dn-slash" onMouseDown={keep} role="listbox" aria-label="Blocs" style={slash.top + 340 > (rootRef.current?.clientHeight ?? 900) ? { bottom: (rootRef.current?.clientHeight ?? 900) - slash.top + 34, left: slash.left } : { left: slash.left, top: slash.top + 6 }}>
+-          <div className="dn-menu__head">Blocs</div>
++        <div className="dn-menu dn-slash" onMouseDown={keep} role="listbox" aria-label={t("Blocs")} style={slash.top + 340 > (rootRef.current?.clientHeight ?? 900) ? { bottom: (rootRef.current?.clientHeight ?? 900) - slash.top + 34, left: slash.left } : { left: slash.left, top: slash.top + 6 }}>
++          <div className="dn-menu__head">{t("Blocs")}</div>
+           {slashList.map((choice, index) => (
+             <button aria-selected={index === slash.index} className={`dn-menu__it ${index === slash.index ? "is-hi" : ""}`} key={choice.id} onMouseDown={(event) => { event.preventDefault(); pickSlash(choice.id); }} onMouseEnter={() => setSlash({ ...slash, index })} role="option" type="button">
+               <Icon name={choice.icon} /><span>{choice.label}</span>{choice.hint === undefined ? null : <kbd>{choice.hint}</kbd>}
+@@ -778,22 +779,22 @@ export function NoteEditor({
+         </div>
+       ) : null}
+ 
+-      <div aria-label="Mise en forme" className="dn-tools" onMouseDown={(event) => { if ((event.target as HTMLElement).tagName !== "INPUT") event.preventDefault(); }} role="toolbar">
+-        <Dropdown active={block} choices={STYLES} icon={STYLES.find((c) => c.block === block)?.icon ?? "text"} label={STYLES.find((c) => c.block === block)?.label ?? "Texte"} onPick={(id) => setBlockKind(STYLES.find((c) => c.id === id)?.block ?? "p")} title="Style du bloc" />
+-        <Dropdown active={block} choices={LISTS} icon={LISTS.find((c) => c.block === block)?.icon ?? "list"} onPick={(id) => setBlockKind(LISTS.find((c) => c.id === id)?.block ?? "ul")} title="Listes" />
+-        <Dropdown choices={INSERTS} icon="plus" onPick={insert} title="Insérer" />
++      <div aria-label={t("Mise en forme")} className="dn-tools" onMouseDown={(event) => { if ((event.target as HTMLElement).tagName !== "INPUT") event.preventDefault(); }} role="toolbar">
++        <Dropdown active={block} choices={STYLES} icon={STYLES.find((c) => c.block === block)?.icon ?? "text"} label={STYLES.find((c) => c.block === block)?.label ?? t("Texte")} onPick={(id) => setBlockKind(STYLES.find((c) => c.id === id)?.block ?? "p")} title={t("Style du bloc")} />
++        <Dropdown active={block} choices={LISTS} icon={LISTS.find((c) => c.block === block)?.icon ?? "list"} onPick={(id) => setBlockKind(LISTS.find((c) => c.id === id)?.block ?? "ul")} title={t("Listes")} />
++        <Dropdown choices={INSERTS} icon="plus" onPick={insert} title={t("Insérer")} />
+         <Dropdown choices={more} icon="dots" onPick={(id) => {
+           if (id === "undo") exec("undo");
+           if (id === "clear") { exec("removeFormat"); setBlockKind("p"); }
+           if (id === "help") setHelpOpen(true);
+-        }} title="Plus" />
++        }} title={t("Plus")} />
+       </div>
+       <input accept="image/*" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file !== undefined) addImage(file); event.target.value = ""; }} ref={fileRef} type="file" />
+ 
+       {helpOpen ? (
+         <div className="dada-modal" onClick={(event) => { if (event.target === event.currentTarget) setHelpOpen(false); }} role="presentation">
+-          <div aria-label="Raccourcis clavier" aria-modal="true" className="dada-dialog dn-help" role="dialog">
+-            <div className="dada-dialog__head"><h2>Raccourcis clavier</h2><button aria-label="Fermer" className="dada-b dada-b--icon" onClick={() => setHelpOpen(false)} type="button"><Icon name="x" /></button></div>
++          <div aria-label={t("Raccourcis clavier")} aria-modal="true" className="dada-dialog dn-help" role="dialog">
++            <div className="dada-dialog__head"><h2>{t("Raccourcis clavier")}</h2><button aria-label={t("Fermer")} className="dada-b dada-b--icon" onClick={() => setHelpOpen(false)} type="button"><Icon name="x" /></button></div>
+             <dl>{SHORTCUTS.map(([label, keys]) => <div key={label}><dt>{label}</dt><dd><kbd>{keys}</kbd></dd></div>)}</dl>
+           </div>
+         </div>
+diff --git a/apps/web/src/dada/pond.css b/apps/web/src/dada/pond.css
+index 55bdf84..99abb8f 100644
+--- a/apps/web/src/dada/pond.css
++++ b/apps/web/src/dada/pond.css
+@@ -15,7 +15,9 @@
+ :root[data-focus-source="pointer"] .dada-app :focus-visible { outline: none; }
+ 
+ /* ---------- Sliding hover fill ---------- */
+-[data-hover-host] { isolation: isolate; position: relative; }
++[data-hover-host] { isolation: isolate; }
++/* Popups keep their own fixed or absolute position; only in-flow lists become the fill's frame. */
++[data-hover-host]:not(.dada-newmenu, .dn-menu, .dada-fo__menu) { position: relative; }
+ .d-hover {
+   background: var(--d-hover);
+   left: 0;
+diff --git a/apps/web/src/dada/pond.tsx b/apps/web/src/dada/pond.tsx
+index a126916..e29b3b1 100644
+--- a/apps/web/src/dada/pond.tsx
++++ b/apps/web/src/dada/pond.tsx
+@@ -15,6 +15,7 @@
+  */
+ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+ import type { ReactNode } from "react";
++import { t } from "./i18n.ts";
+ 
+ /* ---------- Reduce motion: system, always, never ---------- */
+ 
+@@ -331,7 +332,7 @@ export function ToastHost() {
+                   {item.action.label}
+                 </button>
+               ) : null}
+-              <button aria-label="Fermer" className="d-toast__x" onClick={() => dismissToast(item.id)} type="button">
++              <button aria-label={t("Fermer")} className="d-toast__x" onClick={() => dismissToast(item.id)} type="button">
+                 <svg aria-hidden="true" fill="none" height="12" stroke="currentColor" strokeLinecap="round" strokeWidth="1.5" viewBox="0 0 12 12" width="12"><path d="M3 3l6 6M9 3l-6 6" /></svg>
+               </button>
+             </div>
+diff --git a/apps/web/src/dada/settings.tsx b/apps/web/src/dada/settings.tsx
+index 129c4e6..669a9d5 100644
+--- a/apps/web/src/dada/settings.tsx
++++ b/apps/web/src/dada/settings.tsx
+@@ -7,6 +7,7 @@ import { SettingsContent } from "../review/review-settings.tsx";
+ import { loadLibrary } from "./dada-shell.tsx";
+ import { Icon, type IconName } from "./icons.tsx";
+ import { type MotionChoice, readMotion, setMotion, Swap } from "./pond.tsx";
++import { type Lang, lang, setLang, t } from "./i18n.ts";
+ 
+ type SectionId = "profile" | "team" | "members" | "public" | "projects" | "mcp" | "apiKeys";
+ interface Section {
+@@ -19,13 +20,13 @@ interface Section {
+ }
+ 
+ const SECTIONS: readonly Section[] = [
+-  { description: "Ton nom, ton adresse et l'apparence.", group: "Compte", href: "/review/settings/profile", icon: "user", id: "profile", label: "Profil" },
+-  { description: "Les personnes de l'espace, leurs rôles et les invitations.", group: "Espace", href: "/review/settings/team", icon: "users", id: "team", label: "Équipe" },
+-  { description: "Les personnes qui peuvent ouvrir les pages réservées à l'équipe.", group: "Espace", href: "/review/settings/members", icon: "users", id: "members", label: "Membres" },
+-  { description: "Les pages que toute personne avec le lien peut ouvrir.", group: "Espace", href: "/review/settings/public-links", icon: "globe", id: "public", label: "Pages publiques" },
+-  { description: "Les dossiers de l'espace.", group: "Espace", href: "/review/settings/projects", icon: "folder", id: "projects", label: "Dossiers" },
+-  { description: "Publier depuis une conversation, en un mot.", group: "Connexions", href: "/review/settings/mcp", icon: "spark", id: "mcp", label: "Claude et ChatGPT" },
+-  { description: "Pour les scripts et les outils. Une clé ne s'affiche qu'une fois.", group: "Connexions", href: "/review/settings/api-keys", icon: "key", id: "apiKeys", label: "Clés d'accès" },
++  { description: t("Ton nom, ton adresse et l'apparence."), group: t("Compte"), href: "/review/settings/profile", icon: "user", id: "profile", label: t("Profil") },
++  { description: t("Les personnes de l'espace, leurs rôles et les invitations."), group: t("Espace"), href: "/review/settings/team", icon: "users", id: "team", label: t("Équipe") },
++  { description: t("Les personnes qui peuvent ouvrir les pages réservées à l'équipe."), group: t("Espace"), href: "/review/settings/members", icon: "users", id: "members", label: t("Membres") },
++  { description: t("Les pages que toute personne avec le lien peut ouvrir."), group: t("Espace"), href: "/review/settings/public-links", icon: "globe", id: "public", label: t("Pages publiques") },
++  { description: t("Les dossiers de l'espace."), group: t("Espace"), href: "/review/settings/projects", icon: "folder", id: "projects", label: t("Dossiers") },
++  { description: t("Publier depuis une conversation, en un mot."), group: t("Connexions"), href: "/review/settings/mcp", icon: "spark", id: "mcp", label: t("Claude et ChatGPT") },
++  { description: t("Pour les scripts et les outils. Une clé ne s'affiche qu'une fois."), group: t("Connexions"), href: "/review/settings/api-keys", icon: "key", id: "apiKeys", label: t("Clés d'accès") },
+ ];
+ 
+ function sectionOf(path: string): SectionId {
+@@ -105,16 +106,16 @@ export function DadaSettings({
+     <>
+       <header className="dada-top">
+         {onOpenSide !== null ? (
+-          <button aria-label="Ouvrir la barre latérale" className="dada-b dada-b--icon dada-desktop" onClick={onOpenSide} type="button"><Icon name="side" /></button>
++          <button aria-label={t("Ouvrir la barre latérale")} className="dada-b dada-b--icon dada-desktop" onClick={onOpenSide} type="button"><Icon name="side" /></button>
+         ) : null}
+         <button aria-label="Menu" className="dada-b dada-b--icon dada-mobile" onClick={onMenu} type="button"><Icon name="side" /></button>
+-        <nav className="dada-crumb" aria-label="Fil d'Ariane">
+-          <span className="dada-b dada-crumb__cur"><Icon name="gear" />Réglages</span>
++        <nav className="dada-crumb" aria-label={t("Fil d'Ariane")}>
++          <span className="dada-b dada-crumb__cur"><Icon name="gear" />{t("Réglages")}</span>
+         </nav>
+       </header>
+       <div className="dada-scroll">
+         <div className="ds">
+-          <nav aria-label="Sections des réglages" className="ds-nav">
++          <nav aria-label={t("Sections des réglages")} className="ds-nav">
+             {groups.map((group) => (
+               <div className="ds-nav__group" key={group}>
+                 <div className="ds-nav__label">{group}</div>
+@@ -140,7 +141,7 @@ export function DadaSettings({
+             {current.id === "profile" ? (
+               <ProfileScreen onThemeChange={onThemeChange} session={session} theme={theme} />
+             ) : current.id === "team" ? (
+-              <iframe className="ds-frame" src="/id/team" title="Équipe" />
++              <iframe className="ds-frame" src="/id/team" title={t("Équipe")} />
+             ) : current.id === "mcp" ? (
+               <ConnectorScreen hasCore={hasCore} />
+             ) : current.id === "public" ? (
+@@ -193,29 +194,29 @@ function ProfileScreen({ onThemeChange, session, theme }: {
+   readonly theme: "dawn" | "moon";
+ }) {
+   const principal = session.principal;
+-  const name = (principal.displayName === "Local administrator" ? "Administrateur" : principal.displayName ?? "—");
+-  const role = principal.membershipRole === "administrator" ? "Administrateur" : "Membre";
++  const name = (principal.displayName === "Local administrator" ? t("Administrateur") : principal.displayName ?? "—");
++  const role = principal.membershipRole === "administrator" ? t("Administrateur") : t("Membre");
+   return (
+     <>
+       <Group>
+-        <Row description="Ton nom dans les commentaires et les mentions." title={name}>
++        <Row description={t("Ton nom dans les commentaires et les mentions.")} title={name}>
+           <span className="ds-avatar">{name.slice(0, 1).toUpperCase()}</span>
+         </Row>
+-        <Row description="Ce que tu peux faire dans l'espace." title="Rôle"><span className="ds-tag">{role}</span></Row>
++        <Row description={t("Ce que tu peux faire dans l'espace.")} title={t("Rôle")}><span className="ds-tag">{role}</span></Row>
+       </Group>
+-      <Group title="Apparence">
+-        <Row description="Clair le jour, sombre le soir. Le choix reste sur cet appareil." title="Thème">
++      <Group title={t("Apparence")}>
++        <Row description={t("Clair le jour, sombre le soir. Le choix reste sur cet appareil.")} title={t("Thème")}>
+           <div className="ds-seg" role="radiogroup">
+-            <button aria-checked={theme === "dawn"} onClick={() => { if (theme !== "dawn") onThemeChange(); }} role="radio" type="button">Clair</button>
+-            <button aria-checked={theme === "moon"} onClick={() => { if (theme !== "moon") onThemeChange(); }} role="radio" type="button">Sombre</button>
++            <button aria-checked={theme === "dawn"} onClick={() => { if (theme !== "dawn") onThemeChange(); }} role="radio" type="button">{t("Clair")}</button>
++            <button aria-checked={theme === "moon"} onClick={() => { if (theme !== "moon") onThemeChange(); }} role="radio" type="button">{t("Sombre")}</button>
+           </div>
+         </Row>
+         <MotionRow />
+-        <Row description="L'interface est en français." title="Langue"><span className="ds-tag">Français</span></Row>
++        <LangRow />
+       </Group>
+       <Group title="Session">
+-        <Row description="Sur cet appareil seulement." title="Se déconnecter">
+-          <button className="dada-b ds-btn" onClick={() => void api.logout().finally(() => window.location.assign("/review"))} type="button">Se déconnecter</button>
++        <Row description={t("Sur cet appareil seulement.")} title={t("Se déconnecter")}>
++          <button className="dada-b ds-btn" onClick={() => void api.logout().finally(() => window.location.assign("/review"))} type="button">{t("Se déconnecter")}</button>
+         </Row>
+       </Group>
+     </>
+@@ -223,16 +224,32 @@ function ProfileScreen({ onThemeChange, session, theme }: {
+ }
+ 
+ /** Pond's « Réduire les animations »: follow the system, always reduce, or never. */
++function LangRow() {
++  const options: readonly { readonly value: Lang; readonly label: string }[] = [
++    { label: "Français", value: "fr" },
++    { label: "English", value: "en" },
++  ];
++  return (
++    <Row description={t("La langue de toute l'interface. Le choix reste sur cet appareil.")} title={t("Langue")}>
++      <div aria-label={t("Langue")} className="ds-seg" role="radiogroup">
++        {options.map((option) => (
++          <button aria-checked={lang === option.value} key={option.value} lang={option.value} onClick={() => { if (option.value !== lang) setLang(option.value); }} role="radio" type="button">{option.label}</button>
++        ))}
++      </div>
++    </Row>
++  );
++}
++
+ function MotionRow() {
+   const [choice, setChoice] = useState<MotionChoice>(readMotion);
+   const pick = (next: MotionChoice): void => { setChoice(next); setMotion(next); };
+   const options: readonly { readonly value: MotionChoice; readonly label: string }[] = [
+-    { label: "Comme le système", value: "system" },
+-    { label: "Réduites", value: "reduce" },
+-    { label: "Complètes", value: "full" },
++    { label: t("Comme le système"), value: "system" },
++    { label: t("Réduites"), value: "reduce" },
++    { label: t("Complètes"), value: "full" },
+   ];
+   return (
+-    <Row description="Réduites : les éléments apparaissent en fondu, sans glisser ni rebondir. Le choix reste sur cet appareil." title="Animations">
++    <Row description={t("Réduites : les éléments apparaissent en fondu, sans glisser ni rebondir. Le choix reste sur cet appareil.")} title="Animations">
+       <div aria-label="Animations" className="ds-seg" role="radiogroup">
+         {options.map((option) => (
+           <button aria-checked={choice === option.value} key={option.value} onClick={() => pick(option.value)} role="radio" type="button">{option.label}</button>
+@@ -251,7 +268,7 @@ function PublicPagesScreen({ canChange, projects }: { readonly canChange: boolea
+     setItems(all.map((item) => item.artifact).filter((artifact) => artifact.accessSetting === "public_link"));
+   };
+   useEffect(() => {
+-    load().catch(() => setError("La liste n'a pas pu se charger."));
++    load().catch(() => setError(t("La liste n'a pas pu se charger.")));
+   // eslint-disable-next-line react-hooks/exhaustive-deps
+   }, [projects]);
+   const makePrivate = async (artifact: Artifact): Promise<void> => {
+@@ -261,7 +278,7 @@ function PublicPagesScreen({ canChange, projects }: { readonly canChange: boolea
+       await api.changeAccess(artifact.projectId, artifact.id, artifact.currentVersionId, "account_required", crypto.randomUUID());
+       await load();
+     } catch {
+-      setError("Le changement n'a pas marché. Réessaie.");
++      setError(t("Le changement n'a pas marché. Réessaie."));
+     } finally {
+       setBusy(null);
+     }
+@@ -273,16 +290,16 @@ function PublicPagesScreen({ canChange, projects }: { readonly canChange: boolea
+         {items === null ? (
+           <div className="ds-row"><span className="dada-skel__line" /></div>
+         ) : items.length === 0 ? (
+-          <div className="ds-empty">Aucune page publique. Une page devient publique depuis « Partager ».</div>
++          <div className="ds-empty">{t("Aucune page publique. Une page devient publique depuis « Partager ».")}</div>
+         ) : items.map((artifact) => (
+           <Row
+-            description={<a href={`/review?project=${encodeURIComponent(artifact.projectId)}&artifact=${encodeURIComponent(artifact.id)}`}>Ouvrir la page</a>}
++            description={<a href={`/review?project=${encodeURIComponent(artifact.projectId)}&artifact=${encodeURIComponent(artifact.id)}`}>{t("Ouvrir la page")}</a>}
+             key={artifact.id}
+             title={<><Icon name="globe" size={14} />{artifact.name}</>}
+           >
+             {canChange ? (
+               <button className="dada-b ds-btn" disabled={busy === artifact.id} onClick={() => void makePrivate(artifact)} type="button">
+-                {busy === artifact.id ? "…" : "Réserver à l'équipe"}
++                {busy === artifact.id ? "…" : t("Réserver à l'équipe")}
+               </button>
+             ) : null}
+           </Row>
+@@ -323,32 +340,32 @@ function ConnectorScreen({ hasCore }: { readonly hasCore: boolean }) {
+   return (
+     <>
+       <Group>
+-        <Row description="La même adresse pour Claude et ChatGPT." title="Adresse du connecteur">
++        <Row description={t("La même adresse pour Claude et ChatGPT.")} title={t("Adresse du connecteur")}>
+           <button className="dada-b dada-b--primary ds-btn" onClick={() => void copy()} type="button">
+-            <Swap icon value={copied ? "ok" : "copy"}><Icon name={copied ? "check" : "copy"} size={14} /></Swap><Swap value={copied ? "ok" : "copy"}>{copied ? "Copiée" : "Copier"}</Swap>
++            <Swap icon value={copied ? "ok" : "copy"}><Icon name={copied ? "check" : "copy"} size={14} /></Swap><Swap value={copied ? "ok" : "copy"}>{copied ? t("Copiée") : t("Copier")}</Swap>
+           </button>
+         </Row>
+         <div className="ds-code" onClick={(event) => window.getSelection()?.selectAllChildren(event.currentTarget)}>{address}</div>
+       </Group>
+       <div className="ds-cols">
+-        <Group title="Dans Claude">
++        <Group title={t("Dans Claude")}>
+           <ol className="ds-steps">
+-            <li>Réglages, puis Connecteurs.</li>
+-            <li>« Ajouter un connecteur personnalisé ».</li>
+-            <li>Nom : Dada Page. Colle l'adresse.</li>
+-            <li>Connecte-toi avec ton compte.</li>
++            <li>{t("Réglages, puis Connecteurs.")}</li>
++            <li>{t("« Ajouter un connecteur personnalisé ».")}</li>
++            <li>{t("Nom : Dada Page. Colle l'adresse.")}</li>
++            <li>{t("Connecte-toi avec ton compte.")}</li>
+           </ol>
+         </Group>
+-        <Group title="Dans ChatGPT">
++        <Group title={t("Dans ChatGPT")}>
+           <ol className="ds-steps">
+-            <li>Réglages, puis Applications.</li>
+-            <li>Mode développeur, puis « Créer ».</li>
+-            <li>Nom : Dada Page. Colle l'adresse.</li>
+-            <li>Connecte-toi avec ton compte.</li>
++            <li>{t("Réglages, puis Applications.")}</li>
++            <li>{t("Mode développeur, puis « Créer ».")}</li>
++            <li>{t("Nom : Dada Page. Colle l'adresse.")}</li>
++            <li>{t("Connecte-toi avec ton compte.")}</li>
+           </ol>
+         </Group>
+       </div>
+-      <p className="ds-note">Ensuite, dis « publie ça sur Dada Page » dans la conversation. Jamais de mot de passe ni de clé dans le chat : la connexion se fait dans une fenêtre à part.</p>
++      <p className="ds-note">{t("Ensuite, dis « publie ça sur Dada Page » dans la conversation. Jamais de mot de passe ni de clé dans le chat : la connexion se fait dans une fenêtre à part.")}</p>
+     </>
+   );
+ }
+diff --git a/apps/web/src/dada/share.tsx b/apps/web/src/dada/share.tsx
+index aa95af4..60e8f74 100644
+--- a/apps/web/src/dada/share.tsx
++++ b/apps/web/src/dada/share.tsx
+@@ -4,12 +4,13 @@ import { api, type AccessSetting, type Artifact, type ArtifactDetails, type Arti
+ 
+ import { Icon } from "./icons.tsx";
+ import { Swap } from "./pond.tsx";
++import { t } from "./i18n.ts";
+ 
+ type Copied = "link" | "version" | "raw" | "agent" | null;
+ 
+ /**
+  * Share, the Dada way: one short centred dialog. Who can open the page, one
+- * link to copy, and the technical links folded under "Plus d'options".
++ * link to copy, and the technical links folded under “Plus d'options”.
+  */
+ export function DadaShare({
+   details,
+@@ -55,7 +56,7 @@ export function DadaShare({
+       setCopied(what);
+       setMessage(null);
+     } catch {
+-      setMessage("Le lien n'a pas pu être copié. Sélectionne-le à la main.");
++      setMessage(t("Le lien n'a pas pu être copié. Sélectionne-le à la main."));
+     }
+   };
+ 
+@@ -66,18 +67,18 @@ export function DadaShare({
+     try {
+       const changed = await api.changeAccess(details.artifact.projectId, details.artifact.id, details.artifact.currentVersionId, next, crypto.randomUUID());
+       onArtifactChanged(changed.artifact);
+-      setMessage(next === "public_link" ? "Toute personne qui a le lien peut maintenant ouvrir la page." : "Il faut maintenant un compte de l'équipe pour ouvrir la page.");
++      setMessage(next === "public_link" ? t("Toute personne qui a le lien peut maintenant ouvrir la page.") : t("Il faut maintenant un compte de l'équipe pour ouvrir la page."));
+     } catch (caught) {
+-      setMessage(caught instanceof Error ? caught.message : "L'accès n'a pas pu être modifié.");
++      setMessage(caught instanceof Error ? caught.message : t("L'accès n'a pas pu être modifié."));
+     } finally {
+       setPending(false);
+     }
+   };
+ 
+   const agentPrompt = details === null || version === null ? "" : [
+-    `Relis la page « ${details.artifact.name} » sur Dada Page (version ${version.version.number}).`,
++    t("Relis la page « {name} » sur Dada Page (version {n}).", { n: version.version.number, name: details.artifact.name }),
+     `Lien : ${version.links.review}`,
+-    "Avec le connecteur Dada Page : lis les commentaires (read_comments), corrige, puis publie une nouvelle version sur le même lien.",
++    t("Avec le connecteur Dada Page : lis les commentaires (read_comments), corrige, puis publie une nouvelle version sur le même lien."),
+   ].join("\n");
+ 
+   return (
+@@ -87,33 +88,33 @@ export function DadaShare({
+       </button>
+       {open && details !== null ? (
+         <div className="dada-modal" onClick={(event) => { if (event.target === event.currentTarget && !pending) setOpen(false); }} role="presentation">
+-          <div aria-label="Partager" aria-modal="true" className="dada-dialog dada-share" role="dialog">
++          <div aria-label={t("Partager")} aria-modal="true" className="dada-dialog dada-share" role="dialog">
+             <div className="dada-dialog__head">
+               <h2>Partager « {details.artifact.name} »</h2>
+-              <button aria-label="Fermer" className="dada-b dada-b--icon" onClick={() => setOpen(false)} type="button"><Icon name="x" /></button>
++              <button aria-label={t("Fermer")} className="dada-b dada-b--icon" onClick={() => setOpen(false)} type="button"><Icon name="x" /></button>
+             </div>
+ 
+-            <div className="dada-share__label">Qui peut ouvrir la page</div>
++            <div className="dada-share__label">{t("Qui peut ouvrir la page")}</div>
+             <div className="dada-share__options" role="radiogroup">
+               <button aria-checked={access === "account_required"} className="dada-share__option" disabled={pending} onClick={() => void changeAccess("account_required")} role="radio" type="button">
+                 <Icon name="lock" />
+-                <span><strong>L'équipe</strong><small>Il faut un compte de l'espace.</small></span>
++                <span><strong>{t("L'équipe")}</strong><small>{t("Il faut un compte de l'espace.")}</small></span>
+                 {access === "account_required" ? <Icon name="check" /> : null}
+               </button>
+               <button aria-checked={access === "public_link"} className="dada-share__option" disabled={pending} onClick={() => void changeAccess("public_link")} role="radio" type="button">
+                 <Icon name="globe" />
+-                <span><strong>Toute personne avec le lien</strong><small>Sans compte, en lecture.</small></span>
++                <span><strong>{t("Toute personne avec le lien")}</strong><small>{t("Sans compte, en lecture.")}</small></span>
+                 {access === "public_link" ? <Icon name="check" /> : null}
+               </button>
+             </div>
+ 
+             <div className="dada-share__link">
+-              <input aria-label="Lien de la page" onFocus={(event) => event.currentTarget.select()} readOnly value={link} />
++              <input aria-label={t("Lien de la page")} onFocus={(event) => event.currentTarget.select()} readOnly value={link} />
+               <button className="dada-b dada-b--primary" onClick={() => void copy(link, "link")} type="button">
+-                <Swap icon value={copied === "link" ? "ok" : "copy"}><Icon name={copied === "link" ? "check" : "copy"} /></Swap><Swap value={copied === "link" ? "ok" : "copy"}>{copied === "link" ? "Lien copié" : "Copier le lien"}</Swap>
++                <Swap icon value={copied === "link" ? "ok" : "copy"}><Icon name={copied === "link" ? "check" : "copy"} /></Swap><Swap value={copied === "link" ? "ok" : "copy"}>{copied === "link" ? t("Lien copié") : t("Copier le lien")}</Swap>
+               </button>
+             </div>
+-            <p className="dada-share__note">{access === "public_link" ? "S'ouvre sans compte et montre toujours la dernière version." : "Pour les membres de l'équipe. Montre toujours la dernière version."}</p>
++            <p className="dada-share__note">{access === "public_link" ? t("S'ouvre sans compte et montre toujours la dernière version.") : t("Pour les membres de l'équipe. Montre toujours la dernière version.")}</p>
+             {message !== null ? <p className="dada-share__msg" role="status">{message}</p> : null}
+ 
+             <button aria-expanded={more} className="dada-share__more" onClick={() => setMore((value) => !value)} type="button">
+@@ -122,16 +123,16 @@ export function DadaShare({
+             {more ? (
+               <div className="dada-share__extra">
+                 {version !== null ? (
+-                  <ShareRow copied={copied === "version"} label="Cette version précise" onCopy={() => void copy(version.links.review, "version")} />
++                  <ShareRow copied={copied === "version"} label={t("Cette version précise")} onCopy={() => void copy(version.links.review, "version")} />
+                 ) : null}
+                 {version !== null ? (
+-                  <ShareRow copied={copied === "raw"} label="La page seule, sans les outils" onCopy={() => void copy(version.links.version, "raw")} />
++                  <ShareRow copied={copied === "raw"} label={t("La page seule, sans les outils")} onCopy={() => void copy(version.links.version, "raw")} />
+                 ) : null}
+                 {agentPrompt !== "" ? (
+-                  <ShareRow copied={copied === "agent"} label="Consigne pour un agent (Claude, ChatGPT…)" onCopy={() => void copy(agentPrompt, "agent")} />
++                  <ShareRow copied={copied === "agent"} label={t("Consigne pour un agent (Claude, ChatGPT…)")} onCopy={() => void copy(agentPrompt, "agent")} />
+                 ) : null}
+                 {download !== null ? (
+-                  <a className="dada-share__row" download href={download}><span>Télécharger</span><Icon name="dl" /></a>
++                  <a className="dada-share__row" download href={download}><span>{t("Télécharger")}</span><Icon name="dl" /></a>
+                 ) : null}
+               </div>
+             ) : null}
+@@ -146,7 +147,7 @@ function ShareRow({ copied, label, onCopy }: { readonly copied: boolean; readonl
+   return (
+     <button className="dada-share__row" onClick={onCopy} type="button">
+       <span>{label}</span>
+-      <span className="dada-share__row-act"><Swap value={copied ? "ok" : "copy"}>{copied ? "Copié" : "Copier"}</Swap><Swap icon value={copied ? "ok" : "copy"}><Icon name={copied ? "check" : "copy"} /></Swap></span>
++      <span className="dada-share__row-act"><Swap value={copied ? "ok" : "copy"}>{copied ? t("Copié") : t("Copier")}</Swap><Swap icon value={copied ? "ok" : "copy"}><Icon name={copied ? "check" : "copy"} /></Swap></span>
+     </button>
+   );
+ }
+diff --git a/apps/web/src/dada/text-edit.tsx b/apps/web/src/dada/text-edit.tsx
+index 382a2f2..2092229 100644
+--- a/apps/web/src/dada/text-edit.tsx
++++ b/apps/web/src/dada/text-edit.tsx
+@@ -5,6 +5,7 @@ import { applyEdits } from "./edit-text.ts";
+ import { Icon } from "./icons.tsx";
+ import { parseNote } from "./note-editor.tsx";
+ import { type Published, publishFiles, utf8 } from "./publish.ts";
++import { t } from "./i18n.ts";
+ 
+ /**
+  * Edit mode for any HTML page: the page renders as usual, every text in it
+@@ -60,7 +61,7 @@ export function TextEditMode({
+         setBaseHref(base);
+         setSource(html);
+       } catch {
+-        if (current) setError("La page n'a pas pu être ouverte en modification.");
++        if (current) setError(t("La page n'a pas pu être ouverte en modification."));
+       }
+     })();
+     return () => { current = false; };
+@@ -97,7 +98,7 @@ export function TextEditMode({
+       const files = await Promise.all(version.manifest.entries.map(async (entry) => {
+         if (entry.path === entryPath) return { bytes: utf8(html), mediaType: entry.mediaType, path: entry.path };
+         const response = await fetch(api.versionFileUrl(projectId, artifactId, version.version.id, entry.path), { credentials: "same-origin" });
+-        if (!response.ok) throw new Error(`Fichier ${entry.path} illisible.`);
++        if (!response.ok) throw new Error(t("Fichier {path} illisible.", { path: entry.path }));
+         return { bytes: new Uint8Array(await response.arrayBuffer()), mediaType: entry.mediaType, path: entry.path };
+       }));
+       const published = await publishFiles({
+@@ -109,7 +110,7 @@ export function TextEditMode({
+       });
+       onSaved(published);
+     } catch (caught) {
+-      setError(caught instanceof Error ? caught.message : "L'enregistrement n'a pas marché.");
++      setError(caught instanceof Error ? caught.message : t("L'enregistrement n'a pas marché."));
+       setBusy(false);
+     }
+   };
+@@ -118,14 +119,14 @@ export function TextEditMode({
+   const count = edits.size;
+   return (
+     <div className="dte">
+-      <div className="dte-bar" role="toolbar" aria-label="Modification du texte">
++      <div className="dte-bar" role="toolbar" aria-label={t("Modification du texte")}>
+         <span className="dte-dot" />
+-        <span className="dte-label">{error ?? (empty ? "Pas de texte modifiable sur cette page : demande la modification à Claude." : busy ? "Enregistrement…" : count === 0 ? "Clique dans un texte pour le modifier." : count === 1 ? "1 texte modifié" : `${count} textes modifiés`)}</span>
++        <span className="dte-label">{error ?? (empty ? t("Pas de texte modifiable sur cette page : demande la modification à Claude.") : busy ? t("Enregistrement…") : count === 0 ? t("Clique dans un texte pour le modifier.") : count === 1 ? t("1 texte modifié") : t("{count} textes modifiés", { count }))}</span>
+         <span className="dada-sp" />
+         <button className={`dada-b ${confirming ? "dte-danger" : ""}`} disabled={busy} onBlur={() => setConfirming(false)} onClick={() => { if (count === 0 || confirming) onCancel(); else setConfirming(true); }} type="button">{confirming ? "Abandonner les modifications" : "Annuler"}</button>
+-        <button className="dada-b dada-b--primary" disabled={busy || count === 0} onClick={() => void save()} title="Ctrl ou Cmd + S" type="button"><Icon name="check" />Enregistrer la version</button>
++        <button className="dada-b dada-b--primary" disabled={busy || count === 0} onClick={() => void save()} title={t("Ctrl ou Cmd + S")} type="button"><Icon name="check" />{t("Enregistrer la version")}</button>
+       </div>
+-      <iframe className="dte-frame" ref={frameRef} src="/review-frame" title="Page en modification" />
++      <iframe className="dte-frame" ref={frameRef} src="/review-frame" title={t("Page en modification")} />
+     </div>
+   );
+ }
+diff --git a/apps/web/src/dada/thumb.tsx b/apps/web/src/dada/thumb.tsx
+index c7fc6ea..1d98036 100644
+--- a/apps/web/src/dada/thumb.tsx
++++ b/apps/web/src/dada/thumb.tsx
+@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
+ import { api } from "@/api/client";
+ import { reviewProtocolVersion } from "@/review-frame/protocol";
+ import { Icon, type IconName } from "./icons.tsx";
++import { t } from "./i18n.ts";
+ 
+ /** One tinted line icon per brick, the same everywhere (menu, sidebar, cards, list). */
+ export function KindIcon({ kind, size = 16 }: { readonly kind: ThumbKind; readonly size?: number }) {
+@@ -18,7 +19,7 @@ export function KindIcon({ kind, size = 16 }: { readonly kind: ThumbKind; readon
+ const docCache = new Map<string, string>();
+ const MAX_CACHED = 40;
+ 
+-const KIND_LABEL: Record<ThumbKind, string> = { board: "Canvas libre", canvas: "Canvas", deck: "Deck", sheet: "Sheet", write: "Page" };
++const KIND_LABEL: Record<ThumbKind, string> = { board: t("Canvas libre"), canvas: "Canvas", deck: "Deck", sheet: "Sheet", write: "Page" };
+ export type ThumbKind = "board" | "canvas" | "deck" | "sheet" | "write";
+ const KIND_ICON: Record<ThumbKind, IconName> = { board: "board", canvas: "code", deck: "deck", sheet: "sheet", write: "doc" };
+ export function kindOf(tags: readonly string[]): ThumbKind {
+diff --git a/apps/web/src/lib/presentation.ts b/apps/web/src/lib/presentation.ts
+index c90f3b5..7a6c81c 100644
+--- a/apps/web/src/lib/presentation.ts
++++ b/apps/web/src/lib/presentation.ts
+@@ -1,3 +1,4 @@
++import { lang } from "@/dada/i18n";
+ import { ApiError, type ArtifactAction, type SourceFreshness } from "@/api/client";
+ 
+ /** Formats a stored ISO timestamp for the current browser locale. */
+@@ -5,7 +6,7 @@ export function formatTimestamp(value: string): string {
+   const date = new Date(value);
+   return Number.isNaN(date.getTime())
+     ? value
+-    : new Intl.DateTimeFormat("fr-FR", {
++    : new Intl.DateTimeFormat(lang === "en" ? "en-US" : "fr-FR", {
+       dateStyle: "medium",
+       timeStyle: "short",
+     }).format(date);
+@@ -25,7 +26,7 @@ export function formatRelativeTime(value: string, now: number): string {
+   const date = new Date(value);
+   if (Number.isNaN(date.getTime())) return value;
+   const elapsed = date.getTime() - now;
+-  const formatter = new Intl.RelativeTimeFormat("fr-FR", { numeric: "auto" });
++  const formatter = new Intl.RelativeTimeFormat(lang === "en" ? "en-US" : "fr-FR", { numeric: "auto" });
+   for (const [unit, milliseconds] of relativeUnits) {
+     if (Math.abs(elapsed) >= milliseconds) {
+       return formatter.format(Math.round(elapsed / milliseconds), unit);
+-- 
+2.43.0
+

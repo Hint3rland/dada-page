@@ -1,0 +1,949 @@
+From 3adfc66f435def8ae3546a281d592e86fb6f63d8 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 17 Dec 2026 20:56:00 +0000
+Subject: [PATCH] =?UTF-8?q?Dada=20Pages:=20R=C3=A9glages=20>=20Agents=20(o?=
+ =?UTF-8?q?ne=20list,=20a=20menu=20per=20agent,=20rename=20in=20place,=20p?=
+ =?UTF-8?q?ermanent=20key=20in=20a=20small=20window);=20core=20pages=20nev?=
+ =?UTF-8?q?er=20leave=20the=20app?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/web/src/dada/agent-copy.tsx      |  13 +-
+ apps/web/src/dada/core-pages.tsx      |   4 +-
+ apps/web/src/dada/icons.tsx           |   3 +
+ apps/web/src/dada/settings-agents.css | 125 ++++++++
+ apps/web/src/dada/settings-agents.tsx | 422 ++++++++++++++++++++++++++
+ apps/web/src/dada/settings.tsx        |  93 +++---
+ tests/browser/agents-capture.ts       | 104 +++++++
+ 7 files changed, 724 insertions(+), 40 deletions(-)
+ create mode 100644 apps/web/src/dada/settings-agents.css
+ create mode 100644 apps/web/src/dada/settings-agents.tsx
+ create mode 100644 tests/browser/agents-capture.ts
+
+diff --git a/apps/web/src/dada/agent-copy.tsx b/apps/web/src/dada/agent-copy.tsx
+index 54a7c16..bbe47f8 100644
+--- a/apps/web/src/dada/agent-copy.tsx
++++ b/apps/web/src/dada/agent-copy.tsx
+@@ -29,6 +29,7 @@ export function CopyForAgent({ build }: { readonly build: () => Promise<string>
+   };
+   return (
+     <button
++      aria-label={t("Copier pour l'agent")}
+       className="dada-b ds-btn ds-copyagent"
+       disabled={state === "busy"}
+       onClick={() => void copy()}
+@@ -130,7 +131,17 @@ export async function agentContext(input: CopyInput): Promise<string> {
+         `Adresse du connecteur : ${window.location.origin}/connect/mcp (la même pour tous les agents, connexion avec le compte de la personne).`,
+         agents.length > 0 ? "Agents reliés à l'équipe :" : "Agents reliés : aucun visible d'ici.",
+         ...agents.map((agent) => `- ${agent.label ?? agent.name} (id ${agent.id}), ${agent.status === "active" ? "actif" : agent.status}`),
+-      ], `Le connecteur Dada Page donne les outils : read_guide pour le mode d'emploi, publish_page, create_deck, create_document, list_folders, list_themes, check_inbox, list_tasks. Si un outil manque ou échoue, signale-le avec report_bug. Couper l'accès d'un agent se fait dans la page Agents (${window.location.origin}/id/agents), par la personne.`);
++      ], `Le connecteur Dada Page donne les outils : read_guide pour le mode d'emploi, publish_page, create_deck, create_document, list_folders, list_themes, check_inbox, list_tasks. Si un outil manque ou échoue, signale-le avec report_bug. Renommer un agent, lui donner une clé permanente ou couper son accès se fait dans Réglages > Agents (${window.location.origin}/review/settings/agents), par la personne.`);
++    }
++
++    case "agents": {
++      const data = await fetch("/id/api/agents", { credentials: "same-origin" })
++        .then(async (response) => (response.ok ? ((await response.json()) as { agents?: { id: string; label?: string; name: string; status: string; keys?: unknown[] }[] }).agents ?? [] : []))
++        .catch(() => []);
++      return shape(section, [
++        data.length > 0 ? "Agents de l'équipe :" : "Agents : aucun visible d'ici.",
++        ...data.map((agent) => `- ${agent.label ?? agent.name} (id ${agent.id}), ${agent.status === "active" ? "actif" : "accès coupé"}${agent.keys && agent.keys.length > 0 ? ", avec une clé permanente" : ""}`),
++      ], "Aucun outil d'agent ne renomme, ne coupe ni ne crée de clé : la personne le fait ici, dans Réglages > Agents, avec le menu « … » de chaque ligne. Ne demande jamais une clé dans la conversation.");
+     }
+ 
+     case "apiKeys": {
+diff --git a/apps/web/src/dada/core-pages.tsx b/apps/web/src/dada/core-pages.tsx
+index fb6d706..f8c62b6 100644
+--- a/apps/web/src/dada/core-pages.tsx
++++ b/apps/web/src/dada/core-pages.tsx
+@@ -24,7 +24,7 @@ export function coreHref(path: string): string {
+ }
+ 
+ function isCorePage(path: string): boolean {
+-  return /^\/id\/(projects|tasks|proposals|versions|inbox|agents)(\/|$|\?)/.test(path);
++  return /^\/id\/(projects|tasks|proposals|versions|inbox|agents|roles|reports|updates|settings\/skills)(\/|$|\?)/.test(path);
+ }
+ 
+ /** Unread notifications in the inbox, refreshed every minute and when the window comes back. */
+@@ -127,6 +127,8 @@ export function CoreView({
+     const win = ref.current?.contentWindow;
+     const doc = ref.current?.contentDocument;
+     if (win === null || win === undefined || doc === null || doc === undefined) return;
++    // Core sent the frame to a place of the app itself (e.g. /id/agents → Réglages > Agents): go there.
++    if (win.location.pathname.startsWith("/review")) { window.location.assign(win.location.href); return; }
+     setTitle(doc.title.replace(/ · .*$/, "") || t("Projets"));
+     const crumbs = [...doc.querySelectorAll<HTMLAnchorElement>(".crumbs a[href]")];
+     setUp(doc.querySelector('link[rel="up"]')?.getAttribute("href") ?? crumbs.at(-1)?.getAttribute("href") ?? null);
+diff --git a/apps/web/src/dada/icons.tsx b/apps/web/src/dada/icons.tsx
+index 17ba9ef..58387b6 100644
+--- a/apps/web/src/dada/icons.tsx
++++ b/apps/web/src/dada/icons.tsx
+@@ -63,6 +63,9 @@ const drawings = {
+   undo: "<path d=\"M 3.375 5.875 H 10.75 A 4.875 4.875 0 0 1 10.75 15.625 H 6.375\"/><path d=\"M 6.875 2.375 L 4 5.25 A 1 1 0 0 0 4 6.5 L 6.875 9.375\"/>",
+   type: "<path d=\"M 2.375 14.625 L 4.75 6 A 0.75 0.75 0 0 1 6.25 6 L 8.625 14.625\"/><path d=\"M 3.5 10.75 H 7.5\"/><path d=\"M 10.625 12.25 A 2.375 2.375 0 1 0 15.375 12.25 A 2.375 2.375 0 1 0 10.625 12.25 Z\"/><path d=\"M 15.375 9.875 V 14.625\"/>",
+   inlineCode: "<path d=\"M 4.625 2.375 L 13.375 2.375 A 2.25 2.25 0 0 1 15.625 4.625 L 15.625 13.375 A 2.25 2.25 0 0 1 13.375 15.625 L 4.625 15.625 A 2.25 2.25 0 0 1 2.375 13.375 L 2.375 4.625 A 2.25 2.25 0 0 1 4.625 2.375 Z\"/><path d=\"M 7.75 6.5 L 5.875 8.375 A 0.875 0.875 0 0 0 5.875 9.625 L 7.75 11.5\"/><path d=\"M 10.25 6.5 L 12.125 8.375 A 0.875 0.875 0 0 1 12.125 9.625 L 10.25 11.5\"/>",
++  bot: "<path d=\"M 5.125 5.625 L 12.875 5.625 A 2.25 2.25 0 0 1 15.125 7.875 L 15.125 12.375 A 2.25 2.25 0 0 1 12.875 14.625 L 5.125 14.625 A 2.25 2.25 0 0 1 2.875 12.375 L 2.875 7.875 A 2.25 2.25 0 0 1 5.125 5.625 Z\"/><path d=\"M 9 5.625 V 3\"/><path d=\"M 6.75 9.75 V 10.375 M 11.25 9.75 V 10.375\"/>",
++  ban: "<path d=\"M 2.125 9 A 6.875 6.875 0 1 0 15.875 9 A 6.875 6.875 0 1 0 2.125 9 Z\"/><path d=\"M 4.25 4.25 L 13.75 13.75\"/>",
++  pulse: "<path d=\"M 2.375 9 H 5.375 L 7.125 4.625 L 10.375 13.375 L 12.125 9 H 15.625\"/>",
+   trash: "<path d=\"M 3.875 4.375 L 14.125 4.375 L 13.5 13.5 A 2.25 2.25 0 0 1 11.25 15.625 L 6.75 15.625 A 2.25 2.25 0 0 1 4.5 13.5 Z\"/><path d=\"M 2.375 4.375 H 15.625\"/><path d=\"M 6.625 4.375 L 6.625 2.875 A 0.5 0.5 0 0 1 7.125 2.375 L 10.875 2.375 A 0.5 0.5 0 0 1 11.375 2.875 L 11.375 4.375\"/>",
+   toc: "<path d=\"M 2.375 2.375 H 7.375\"/><path d=\"M 4.625 6.375 L 13.375 6.375 A 2.25 2.25 0 0 1 15.625 8.625 L 15.625 13.375 A 2.25 2.25 0 0 1 13.375 15.625 L 4.625 15.625 A 2.25 2.25 0 0 1 2.375 13.375 L 2.375 8.625 A 2.25 2.25 0 0 1 4.625 6.375 Z\"/>",
+   grip: "<g fill=\"currentColor\" stroke=\"none\"><path d=\"M 5.5 4.25 A 1.25 1.25 0 1 0 8 4.25 A 1.25 1.25 0 1 0 5.5 4.25 Z\"/><path d=\"M 10 4.25 A 1.25 1.25 0 1 0 12.5 4.25 A 1.25 1.25 0 1 0 10 4.25 Z\"/><path d=\"M 5.5 9 A 1.25 1.25 0 1 0 8 9 A 1.25 1.25 0 1 0 5.5 9 Z\"/><path d=\"M 10 9 A 1.25 1.25 0 1 0 12.5 9 A 1.25 1.25 0 1 0 10 9 Z\"/><path d=\"M 5.5 13.75 A 1.25 1.25 0 1 0 8 13.75 A 1.25 1.25 0 1 0 5.5 13.75 Z\"/><path d=\"M 10 13.75 A 1.25 1.25 0 1 0 12.5 13.75 A 1.25 1.25 0 1 0 10 13.75 Z\"/></g>"
+diff --git a/apps/web/src/dada/settings-agents.css b/apps/web/src/dada/settings-agents.css
+new file mode 100644
+index 0000000..71fc784
+--- /dev/null
++++ b/apps/web/src/dada/settings-agents.css
+@@ -0,0 +1,125 @@
++/* Réglages > Agents: compact rows, a "…" menu per row, small windows. Same tokens as the other settings. */
++.dag-card.dag-card { overflow: visible; }
++.dag-card > .dag-row:first-child { border-radius: 12px 12px 0 0; }
++.dag-card > .dag-row:last-child { border-radius: 0 0 12px 12px; }
++.dag-card > .dag-row:only-child { border-radius: 12px; }
++.dag-row.is-open { z-index: 2; }
++.dag-count { color: var(--d-ink-3); font-weight: 400; margin-left: 4px; }
++.dag-row { align-items: center; display: grid; gap: 14px; grid-template-columns: 28px minmax(0, 1fr) 150px 120px 30px; min-height: 56px; padding: 8px 10px 8px 16px; position: relative; transition: background-color var(--d-dur-fast); }
++.dag-row + .dag-row { border-top: 1px solid var(--d-line); }
++.dag-row:hover, .dag-row.is-open { background: var(--d-hover); }
++.dag-face { height: 28px; position: relative; width: 28px; }
++.dag-face img, .dag-face > span { border-radius: 7px; display: block; height: 28px; width: 28px; }
++.dag-face > span { align-items: center; background: var(--d-bg-soft); color: var(--d-ink-2); display: flex; font-size: 12px; font-weight: 600; justify-content: center; }
++.dag-face i { background: var(--d-ink-3); border: 2px solid var(--d-bg-raised); border-radius: 50%; bottom: -3px; height: 10px; position: absolute; right: -3px; width: 10px; }
++.dag-face i.is-on { background: light-dark(#2f8a4c, #5cb87a); }
++.dag-name { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
++.dag-name__l1 { align-items: center; display: flex; gap: 6px; min-width: 0; }
++.dag-name__l1 b { color: var(--d-ink); font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.dag-name__l1 .ds-tag { flex: none; font-size: 11.5px; font-weight: 500; padding: 1px 7px; }
++.dag-name__l2 { color: var(--d-ink-3); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.dag-name__l2 code { font: 11.5px ui-monospace, "SF Mono", Menlo, monospace; }
++.dag-state { color: var(--d-ink-2); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.dag-state.is-on { color: var(--d-ink); }
++.dag-key { align-items: center; color: var(--d-ink-2); display: flex; font-size: 13px; gap: 6px; white-space: nowrap; }
++.dag-key svg { color: var(--d-ink-3); flex: none; }
++.dag-key.is-none { color: var(--d-ink-3); }
++.dag-more { position: relative; }
++.dag-more > .dada-b { opacity: 0; transition: opacity var(--d-dur-fast); }
++.dag-row:hover .dag-more > .dada-b, .dag-row.is-open .dag-more > .dada-b, .dag-more > .dada-b:focus-visible { opacity: 1; }
++.dag-row.is-open .dag-more > .dada-b { background: var(--d-press, var(--d-hover)); color: var(--d-ink); }
++@media (hover: none) { .dag-more > .dada-b { opacity: 1; } }
++.dag-row.is-cut .dag-name__l1 b { color: var(--d-ink-2); }
++.dag-row.is-cut .dag-face { opacity: .55; }
++.dag-menu.dag-menu { min-width: 220px; right: 0; top: 34px; }
++.dag-menu > a, .dag-menu > button { align-items: center; background: none; border: 0; border-radius: 6px; color: var(--d-ink); cursor: pointer; display: flex; font: 14px/1 var(--d-font); gap: 9px; padding: 8px 10px; text-align: left; text-decoration: none; }
++.dag-menu > a:hover, .dag-menu > button:hover { background: var(--d-hover); }
++.dag-menu svg { color: var(--d-ink-2); flex: none; }
++.dag-menu .is-danger, .dag-menu .is-danger svg { color: var(--d-accent); }
++.dag-menu hr { border: 0; border-top: 1px solid var(--d-line); margin: 4px 0; }
++.dag-rename { align-items: center; display: flex; gap: 6px; min-width: 0; }
++.dag-rename input { background: var(--d-bg-raised); border: 0; border-radius: 6px; box-shadow: inset 0 0 0 1.5px var(--d-ink); color: var(--d-ink); flex: 1; font: 500 14px var(--d-font); height: 30px; min-width: 0; padding: 0 8px; }
++.dag-rename input:focus { outline: 0; }
++.dag-rename .dada-b--icon { flex: none; height: 28px; width: 28px; }
++.dag-rename .dada-b--primary { padding: 0; }
++.dag-link { background: none; border: 0; color: var(--d-ink); cursor: pointer; font: inherit; padding: 0; text-decoration: underline; text-decoration-color: var(--d-line-strong, var(--d-line)); text-underline-offset: 3px; }
++.dag-toast { animation: d-pop-in var(--d-dur-emph) var(--d-ease-snap); background: var(--d-primary); border-radius: 8px; bottom: 24px; box-shadow: var(--d-shadow-menu); color: var(--d-on-primary); font-size: 13px; left: 50%; padding: 9px 14px; position: fixed; transform: translateX(-50%); z-index: 30; }
++/* windows */
++.dag-dialog { width: 520px; }
++.dag-dialog.is-small { width: 420px; }
++.dag-body { display: flex; flex-direction: column; gap: 12px; padding: 0 10px 2px; }
++.dag-body .dada-dialog__foot { margin: 4px -10px 0; }
++.dag-p { color: var(--d-ink-2); font-size: 13px; line-height: 1.5; margin: 0; }
++.dag-p code, .dag-how code { background: var(--d-bg-soft); border-radius: 4px; color: var(--d-ink); font: 12px ui-monospace, "SF Mono", Menlo, monospace; padding: 1px 5px; }
++.dag-field { align-items: center; display: flex; gap: 6px; }
++.dag-field > code { align-items: center; background: var(--d-bg-soft); border-radius: 8px; color: var(--d-ink); display: flex; flex: 1; font: 12.5px ui-monospace, "SF Mono", Menlo, monospace; height: 34px; min-width: 0; overflow: hidden; padding: 0 10px; text-overflow: ellipsis; user-select: all; white-space: nowrap; }
++.dag-once { align-items: center; color: var(--d-ink-2); display: flex; font-size: 12.5px; gap: 6px; margin: -4px 0 4px; }
++.dag-body .ds-seg { align-self: flex-start; }
++.dag-pre { background: var(--d-bg-soft); border-radius: 8px; position: relative; }
++.dag-pre pre { color: var(--d-ink); font: 12px/1.6 ui-monospace, "SF Mono", Menlo, monospace; margin: 0; overflow-x: auto; padding: 10px 12px; padding-right: 100px; user-select: all; white-space: pre; }
++.dag-pre > .ds-btn { position: absolute; right: 6px; top: 6px; }
++.dag-keys .dag-keyrow { align-items: center; color: var(--d-ink-2); display: flex; font-size: 13px; gap: 8px; padding: 8px 8px 8px 12px; }
++.dag-keys .dag-keyrow + .dag-keyrow { border-top: 1px solid var(--d-line); }
++.dag-keys .dag-keyrow span { flex: 1; }
++.dag-list { color: var(--d-ink-2); display: flex; flex-direction: column; font-size: 13px; gap: 6px; list-style: none; margin: 0; padding: 0; }
++.dag-list li { align-items: center; display: flex; gap: 8px; }
++.dag-list svg { color: var(--d-ink-3); }
++.dag-quiet.dag-quiet { box-shadow: none; color: var(--d-ink-2); margin-right: auto; }
++@media (max-width: 720px) {
++  .dag-row { grid-template-columns: 28px minmax(0, 1fr) 30px; }
++  .dag-state, .dag-key { display: none; }
++}
++.dag-rowbtn { background: none; border: 0; cursor: pointer; font: inherit; text-align: left; width: 100%; }
++/* the new key: two steps */
++.dag-step { display: flex; flex-direction: column; gap: 8px; }
++.dag-step + .dag-step { border-top: 1px solid var(--d-line); margin-top: 4px; padding-top: 14px; }
++.dag-step__head { align-items: center; color: var(--d-ink); display: flex; font-size: 13.5px; font-weight: 500; gap: 8px; min-height: 28px; }
++.dag-step__n { align-items: center; background: var(--d-bg-soft); border-radius: 50%; color: var(--d-ink-2); display: inline-flex; flex: none; font-size: 11.5px; font-weight: 600; height: 20px; justify-content: center; width: 20px; }
++.dag-step__hint { align-items: center; color: var(--d-ink-3); display: inline-flex; font-size: 12.5px; font-weight: 400; gap: 5px; margin-left: auto; }
++.dag-step__seg { margin-left: auto; }
++.dag-box { align-items: flex-start; background: var(--d-bg); border-radius: 8px; box-shadow: inset 0 0 0 1px var(--d-line-strong, var(--d-line)); display: flex; gap: 4px; min-width: 0; padding: 4px 4px 4px 12px; }
++.dag-box > code, .dag-box > pre { color: var(--d-ink); flex: 1; font: 12.5px/1.6 ui-monospace, "SF Mono", Menlo, monospace; margin: 0; min-width: 0; overflow-wrap: anywhere; padding: 4px 0; user-select: all; white-space: pre-wrap; word-break: break-all; }
++.dag-box--code > pre { font-size: 12px; }
++.dag-copy.dag-copy { color: var(--d-ink-2); flex: none; height: 28px; width: 28px; }
++.dag-copy.is-done { color: light-dark(#2f8a4c, #5cb87a); }
++.dag-small { color: var(--d-ink-3); font-size: 12.5px; line-height: 1.5; margin: 0; }
++.dag-small code { background: var(--d-bg-soft); border-radius: 4px; color: var(--d-ink-2); font: 11.5px ui-monospace, "SF Mono", Menlo, monospace; padding: 1px 5px; }
++.dag-kv { align-items: center; display: grid; gap: 6px 10px; grid-template-columns: auto minmax(0, 1fr); }
++.dag-kv > span { color: var(--d-ink-2); font-size: 12.5px; }
++.dag-foot { align-items: center; }
++.dag-foot > .dag-small { margin-right: auto; }
++.dag-older { align-items: center; background: none; border: 0; border-radius: 6px; color: var(--d-ink-2); cursor: pointer; display: inline-flex; font: 13px var(--d-font); gap: 6px; margin-right: auto; padding: 6px 8px; }
++.dag-older:hover { background: var(--d-hover); color: var(--d-accent); }
++.dag-name__m { display: none; }
++/* Settings on a phone (17 Dec): title on one line, sections in a scrolling row with a soft edge, short buttons. */
++.dada-crumb .dada-crumb__cur:has(> svg) { align-items: center; display: flex; gap: 6px; }
++.dada-crumb .dada-crumb__cur > svg { flex: none; }
++@media (max-width: 720px) {
++  .dag-row { gap: 12px; grid-template-columns: 32px minmax(0, 1fr) 32px; min-height: 64px; padding: 10px 6px 10px 14px; }
++  .dag-face, .dag-face img, .dag-face > span { height: 32px; width: 32px; }
++  .dag-name__l2 { display: none; }
++  .dag-name__m { color: var(--d-ink-3); display: block; font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++  .dag-name__m .is-on { color: var(--d-ink-2); }
++  .dag-more > .dada-b { height: 32px; opacity: 1; width: 32px; }
++  .dag-menu.dag-menu { min-width: 0; width: min(260px, calc(100vw - 48px)); }
++  .ds-nav.ds-nav { -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 16px, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(90deg, transparent 0, #000 16px, #000 calc(100% - 32px), transparent); padding-bottom: 2px; }
++  .ds-head { align-items: flex-start; }
++  .ds-head h1 { font-size: 22px; }
++  .ds-copyagent.ds-copyagent { height: 32px; justify-content: center; padding: 0; width: 32px; }
++  .ds-copyagent > :nth-child(2) { display: none; }
++  .ds-group__head h2 { padding-left: 14px; }
++  .dag-foot { flex-wrap: wrap; }
++  .dag-step__head { flex-wrap: wrap; }
++}
++@media (max-width: 720px) {
++  .ds.ds { padding-top: 4px; }
++  .ds-nav.ds-nav { margin-bottom: 12px; }
++}
++.dada-modal:has(> .dag-dialog) { grid-template-columns: minmax(0, 1fr); justify-items: center; }
++@media (max-width: 720px) {
++  .dada-modal:has(> .dag-dialog) { padding: 8vh 10px 10px; }
++  .dag-dialog.dag-dialog { width: 100%; }
++}
++/* "Accès coupé" once: in the state column on a computer, next to the name on a phone */
++.dag-name__l1 .ds-tag { display: none; }
++@media (max-width: 720px) { .dag-name__l1 .ds-tag { display: inline-block; } }
+diff --git a/apps/web/src/dada/settings-agents.tsx b/apps/web/src/dada/settings-agents.tsx
+new file mode 100644
+index 0000000..611f799
+--- /dev/null
++++ b/apps/web/src/dada/settings-agents.tsx
+@@ -0,0 +1,422 @@
++import { useCallback, useEffect, useRef, useState } from "react";
++import { createPortal } from "react-dom";
++
++import { Icon } from "./icons.tsx";
++import { t } from "./i18n.ts";
++import { Swap } from "./pond.tsx";
++import "./settings-agents.css";
++
++/**
++ * Réglages > Agents: every agent of the team on one calm list, each with its own "…" menu.
++ * Rename in the row, a permanent key in a small window, a confirmation before cutting an agent.
++ * Data and actions come from Dada core (/id/api/agents).
++ */
++
++interface AgentKey { readonly id: string; readonly hint: string; readonly created_at: string; readonly last_used_at: string | null }
++interface Agent {
++  readonly id: string;
++  readonly name: string;
++  readonly kind: string;
++  readonly status: string;
++  readonly owner: { readonly id: string; readonly name: string };
++  readonly avatar?: string;
++  readonly mine: boolean;
++  readonly can_manage: boolean;
++  readonly last_seen_at: string | null;
++  readonly created_at: string;
++  readonly keys: readonly AgentKey[];
++}
++interface Listing { readonly admin: boolean; readonly connector_url: string; readonly agents: readonly Agent[] }
++interface FreshKey { readonly agent: string; readonly agentId: string; readonly key: string; readonly older: readonly AgentKey[] }
++
++type Dialog =
++  | { readonly kind: "add" }
++  | { readonly kind: "key"; readonly agent: Agent }
++  | { readonly kind: "fresh"; readonly fresh: FreshKey }
++  | { readonly kind: "cut"; readonly agent: Agent };
++
++const KIND: Readonly<Record<string, string>> = { claude: "Claude", chatgpt: "ChatGPT", other: "Agent" };
++const day = new Intl.DateTimeFormat("fr-FR", { day: "numeric", month: "short" });
++
++function ago(iso: string | null): string {
++  if (iso === null) return t("Jamais vu");
++  const min = Math.round((Date.now() - new Date(iso).getTime()) / 60_000);
++  if (min < 2) return t("Actif · à l'instant");
++  if (min < 60) return t("Actif · il y a {n} min", { n: String(min) });
++  if (min < 24 * 60) return t("Vu il y a {n} h", { n: String(Math.round(min / 60)) });
++  return t("Vu le {date}", { date: day.format(new Date(iso)) });
++}
++const recent = (iso: string | null): boolean => iso !== null && Date.now() - new Date(iso).getTime() < 15 * 60_000;
++
++interface Answer { readonly error?: string; readonly key?: string; readonly agent?: { readonly id: string; readonly name: string } }
++
++async function send(path: string, body: unknown): Promise<Answer> {
++  const response = await fetch(path, { body: JSON.stringify(body), credentials: "same-origin", headers: { "content-type": "application/json" }, method: "POST" });
++  const data = (await response.json().catch(() => ({}))) as Answer;
++  if (!response.ok) throw new Error(typeof data.error === "string" ? data.error : t("Ça n'a pas marché. Réessaie."));
++  return data;
++}
++
++export function AgentsScreen({ openSection }: { readonly openSection: (path: string) => void }) {
++  const [list, setList] = useState<Listing | null>(null);
++  const [error, setError] = useState<string | null>(null);
++  const [menu, setMenu] = useState<string | null>(null);
++  const [renaming, setRenaming] = useState<string | null>(null);
++  const [dialog, setDialog] = useState<Dialog | null>(null);
++  const [toast, setToast] = useState<string | null>(null);
++
++  const load = useCallback(async (): Promise<void> => {
++    try {
++      const response = await fetch("/id/api/agents", { credentials: "same-origin" });
++      if (!response.ok) throw new Error();
++      setList((await response.json()) as Listing);
++    } catch {
++      setError(t("La liste n'a pas pu se charger."));
++    }
++  }, []);
++  useEffect(() => { void load(); }, [load]);
++  useEffect(() => {
++    if (toast === null) return;
++    const timer = window.setTimeout(() => setToast(null), 2600);
++    return () => window.clearTimeout(timer);
++  }, [toast]);
++
++  const act = async (agent: Agent, body: Record<string, string>, done: string): Promise<Answer | null> => {
++    setError(null);
++    try {
++      const data = await send(`/id/api/agents/${encodeURIComponent(agent.id)}`, body);
++      await load();
++      setToast(done);
++      return data;
++    } catch (failure) {
++      setError((failure as Error).message);
++      return null;
++    }
++  };
++
++  const newKey = async (agent: Agent): Promise<void> => {
++    const data = await act(agent, { action: "key" }, t("Nouvelle clé créée."));
++    if (data !== null && typeof data.key === "string") {
++      setToast(null);
++      setDialog({ fresh: { agent: agent.name, agentId: agent.id, key: data.key, older: agent.keys }, kind: "fresh" });
++    }
++  };
++
++  if (list === null) return error === null ? <div className="ds-empty">{t("Chargement…")}</div> : <p className="ds-error">{error}</p>;
++  const mine = list.agents.filter((agent) => agent.mine);
++  const others = list.agents.filter((agent) => !agent.mine);
++
++  const row = (agent: Agent) => {
++    const cut = agent.status !== "active";
++    const open = menu === agent.id;
++    return (
++      <div className={`dag-row${cut ? " is-cut" : ""}${open ? " is-open" : ""}`} key={agent.id}>
++        <span className="dag-face">
++          {agent.avatar ? <img alt="" src={agent.avatar} /> : <span>{agent.name.slice(0, 1).toUpperCase()}</span>}
++          {cut ? null : <i className={recent(agent.last_seen_at) ? "is-on" : ""} />}
++        </span>
++        {renaming === agent.id ? (
++          <Rename
++            initial={agent.name}
++            onCancel={() => setRenaming(null)}
++            onSave={(name) => { setRenaming(null); if (name !== agent.name) void act(agent, { action: "rename", name }, t("Nom enregistré.")); }}
++          />
++        ) : (
++          <span className="dag-name">
++            <span className="dag-name__l1"><b>{agent.name}</b>{cut ? <span className="ds-tag">{t("Accès coupé")}</span> : null}</span>
++            <span className="dag-name__l2">
++              {agent.mine ? <>{KIND[agent.kind] ?? t("Agent")} · <code>{agent.id}</code></> : <>{t("pour {name}", { name: agent.owner.name })} · {KIND[agent.kind] ?? t("Agent")}</>}
++            </span>
++            <span className="dag-name__m">
++              {cut ? <>{KIND[agent.kind] ?? t("Agent")}</> : <><span className={recent(agent.last_seen_at) ? "is-on" : ""}>{ago(agent.last_seen_at)}</span>{agent.can_manage ? <> · {agent.keys.length === 0 ? t("Pas de clé") : t("Clé …{hint}", { hint: agent.keys.at(-1)?.hint ?? "" })}</> : null}</>}
++            </span>
++          </span>
++        )}
++        <span className={`dag-state${recent(agent.last_seen_at) && !cut ? " is-on" : ""}`}>{cut ? t("Accès coupé") : ago(agent.last_seen_at)}</span>
++        <span className={`dag-key${agent.keys.length === 0 ? " is-none" : ""}`}>
++          {cut || !agent.can_manage ? null : agent.keys.length === 0 ? t("Pas de clé") : <><Icon name="key" size={14} />{t("Clé …{hint}", { hint: agent.keys.at(-1)?.hint ?? "" })}{agent.keys.length > 1 ? ` +${agent.keys.length - 1}` : ""}</>}
++        </span>
++        <span className="dag-more">
++          <button aria-expanded={open} aria-label={t("Plus d'actions pour {name}", { name: agent.name })} className="dada-b dada-b--icon" onClick={() => setMenu(open ? null : agent.id)} type="button"><Icon name="dots" /></button>
++          {open ? (
++            <Menu onClose={() => setMenu(null)}>
++              {agent.can_manage && !cut ? <button onClick={() => { setMenu(null); setRenaming(agent.id); }} role="menuitem" type="button"><Icon name="pen" size={15} />{t("Renommer")}</button> : null}
++              {agent.mine && !cut ? <button onClick={() => { setMenu(null); setDialog({ agent, kind: "key" }); }} role="menuitem" type="button"><Icon name="key" size={15} />{t("Clé permanente…")}</button> : null}
++              {agent.mine && cut ? <button onClick={() => { setMenu(null); void act(agent, { action: "restore" }, t("Accès rétabli. Reconnecte l'agent depuis son application.")); }} role="menuitem" type="button"><Icon name="undo" size={15} />{t("Rétablir l'accès")}</button> : null}
++              <a href={`/review/projets?p=${encodeURIComponent(`/id/agents/${agent.id}`)}`} role="menuitem"><Icon name="pulse" size={15} />{t("Voir son activité")}</a>
++              <button onClick={() => { setMenu(null); void navigator.clipboard.writeText(agent.id).then(() => setToast(t("Identifiant copié.")), () => undefined); }} role="menuitem" type="button"><Icon name="copy" size={15} />{t("Copier l'identifiant")}</button>
++              {agent.can_manage && !cut ? (
++                <>
++                  <hr />
++                  <button className="is-danger" onClick={() => { setMenu(null); setDialog({ agent, kind: "cut" }); }} role="menuitem" type="button"><Icon name="ban" size={15} />{t("Couper l'accès…")}</button>
++                </>
++              ) : null}
++            </Menu>
++          ) : null}
++        </span>
++      </div>
++    );
++  };
++
++  return (
++    <>
++      {error === null ? null : <p className="ds-error">{error}</p>}
++      <div className="ds-group">
++        <div className="ds-group__head">
++          <h2>{t("Mes agents")} <span className="dag-count">{mine.length}</span></h2>
++          <button className="dada-b ds-btn" onClick={() => setDialog({ kind: "add" })} type="button"><Icon name="plus" size={14} />{t("Ajouter un agent")}</button>
++        </div>
++        <div className="ds-card dag-card">
++          {mine.length > 0 ? mine.map(row) : (
++            <div className="ds-empty">
++              {t("Aucun agent pour l'instant.")}{" "}
++              <button className="dag-link" onClick={() => openSection("/review/settings/mcp")} type="button">{t("Relier un agent")}</button>
++            </div>
++          )}
++        </div>
++      </div>
++      {others.length > 0 ? (
++        <div className="ds-group">
++          <div className="ds-group__head"><h2>{t("Agents de l'équipe")} <span className="dag-count">{others.length}</span></h2></div>
++          <div className="ds-card dag-card">{others.map(row)}</div>
++        </div>
++      ) : null}
++      <p className="ds-note">
++        {list.admin ? t("En tant qu'admin, tu peux renommer ou couper n'importe quel agent. ") : null}
++        {t("Pour relier Claude, ChatGPT ou un autre agent :")}{" "}
++        <button className="dag-link" onClick={() => openSection("/review/settings/mcp")} type="button">{t("Relier un agent")}</button>.
++      </p>
++
++      {dialog?.kind === "add" ? (
++        <AddDialog
++          onClose={() => setDialog(null)}
++          onMade={(fresh) => { void load(); setDialog({ fresh, kind: "fresh" }); }}
++          openSection={openSection}
++        />
++      ) : null}
++      {dialog?.kind === "key" ? (
++        <KeyDialog
++          agent={dialog.agent}
++          onClose={() => setDialog(null)}
++          onDelete={async (key) => { await act(dialog.agent, { action: "unkey", key_id: key.id }, t("Clé supprimée : l'agent qui l'utilisait n'a plus accès.")); setDialog(null); }}
++          onNew={() => void newKey(dialog.agent)}
++        />
++      ) : null}
++      {dialog?.kind === "fresh" ? (
++        <FreshDialog
++          connector={list.connector_url}
++          fresh={dialog.fresh}
++          onClose={() => setDialog(null)}
++          onDeleteOlder={async () => {
++            const agent = list.agents.find((item) => item.id === dialog.fresh.agentId);
++            if (agent !== undefined) await Promise.all(dialog.fresh.older.map((key) => act(agent, { action: "unkey", key_id: key.id }, t("Ancienne clé supprimée."))));
++            setDialog(null);
++          }}
++        />
++      ) : null}
++      {dialog?.kind === "cut" ? (
++        <Modal onClose={() => setDialog(null)} title={t("Couper l'accès de {name} ?", { name: dialog.agent.name })} small>
++          <p className="dag-p">{t("Il ne pourra plus rien lire ni publier, et ses clés sont supprimées. Les autres agents ne sont pas touchés. Ce qu'il a déjà fait reste en place.")}</p>
++          <div className="dada-dialog__foot">
++            <button className="dada-b ds-btn" onClick={() => setDialog(null)} type="button">{t("Annuler")}</button>
++            <button className="dada-b ds-btn ds-btn--danger" onClick={() => { const agent = dialog.agent; setDialog(null); void act(agent, { action: "revoke" }, t("Accès coupé. Les autres agents ne sont pas touchés.")); }} type="button">{t("Couper l'accès")}</button>
++          </div>
++        </Modal>
++      ) : null}
++      {toast === null ? null : <div className="dag-toast" role="status">{toast}</div>}
++    </>
++  );
++}
++
++function Rename({ initial, onCancel, onSave }: { readonly initial: string; readonly onCancel: () => void; readonly onSave: (name: string) => void }) {
++  const [value, setValue] = useState(initial);
++  const ref = useRef<HTMLInputElement>(null);
++  useEffect(() => { ref.current?.focus(); ref.current?.select(); }, []);
++  const save = (): void => { const name = value.trim(); if (name === "") onCancel(); else onSave(name); };
++  return (
++    <span className="dag-rename">
++      <input
++        aria-label={t("Nom de l'agent")}
++        maxLength={60}
++        onChange={(event) => setValue(event.target.value)}
++        onKeyDown={(event) => {
++          if (event.key === "Enter") { event.preventDefault(); save(); }
++          if (event.key === "Escape") { event.preventDefault(); onCancel(); }
++        }}
++        ref={ref}
++        value={value}
++      />
++      <button aria-label={t("Enregistrer")} className="dada-b dada-b--icon dada-b--primary" onClick={save} title={t("Enregistrer (Entrée)")} type="button"><Icon name="check" size={14} /></button>
++      <button aria-label={t("Annuler")} className="dada-b dada-b--icon" onClick={onCancel} title={t("Annuler (Échap)")} type="button"><Icon name="x" size={14} /></button>
++    </span>
++  );
++}
++
++function Menu({ children, onClose }: { readonly children: React.ReactNode; readonly onClose: () => void }) {
++  const ref = useRef<HTMLDivElement>(null);
++  useEffect(() => {
++    const onDown = (event: MouseEvent): void => { if (ref.current !== null && !ref.current.parentElement?.contains(event.target as Node)) onClose(); };
++    const onKey = (event: KeyboardEvent): void => { if (event.key === "Escape") onClose(); };
++    window.addEventListener("mousedown", onDown);
++    window.addEventListener("keydown", onKey);
++    return () => { window.removeEventListener("mousedown", onDown); window.removeEventListener("keydown", onKey); };
++  }, [onClose]);
++  return <div className="dada-fo__menu dag-menu" ref={ref} role="menu">{children}</div>;
++}
++
++function Modal({ children, onClose, small, title }: { readonly children: React.ReactNode; readonly onClose: () => void; readonly small?: boolean; readonly title: string }) {
++  useEffect(() => {
++    const onKey = (event: KeyboardEvent): void => { if (event.key === "Escape") onClose(); };
++    window.addEventListener("keydown", onKey);
++    return () => window.removeEventListener("keydown", onKey);
++  }, [onClose]);
++  return createPortal(
++    <div className="dada-modal" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }} role="presentation">
++      <div aria-label={title} aria-modal="true" className={`dada-dialog dag-dialog${small ? " is-small" : ""}`} role="dialog">
++        <div className="dada-dialog__head">
++          <h2>{title}</h2>
++          <button aria-label={t("Fermer")} className="dada-b dada-b--icon" onClick={onClose} type="button"><Icon name="x" /></button>
++        </div>
++        <div className="dag-body">{children}</div>
++      </div>
++    </div>,
++    document.querySelector(".dada-app") ?? document.body,
++  );
++}
++
++function CopyButton({ label, value }: { readonly label: string; readonly value: string }) {
++  const [copied, setCopied] = useState(false);
++  return (
++    <button className="dada-b ds-btn" onClick={() => { void navigator.clipboard.writeText(value).then(() => { setCopied(true); return window.setTimeout(() => setCopied(false), 1600); }); }} type="button">
++      <Swap icon value={copied ? "ok" : "copy"}><Icon name={copied ? "check" : "copy"} size={14} /></Swap><Swap value={copied ? "ok" : "copy"}>{copied ? t("Copié") : label}</Swap>
++    </button>
++  );
++}
++
++function KeyDialog({ agent, onClose, onDelete, onNew }: { readonly agent: Agent; readonly onClose: () => void; readonly onDelete: (key: AgentKey) => Promise<void>; readonly onNew: () => void }) {
++  const used = (key: AgentKey): string => (key.last_used_at === null ? t("pas encore utilisée") : t("utilisée le {date}", { date: day.format(new Date(key.last_used_at)) }));
++  return (
++    <Modal onClose={onClose} title={t("Clé permanente de {name}", { name: agent.name })}>
++      <p className="dag-p">{t("Avec une clé, l'agent reste connecté sans redemander l'accès : utile pour Codex, Hermes ou un bot perso. Elle s'arrête quand tu la supprimes ou coupes l'agent.")}</p>
++      {agent.keys.length > 0 ? (
++        <div className="ds-card dag-keys">
++          {agent.keys.map((key) => (
++            <div className="dag-keyrow" key={key.id}>
++              <Icon name="key" size={14} /><span>{t("Clé …{hint}", { hint: key.hint })} · {used(key)}</span>
++              <button className="dada-b ds-btn" onClick={() => void onDelete(key)} type="button">{t("Supprimer")}</button>
++            </div>
++          ))}
++        </div>
++      ) : null}
++      <div className="dada-dialog__foot">
++        <button className="dada-b ds-btn" onClick={onClose} type="button">{t("Fermer")}</button>
++        <button className="dada-b ds-btn dada-b--primary" onClick={onNew} type="button">{agent.keys.length > 0 ? t("Créer une nouvelle clé") : t("Créer une clé")}</button>
++      </div>
++    </Modal>
++  );
++}
++
++function FreshDialog({ connector, fresh, onClose, onDeleteOlder }: { readonly connector: string; readonly fresh: FreshKey; readonly onClose: () => void; readonly onDeleteOlder: () => Promise<void> }) {
++  const [tab, setTab] = useState<"codex" | "other">("codex");
++  const toml = `[mcp_servers.dada-pages]\nurl = "${connector}"\nhttp_headers = { "Authorization" = "Bearer ${fresh.key}" }`;
++  return (
++    <Modal onClose={onClose} title={t("Clé de {name}", { name: fresh.agent })}>
++      <section className="dag-step">
++        <div className="dag-step__head"><span className="dag-step__n">1</span>{t("Copie la clé")}<span className="dag-step__hint"><Icon name="lock" size={13} />{t("Elle ne s'affichera plus")}</span></div>
++        <div className="dag-box">
++          <code>{fresh.key}</code>
++          <CopyIcon value={fresh.key} />
++        </div>
++      </section>
++      <section className="dag-step">
++        <div className="dag-step__head">
++          <span className="dag-step__n">2</span>{t("Donne-la à l'agent")}
++          <div className="ds-seg dag-step__seg" role="radiogroup">
++            <button aria-checked={tab === "codex"} onClick={() => setTab("codex")} role="radio" type="button">Codex</button>
++            <button aria-checked={tab === "other"} onClick={() => setTab("other")} role="radio" type="button">{t("Autre agent")}</button>
++          </div>
++        </div>
++        {tab === "codex" ? (
++          <>
++            <div className="dag-box dag-box--code"><pre>{toml}</pre><CopyIcon value={toml} /></div>
++            <p className="dag-small">{t("À coller dans")} <code>~/.codex/config.toml</code> {t("à la place de l'ancien bloc Dada, puis relance Codex.")}</p>
++          </>
++        ) : (
++          <>
++            <div className="dag-kv">
++              <span>{t("Adresse")}</span>
++              <div className="dag-box"><code>{connector}</code><CopyIcon value={connector} /></div>
++              <span>{t("En-tête")}</span>
++              <div className="dag-box"><code>Authorization: Bearer {fresh.key}</code><CopyIcon value={`Authorization: Bearer ${fresh.key}`} /></div>
++            </div>
++            <p className="dag-small">{t("Pour Hermes, un bot perso ou tout agent qui accepte un connecteur MCP.")}</p>
++          </>
++        )}
++      </section>
++      <div className="dada-dialog__foot dag-foot">
++        {fresh.older.length > 0 ? (
++          <button className="dag-older" onClick={() => void onDeleteOlder()} type="button">
++            <Icon name="trash" size={14} />
++            {fresh.older.length > 1 ? t("Supprimer les {n} anciennes clés", { n: String(fresh.older.length) }) : t("Supprimer l'ancienne clé …{hint}", { hint: fresh.older[0]?.hint ?? "" })}
++          </button>
++        ) : <span className="dag-small">{t("La clé s'arrête si tu la supprimes ou coupes l'agent.")}</span>}
++        <button className="dada-b ds-btn dada-b--primary" onClick={onClose} type="button">{t("Terminé")}</button>
++      </div>
++    </Modal>
++  );
++}
++
++/** A small copy button that sits inside a field: an icon, then a check once copied. */
++function CopyIcon({ value }: { readonly value: string }) {
++  const [copied, setCopied] = useState(false);
++  return (
++    <button
++      aria-label={copied ? t("Copié") : t("Copier")}
++      className={`dada-b dada-b--icon dag-copy${copied ? " is-done" : ""}`}
++      onClick={() => { void navigator.clipboard.writeText(value).then(() => { setCopied(true); return window.setTimeout(() => setCopied(false), 1600); }); }}
++      title={copied ? t("Copié") : t("Copier")}
++      type="button"
++    >
++      <Swap icon value={copied ? "ok" : "copy"}><Icon name={copied ? "check" : "copy"} size={15} /></Swap>
++    </button>
++  );
++}
++
++function AddDialog({ onClose, onMade, openSection }: { readonly onClose: () => void; readonly onMade: (fresh: FreshKey) => void; readonly openSection: (path: string) => void }) {
++  const [name, setName] = useState("");
++  const [busy, setBusy] = useState(false);
++  const [error, setError] = useState<string | null>(null);
++  const create = async (): Promise<void> => {
++    setBusy(true);
++    setError(null);
++    try {
++      const data = await send("/id/api/agents", { name: name.trim() });
++      if (data.agent === undefined || data.key === undefined) throw new Error(t("Ça n'a pas marché. Réessaie."));
++      onMade({ agent: data.agent.name, agentId: data.agent.id, key: data.key, older: [] });
++    } catch (failure) {
++      setError((failure as Error).message);
++      setBusy(false);
++    }
++  };
++  return (
++    <Modal onClose={onClose} small title={t("Ajouter un agent")}>
++      <p className="dag-p">
++        {t("Pour un agent qui se connecte avec une clé : Codex, Hermes, un bot perso. Claude et ChatGPT se relient plutôt depuis")}{" "}
++        <button className="dag-link" onClick={() => { onClose(); openSection("/review/settings/mcp"); }} type="button">{t("Relier un agent")}</button>.
++      </p>
++      <label className="ds-field">
++        <span>{t("Nom")}</span>
++        <input autoFocus maxLength={60} onChange={(event) => setName(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && name.trim() !== "" && !busy) void create(); }} placeholder={t("ex. Hermes")} value={name} />
++      </label>
++      <ul className="dag-list">
++        <li><Icon name="check" size={14} />{t("Il agira pour toi, jamais avec plus de droits que toi.")}</li>
++        <li><Icon name="check" size={14} />{t("Sa clé s'affiche une seule fois, à l'étape suivante.")}</li>
++      </ul>
++      {error === null ? null : <p className="ds-error">{error}</p>}
++      <div className="dada-dialog__foot">
++        <button className="dada-b ds-btn" onClick={onClose} type="button">{t("Annuler")}</button>
++        <button className="dada-b ds-btn dada-b--primary" disabled={busy || name.trim() === ""} onClick={() => void create()} type="button">{t("Créer l'agent et sa clé")}</button>
++      </div>
++    </Modal>
++  );
++}
+diff --git a/apps/web/src/dada/settings.tsx b/apps/web/src/dada/settings.tsx
+index 8df7cf5..4e8c2ad 100644
+--- a/apps/web/src/dada/settings.tsx
++++ b/apps/web/src/dada/settings.tsx
+@@ -10,9 +10,10 @@ import { type MotionChoice, readMotion, setMotion, Swap } from "./pond.tsx";
+ import { ACCENTS, readAccent, setAccent } from "./pond2.tsx";
+ import { type Lang, lang, setLang, t } from "./i18n.ts";
+ import { KeysScreen } from "./settings-keys.tsx";
++import { AgentsScreen } from "./settings-agents.tsx";
+ import { agentContext, CopyForAgent } from "./agent-copy.tsx";
+ 
+-type SectionId = "profile" | "team" | "members" | "public" | "projects" | "mcp" | "apiKeys" | "themes";
++type SectionId = "profile" | "team" | "agents" | "members" | "public" | "projects" | "mcp" | "apiKeys" | "themes";
+ interface Section {
+   readonly id: SectionId;
+   readonly href: string;
+@@ -25,17 +26,19 @@ interface Section {
+ const SECTIONS: readonly Section[] = [
+   { description: t("Ton nom, ton adresse et l'apparence."), group: t("Compte"), href: "/review/settings/profile", icon: "user", id: "profile", label: t("Profil") },
+   { description: t("Les personnes de l'espace, leurs rôles et les invitations."), group: t("Espace"), href: "/review/settings/team", icon: "users", id: "team", label: t("Équipe") },
++  { description: t("Chaque agent a son identifiant et agit pour une seule personne, jamais avec plus de droits qu'elle."), group: t("Espace"), href: "/review/settings/agents", icon: "bot", id: "agents", label: t("Agents") },
+   { description: t("Les personnes qui peuvent ouvrir les pages réservées à l'équipe."), group: t("Espace"), href: "/review/settings/members", icon: "users", id: "members", label: t("Membres") },
+   { description: t("Les pages que toute personne avec le lien peut ouvrir."), group: t("Espace"), href: "/review/settings/public-links", icon: "globe", id: "public", label: t("Pages publiques") },
+   { description: t("Couleurs, polices et logos partagés par l'équipe."), group: t("Espace"), href: "/review/settings/themes", icon: "image", id: "themes", label: t("Thèmes") },
+   { description: t("Les dossiers de l'espace."), group: t("Espace"), href: "/review/settings/projects", icon: "folder", id: "projects", label: t("Dossiers") },
+-  { description: t("Relier un agent pour qu'il publie et lise les commentaires ici."), group: t("Connexions"), href: "/review/settings/mcp", icon: "link", id: "mcp", label: t("Agents") },
++  { description: t("Relier un agent pour qu'il publie et lise les commentaires ici."), group: t("Connexions"), href: "/review/settings/mcp", icon: "link", id: "mcp", label: t("Relier un agent") },
+   { description: t("Pour les scripts et les outils. Une clé ne s'affiche qu'une fois."), group: t("Connexions"), href: "/review/settings/api-keys", icon: "key", id: "apiKeys", label: t("Clés d'accès") },
+ ];
+ 
+ function sectionOf(path: string): SectionId {
+   if (path.endsWith("/profile")) return "profile";
+   if (path.endsWith("/team")) return "team";
++  if (path.endsWith("/agents")) return "agents";
+   if (path.endsWith("/members")) return "members";
+   if (path.endsWith("/themes")) return "themes";
+   if (path.includes("/public-links")) return "public";
+@@ -80,7 +83,7 @@ export function DadaSettings({
+   const canManageProjects = directHuman || principal.capabilities.includes("project:manage");
+   const administrator = directHuman && principal.membershipRole === "administrator";
+   const visible = SECTIONS.filter((section) => {
+-    if (section.id === "team" || section.id === "themes") return hasCore;
++    if (section.id === "team" || section.id === "themes" || section.id === "agents") return hasCore;
+     if (section.id === "members") return !hasCore && administrator;
+     if (section.id === "projects") return !hasCore && canManageProjects;
+     if (section.id === "apiKeys" || section.id === "public") return administrator || section.id === "public";
+@@ -107,6 +110,11 @@ export function DadaSettings({
+ 
+   const groups = [...new Set(visible.map((section) => section.group))];
+ 
++  // On a phone the sections are one row that scrolls sideways: keep the open one in view.
++  useEffect(() => {
++    document.querySelector(".ds-nav__item.is-on")?.scrollIntoView({ block: "nearest", inline: "center" });
++  }, [current.id]);
++
+   return (
+     <>
+       <header className="dada-top">
+@@ -151,11 +159,13 @@ export function DadaSettings({
+             {current.id === "profile" ? (
+               <ProfileScreen onThemeChange={onThemeChange} session={session} theme={theme} />
+             ) : current.id === "team" ? (
+-              <CoreFrame src="/id/team" title={t("Équipe")} />
++              <CoreFrame open={open} src="/id/team" title={t("Équipe")} />
++            ) : current.id === "agents" ? (
++              <AgentsScreen openSection={open} />
+             ) : current.id === "themes" ? (
+-              <CoreFrame src="/id/settings/themes" title={t("Thèmes")} />
++              <CoreFrame open={open} src="/id/settings/themes" title={t("Thèmes")} />
+             ) : current.id === "mcp" ? (
+-              <ConnectorScreen hasCore={hasCore} />
++              <ConnectorScreen hasCore={hasCore} open={open} />
+             ) : current.id === "apiKeys" ? (
+               <KeysScreen />
+             ) : current.id === "public" ? (
+@@ -361,7 +371,7 @@ function useCore(): boolean {
+   return present;
+ }
+ 
+-function ConnectorScreen({ hasCore }: { readonly hasCore: boolean }) {
++function ConnectorScreen({ hasCore, open }: { readonly hasCore: boolean; readonly open: (path: string) => void }) {
+   const address = `${window.location.origin}${hasCore ? "/connect/mcp" : "/mcp"}`;
+   const [copied, setCopied] = useState(false);
+   const copy = async (): Promise<void> => {
+@@ -383,7 +393,17 @@ function ConnectorScreen({ hasCore }: { readonly hasCore: boolean }) {
+         </Row>
+         <div className="ds-code" onClick={(event) => window.getSelection()?.selectAllChildren(event.currentTarget)}>{address}</div>
+       </Group>
+-      {hasCore ? <LinkedAgents /> : null}
++      {hasCore ? (
++        <Group>
++          <button className="ds-row ds-row--link dag-rowbtn" onClick={() => open("/review/settings/agents")} type="button">
++            <span className="ds-row__text">
++              <span className="ds-row__title"><Icon name="bot" size={15} />{t("Tes agents")}</span>
++              <span className="ds-row__desc">{t("Les renommer, leur donner une clé permanente ou couper leur accès.")}</span>
++            </span>
++            <Icon name="chev" size={14} />
++          </button>
++        </Group>
++      ) : null}
+       <Group title={t("Dans ton agent")}>
+         <ol className="ds-steps">
+           <li>{t("Ouvre ses réglages, partie connecteurs.")}</li>
+@@ -397,34 +417,6 @@ function ConnectorScreen({ hasCore }: { readonly hasCore: boolean }) {
+   );
+ }
+ 
+-/** The team's agents; each opens its own page (who it acts for, what it did, cut its access). */
+-function LinkedAgents() {
+-  const [agents, setAgents] = useState<readonly { id: string; label?: string; name: string; status: string; avatar?: string }[] | null>(null);
+-  useEffect(() => {
+-    fetch("/id/api/agents", { credentials: "same-origin" })
+-      .then((r) => (r.ok ? r.json() : { agents: [] }))
+-      .then((data: { agents?: { id: string; label?: string; name: string; status: string; avatar?: string }[] }) => setAgents(data.agents ?? []))
+-      .catch(() => setAgents([]));
+-  }, []);
+-  if (agents === null || agents.length === 0) return null;
+-  return (
+-    <Group title={t("Agents reliés")}>
+-      {agents.map((agent) => (
+-        <a className="ds-row ds-row--link" href={`/review/projets?p=${encodeURIComponent(`/id/agents/${agent.id}`)}`} key={agent.id}>
+-          <span className="ds-row__text">
+-            <span className="ds-row__title">
+-              {agent.avatar ? <img alt="" className="ds-agent-face" src={agent.avatar} /> : <span className="ds-agent-face">{agent.name.slice(0, 1).toUpperCase()}</span>}
+-              {agent.label ?? agent.name}
+-              {agent.status === "active" ? null : <span className="ds-tag">{t("Coupé")}</span>}
+-            </span>
+-          </span>
+-          <Icon name="chev" size={14} />
+-        </a>
+-      ))}
+-    </Group>
+-  );
+-}
+-
+ /** Hides core's own page chrome (top bar, title) inside our settings column. */
+ const CORE_FRAME_CSS = `header.top{display:none!important}
+ html,body{background:transparent!important;height:auto!important}
+@@ -453,12 +445,31 @@ tr:last-child td{border-bottom:0!important}
+  * strip its own navigation, size it to its content, and send links that leave
+  * the settings back to the app.
+  */
+-function CoreFrame({ src, title }: { readonly src: string; readonly title: string }) {
++function CoreFrame({ open, src, title }: { readonly open: (path: string) => void; readonly src: string; readonly title: string }) {
+   const ref = useRef<HTMLIFrameElement>(null);
+   const [height, setHeight] = useState<number | null>(null);
++  // Core's page follows the light or dark look the app shows right now, not the system's.
++  const matchScheme = (): void => {
++    const doc = ref.current?.contentDocument;
++    const shell = ref.current?.closest(".dada-app") ?? document.documentElement;
++    // While the frame changes page its document can be empty for a moment.
++    if (doc === null || doc === undefined || doc.documentElement === null) return;
++    const shown = getComputedStyle(shell).colorScheme;
++    const dark = shown === "dark" || (shown !== "light" && window.matchMedia("(prefers-color-scheme: dark)").matches);
++    doc.documentElement.style.colorScheme = dark ? "dark" : "light";
++  };
++  useEffect(matchScheme);
+   const onLoad = (): void => {
+     const doc = ref.current?.contentDocument;
+     if (doc === null || doc === undefined) return;
++    // A link that led the frame into the app itself: show that place in the app instead.
++    const here = ref.current?.contentWindow?.location;
++    if (here !== undefined && here !== null && here.pathname.startsWith("/review")) {
++      if (here.pathname.startsWith("/review/settings")) open(here.pathname);
++      else window.location.assign(here.href);
++      return;
++    }
++    matchScheme();
+     const style = doc.createElement("style");
+     style.textContent = CORE_FRAME_CSS;
+     doc.head.append(style);
+@@ -468,7 +479,13 @@ function CoreFrame({ src, title }: { readonly src: string; readonly title: strin
+       const href = link.getAttribute("href") ?? "";
+       if (href.startsWith("/id/team") || href.startsWith("/id/settings/") || href.startsWith("#")) return;
+       event.preventDefault();
+-      window.location.assign(href);
++      // Places that have their own spot in the app open there, never as a bare core page.
++      const path = href.split("?")[0] ?? "";
++      if (path.startsWith("/review/settings")) open(path);
++      else if (path === "/id/agents") open("/review/settings/agents");
++      else if (path === "/id/connect") open("/review/settings/mcp");
++      else if (/^\/id\/(roles|reports|updates|agents\/|projects|tasks|proposals|versions|inbox)/.test(path)) window.location.assign(`/review/projets?p=${encodeURIComponent(href)}`);
++      else window.location.assign(href);
+     });
+     const fit = (): void => setHeight(Math.max(320, doc.documentElement.scrollHeight));
+     fit();
+diff --git a/tests/browser/agents-capture.ts b/tests/browser/agents-capture.ts
+new file mode 100644
+index 0000000..2ff2927
+--- /dev/null
++++ b/tests/browser/agents-capture.ts
+@@ -0,0 +1,104 @@
++import {mkdir, readFile} from "node:fs/promises";
++import {chromium} from "@playwright/test";
++import {createTestInstallation, removeTestInstallation, startTestServer} from "../support/runtime-harness.js";
++const out = process.argv[2] ?? "/tmp/agents-shots";
++const info = JSON.parse(await readFile("/tmp/devui/info.json", "utf8")) as {owner: string; port: number};
++const core = `http://localhost:${info.port}`;
++const api = (path: string, body?: unknown) => fetch(`${core}${path}`, {method: body ? "POST" : "GET", headers: {cookie: info.owner, origin: core, "content-type": "application/json"}, body: body ? JSON.stringify(body) : undefined}).then((r) => r.json()) as Promise<{agents?: {id: string; name: string}[]; agent?: {id: string}}>;
++const known = (await api("/id/api/agents")).agents ?? [];
++if (!known.some((a) => a.name === "Codex Léa")) await api("/id/api/agents", {name: "Codex Léa"});
++if (!known.some((a) => a.name === "Ancien script")) {
++  const old = await api("/id/api/agents", {name: "Ancien script"});
++  if (old.agent) await api(`/id/api/agents/${old.agent.id}`, {action: "revoke"});
++}
++const installation = await createTestInstallation();
++const server = await startTestServer(installation);
++const browser = await chromium.launch({headless: true, executablePath: "/opt/pw-browsers/chromium"});
++const errors: string[] = [];
++try {
++  await mkdir(out, {recursive: true});
++  for (const dark of [false, true]) {
++    const ctx = await browser.newContext({colorScheme: dark ? "dark" : "light", viewport: {height: 860, width: 1440}, deviceScaleFactor: 2});
++    await ctx.addInitScript((d: boolean) => { try { localStorage.setItem("artifact-review-theme", d ? "moon" : "dawn"); } catch {} }, dark);
++    await ctx.route(/\/id\//u, async (route) => {
++      const req = route.request();
++      const url = new URL(req.url());
++      const headers = {...req.headers(), cookie: info.owner, origin: core};
++      const res = await fetch(`${core}${url.pathname}${url.search}`, {method: req.method(), headers, body: req.postDataBuffer() ?? undefined, redirect: "manual"});
++      const h: Record<string, string> = {};
++      res.headers.forEach((v, k) => { if (k !== "set-cookie" && k !== "content-encoding" && k !== "content-length") h[k] = v; });
++      if (h["content-security-policy"]) delete h["content-security-policy"];
++      await route.fulfill({status: res.status, headers: h, body: Buffer.from(await res.arrayBuffer())});
++    });
++    const page = await ctx.newPage();
++    page.on("pageerror", (e) => errors.push(e.message));
++    page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
++    page.on("response", (r) => { if (r.status() >= 400) console.log("HTTP", r.status(), r.url()); });
++    const tag = dark ? "sombre" : "clair";
++    const shot = async (name: string) => { await page.waitForTimeout(700); await page.screenshot({path: `${out}/${name}-${tag}.png`}); };
++    await page.goto(`${server.baseUrl}/review/settings/team`);
++    await page.waitForTimeout(2500);
++    await page.screenshot({path: `${out}/7-equipe-${tag}.png`, fullPage: true});
++    await page.goto(`${server.baseUrl}/review/settings/agents`);
++    await page.locator(".dag-row").first().waitFor({timeout: 15000});
++    await shot("1-liste");
++    const codex = page.locator(".dag-row", {hasText: "Codex Léa"});
++    await codex.hover();
++    await codex.getByRole("button", {name: /Plus d'actions/u}).click();
++    await shot("2-menu");
++    await page.getByRole("menuitem", {name: "Renommer"}).click();
++    await shot("3-renommer");
++    await page.keyboard.press("Escape");
++    await codex.getByRole("button", {name: /Plus d'actions/u}).click();
++    await page.getByRole("menuitem", {name: /Clé permanente/u}).click();
++    await shot("4a-cle");
++    await page.getByRole("button", {name: "Créer une nouvelle clé"}).click();
++    await page.locator(".dag-box").first().waitFor();
++    await shot("4b-cle-nouvelle");
++    await page.getByRole("radio", {name: "Autre agent"}).or(page.getByRole("button", {name: "Autre agent"})).first().click().catch(() => undefined);
++    await shot("4c-cle-autre");
++    await page.getByRole("button", {name: /Supprimer l/u}).click();
++    await page.waitForTimeout(600);
++    await codex.getByRole("button", {name: /Plus d'actions/u}).click();
++    await page.getByRole("menuitem", {name: /Couper l'accès/u}).click();
++    await shot("5-couper");
++    await page.getByRole("button", {name: "Annuler"}).click();
++    await page.getByRole("button", {name: "Ajouter un agent"}).click();
++    await page.getByPlaceholder("ex. Hermes").fill("Hermes");
++    await shot("6-ajouter");
++    await page.keyboard.press("Escape");
++    await page.goto(`${server.baseUrl}/review/settings/team`);
++    await page.waitForTimeout(2500);
++    // "Gérer" in Équipe stays in the app and lands here.
++    let frame = page.frames().find((f) => f.url().includes("/id/team"));
++    for (let i = 0; i < 20 && frame === undefined; i++) { await page.waitForTimeout(500); frame = page.frames().find((f) => f.url().includes("/id/team")); }
++    try {
++      await frame!.locator("a", {hasText: "Gérer"}).first().click();
++      await page.waitForURL(/settings\/agents/u, {timeout: 10000});
++      console.log("Gérer →", new URL(page.url()).pathname);
++    } catch (e) { console.log("Gérer step skipped", String(e).slice(0, 80)); }
++    await page.goto(`${server.baseUrl}/review/settings/mcp`);
++    await shot("8-relier");
++    await page.setViewportSize({height: 844, width: 390});
++    await page.goto(`${server.baseUrl}/review/settings/agents`);
++    await page.locator(".dag-row").first().waitFor();
++    await shot("9-telephone");
++    await page.screenshot({path: `${out}/9b-telephone-page-${tag}.png`, fullPage: true});
++    const phoneRow = page.locator(".dag-row", {hasText: "Codex Léa"});
++    await phoneRow.getByRole("button", {name: /Plus d'actions/u}).click();
++    await shot("9c-telephone-menu");
++    await page.getByRole("menuitem", {name: /Clé permanente/u}).click();
++    await shot("9d-telephone-cles");
++    await page.getByRole("button", {name: "Créer une nouvelle clé"}).click({timeout: 5000}).catch((e: unknown) => console.log("phone key:", String(e).slice(0, 300)));
++    await page.locator(".dag-box").first().waitFor({timeout: 5000}).catch(() => undefined);
++    await shot("9d-telephone-cle");
++    await page.keyboard.press("Escape");
++    await page.goto(`${server.baseUrl}/review/settings/team`);
++    await page.waitForTimeout(2500);
++    await shot("9e-telephone-equipe");
++    await ctx.close();
++  }
++  console.log("errors:", JSON.stringify(errors.slice(0, 10)));
++} finally {
++  await browser.close(); await server.stop?.(); await removeTestInstallation(installation);
++}
+-- 
+2.43.0
+

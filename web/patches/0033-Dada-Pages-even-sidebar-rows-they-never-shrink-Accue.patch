@@ -1,0 +1,297 @@
+From dfbddefebde49f863e64bb12a0521e1f8c56b9e9 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 15 Dec 2026 07:56:53 +0000
+Subject: [PATCH] =?UTF-8?q?Dada=20Pages:=20even=20sidebar=20rows=20(they?=
+ =?UTF-8?q?=20never=20shrink,=20Accueil=20sits=20with=20the=20top=20items)?=
+ =?UTF-8?q?,=20thin=20coloured=20line=20icons=20per=20project=20with=20an?=
+ =?UTF-8?q?=20Ic=C3=B4ne=20et=20couleur=20picker=20(kept=20in=20core's=20f?=
+ =?UTF-8?q?older=20icon=20field=20as=20dp:<icon>:<colour>)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01LJQ6meXXZQJ793tcwSqczz
+---
+ apps/web/src/dada/dada-shell.tsx    |   7 +-
+ apps/web/src/dada/folder-tree.tsx   |  14 +++-
+ apps/web/src/dada/folders.ts        |   7 +-
+ apps/web/src/dada/motion.css        |  16 ++++
+ apps/web/src/dada/project-icons.tsx | 122 ++++++++++++++++++++++++++++
+ 5 files changed, 158 insertions(+), 8 deletions(-)
+ create mode 100644 apps/web/src/dada/project-icons.tsx
+
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index 1244b78..1ab3d01 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -284,6 +284,9 @@ export function DadaShell({
+       <button aria-keyshortcuts="Meta+K Control+K" className="dada-si" onClick={() => focusSearchRef.current()} type="button">
+         <Icon name="search" /><span>{t("Rechercher")}</span><Kbd keys={["mod", "K"]} />
+       </button>
++      <button className={`dada-si ${settingsPath === null && corePath === null && route.artifactId === null && route.projectId === null && (route.folderId ?? null) === null ? "is-sel" : ""}`} onClick={() => navigate({ artifactId: null, projectId: null, versionId: null })} type="button">
++        <Icon name="home" /><span>{t("Accueil")}</span>
++      </button>
+       {hasCore ? (
+         <button className={`dada-si ${corePath?.startsWith("/id/inbox") ? "is-sel" : ""}`} onClick={() => openCore("/id/inbox")} type="button">
+           <Icon name="inbox" /><span>{t("Boîte de réception")}</span>{unread > 0 ? <span className="dada-count">{unread > 99 ? "99+" : unread}</span> : null}
+@@ -292,10 +295,6 @@ export function DadaShell({
+       <button aria-expanded={newOpen !== null} aria-haspopup="menu" aria-keyshortcuts="N" className="dada-si" data-new-page="" onClick={(event) => openNew(event)} type="button">
+         <Icon name="plus" /><span>{t("Nouvelle page")}</span><Kbd keys={["N"]} />
+       </button>
+-      <div className="dada-gap" />
+-      <button className={`dada-si ${settingsPath === null && corePath === null && route.artifactId === null && route.projectId === null && (route.folderId ?? null) === null ? "is-sel" : ""}`} onClick={() => navigate({ artifactId: null, projectId: null, versionId: null })} type="button">
+-        <Icon name="home" /><span>{t("Accueil")}</span>
+-      </button>
+       {tree !== null ? (
+         <FolderTree
+           onChanged={refreshTree}
+diff --git a/apps/web/src/dada/folder-tree.tsx b/apps/web/src/dada/folder-tree.tsx
+index a1743fe..cd7b57a 100644
+--- a/apps/web/src/dada/folder-tree.tsx
++++ b/apps/web/src/dada/folder-tree.tsx
+@@ -1,5 +1,6 @@
+ import { useEffect, useRef, useState } from "react";
+ 
++import { ProjectIcon, ProjectLookPicker } from "./project-icons.tsx";
+ import { Icon } from "./icons.tsx";
+ import {
+   countIn,
+@@ -10,7 +11,7 @@ import {
+   type LibraryTree,
+   moveFolder,
+   PAGE_DRAG_TYPE,
+-  projectColor,
++  setFolderIcon,
+   UNFILED,
+   renameFolder,
+ } from "./folders.ts";
+@@ -56,6 +57,7 @@ export function FolderTree({
+   const [creatingIn, setCreatingIn] = useState<string | "root" | null>(null);
+   const [renaming, setRenaming] = useState<string | null>(null);
+   const [menu, setMenu] = useState<string | null>(null);
++  const [picking, setPicking] = useState<string | null>(null);
+   const [over, setOver] = useState<string | null>(null);
+ 
+   const toggle = (id: string, force?: boolean): void => {
+@@ -149,7 +151,7 @@ export function FolderTree({
+           ) : (
+             <button className={`dada-fo__name ${depth === 0 ? "is-project" : ""}`} onClick={() => { onOpen(folder.id); if (kids.length > 0 || onTasks !== null) toggle(folder.id, true); }} onDoubleClick={() => setRenaming(folder.id)} type="button">
+               {depth === 0
+-                ? <span aria-hidden="true" className="dada-pj" style={{ background: projectColor(folder.id) }}>{folder.title.trim().charAt(0).toUpperCase() || "·"}</span>
++                ? <ProjectIcon folder={folder} />
+                 : <Icon name="folder" />}
+               <span>{folder.title}</span>
+             </button>
+@@ -159,9 +161,15 @@ export function FolderTree({
+             <button aria-label={t("Plus d'actions")} onClick={() => setMenu(menu === folder.id ? null : folder.id)} title={t("Renommer, supprimer")} type="button"><Icon name="dots" size={14} /></button>
+             <button aria-label={t("Nouveau sous-dossier")} onClick={() => { setCreatingIn(folder.id); toggle(folder.id, true); }} title={t("Nouveau sous-dossier")} type="button"><Icon name="plus" size={14} /></button>
+           </span>
++          {picking === folder.id ? (
++            <Menu onClose={() => setPicking(null)}>
++              <ProjectLookPicker folder={folder} onPick={(value) => { void run(() => setFolderIcon(folder.id, value)); }} />
++            </Menu>
++          ) : null}
+           {menu === folder.id ? (
+             <Menu onClose={() => setMenu(null)}>
+               <button onClick={() => { setMenu(null); setRenaming(folder.id); }} type="button">{t("Renommer")}</button>
++              {depth === 0 ? <button onClick={() => { setMenu(null); setPicking(folder.id); }} type="button">{t("Icône et couleur")}</button> : null}
+               <button onClick={() => { setMenu(null); setCreatingIn(folder.id); toggle(folder.id, true); }} type="button">{t("Nouveau sous-dossier")}</button>
+               <button className="is-danger" onClick={() => { setMenu(null); void run(() => deleteFolder(folder.id), t("Dossier « {title} » supprimé.", { title: folder.title }), () => createFolder(folder.title, folder.parent_id)); }} type="button">{t("Supprimer (si vide)")}</button>
+             </Menu>
+@@ -211,7 +219,7 @@ export function FolderTree({
+       {roots.length === 0 && creatingIn !== "root" ? (
+         <button className="dada-si dada-si--ghost" onClick={() => setCreatingIn("root")} type="button"><Icon name="plus" /><span>{t("Nouveau projet")}</span></button>
+       ) : null}
+-      <div className={`dada-fo dada-fo--unfiled ${selectedId === UNFILED ? "is-sel" : ""} ${over === "root" ? "is-over" : ""}`} {...dropProps(null)}>
++      <div className={`dada-fo dada-fo--unfiled ${selectedId === UNFILED ? "is-sel" : ""} ${over === "root" ? "is-over" : ""}`} style={{ paddingLeft: 4 }} {...dropProps(null)}>
+         <span className="dada-fo__chev is-empty" />
+         <button className="dada-fo__name" onClick={() => onOpen(UNFILED)} title={t("Les pages qui ne sont dans aucun dossier. Glisse une page ici pour la sortir de son dossier.")} type="button"><Icon name="tray" /><span>{t("À ranger")}</span></button>
+       </div>
+diff --git a/apps/web/src/dada/folders.ts b/apps/web/src/dada/folders.ts
+index 1ab83aa..9c04d26 100644
+--- a/apps/web/src/dada/folders.ts
++++ b/apps/web/src/dada/folders.ts
+@@ -10,6 +10,7 @@ export interface LibraryFolder {
+   readonly id: string;
+   readonly title: string;
+   readonly parent_id: string | null;
++  readonly icon?: string | null;
+ }
+ 
+ export interface LibraryFiled {
+@@ -43,7 +44,7 @@ export async function loadTree(): Promise<LibraryTree | null> {
+     if (!response.ok) return cached;
+     const body = (await response.json()) as LibraryTree;
+     cached = {
+-      folders: body.folders.map((folder) => ({ id: folder.id, parent_id: folder.parent_id, title: folder.title })),
++      folders: body.folders.map((folder) => ({ icon: folder.icon ?? null, id: folder.id, parent_id: folder.parent_id, title: folder.title })),
+       items: body.items.map((item) => ({ folder_id: item.folder_id, id: item.id, kind: item.kind, ref: item.ref, title: item.title })),
+     };
+     return cached;
+@@ -83,6 +84,10 @@ export function moveFolder(id: string, parentId: string | null): Promise<unknown
+   return send("PATCH", `/folders/${encodeURIComponent(id)}`, { parent_id: parentId });
+ }
+ 
++export function setFolderIcon(id: string, icon: string): Promise<unknown> {
++  return send("PATCH", `/folders/${encodeURIComponent(id)}`, { icon });
++}
++
+ export function deleteFolder(id: string): Promise<unknown> {
+   return send("DELETE", `/folders/${encodeURIComponent(id)}`);
+ }
+diff --git a/apps/web/src/dada/motion.css b/apps/web/src/dada/motion.css
+index 0e5c2df..a49d138 100644
+--- a/apps/web/src/dada/motion.css
++++ b/apps/web/src/dada/motion.css
+@@ -385,3 +385,19 @@
+ .dada-fo__name .dada-pj { margin: 0 0 0 1px; }
+ .dada-crumb__step { align-items: center; display: inline-flex; flex: none; gap: 2px; }
+ .dada-crumb__step .dada-b { color: var(--d-ink-2); max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
++
++/* Sidebar: rows never shrink when the tree is long (the side scrolls instead). */
++.dada-side > *, .dada-folders > *, .dada-fo { flex-shrink: 0; }
++/* Project icons: thin coloured line icons, chosen per project. */
++.dada-pi { display: inline-block; flex: none; margin: 0 8px 0 3px; vertical-align: middle; }
++.dada-pi--emoji { line-height: 1; text-align: center; }
++.dada-fo__name .dada-pi { margin: 0 0 0 1px; }
++.dada-pick { display: flex; flex-direction: column; gap: 10px; padding: 6px; width: 212px; }
++.dada-pick__colors { display: flex; gap: 6px; justify-content: space-between; }
++.dada-pick__color { border: 0; border-radius: 50%; cursor: pointer; height: 18px; padding: 0; width: 18px; }
++.dada-pick__color[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--d-bg-raised), 0 0 0 3.5px currentColor; color: var(--d-ink-2); }
++.dada-pick__icons { display: grid; gap: 2px; grid-template-columns: repeat(6, 1fr); }
++.dada-pick__icon { align-items: center; background: none; border: 0; border-radius: var(--d-radius-sm); cursor: pointer; display: inline-flex; height: 30px; justify-content: center; padding: 0; }
++.dada-pick__icon:hover { background: var(--d-hover); }
++.dada-pick__icon[aria-pressed="true"] { background: var(--d-press); }
++.dada-pick__icon .dada-pi { margin: 0; }
+diff --git a/apps/web/src/dada/project-icons.tsx b/apps/web/src/dada/project-icons.tsx
+new file mode 100644
+index 0000000..b53edce
+--- /dev/null
++++ b/apps/web/src/dada/project-icons.tsx
+@@ -0,0 +1,122 @@
++import type { CSSProperties, ReactElement } from "react";
++
++import { t } from "./i18n.ts";
++
++/**
++ * Dada Page: a project's own line icon and colour, picked by the team.
++ * Kept in core's folder `icon` field as "dp:<icon>:<colour>"; an emoji there
++ * (set from the core pages) is shown as is. Without a choice, a stable icon
++ * and colour are guessed from the project's name.
++ */
++
++const P: Record<string, string> = {
++  heart: "M9 15.2C4.5 12 2.4 9.6 2.4 6.9A3.3 3.3 0 0 1 9 5.6A3.3 3.3 0 0 1 15.6 6.9C15.6 9.6 13.5 12 9 15.2Z",
++  bowl: "M2.6 8.6H15.4A6.4 6 0 0 1 2.6 8.6ZM6.4 2.8V5.4M9 2.2V5.4M11.6 2.8V5.4",
++  grid: "M3.4 2.6H6.8A.8.8 0 0 1 7.6 3.4V6.8A.8.8 0 0 1 6.8 7.6H3.4A.8.8 0 0 1 2.6 6.8V3.4A.8.8 0 0 1 3.4 2.6ZM11.2 2.6H14.6A.8.8 0 0 1 15.4 3.4V6.8A.8.8 0 0 1 14.6 7.6H11.2A.8.8 0 0 1 10.4 6.8V3.4A.8.8 0 0 1 11.2 2.6ZM3.4 10.4H6.8A.8.8 0 0 1 7.6 11.2V14.6A.8.8 0 0 1 6.8 15.4H3.4A.8.8 0 0 1 2.6 14.6V11.2A.8.8 0 0 1 3.4 10.4ZM11.2 10.4H14.6A.8.8 0 0 1 15.4 11.2V14.6A.8.8 0 0 1 14.6 15.4H11.2A.8.8 0 0 1 10.4 14.6V11.2A.8.8 0 0 1 11.2 10.4Z",
++  video: "M3.6 5H10.6A1.4 1.4 0 0 1 12 6.4V11.6A1.4 1.4 0 0 1 10.6 13H3.6A1.4 1.4 0 0 1 2.2 11.6V6.4A1.4 1.4 0 0 1 3.6 5ZM12 8L15.8 5.8V12.2L12 10",
++  sunrise: "M2 13.4H16M4.8 13.4A4.2 4.2 0 0 1 13.2 13.4M9 3V5.4M3.5 6.4L5 7.9M14.5 6.4L13 7.9M6.4 15.8H11.6",
++  browser: "M3.8 3.4H14.2A1.4 1.4 0 0 1 15.6 4.8V13.2A1.4 1.4 0 0 1 14.2 14.6H3.8A1.4 1.4 0 0 1 2.4 13.2V4.8A1.4 1.4 0 0 1 3.8 3.4ZM2.4 7H15.6M4.7 5.2H4.71M6.5 5.2H6.51",
++  smile: "M2.4 9A6.6 6.6 0 1 0 15.6 9A6.6 6.6 0 1 0 2.4 9ZM6.3 10.6A3.3 3.3 0 0 0 11.7 10.6M6.8 7.2H6.81M11.2 7.2H11.21",
++  scales: "M9 2.6V15.4M5.4 15.4H12.6M3.2 5H14.8M3.2 5L1.6 9.4Q3.2 11.6 4.8 9.4ZM14.8 5L13.2 9.4Q14.8 11.6 16.4 9.4Z",
++  film: "M2.6 7.4H15.4V13.6A1.2 1.2 0 0 1 14.2 14.8H3.8A1.2 1.2 0 0 1 2.6 13.6ZM2.6 7.4L2.3 5.4A1 1 0 0 1 3.1 4.3L13.6 2.6A1 1 0 0 1 14.8 3.4L15.1 5.4ZM6.1 3.8L7.6 6.1M10 3.2L11.5 5.5",
++  camera: "M2.4 6.6A1.4 1.4 0 0 1 3.8 5.2H5.6L6.8 3.6H11.2L12.4 5.2H14.2A1.4 1.4 0 0 1 15.6 6.6V13A1.4 1.4 0 0 1 14.2 14.4H3.8A1.4 1.4 0 0 1 2.4 13ZM6.4 9.6A2.6 2.6 0 1 0 11.6 9.6A2.6 2.6 0 1 0 6.4 9.6Z",
++  book: "M9 4.6C7.4 3.4 5 3 2.6 3.2V13.6C5 13.4 7.4 13.8 9 15C10.6 13.8 13 13.4 15.4 13.6V3.2C13 3 10.6 3.4 9 4.6ZM9 4.6V15",
++  palette: "M9 2.4A6.6 6.6 0 1 0 9 15.6C10 15.6 10.4 14.9 10.1 14.1C9.7 13.1 10.3 12 11.4 12H13A2.6 2.6 0 0 0 15.6 9.4C15.6 5.5 12.6 2.4 9 2.4ZM5.6 9H5.61M7 5.8H7.01M10.8 5.6H10.81M13 8H13.01",
++  music: "M6.6 13.2V4.2L14.6 2.6V11.6M6.6 13.2A1.9 1.9 0 1 1 2.8 13.2A1.9 1.9 0 1 1 6.6 13.2ZM14.6 11.6A1.9 1.9 0 1 1 10.8 11.6A1.9 1.9 0 1 1 14.6 11.6Z",
++  leaf: "M3.4 14.6C3.4 7.6 7.4 3.4 15 3.2C15 10.4 11 14.6 3.4 14.6ZM3.4 14.6L10 8",
++  briefcase: "M3.8 5.6H14.2A1.4 1.4 0 0 1 15.6 7V13.2A1.4 1.4 0 0 1 14.2 14.6H3.8A1.4 1.4 0 0 1 2.4 13.2V7A1.4 1.4 0 0 1 3.8 5.6ZM6.6 5.6V4.2A1 1 0 0 1 7.6 3.2H10.4A1 1 0 0 1 11.4 4.2V5.6M2.4 9.4H15.6",
++  megaphone: "M2.6 7.2V10.8H5L12.6 14.2V3.8L5 7.2ZM5 10.8L5.8 14.6H7.6L7.2 11.8M15 7.4V10.6",
++  cube: "M9 2.4L15 5.6V12.4L9 15.6L3 12.4V5.6ZM3 5.6L9 8.8L15 5.6M9 8.8V15.6",
++  flag: "M3.6 15.6V2.8M3.6 3.2H13.6L11.6 6.4L13.6 9.6H3.6",
++  pin: "M9 15.6C9 15.6 3.6 10.8 3.6 7.2A5.4 5.4 0 0 1 14.4 7.2C14.4 10.8 9 15.6 9 15.6ZM7 7.2A2 2 0 1 0 11 7.2A2 2 0 1 0 7 7.2Z",
++  cup: "M3 6H13V10.4A4 4 0 0 1 9 14.4H7A4 4 0 0 1 3 10.4ZM13 7.4H14A1.8 1.8 0 0 1 14 11H12.6M6 2.4V3.8M9 2.4V3.8",
++};
++
++export const PROJECT_ICONS = Object.keys(P);
++
++export const PROJECT_COLORS: Record<string, string> = {
++  coral: "#d9634c", orange: "#d08a2c", green: "#4a9a52", teal: "#2f8f8a",
++  blue: "#3b6fd9", violet: "#7b61d9", rose: "#c2557a", ink: "#6b6a66",
++};
++const COLOR_KEYS = Object.keys(PROJECT_COLORS);
++const AUTO_COLORS = COLOR_KEYS.filter((key) => key !== "ink");
++
++const GUESS: readonly [RegExp, string][] = [
++  [/vid|film|ciné|cine|studio|anim|clip/iu, "video"],
++  [/brand|marque|logo|design|style|graph/iu, "palette"],
++  [/web|site|app\b|landing/iu, "browser"],
++  [/fisc|compta|légal|legal|juri|contrat|finance/iu, "scales"],
++  [/musi|son\b|audio|podcast/iu, "music"],
++  [/photo|image|shoot/iu, "camera"],
++  [/script|écri|ecri|doc|livre|book|histoire/iu, "book"],
++  [/food|cuisine|recette|resto/iu, "bowl"],
++  [/agent|kit|outil|tool|base/iu, "grid"],
++  [/vente|market|comm|press|lanc/iu, "megaphone"],
++];
++
++function hash(text: string): number {
++  let h = 2166136261;
++  for (const ch of text) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
++  return h;
++}
++
++export interface ProjectLook {
++  readonly icon: string;
++  readonly color: string;
++  /** An emoji chosen from the core pages, shown instead of the line icon. */
++  readonly emoji: string | null;
++  readonly chosen: boolean;
++}
++
++export function projectLook(folder: { readonly id: string; readonly title: string; readonly icon?: string | null }): ProjectLook {
++  const raw = folder.icon ?? "";
++  const m = /^dp:([a-z]+):([a-z]+)$/u.exec(raw);
++  if (m !== null && P[m[1]!] !== undefined && PROJECT_COLORS[m[2]!] !== undefined) {
++    return { chosen: true, color: m[2]!, emoji: null, icon: m[1]! };
++  }
++  const h = hash(folder.id);
++  const guessed = GUESS.find(([re]) => re.test(folder.title))?.[1];
++  return {
++    chosen: false,
++    color: AUTO_COLORS[h % AUTO_COLORS.length] ?? "coral",
++    emoji: raw !== "" && m === null ? raw : null,
++    icon: guessed ?? PROJECT_ICONS[(h >>> 8) % PROJECT_ICONS.length] ?? "grid",
++  };
++}
++
++export const encodeLook = (icon: string, color: string): string => `dp:${icon}:${color}`;
++
++export function ProjectGlyph({ color, icon, size = 16, style }: { readonly icon: string; readonly color: string; readonly size?: number; readonly style?: CSSProperties }): ReactElement {
++  return (
++    <svg aria-hidden="true" className="dada-pi" fill="none" height={size} stroke={PROJECT_COLORS[color] ?? color} strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.4} style={style} viewBox="0 0 18 18" width={size}>
++      <path d={P[icon] ?? P["grid"]} />
++    </svg>
++  );
++}
++
++export function ProjectIcon({ folder, size = 16 }: { readonly folder: { readonly id: string; readonly title: string; readonly icon?: string | null }; readonly size?: number }): ReactElement {
++  const look = projectLook(folder);
++  if (look.emoji !== null) return <span aria-hidden="true" className="dada-pi dada-pi--emoji" style={{ fontSize: size - 2, width: size }}>{look.emoji}</span>;
++  return <ProjectGlyph color={look.color} icon={look.icon} size={size} />;
++}
++
++/** The small "Icône et couleur" popover of a project row. */
++export function ProjectLookPicker({ folder, onPick }: { readonly folder: { readonly id: string; readonly title: string; readonly icon?: string | null }; readonly onPick: (value: string) => void }): ReactElement {
++  const look = projectLook(folder);
++  return (
++    <div className="dada-pick" role="dialog" aria-label={t("Icône et couleur")}>
++      <div className="dada-pick__colors">
++        {COLOR_KEYS.map((key) => (
++          <button aria-label={key} aria-pressed={key === look.color} className="dada-pick__color" key={key} onClick={() => onPick(encodeLook(look.icon, key))} style={{ background: PROJECT_COLORS[key] }} type="button" />
++        ))}
++      </div>
++      <div className="dada-pick__icons">
++        {PROJECT_ICONS.map((name) => (
++          <button aria-label={name} aria-pressed={name === look.icon} className="dada-pick__icon" key={name} onClick={() => onPick(encodeLook(name, look.color))} type="button">
++            <ProjectGlyph color={look.color} icon={name} size={18} />
++          </button>
++        ))}
++      </div>
++    </div>
++  );
++}
+-- 
+2.43.0
+

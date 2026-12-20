@@ -1,0 +1,209 @@
+From be83bb7cb12ac394f6edb41937601067f92e0982 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 18 Dec 2026 17:33:55 +0000
+Subject: [PATCH] =?UTF-8?q?Dada:=20dossiers=20lisibles=20(entr=C3=A9e=20?=
+ =?UTF-8?q?=C2=AB=20Dossiers=20et=20pages=20=C2=BB,=20toutes=20les=20pages?=
+ =?UTF-8?q?=20charg=C3=A9es,=20fl=C3=A8ches=20entre=20dossiers=20du=20proj?=
+ =?UTF-8?q?et,=20sans=20compteur=20de=20pages)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/web/src/api/client.ts        |  3 +-
+ apps/web/src/dada/dada-shell.tsx  | 58 +++++++++++++++++++++++++------
+ apps/web/src/dada/folder-tree.tsx | 15 ++++----
+ apps/web/src/dada/motion.css      |  9 +++++
+ tests/browser/dada-nav-capture.ts |  2 +-
+ 5 files changed, 68 insertions(+), 19 deletions(-)
+
+diff --git a/apps/web/src/api/client.ts b/apps/web/src/api/client.ts
+index 515d689..38729ca 100644
+--- a/apps/web/src/api/client.ts
++++ b/apps/web/src/api/client.ts
+@@ -954,9 +954,10 @@ export const api = {
+     options: {
+       readonly comments?: "all" | "with" | "without";
+       readonly sort?: "comments" | "newest";
++      readonly limit?: number;
+     } = {},
+   ) => {
+-    const query = new URLSearchParams({ limit: "25", projectId });
++    const query = new URLSearchParams({ limit: String(options.limit ?? 25), projectId });
+     query.set("comments", options.comments ?? "all");
+     query.set("sort", options.sort ?? "newest");
+     if (cursor !== null) query.set("cursor", cursor);
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index 90fcc0f..55c8f87 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -523,24 +523,41 @@ export function DadaShell({
+ /** Last library seen per set of folders, shown at once while it refreshes. */
+ const libraryCache = new Map<string, readonly LibraryItem[]>();
+ 
++/** The folders visited in one project, for the back and forward arrows. */
++const folderTrail: { project: string | null; ids: string[]; at: number } = { project: null, ids: [], at: -1 };
++
+ export async function loadLibrary(
+   projects: readonly Project[],
+   _cursor: string | null,
+   search: string,
+ ): Promise<readonly LibraryItem[]> {
+-  const pages = await Promise.all(projects.map((project) => api.artifacts(project.id, null, [], search)));
++  // Every page, not only the first 25: a folder with older pages looked empty (18 Dec). Follow the cursor to the end.
++  const all = async (projectId: string) => {
++    const list = [];
++    let cursor: string | null = null;
++    for (let round = 0; round < 80; round++) {
++      const page = await api.artifacts(projectId, cursor, [], search, { limit: 100 });
++      list.push(...page.artifacts);
++      cursor = page.nextCursor;
++      if (cursor === null) break;
++    }
++    return list;
++  };
++  const pages = await Promise.all(projects.map((project) => all(project.id)));
+   return pages
+-    .flatMap((page) => page.artifacts)
++    .flat()
+     .map((item) => ({ artifact: item.artifact, commentCount: item.commentCount, versionCount: item.versionCount }))
+     .toSorted((a, b) => b.artifact.createdAt.localeCompare(a.artifact.createdAt));
+ }
+ 
+ function TopBar({
+   children,
++  history,
+   onMenu,
+   onOpenSide,
+   right,
+ }: {
++  readonly history?: { readonly back: (() => void) | null; readonly forward: (() => void) | null } | undefined;
+   readonly children: React.ReactNode;
+   readonly onMenu: () => void;
+   readonly onOpenSide: (() => void) | null;
+@@ -552,11 +569,14 @@ function TopBar({
+         <button aria-label={t("Ouvrir la barre latérale")} className="dada-b dada-b--icon dada-desktop" onClick={onOpenSide} title={t("Ouvrir (Ctrl ou Cmd + \\)")} type="button"><Icon name="side" /></button>
+       ) : null}
+       <button aria-label="Menu" className="dada-b dada-b--icon dada-mobile" onClick={onMenu} type="button"><Icon name="side" /></button>
+-      {/* Back and forward, like a file browser's (owner, 18 Dec): the browser's own history. */}
+-      <span className="dada-hist dada-desktop">
+-        <button aria-label={t("Retour")} className="dada-b dada-b--icon" onClick={() => window.history.back()} title={t("Retour")} type="button"><Icon name="left" /></button>
+-        <button aria-label={t("Avancer")} className="dada-b dada-b--icon" onClick={() => window.history.forward()} title={t("Avancer")} type="button"><Icon name="chev" /></button>
+-      </span>
++      {/* Back and forward between the folders of one project, like a file browser's (owner, 18 Dec).
++          They never open a page or another project. */}
++      {history !== undefined ? (
++        <span className="dada-hist dada-desktop">
++          <button aria-label={t("Retour")} className="dada-b dada-b--icon" disabled={history.back === null} onClick={() => history.back?.()} title={t("Dossier précédent")} type="button"><Icon name="left" /></button>
++          <button aria-label={t("Avancer")} className="dada-b dada-b--icon" disabled={history.forward === null} onClick={() => history.forward?.()} title={t("Dossier suivant")} type="button"><Icon name="chev" /></button>
++        </span>
++      ) : null}
+       <nav className="dada-crumb" aria-label={t("Fil d'Ariane")}>{children}</nav>
+       {right}
+     </header>
+@@ -762,9 +782,27 @@ function Library({
+     return out;
+   }, [folder, unfiled]);
+ 
++  // The trail: a folder opened another way (menu, crumb, card) is pushed; the arrows only move along it.
++  const trailProject = folder === null || unfiled ? null : projectOf(folder.tree, folder.id)?.id ?? null;
++  if (folder !== null && !unfiled && trailProject !== null) {
++    if (folderTrail.project !== trailProject) Object.assign(folderTrail, { project: trailProject, ids: [folder.id], at: 0 });
++    else if (folderTrail.ids[folderTrail.at] !== folder.id) {
++      folderTrail.ids = [...folderTrail.ids.slice(0, folderTrail.at + 1), folder.id];
++      folderTrail.at = folderTrail.ids.length - 1;
++    }
++  }
++  const step = (by: number): (() => void) | null => {
++    if (trailProject === null || folderTrail.project !== trailProject) return null;
++    const target = folderTrail.ids[folderTrail.at + by];
++    if (target === undefined) return null;
++    return () => { folderTrail.at += by; onFolders(target); };
++  };
++  const history = trailProject === null ? undefined : { back: step(-1), forward: step(1) };
++
+   return (
+     <>
+       <TopBar
++        history={history}
+         onMenu={onMenu}
+         onOpenSide={onOpenSide}
+         right={
+@@ -794,10 +832,8 @@ function Library({
+         {/* Edge to edge, like Tâches; the name lives in the top bar only (owner, 17 Dec). */}
+         <div className="dada-wide dada-wide--full">
+           <div className="dada-views">
+-            {/* The count sits on the line of the views (owner, 17 Dec). */}
+-            <span className="dada-pill">{items === null ? "…" : plural(folder !== null && !unfiled && !feed ? pagesIn(folder.tree, folder.id).size : items.length + writeDocs.length, "page", "pages")}</span>
+-            {open > 0 ? <span className="dada-pill"><Icon name="cmt" size={13} />{plural(open, "commentaire", "commentaires")}</span> : null}
+-            <span className="dada-views__sep" aria-hidden="true" />
++            {/* No page count: it looked like a button and said little (owner, 18 Dec). The views come first. */}
++            {open > 0 ? <><span className="dada-pill"><Icon name="cmt" size={13} />{plural(open, "commentaire", "commentaires")}</span><span className="dada-views__sep" aria-hidden="true" /></> : null}
+             <button className={`dada-b ${layout === "grid" ? "is-sel" : ""}`} onClick={() => chooseLayout("grid")} type="button"><Icon name="all" />{t("Galerie")}</button>
+             <button className={`dada-b ${layout === "list" ? "is-sel" : ""}`} onClick={() => chooseLayout("list")} type="button"><Icon name="list" />{t("Liste")}</button>
+             <button className={`dada-b ${layout === "feed" ? "is-sel" : ""}`} onClick={() => chooseLayout("feed")} title={t("Toutes les pages, de la plus récente à la plus ancienne")} type="button"><Icon name="clock" />{t("Feed")}</button>
+diff --git a/apps/web/src/dada/folder-tree.tsx b/apps/web/src/dada/folder-tree.tsx
+index e5d3f65..595bc5d 100644
+--- a/apps/web/src/dada/folder-tree.tsx
++++ b/apps/web/src/dada/folder-tree.tsx
+@@ -241,18 +241,21 @@ export function FolderTree({
+     const folders = children(projectId);
+     return (
+       <div className="dada-folders">
+-        {/* The section title opens every folder and page of the project (owner, 17 Dec). */}
+-        <div className={`dada-sh4 dada-sh4--tools ${selectedId === projectId ? "is-sel" : ""}`}>
+-          {onOpenRoot ? <a className="dada-sh4__link" href="#" onClick={(event) => { event.preventDefault(); onOpenRoot(); }} title={t("Voir tous les dossiers et pages")}>{t("Dossiers et pages")}</a> : <span>{t("Dossiers et pages")}</span>}
+-          {/* Said in words: the title alone did not read as a link (owner, 18 Dec). */}
+-          {onOpenRoot && selectedId !== projectId ? <a className="dada-sh4__all" href="#" onClick={(event) => { event.preventDefault(); onOpenRoot(); }}>{t("Tout voir")}</a> : null}
+-          <button aria-label={t("Nouveau dossier")} onClick={() => setCreatingIn(projectId)} title={t("Nouveau dossier")} type="button"><Icon name="plus" size={14} /></button>
++        {/* The project's hub is a real menu row, like Boîte de réception: it opens every folder and page,
++            and the folders hang under it on a thin line (owner, 18 Dec: the small title did not read as the hub). */}
++        <div className={`dada-hub ${selectedId === projectId ? "is-sel" : ""}`}>
++          <button className={`dada-si dada-hub__row ${selectedId === projectId ? "is-sel" : ""}`} onClick={() => onOpenRoot?.()} title={t("Voir tous les dossiers et pages")} type="button">
++            <Icon name="all" /><span>{t("Dossiers et pages")}</span>
++          </button>
++          <button aria-label={t("Nouveau dossier")} className="dada-hub__add" onClick={() => setCreatingIn(projectId)} title={t("Nouveau dossier")} type="button"><Icon name="plus" size={14} /></button>
+         </div>
++        <div className="dada-hub__tree">
+         {folders.map((folder) => row(folder, 0))}
+         {creatingIn === projectId ? creator(projectId, 0) : null}
+         {folders.length === 0 && creatingIn !== projectId ? (
+           <button className="dada-si dada-si--ghost" onClick={() => setCreatingIn(projectId)} type="button"><Icon name="plus" /><span>{t("Nouveau dossier")}</span></button>
+         ) : null}
++        </div>
+       </div>
+     );
+   }
+diff --git a/apps/web/src/dada/motion.css b/apps/web/src/dada/motion.css
+index 4a04654..8e4436f 100644
+--- a/apps/web/src/dada/motion.css
++++ b/apps/web/src/dada/motion.css
+@@ -566,3 +566,12 @@
+ .dada-pidx-folded.is-top:hover, .dada-pidx-folded.is-top:focus-within { opacity: 1; }
+ .dada-ptoc:not(:hover) i, .dn-toc:not(:hover) i { background: rgba(128,128,128,.55); height: 2px; }
+ .dada-ptoc:not(:hover) .is-on i, .dn-toc:not(:hover) .is-on i { background: rgba(110,110,110,1); box-shadow: 0 0 0 1px rgba(255,255,255,.35); }
++
++/* The project's hub row « Dossiers et pages » and its folders under it (owner, 18 Dec). */
++.dada-hub { align-items: center; display: flex; margin-top: 14px; position: relative; }
++.dada-hub__row { flex: 1; min-width: 0; }
++.dada-hub__add { align-items: center; background: none; border: 0; border-radius: 4px; color: var(--d-ink-3); cursor: pointer; display: inline-flex; height: 22px; justify-content: center; opacity: 0; position: absolute; right: 6px; width: 22px; transition: opacity var(--d-dur-snap); }
++.dada-hub:hover .dada-hub__add, .dada-hub__add:focus-visible { opacity: 1; }
++.dada-hub__add:hover { background: var(--d-hover); color: var(--d-ink); }
++.dada-hub__tree { border-left: 1px solid var(--d-line); margin: 2px 0 0 17px; padding-left: 4px; }
++.dada-hist .dada-b--icon:disabled { cursor: default; opacity: .35; background: none; }
+diff --git a/tests/browser/dada-nav-capture.ts b/tests/browser/dada-nav-capture.ts
+index a37198e..35ccb76 100644
+--- a/tests/browser/dada-nav-capture.ts
++++ b/tests/browser/dada-nav-capture.ts
+@@ -100,7 +100,7 @@ try {
+     await page.frameLocator(".dada-core-frame").locator(".ibx-more").waitFor({timeout: 15000});
+     await page.waitForTimeout(500);
+     await shot(page, `25-boite-propositions-${n}`);
+-    await page.locator(".dada-sh4__link").click();
++    await page.locator(".dada-hub__row").click();
+     await page.waitForTimeout(500);
+     await page.locator(".dada-fo__name", {hasText: "3 · Scènes"}).click();
+     await page.locator(".dada-fo__name", {hasText: "Découpage du film"}).click();
+-- 
+2.43.0
+

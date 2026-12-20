@@ -1,0 +1,15 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "types": ["node", "vite/client"]
+  },
+  "include": ["src", "ui", "test", "scripts", "../deck/src"],
+  // Runs a real core (another package, with its own settings): vitest checks it, not tsc.
+  "exclude": ["test/themes.test.ts"]
+}

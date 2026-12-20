@@ -1,0 +1,63 @@
+From 901ffdbbca5f8a8e328de62f65e35ac4fca7c962 Mon Sep 17 00:00:00 2001
+From: Dada Page <noreply@anthropic.com>
+Date: Thu, 17 Dec 2026 14:55:01 +0000
+Subject: [PATCH] Dada Page: Exporter in the page Infos (PowerPoint, PDF,
+ Markdown) and in each project and folder menu (.zip)
+
+---
+ apps/web/src/dada/dada-shell.tsx  | 9 ++++++++-
+ apps/web/src/dada/folder-tree.tsx | 2 ++
+ apps/web/src/dada/i18n.ts         | 4 ++++
+ 3 files changed, 14 insertions(+), 1 deletion(-)
+
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index e8785a4..67cfbe7 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -1171,7 +1171,14 @@ function PageView({
+               ) : (
+                 <>
+                 <div className="dada-actions">
+-                  {deckLive ? <button className="dada-b" onClick={() => tellDeck("dada-deck:print")} type="button"><Icon name="dl" />{t("Exporter en PDF")}</button> : null}
++                  {hasCore ? (
++                    // Dada Page core makes the files (/id/export): PowerPoint for a deck, PDF for both.
++                    <>
++                      {coreKind === "deck" ? <a className="dada-b" download href={`/id/export/${encodeURIComponent(artifactId)}/pptx`}><Icon name="dl" />{t("Exporter en PowerPoint")}</a> : null}
++                      <a className="dada-b" href={`/id/export/${encodeURIComponent(artifactId)}/pdf`} rel="noopener" target="_blank"><Icon name="dl" />{t("Exporter en PDF")}</a>
++                      {coreKind === "deck" ? <a className="dada-b" download href={`/id/export/${encodeURIComponent(artifactId)}/md`}><Icon name="dl" />{t("Exporter en Markdown")}</a> : null}
++                    </>
++                  ) : deckLive ? <button className="dada-b" onClick={() => tellDeck("dada-deck:print")} type="button"><Icon name="dl" />{t("Exporter en PDF")}</button> : null}
+                   <button className="dada-b" onClick={() => void openAlone()} type="button"><Icon name="open" />{t("Ouvrir seule dans un onglet")}</button>
+                   {pageMedia.map((item) => (
+                     <button className="dada-b" key={item.filename + item.src.length} onClick={() => saveMedia(item)} title={item.filename} type="button">
+diff --git a/apps/web/src/dada/folder-tree.tsx b/apps/web/src/dada/folder-tree.tsx
+index c976253..6f2e91e 100644
+--- a/apps/web/src/dada/folder-tree.tsx
++++ b/apps/web/src/dada/folder-tree.tsx
+@@ -173,6 +173,8 @@ export function FolderTree({
+               <button onClick={() => { setMenu(null); setRenaming(folder.id); }} type="button">{t("Renommer")}</button>
+               {depth === 0 ? <button onClick={() => { setMenu(null); setPicking(folder.id); }} type="button">{t("Icône et couleur")}</button> : null}
+               <button onClick={() => { setMenu(null); setCreatingIn(folder.id); toggle(folder.id, true); }} type="button">{t("Nouveau sous-dossier")}</button>
++              {/* Every page of the folder in its format (Word, Excel, PowerPoint, Markdown…), as one .zip made by core. */}
++              <button onClick={() => { setMenu(null); window.location.assign(`/id/export/${encodeURIComponent(folder.id)}/zip`); }} type="button">{depth === 0 ? t("Exporter le projet (.zip)") : t("Exporter le dossier (.zip)")}</button>
+               <button className="is-danger" onClick={() => { setMenu(null); void run(() => deleteFolder(folder.id), t("Dossier « {title} » supprimé.", { title: folder.title }), () => createFolder(folder.title, folder.parent_id)); }} type="button">{t("Supprimer (si vide)")}</button>
+             </Menu>
+           ) : null}
+diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
+index eb8c005..85696c1 100644
+--- a/apps/web/src/dada/i18n.ts
++++ b/apps/web/src/dada/i18n.ts
+@@ -264,6 +264,10 @@ const EN: Readonly<Record<string, string>> = {
+   "Tu regardes la version {n}, du {date}.": "You are looking at version {n}, from {date}.",
+   " (actuelle)": " (current)",
+   "Exporter en PDF": "Export as PDF",
++  "Exporter en PowerPoint": "Export as PowerPoint",
++  "Exporter en Markdown": "Export as Markdown",
++  "Exporter le projet (.zip)": "Export the project (.zip)",
++  "Exporter le dossier (.zip)": "Export the folder (.zip)",
+   "Sélectionne un texte du deck puis « Commenter », ou appuie sur C.": "Select text in the deck, then “Comment”, or press C.",
+   "Une nouvelle version est arrivée entre-temps. Rien n'a changé ; la liste est à jour.": "A newer version arrived in the meantime. Nothing changed; the list is up to date.",
+   "Aucune page ici pour l'instant": "No pages here yet",
+-- 
+2.43.0
+

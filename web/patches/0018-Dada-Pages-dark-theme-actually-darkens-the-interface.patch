@@ -1,0 +1,26 @@
+From 1479a72cae1b5bd7ffac509bb3fc4828c66dad22 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 12 Dec 2026 14:15:21 +0000
+Subject: [PATCH 18/18] Dada Page: dark theme actually darkens the interface
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01LJQ6meXXZQJ793tcwSqczz
+---
+ apps/web/src/dada/motion.css | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/apps/web/src/dada/motion.css b/apps/web/src/dada/motion.css
+index bad3578..c15ae61 100644
+--- a/apps/web/src/dada/motion.css
++++ b/apps/web/src/dada/motion.css
+@@ -293,3 +293,7 @@
+ 
+ /* Core pages inside settings: no card, sized to their content. */
+ .ds-frame--core { border-radius: 0; box-shadow: none; min-height: 320px; }
++
++/* Dark theme: the app toggles html.dark; our tokens use light-dark(), which follows color-scheme. */
++:root.dark { color-scheme: dark; }
++:root.dark .dada-thumb--write { background: #24221d; }
+-- 
+2.43.0
+

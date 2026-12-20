@@ -1,0 +1,915 @@
+From a13d2191030e24caf07014cfe9b3cf9d3a801310 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 22:10:26 +0000
+Subject: [PATCH] Dada: Pond wave 1 (sliding hover, stacked toasts with undo,
+ swap, keys, keyboard-only focus, reduce motion, scroll fades)
+
+---
+ apps/web/src/dada/dada-shell.tsx  |  73 ++++--
+ apps/web/src/dada/folder-tree.tsx |  25 +-
+ apps/web/src/dada/motion.css      |   2 +-
+ apps/web/src/dada/pond.css        | 126 ++++++++++
+ apps/web/src/dada/pond.tsx        | 402 ++++++++++++++++++++++++++++++
+ apps/web/src/dada/settings.tsx    |  24 +-
+ apps/web/src/dada/share.tsx       |   5 +-
+ 7 files changed, 625 insertions(+), 32 deletions(-)
+ create mode 100644 apps/web/src/dada/pond.css
+ create mode 100644 apps/web/src/dada/pond.tsx
+
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index 73c6425..64caa7b 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -27,6 +27,10 @@ import { publishFiles } from "./publish.ts";
+ import { cachedTree, type LibraryTree, loadTree, PAGE_DRAG_TYPE, pagesIn, subtree } from "./folders.ts";
+ import "./dada.css";
+ import "./motion.css";
++import "./pond.css";
++import { installPond, isTyping, Kbd, Swap, toast, ToastHost, type ToastAction } from "./pond.tsx";
++
++installPond();
+ 
+ type Panel = "comments" | "versions" | "info";
+ type Layout = "grid" | "list";
+@@ -122,7 +126,7 @@ export function DadaShell({
+   const [recent, setRecent] = useState<readonly LibraryItem[]>([]);
+   const [now, setNow] = useState(() => Date.now());
+   const [tree, setTree] = useState<LibraryTree | null>(cachedTree);
+-  const [toast, setToast] = useState<string | null>(null);
++  const setToast = useCallback((text: string, action?: ToastAction): void => { toast(text, action === undefined ? {} : { action }); }, []);
+   const [editing, setEditing] = useState<{ readonly existing: EditTarget | null } | null>(null);
+   const afterCreate = useCallback(async (published: { artifactId: string; projectId: string; versionId: string }, title: string, kind: string): Promise<void> => {
+     libraryCache.clear();
+@@ -141,11 +145,6 @@ export function DadaShell({
+     setTree(next);
+   }, []);
+   useEffect(() => { void refreshTree(); }, [refreshTree]);
+-  useEffect(() => {
+-    if (toast === null) return;
+-    const timer = window.setTimeout(() => setToast(null), 2600);
+-    return () => window.clearTimeout(timer);
+-  }, [toast]);
+ 
+   const activeProjects = useMemo(
+     () => projects.filter((project) => project.archivedAt === null),
+@@ -168,6 +167,19 @@ export function DadaShell({
+ 
+   useEffect(() => {
+     const onKey = (event: KeyboardEvent): void => {
++      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "k") {
++        event.preventDefault();
++        focusSearchRef.current();
++        return;
++      }
++      if (!event.metaKey && !event.ctrlKey && !event.altKey && event.key.toLowerCase() === "n" && !isTyping(event) && document.querySelector(".dada-dialog, .dada-modal") === null) {
++        const button = document.querySelector<HTMLElement>(".dada-top [data-new-page], .dada-side [data-new-page]");
++        if (button !== null) {
++          event.preventDefault();
++          button.click();
++        }
++        return;
++      }
+       if ((event.metaKey || event.ctrlKey) && event.key === "\\") {
+         event.preventDefault();
+         setSideOpen((open) => {
+@@ -180,6 +192,7 @@ export function DadaShell({
+     return () => window.removeEventListener("keydown", onKey);
+   }, []);
+ 
++  const focusSearchRef = useRef<() => void>(() => undefined);
+   const navigate = useCallback((next: Route): void => {
+     window.history.pushState(null, "", routeHref(next));
+     setRoute(next);
+@@ -188,6 +201,15 @@ export function DadaShell({
+     document.querySelector(".dada-scroll")?.scrollTo(0, 0);
+   }, []);
+ 
++  focusSearchRef.current = (): void => {
++    const onLibrary = settingsPath === null && editing === null && route.artifactId === null;
++    if (!onLibrary) navigate({ artifactId: null, folderId: route.folderId ?? null, projectId: route.projectId, versionId: null });
++    window.setTimeout(() => {
++      const field = document.getElementById("dada-q");
++      if (field instanceof HTMLInputElement) { field.focus(); field.select(); }
++    }, onLibrary ? 0 : 60);
++  };
++
+   const openSettings = useCallback((path: string): void => {
+     window.history.pushState(null, "", path);
+     setSettingsPath(path);
+@@ -224,11 +246,11 @@ export function DadaShell({
+           <Icon name="side" />
+         </button>
+       </div>
+-      <button className="dada-si" onClick={() => { navigate({ artifactId: null, projectId: route.projectId, versionId: null }); window.setTimeout(() => document.getElementById("dada-q")?.focus(), 0); }} type="button">
+-        <Icon name="search" /><span>Rechercher</span>
++      <button aria-keyshortcuts="Meta+K Control+K" className="dada-si" onClick={() => focusSearchRef.current()} type="button">
++        <Icon name="search" /><span>Rechercher</span><Kbd keys={["mod", "K"]} />
+       </button>
+-      <button aria-expanded={newOpen !== null} aria-haspopup="menu" className="dada-si" onClick={(event) => openNew(event)} type="button">
+-        <Icon name="plus" /><span>Nouvelle page</span>
++      <button aria-expanded={newOpen !== null} aria-haspopup="menu" aria-keyshortcuts="N" className="dada-si" data-new-page="" onClick={(event) => openNew(event)} type="button">
++        <Icon name="plus" /><span>Nouvelle page</span><Kbd keys={["N"]} />
+       </button>
+       <div className="dada-gap" />
+       <button className={`dada-si ${settingsPath === null && route.artifactId === null && route.projectId === null && (route.folderId ?? null) === null ? "is-sel" : ""}`} onClick={() => navigate({ artifactId: null, projectId: null, versionId: null })} type="button">
+@@ -342,7 +364,7 @@ export function DadaShell({
+           projectId={currentFolderProject}
+         />
+       ) : null}
+-      {toast !== null ? <div className="dada-toast" role="status">{toast}</div> : null}
++      <ToastHost />
+     </div>
+   );
+ }
+@@ -459,7 +481,7 @@ function Library({
+       <TopBar
+         onMenu={onMenu}
+         onOpenSide={onOpenSide}
+-        right={<button aria-haspopup="menu" className="dada-b dada-b--primary" onClick={onNew} type="button"><Icon name="plus" />Nouvelle page</button>}
++        right={<button aria-haspopup="menu" aria-keyshortcuts="N" className="dada-b dada-b--primary" data-new-page="" onClick={onNew} title="Nouvelle page (N)" type="button"><Icon name="plus" />Nouvelle page<Kbd keys={["N"]} /></button>}
+       >
+         <span className="dada-b dada-crumb__cur">{title}</span>
+       </TopBar>
+@@ -477,6 +499,7 @@ function Library({
+             <label className="dada-find">
+               <Icon name="search" />
+               <input aria-label="Chercher une page" id="dada-q" onChange={(event) => setQuery(event.target.value)} placeholder="Chercher" type="search" value={query} />
++              {query === "" ? <Kbd keys={["mod", "K"]} /> : null}
+             </label>
+           </div>
+           {subfolders.length > 0 ? (
+@@ -590,7 +613,7 @@ function PageView({
+   const [error, setError] = useState<string | null>(null);
+   const [panel, setPanel] = useState<Panel | null>(null);
+   const [annotate, setAnnotate] = useState(false);
+-  const [notice, setNotice] = useState<string | null>(null);
++  const setNotice = useCallback((text: string): void => { toast(text); }, []);
+ 
+   const currentVersionId = details?.artifact.currentVersionId ?? null;
+   const shownVersionId = versionId ?? currentVersionId;
+@@ -701,10 +724,19 @@ function PageView({
+   };
+ 
+   useEffect(() => {
+-    if (notice === null) return;
+-    const timer = window.setTimeout(() => setNotice(null), 3200);
+-    return () => window.clearTimeout(timer);
+-  }, [notice]);
++    if (!(isHtml && canComment)) return undefined;
++    const onKey = (event: KeyboardEvent): void => {
++      if (event.metaKey || event.ctrlKey || event.altKey || isTyping(event)) return;
++      if (event.key.toLowerCase() === "c") {
++        event.preventDefault();
++        setAnnotate((active) => !active);
++      } else if (event.key === "Escape" && annotate) {
++        setAnnotate(false);
++      }
++    };
++    window.addEventListener("keydown", onKey);
++    return () => window.removeEventListener("keydown", onKey);
++  }, [isHtml, canComment, annotate]);
+ 
+   const download = selected === null ? null : selected.manifest.entries.length === 1 && selected.manifest.entries[0] !== undefined
+     ? api.versionFileUrl(projectId, artifactId, selected.version.id, selected.manifest.entries[0].path)
+@@ -727,12 +759,12 @@ function PageView({
+           <Icon name="clock" /><span className="dada-desktop">Versions</span>
+         </button>
+         {isHtml && canComment ? (
+-          <button aria-pressed={annotate} className={`dada-b ${annotate ? "is-on" : ""}`} onClick={() => setAnnotate((active) => !active)} title="Cliquer sur la page pour commenter" type="button">
+-            <Icon name="cmt" /><span className="dada-desktop">{annotate ? "Commentaire actif" : "Commenter"}</span>
++          <button aria-keyshortcuts="C" aria-pressed={annotate} className={`dada-b ${annotate ? "is-on" : ""}`} onClick={() => setAnnotate((active) => !active)} title="Cliquer sur la page pour commenter (C)" type="button">
++            <Icon name="cmt" /><span className="dada-desktop"><Swap value={annotate ? "on" : "off"}>{annotate ? "Commentaire actif" : "Commenter"}</Swap></span><Kbd keys={["C"]} />
+           </button>
+         ) : null}
+         <button aria-label="Commentaires" className={`dada-b ${panel === "comments" ? "is-on" : ""}`} onClick={() => togglePanel("comments")} title="Tous les commentaires" type="button">
+-          <Icon name="list" />{openCount > 0 ? <small>{openCount}</small> : null}
++          <Icon name="list" />{openCount > 0 ? <small><Swap value={String(openCount)}>{openCount}</Swap></small> : null}
+         </button>
+         {details?.artifact.tags.includes(NOTE_TAG) && canManage ? (
+           <button className="dada-b" onClick={() => onEdit({ existing: { artifactId, currentVersionId: details.artifact.currentVersionId, name: details.artifact.name, projectId } })} title="Modifier la page" type="button"><Icon name="pen" /><span className="dada-desktop">Modifier</span></button>
+@@ -846,7 +878,6 @@ function PageView({
+           </aside>
+         ) : null}
+       </div>
+-      {notice !== null ? <div className="dada-toast" role="status">{notice}</div> : null}
+     </>
+   );
+ }
+diff --git a/apps/web/src/dada/folder-tree.tsx b/apps/web/src/dada/folder-tree.tsx
+index 8b3a986..d9551ae 100644
+--- a/apps/web/src/dada/folder-tree.tsx
++++ b/apps/web/src/dada/folder-tree.tsx
+@@ -11,6 +11,7 @@ import {
+   PAGE_DRAG_TYPE,
+   renameFolder,
+ } from "./folders.ts";
++import type { ToastAction } from "./pond.tsx";
+ 
+ const FOLDER_DRAG_TYPE = "application/x-dada-folder";
+ const OPEN_KEY = "dada-open-folders";
+@@ -33,7 +34,7 @@ export function FolderTree({
+ }: {
+   readonly onChanged: () => Promise<void>;
+   readonly onOpen: (folderId: string) => void;
+-  readonly onToast: (text: string) => void;
++  readonly onToast: (text: string, action?: ToastAction) => void;
+   readonly selectedId: string | null;
+   readonly tree: LibraryTree;
+ }) {
+@@ -55,11 +56,17 @@ export function FolderTree({
+   const children = (parentId: string | null): readonly LibraryFolder[] =>
+     tree.folders.filter((folder) => folder.parent_id === parentId).sort((a, b) => a.title.localeCompare(b.title, "fr"));
+ 
+-  const run = async (work: () => Promise<unknown>, done?: string): Promise<void> => {
++  /** Runs a change; the toast that confirms it offers Annuler when `undo` can put things back. */
++  const run = async (work: () => Promise<unknown>, done?: string, undo?: () => Promise<unknown>): Promise<void> => {
+     try {
+       await work();
+       await onChanged();
+-      if (done !== undefined) onToast(done);
++      if (done !== undefined) {
++        onToast(done, undo === undefined ? undefined : {
++          label: "Annuler",
++          run: () => run(undo, "C'est annulé."),
++        });
++      }
+     } catch (caught) {
+       onToast(caught instanceof Error ? caught.message : "Ça n'a pas marché.");
+     }
+@@ -76,10 +83,14 @@ export function FolderTree({
+     const name = target?.title ?? "Dossiers";
+     if (page !== "") {
+       const parsed = JSON.parse(page) as { ref: string; title: string; kind: string; url: string };
+-      void run(() => filePage(parsed, target?.id ?? null), `« ${parsed.title} » rangée dans ${name}.`);
++      const before = tree.items.find((item) => item.ref === parsed.ref)?.folder_id ?? null;
++      if (before === (target?.id ?? null)) return;
++      void run(() => filePage(parsed, target?.id ?? null), `« ${parsed.title} » rangée dans ${name}.`, () => filePage(parsed, before));
+       if (target !== null) toggle(target.id, true);
+     } else if (folderId !== "" && folderId !== target?.id) {
+-      void run(() => moveFolder(folderId, target?.id ?? null), `Dossier déplacé dans ${name}.`);
++      const before = tree.folders.find((entry) => entry.id === folderId)?.parent_id ?? null;
++      if (before === (target?.id ?? null)) return;
++      void run(() => moveFolder(folderId, target?.id ?? null), `Dossier déplacé dans ${name}.`, () => moveFolder(folderId, before));
+     }
+   };
+ 
+@@ -118,7 +129,7 @@ export function FolderTree({
+               onCancel={() => setRenaming(null)}
+               onSubmit={(name) => {
+                 setRenaming(null);
+-                if (name !== folder.title) void run(() => renameFolder(folder.id, name));
++                if (name !== folder.title) void run(() => renameFolder(folder.id, name), `Renommé en « ${name} ».`, () => renameFolder(folder.id, folder.title));
+               }}
+             />
+           ) : (
+@@ -134,7 +145,7 @@ export function FolderTree({
+             <Menu onClose={() => setMenu(null)}>
+               <button onClick={() => { setMenu(null); setRenaming(folder.id); }} type="button">Renommer</button>
+               <button onClick={() => { setMenu(null); setCreatingIn(folder.id); toggle(folder.id, true); }} type="button">Nouveau sous-dossier</button>
+-              <button className="is-danger" onClick={() => { setMenu(null); void run(() => deleteFolder(folder.id), "Dossier supprimé."); }} type="button">Supprimer (si vide)</button>
++              <button className="is-danger" onClick={() => { setMenu(null); void run(() => deleteFolder(folder.id), `Dossier « ${folder.title} » supprimé.`, () => createFolder(folder.title, folder.parent_id)); }} type="button">Supprimer (si vide)</button>
+             </Menu>
+           ) : null}
+         </div>
+diff --git a/apps/web/src/dada/motion.css b/apps/web/src/dada/motion.css
+index d4a7931..2c13cda 100644
+--- a/apps/web/src/dada/motion.css
++++ b/apps/web/src/dada/motion.css
+@@ -65,7 +65,7 @@
+ .dada-thumb iframe { transition: opacity var(--d-dur-emph) var(--d-ease-decel); }
+ 
+ @media (prefers-reduced-motion: reduce) {
+-  *, *::before, *::after { animation-duration: 1ms !important; animation-delay: 0ms !important; transition-duration: 1ms !important; }
++  :root:not([data-motion="full"]) *, :root:not([data-motion="full"]) *::before, :root:not([data-motion="full"]) *::after { animation-duration: 1ms !important; animation-delay: 0ms !important; transition-duration: 1ms !important; }
+ }
+ 
+ /* Sidebar folders */
+diff --git a/apps/web/src/dada/pond.css b/apps/web/src/dada/pond.css
+new file mode 100644
+index 0000000..55bdf84
+--- /dev/null
++++ b/apps/web/src/dada/pond.css
+@@ -0,0 +1,126 @@
++/*
++ * Wave 1 of the Pond study: sliding hover fill, stacked toasts, swaps,
++ * key caps, keyboard-only focus rings, scroll edge fades, reduce motion.
++ * Adapted from Pond (packages/ui and packages/theme), Copyright (c) 2026
++ * Raphael Salaja, MIT License, https://github.com/raphaelsalaja/pond.
++ * The permission notice in pond.tsx applies to this file too.
++ */
++:root {
++  --d-dur-slow: 350ms;
++  --d-glide: linear(0, 0.0765, 0.2303, 0.3948, 0.5417, 0.6619, 0.7554, 0.8257, 0.8773, 0.9144, 0.9408, 0.9593, 0.9722, 0.9811, 0.9872, 0.9914, 0.9942, 0.9961, 0.9974, 0.9983, 1);
++  --d-toast-ease: cubic-bezier(0.25, 0.75, 0.6, 0.98);
++}
++
++/* Focus rings for the keyboard only: a click never leaves a red outline behind. */
++:root[data-focus-source="pointer"] .dada-app :focus-visible { outline: none; }
++
++/* ---------- Sliding hover fill ---------- */
++[data-hover-host] { isolation: isolate; position: relative; }
++.d-hover {
++  background: var(--d-hover);
++  left: 0;
++  opacity: 0;
++  pointer-events: none;
++  position: absolute;
++  top: 0;
++  transition: transform var(--d-dur-snap) var(--d-ease-snap), width var(--d-dur-snap) var(--d-ease-snap), height var(--d-dur-snap) var(--d-ease-snap), opacity var(--d-dur-fast) var(--d-ease-standard);
++  z-index: -1;
++}
++.d-hover[data-on] { opacity: 1; }
++.d-hover[data-snap] { transition-property: opacity; }
++/* The rows stop painting their own hover: the fill does it. Selected rows keep their colour. */
++[data-hover-host] :is(.dada-si, .dada-fo, .dada-newmenu__it, .dn-menu__it, .dada-fo__menu > button, .ds-nav__item, .dada-share__row, .dada-ver):hover:not(.is-sel, .is-on, .is-over) { background: transparent; }
++[data-hover-host] .dn-menu__it.is-hi { background: var(--d-hover); }
++
++/* ---------- Edges fade only where something is hidden ---------- */
++[data-scroll-fade] {
++  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 var(--d-fade-start, 0px), #000 calc(100% - var(--d-fade-end, 0px)), transparent 100%);
++  mask-image: linear-gradient(to bottom, transparent 0, #000 var(--d-fade-start, 0px), #000 calc(100% - var(--d-fade-end, 0px)), transparent 100%);
++}
++
++/* ---------- Stacked toasts ---------- */
++.d-toasts { bottom: 20px; height: var(--t-h, 0); position: fixed; right: 20px; width: min(360px, calc(100vw - 32px)); z-index: 70; }
++.d-toast {
++  bottom: 0;
++  opacity: var(--t-opacity);
++  position: absolute;
++  right: 0;
++  scale: var(--t-scale);
++  transform-origin: bottom center;
++  transition: translate var(--d-dur-slow) var(--d-toast-ease), scale var(--d-dur-slow) var(--d-toast-ease), opacity var(--d-dur-slow) var(--d-toast-ease);
++  translate: 0 var(--t-y);
++  width: 100%;
++}
++/* Bridges the gap between fanned-out toasts so the stack stays open under the pointer. */
++.d-toast::after { content: ""; height: 9px; left: 0; position: absolute; top: 100%; width: 100%; }
++.d-toast.is-entering { translate: 0 100%; }
++.d-toast.is-leaving { translate: 0 calc(var(--t-y) + 100%); }
++.d-toast__in {
++  align-items: center;
++  background: var(--d-bg-raised, var(--d-bg));
++  border-radius: 12px;
++  box-shadow: var(--d-shadow-overlay);
++  color: var(--d-ink);
++  display: flex;
++  font-size: 14px;
++  gap: 8px;
++  line-height: 1.35;
++  min-height: 48px;
++  padding: 8px 8px 8px 14px;
++}
++.d-toast.is-behind .d-toast__in { max-height: var(--t-front); overflow: hidden; }
++.d-toast__in > * { transition: opacity var(--d-dur-slow) var(--d-ease-standard); }
++.d-toast.is-behind .d-toast__in > * { opacity: 0; }
++.d-toast__text { flex: 1; min-width: 0; }
++.d-toast__act { background: none; border: 0; border-radius: 7px; color: var(--d-accent); cursor: pointer; flex: none; font: 600 13px/1 var(--d-font); height: 30px; padding: 0 10px; transition: background-color var(--d-dur-fast) var(--d-ease-standard); }
++.d-toast__act:hover { background: rgb(232 71 58 / 0.08); }
++.d-toast__x { align-items: center; background: none; border: 0; border-radius: 6px; color: var(--d-ink-3); cursor: pointer; display: inline-flex; flex: none; height: 26px; justify-content: center; width: 26px; transition: background-color var(--d-dur-fast), color var(--d-dur-fast); }
++.d-toast__x:hover { background: var(--d-hover); color: var(--d-ink); }
++.d-toast__in.is-pulse-a { animation: d-pulse-a var(--d-dur-slow) var(--d-ease-standard); }
++.d-toast__in.is-pulse-b { animation: d-pulse-b var(--d-dur-slow) var(--d-ease-standard); }
++@keyframes d-pulse-a { 50% { scale: 1.02; } }
++@keyframes d-pulse-b { 50% { scale: 1.02; } }
++
++/* ---------- A label or icon that changes in place ---------- */
++.d-swap { display: inline-grid; vertical-align: top; }
++.d-swap__it { align-items: center; display: inline-flex; gap: inherit; grid-area: 1 / 1; transition: opacity 150ms var(--d-ease-inout), transform 150ms var(--d-ease-inout), filter 150ms var(--d-ease-inout); }
++.d-swap__it.is-in { filter: blur(2px); opacity: 0; transform: translateY(4px); }
++.d-swap__it.is-out { filter: blur(2px); opacity: 0; transform: translateY(-4px); }
++.d-swap.is-icon { place-items: center; }
++.d-swap.is-icon .d-swap__it { transition-duration: 300ms; transition-timing-function: var(--d-glide); }
++.d-swap.is-icon .d-swap__it.is-in, .d-swap.is-icon .d-swap__it.is-out { filter: blur(4px); transform: scale(0.25); }
++button > .d-swap { gap: 6px; }
++
++/* ---------- Key caps ---------- */
++.d-kbd { display: inline-flex; flex: none; gap: 3px; margin-left: auto; }
++.d-kbd kbd {
++  align-items: center;
++  background: var(--d-bg-raised, var(--d-bg));
++  border-radius: 5px;
++  box-shadow: 0 0 0 1px var(--d-line), 0 1px 0 var(--d-line);
++  color: var(--d-ink-3);
++  display: inline-flex;
++  font: 500 11px/1 var(--d-font);
++  height: 18px;
++  justify-content: center;
++  min-width: 18px;
++  padding: 0 4px;
++}
++.dada-si:has(.d-kbd) { position: relative; }
++.dada-si .d-kbd { opacity: 0; position: absolute; right: 8px; transition: opacity var(--d-dur-snap) var(--d-ease-inout); }
++.dada-si:hover .d-kbd, .dada-si:focus-visible .d-kbd { opacity: 1; }
++.dada-b--primary .d-kbd { margin-left: 4px; }
++.dada-b--primary .d-kbd kbd { background: rgb(255 255 255 / 0.18); box-shadow: none; color: inherit; }
++.dada-b .d-kbd { margin-left: 4px; }
++.dada-b.is-on .d-kbd kbd { color: inherit; }
++@media (hover: none), (max-width: 760px) { .d-kbd { display: none; } }
++
++/* ---------- Reduce motion: the system choice, or the person's own in Réglages ---------- */
++@media (prefers-reduced-motion: reduce) {
++  :root:not([data-motion="full"]) .d-hover, :root:not([data-motion="full"]) .d-toast { transition-property: opacity; }
++  :root:not([data-motion="full"]) .d-toast__in { animation: none; }
++}
++:root[data-motion="reduce"] *, :root[data-motion="reduce"] *::before, :root[data-motion="reduce"] *::after { animation-duration: 1ms !important; animation-delay: 0ms !important; }
++:root[data-motion="reduce"] .d-hover, :root[data-motion="reduce"] .d-toast { transition-property: opacity !important; }
++:root[data-motion="reduce"] .d-swap__it { transition: none !important; }
++:root[data-motion="reduce"] .dada-card:hover, :root[data-motion="reduce"] .dada-subfolder:hover { translate: none; }
+diff --git a/apps/web/src/dada/pond.tsx b/apps/web/src/dada/pond.tsx
+new file mode 100644
+index 0000000..a126916
+--- /dev/null
++++ b/apps/web/src/dada/pond.tsx
+@@ -0,0 +1,402 @@
++/**
++ * Small interaction pieces adapted from Pond:
++ * the sliding hover fill, stacked toasts, swaps in place, keyboard-only focus
++ * rings, scroll edge fades and the reduce motion choice.
++ *
++ * Adapted from Pond (packages/ui: hover-highlight, toast, swap, scroll-fade,
++ * focus-modality), Copyright (c) 2026 Raphael Salaja, MIT License,
++ * https://github.com/raphaelsalaja/pond. Permission is hereby granted, free of
++ * charge, to any person obtaining a copy of this software and associated
++ * documentation files (the "Software"), to deal in the Software without
++ * restriction, subject to the conditions of the MIT License: the above
++ * copyright notice and this permission notice shall be included in all copies
++ * or substantial portions of the Software. THE SOFTWARE IS PROVIDED "AS IS",
++ * WITHOUT WARRANTY OF ANY KIND.
++ */
++import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
++import type { ReactNode } from "react";
++
++/* ---------- Reduce motion: system, always, never ---------- */
++
++export type MotionChoice = "system" | "reduce" | "full";
++const MOTION_KEY = "dada.motion";
++
++export function readMotion(): MotionChoice {
++  try {
++    const value = window.localStorage.getItem(MOTION_KEY);
++    return value === "reduce" || value === "full" ? value : "system";
++  } catch {
++    return "system";
++  }
++}
++
++export function setMotion(choice: MotionChoice): void {
++  try { window.localStorage.setItem(MOTION_KEY, choice); } catch { /* this visit only */ }
++  applyMotion(choice);
++}
++
++function applyMotion(choice: MotionChoice): void {
++  const root = document.documentElement;
++  if (choice === "system") delete root.dataset["motion"];
++  else root.dataset["motion"] = choice;
++}
++
++export function reducedMotion(): boolean {
++  const choice = readMotion();
++  if (choice !== "system") return choice === "reduce";
++  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
++}
++
++/* ---------- Focus ring only for the keyboard ---------- */
++
++const FOCUS_KEYS = new Set(["Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End", "Enter", " ", "Escape"]);
++
++function installFocusSource(): void {
++  const root = document.documentElement;
++  root.addEventListener("pointerdown", () => { root.dataset["focusSource"] = "pointer"; }, true);
++  root.addEventListener("keydown", (event) => {
++    if (event.metaKey || event.ctrlKey || event.altKey) return;
++    if (FOCUS_KEYS.has(event.key)) root.dataset["focusSource"] = "keyboard";
++  }, true);
++}
++
++/* ---------- One fill that slides between rows ---------- */
++
++/** Lists that get the sliding fill, and the rows it can land on inside them. */
++const HOVER_HOSTS = ".dada-side, .dada-newmenu, .dn-menu, .dada-fo__menu, .ds-nav, .dada-share__extra, .dada-panel__body";
++const HOVER_ROWS = ".dada-si, .dada-fo, .dada-newmenu__it, .dn-menu__it, .dada-fo__menu > button, .ds-nav__item, .dada-share__row, .dada-ver";
++
++function wireHover(host: HTMLElement): void {
++  if (host.dataset["hoverHost"] !== undefined) return;
++  host.dataset["hoverHost"] = "";
++  const fill = document.createElement("div");
++  fill.className = "d-hover";
++  fill.setAttribute("aria-hidden", "true");
++  host.prepend(fill);
++  let current: HTMLElement | null = null;
++  let pointer: { x: number; y: number } | null = null;
++
++  const place = (target: Element | null, instant: boolean): void => {
++    const hit = target?.closest<HTMLElement>(HOVER_ROWS) ?? null;
++    const row = hit !== null && host.contains(hit) && !hit.matches(":disabled, [aria-disabled='true']") ? hit : null;
++    if (row === current && !instant) return;
++    current = row;
++    if (row === null) {
++      delete fill.dataset["on"];
++      return;
++    }
++    const origin = host.getBoundingClientRect();
++    const box = row.getBoundingClientRect();
++    const x = box.left - origin.left - host.clientLeft + host.scrollLeft;
++    const y = box.top - origin.top - host.clientTop + host.scrollTop;
++    const snap = instant || fill.dataset["on"] === undefined;
++    if (snap) fill.dataset["snap"] = "";
++    fill.style.width = `${box.width}px`;
++    fill.style.height = `${box.height}px`;
++    fill.style.borderRadius = getComputedStyle(row).borderRadius;
++    fill.style.transform = `translate(${x}px, ${y}px)`;
++    fill.dataset["on"] = "";
++    if (snap) {
++      void fill.offsetHeight;
++      delete fill.dataset["snap"];
++    }
++  };
++
++  host.addEventListener("pointermove", (event) => {
++    if (event.pointerType === "touch") return;
++    pointer = { x: event.clientX, y: event.clientY };
++    place(event.target instanceof Element ? event.target : null, false);
++  });
++  host.addEventListener("pointerleave", () => {
++    pointer = null;
++    place(null, false);
++  });
++  host.addEventListener("scroll", () => {
++    if (pointer !== null) place(document.elementFromPoint(pointer.x, pointer.y), true);
++  }, { passive: true });
++  // A row that grows or moves (a folder opens, a menu item appears) takes the fill with it.
++  host.addEventListener("click", () => {
++    window.requestAnimationFrame(() => {
++      if (pointer !== null) place(document.elementFromPoint(pointer.x, pointer.y), true);
++    });
++  });
++}
++
++/* ---------- Edges that fade only where something is hidden ---------- */
++
++const FADE_HOSTS = ".dada-side, .dn-slash, .dada-panel__body, .dada-fo__menu, .dn-toc";
++const FADE = 24;
++
++function wireFade(el: HTMLElement): void {
++  if (el.dataset["scrollFade"] !== undefined) return;
++  el.dataset["scrollFade"] = "";
++  let queued = false;
++  const refresh = (): void => {
++    queued = false;
++    const max = Math.max(0, el.scrollHeight - el.clientHeight);
++    const start = max > 0 ? Math.min(FADE, Math.max(0, el.scrollTop)) : 0;
++    const end = max > 0 ? Math.min(FADE, Math.max(0, max - el.scrollTop)) : 0;
++    el.style.setProperty("--d-fade-start", `${start}px`);
++    el.style.setProperty("--d-fade-end", `${end}px`);
++  };
++  const schedule = (): void => {
++    if (queued) return;
++    queued = true;
++    window.requestAnimationFrame(refresh);
++  };
++  el.addEventListener("scroll", schedule, { passive: true });
++  new ResizeObserver(schedule).observe(el);
++  new MutationObserver(schedule).observe(el, { childList: true, subtree: true });
++  schedule();
++}
++
++function wireAll(root: ParentNode): void {
++  for (const host of root.querySelectorAll<HTMLElement>(HOVER_HOSTS)) wireHover(host);
++  for (const host of root.querySelectorAll<HTMLElement>(FADE_HOSTS)) wireFade(host);
++}
++
++let installed = false;
++
++/** Call once. Wires every list that appears later too (menus mount and unmount). */
++export function installPond(): void {
++  if (installed) return;
++  installed = true;
++  applyMotion(readMotion());
++  installFocusSource();
++  wireAll(document);
++  new MutationObserver((records) => {
++    for (const record of records) {
++      for (const node of record.addedNodes) {
++        if (!(node instanceof HTMLElement)) continue;
++        if (node.matches(HOVER_HOSTS)) wireHover(node);
++        if (node.matches(FADE_HOSTS)) wireFade(node);
++        wireAll(node);
++      }
++    }
++  }).observe(document.body, { childList: true, subtree: true });
++}
++
++/* ---------- Stacked toasts, with an action such as Annuler ---------- */
++
++export interface ToastAction {
++  readonly label: string;
++  readonly run: () => void | Promise<void>;
++}
++
++interface ToastItem {
++  readonly id: number;
++  readonly text: string;
++  readonly action: ToastAction | null;
++  readonly pulse: number;
++  readonly leaving: boolean;
++}
++
++let toasts: readonly ToastItem[] = [];
++let nextId = 1;
++const listeners = new Set<() => void>();
++const timers = new Map<number, number>();
++let paused = false;
++
++function emit(): void {
++  for (const listener of listeners) listener();
++}
++
++function arm(id: number, ms: number): void {
++  window.clearTimeout(timers.get(id));
++  if (paused) return;
++  timers.set(id, window.setTimeout(() => dismissToast(id), ms));
++}
++
++/** Shows a toast. Pass `key` to update the newest toast instead of stacking a new one. */
++export function toast(text: string, options: { readonly action?: ToastAction; readonly update?: boolean } = {}): number {
++  const action = options.action ?? null;
++  const top = toasts.find((item) => !item.leaving);
++  if (options.update === true && top !== undefined) {
++    toasts = toasts.map((item) => item.id === top.id ? { ...item, action, pulse: item.pulse + 1, text } : item);
++    arm(top.id, action === null ? 3200 : 6000);
++    emit();
++    return top.id;
++  }
++  const id = nextId++;
++  toasts = [{ action, id, leaving: false, pulse: 0, text }, ...toasts].slice(0, 5);
++  arm(id, action === null ? 3200 : 6000);
++  emit();
++  return id;
++}
++
++export function dismissToast(id: number): void {
++  window.clearTimeout(timers.get(id));
++  timers.delete(id);
++  if (!toasts.some((item) => item.id === id && !item.leaving)) return;
++  toasts = toasts.map((item) => item.id === id ? { ...item, leaving: true } : item);
++  emit();
++  window.setTimeout(() => {
++    toasts = toasts.filter((item) => item.id !== id);
++    emit();
++  }, reducedMotion() ? 0 : 350);
++}
++
++function pause(on: boolean): void {
++  paused = on;
++  if (on) {
++    for (const timer of timers.values()) window.clearTimeout(timer);
++    timers.clear();
++  } else {
++    for (const item of toasts) if (!item.leaving) arm(item.id, 2400);
++  }
++}
++
++function subscribe(listener: () => void): () => void {
++  listeners.add(listener);
++  return () => listeners.delete(listener);
++}
++
++/** Older toasts tuck 8px behind the newest and shrink 5% each; hovering the stack fans them out. */
++export function ToastHost() {
++  const items = useSyncExternalStore(subscribe, () => toasts);
++  const [expanded, setExpanded] = useState(false);
++  const refs = useRef(new Map<number, HTMLDivElement>());
++  const [heights, setHeights] = useState<ReadonlyMap<number, number>>(new Map());
++  const [entered, setEntered] = useState<ReadonlySet<number>>(new Set());
++
++  useLayoutEffect(() => {
++    const next = new Map<number, number>();
++    for (const [id, el] of refs.current) next.set(id, el.offsetHeight);
++    setHeights(next);
++    const fresh = items.filter((item) => !entered.has(item.id)).map((item) => item.id);
++    if (fresh.length > 0) {
++      const frame = window.requestAnimationFrame(() => setEntered((current) => new Set([...current, ...fresh])));
++      return () => window.cancelAnimationFrame(frame);
++    }
++    return undefined;
++  // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [items]);
++
++  useEffect(() => {
++    if (items.length === 0 && expanded) { setExpanded(false); pause(false); }
++  }, [items.length, expanded]);
++
++  const live = items.filter((item) => !item.leaving);
++  let offset = 0;
++  const offsets = new Map<number, number>();
++  for (const item of live) {
++    offsets.set(item.id, offset);
++    offset += (heights.get(item.id) ?? 52) + 8;
++  }
++  const frontHeight = live[0] === undefined ? 52 : heights.get(live[0].id) ?? 52;
++
++  return (
++    <section
++      aria-label="Notifications"
++      aria-live="polite"
++      className={`d-toasts ${expanded ? "is-open" : ""}`}
++      onBlur={(event) => { if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) { setExpanded(false); pause(false); } }}
++      onFocus={() => { setExpanded(true); pause(true); }}
++      onMouseEnter={() => { setExpanded(true); pause(true); }}
++      onMouseLeave={() => { setExpanded(false); pause(false); }}
++    >
++      {items.map((item) => {
++        const index = live.indexOf(item);
++        const position = index === -1 ? 0 : index;
++        const y = expanded ? -(offsets.get(item.id) ?? 0) : -position * 8;
++        const scale = expanded ? 1 : Math.max(0, 1 - position * 0.05);
++        // SAFETY: React accepts custom properties at runtime; CSSProperties only lacks their names.
++        const style = {
++          "--t-y": `${y}px`,
++          "--t-scale": String(scale),
++          "--t-opacity": String(item.leaving || !entered.has(item.id) ? 0 : expanded ? 1 : Math.min(1, Math.max(0, 3 - position))),
++          "--t-front": `${frontHeight}px`,
++          zIndex: 100 - position,
++        } as React.CSSProperties;
++        return (
++          <div
++            className={`d-toast ${item.leaving ? "is-leaving" : ""} ${entered.has(item.id) ? "" : "is-entering"} ${position > 0 && !expanded ? "is-behind" : ""}`}
++            key={item.id}
++            ref={(el) => { if (el === null) refs.current.delete(item.id); else refs.current.set(item.id, el); }}
++            role="status"
++            style={style}
++          >
++            <div className={`d-toast__in ${item.pulse % 2 === 1 ? "is-pulse-a" : item.pulse > 0 ? "is-pulse-b" : ""}`}>
++              <span className="d-toast__text">{item.text}</span>
++              {item.action !== null ? (
++                <button
++                  className="d-toast__act"
++                  onClick={() => {
++                    const action = item.action;
++                    dismissToast(item.id);
++                    void action?.run();
++                  }}
++                  type="button"
++                >
++                  {item.action.label}
++                </button>
++              ) : null}
++              <button aria-label="Fermer" className="d-toast__x" onClick={() => dismissToast(item.id)} type="button">
++                <svg aria-hidden="true" fill="none" height="12" stroke="currentColor" strokeLinecap="round" strokeWidth="1.5" viewBox="0 0 12 12" width="12"><path d="M3 3l6 6M9 3l-6 6" /></svg>
++              </button>
++            </div>
++          </div>
++        );
++      })}
++    </section>
++  );
++}
++
++/* ---------- A label or icon that changes in place ---------- */
++
++/** Crossfades when `value` changes: the old one lifts 4px and blurs, the new one comes up from below. */
++export function Swap({ children, className, icon = false, value }: {
++  readonly children: ReactNode;
++  readonly className?: string;
++  readonly icon?: boolean;
++  readonly value: string;
++}) {
++  const [layers, setLayers] = useState<readonly { readonly key: string; readonly node: ReactNode; readonly state: "in" | "on" | "out" }[]>([{ key: value, node: children, state: "on" }]);
++  const last = useRef(value);
++
++  useEffect(() => {
++    if (value === last.current) {
++      setLayers((current) => current.map((layer) => layer.key === value ? { key: layer.key, node: children, state: layer.state } : layer));
++      return undefined;
++    }
++    last.current = value;
++    if (reducedMotion()) {
++      setLayers([{ key: value, node: children, state: "on" }]);
++      return undefined;
++    }
++    setLayers((current) => [...current.filter((layer) => layer.state !== "out").map((layer) => ({ ...layer, state: "out" as const })), { key: value, node: children, state: "in" }]);
++    const frame = window.requestAnimationFrame(() => window.requestAnimationFrame(() => {
++      setLayers((current) => current.map((layer) => layer.key === value ? { ...layer, state: "on" } : layer));
++    }));
++    const timer = window.setTimeout(() => setLayers((current) => current.filter((layer) => layer.state !== "out")), icon ? 320 : 180);
++    return () => { window.cancelAnimationFrame(frame); window.clearTimeout(timer); };
++  // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [value, children]);
++
++  return (
++    <span className={`d-swap ${icon ? "is-icon" : ""} ${className ?? ""}`}>
++      {layers.map((layer) => (
++        <span aria-hidden={layer.state === "out" ? true : undefined} className={`d-swap__it is-${layer.state}`} key={layer.key}>{layer.node}</span>
++      ))}
++    </span>
++  );
++}
++
++/* ---------- Keys drawn as small key caps ---------- */
++
++export const IS_MAC = /Mac|iPhone|iPad/u.test(navigator.platform);
++
++export function Kbd({ keys }: { readonly keys: readonly string[] }) {
++  return (
++    <span className="d-kbd" aria-hidden="true">
++      {keys.map((key) => <kbd key={key}>{key === "mod" ? (IS_MAC ? "⌘" : "Ctrl") : key}</kbd>)}
++    </span>
++  );
++}
++
++/** True when a key press comes from someone typing (a field, an editor), so single-key shortcuts stay quiet. */
++export function isTyping(event: KeyboardEvent): boolean {
++  const target = event.target;
++  if (!(target instanceof HTMLElement)) return false;
++  return target.isContentEditable || target.matches("input, textarea, select, [contenteditable='true']");
++}
+diff --git a/apps/web/src/dada/settings.tsx b/apps/web/src/dada/settings.tsx
+index 562119b..129c4e6 100644
+--- a/apps/web/src/dada/settings.tsx
++++ b/apps/web/src/dada/settings.tsx
+@@ -6,6 +6,7 @@ import { parseSettingsRoute } from "../review/review-routes.ts";
+ import { SettingsContent } from "../review/review-settings.tsx";
+ import { loadLibrary } from "./dada-shell.tsx";
+ import { Icon, type IconName } from "./icons.tsx";
++import { type MotionChoice, readMotion, setMotion, Swap } from "./pond.tsx";
+ 
+ type SectionId = "profile" | "team" | "members" | "public" | "projects" | "mcp" | "apiKeys";
+ interface Section {
+@@ -209,6 +210,7 @@ function ProfileScreen({ onThemeChange, session, theme }: {
+             <button aria-checked={theme === "moon"} onClick={() => { if (theme !== "moon") onThemeChange(); }} role="radio" type="button">Sombre</button>
+           </div>
+         </Row>
++        <MotionRow />
+         <Row description="L'interface est en français." title="Langue"><span className="ds-tag">Français</span></Row>
+       </Group>
+       <Group title="Session">
+@@ -220,6 +222,26 @@ function ProfileScreen({ onThemeChange, session, theme }: {
+   );
+ }
+ 
++/** Pond's « Réduire les animations »: follow the system, always reduce, or never. */
++function MotionRow() {
++  const [choice, setChoice] = useState<MotionChoice>(readMotion);
++  const pick = (next: MotionChoice): void => { setChoice(next); setMotion(next); };
++  const options: readonly { readonly value: MotionChoice; readonly label: string }[] = [
++    { label: "Comme le système", value: "system" },
++    { label: "Réduites", value: "reduce" },
++    { label: "Complètes", value: "full" },
++  ];
++  return (
++    <Row description="Réduites : les éléments apparaissent en fondu, sans glisser ni rebondir. Le choix reste sur cet appareil." title="Animations">
++      <div aria-label="Animations" className="ds-seg" role="radiogroup">
++        {options.map((option) => (
++          <button aria-checked={choice === option.value} key={option.value} onClick={() => pick(option.value)} role="radio" type="button">{option.label}</button>
++        ))}
++      </div>
++    </Row>
++  );
++}
++
+ function PublicPagesScreen({ canChange, projects }: { readonly canChange: boolean; readonly projects: readonly Project[] }) {
+   const [items, setItems] = useState<readonly Artifact[] | null>(null);
+   const [busy, setBusy] = useState<string | null>(null);
+@@ -303,7 +325,7 @@ function ConnectorScreen({ hasCore }: { readonly hasCore: boolean }) {
+       <Group>
+         <Row description="La même adresse pour Claude et ChatGPT." title="Adresse du connecteur">
+           <button className="dada-b dada-b--primary ds-btn" onClick={() => void copy()} type="button">
+-            <Icon name={copied ? "check" : "copy"} size={14} />{copied ? "Copiée" : "Copier"}
++            <Swap icon value={copied ? "ok" : "copy"}><Icon name={copied ? "check" : "copy"} size={14} /></Swap><Swap value={copied ? "ok" : "copy"}>{copied ? "Copiée" : "Copier"}</Swap>
+           </button>
+         </Row>
+         <div className="ds-code" onClick={(event) => window.getSelection()?.selectAllChildren(event.currentTarget)}>{address}</div>
+diff --git a/apps/web/src/dada/share.tsx b/apps/web/src/dada/share.tsx
+index 7d4193c..aa95af4 100644
+--- a/apps/web/src/dada/share.tsx
++++ b/apps/web/src/dada/share.tsx
+@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
+ import { api, type AccessSetting, type Artifact, type ArtifactDetails, type ArtifactVersion } from "@/api/client";
+ 
+ import { Icon } from "./icons.tsx";
++import { Swap } from "./pond.tsx";
+ 
+ type Copied = "link" | "version" | "raw" | "agent" | null;
+ 
+@@ -109,7 +110,7 @@ export function DadaShare({
+             <div className="dada-share__link">
+               <input aria-label="Lien de la page" onFocus={(event) => event.currentTarget.select()} readOnly value={link} />
+               <button className="dada-b dada-b--primary" onClick={() => void copy(link, "link")} type="button">
+-                <Icon name={copied === "link" ? "check" : "copy"} />{copied === "link" ? "Copié" : "Copier le lien"}
++                <Swap icon value={copied === "link" ? "ok" : "copy"}><Icon name={copied === "link" ? "check" : "copy"} /></Swap><Swap value={copied === "link" ? "ok" : "copy"}>{copied === "link" ? "Lien copié" : "Copier le lien"}</Swap>
+               </button>
+             </div>
+             <p className="dada-share__note">{access === "public_link" ? "S'ouvre sans compte et montre toujours la dernière version." : "Pour les membres de l'équipe. Montre toujours la dernière version."}</p>
+@@ -145,7 +146,7 @@ function ShareRow({ copied, label, onCopy }: { readonly copied: boolean; readonl
+   return (
+     <button className="dada-share__row" onClick={onCopy} type="button">
+       <span>{label}</span>
+-      <span className="dada-share__row-act">{copied ? "Copié" : "Copier"}<Icon name={copied ? "check" : "copy"} /></span>
++      <span className="dada-share__row-act"><Swap value={copied ? "ok" : "copy"}>{copied ? "Copié" : "Copier"}</Swap><Swap icon value={copied ? "ok" : "copy"}><Icon name={copied ? "check" : "copy"} /></Swap></span>
+     </button>
+   );
+ }
+-- 
+2.43.0
+

@@ -1,0 +1,164 @@
+From 0f7ebf3b3734cf39a0cbdaa67a4e6654871155af Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 14 Dec 2026 20:07:04 +0000
+Subject: [PATCH 29/31] Dada Page: card covers are the page's first picture
+ full frame, else the kind's icon on a soft tint (no shrunken text); live
+ preview kept for quick look
+
+---
+ apps/web/src/dada/dada-shell.tsx |  6 ++---
+ apps/web/src/dada/motion.css     | 12 +++++++++
+ apps/web/src/dada/thumb.tsx      | 46 ++++++++++++++++++++++++++++++++
+ src/http/create-http-app.ts      |  3 ++-
+ 4 files changed, 63 insertions(+), 4 deletions(-)
+
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index 5c548de..3cb3e25 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -21,7 +21,7 @@ import { Icon, type IconName } from "./icons.tsx";
+ import { notifyMentions } from "./mentions.ts";
+ import { DadaSettings } from "./settings.tsx";
+ import { DadaShare } from "./share.tsx";
+-import { KindIcon, kindOf, Thumb } from "./thumb.tsx";
++import { KindCover, KindIcon, kindOf, Thumb } from "./thumb.tsx";
+ import { FolderTree } from "./folder-tree.tsx";
+ import { type EditTarget, NOTE_TAG, NoteEditor } from "./note-editor.tsx";
+ import { TextEditMode } from "./text-edit.tsx";
+@@ -686,7 +686,7 @@ function Library({
+             <div className={`dada-grid ${picked.active ? "d-picking" : ""}`}>
+               {writeDocs.map((entry) => (
+                 <a className="dada-card" href={`/id/library/go/${encodeURIComponent(entry.id)}`} key={entry.id}>
+-                  <span className={`dada-thumb dada-thumb--${entry.kind === "board" ? "board" : "write"}`}><KindIcon kind={entry.kind === "board" ? "board" : "write"} size={28} /><span>{entry.title || t("Sans titre")}</span></span>
++                  <span className="dada-thumb dada-thumb--cover"><KindCover kind={entry.kind === "board" ? "board" : "write"} /></span>
+                   <span className="dada-card__body">
+                     <span className="dada-card__title">{entry.title || t("Sans titre")}</span>
+                     <span className="dada-card__meta"><KindIcon kind={entry.kind === "board" ? "board" : "write"} size={14} /><span>{entry.kind === "board" ? "Canvas" : "Doc"}</span></span>
+@@ -791,7 +791,7 @@ function Library({
+             if (next !== undefined) setLook({ from: null, id: next });
+           }}
+           onOpen={() => { setLook(null); navigate({ artifactId: lookItem.artifact.id, projectId: lookItem.artifact.projectId, versionId: null }); }}
+-          preview={<Thumb artifactId={lookItem.artifact.id} key={lookItem.artifact.id} kind={kindOf(lookItem.artifact.tags)} projectId={lookItem.artifact.projectId} title={lookItem.artifact.name} versionId={lookItem.artifact.currentVersionId} />}
++          preview={<Thumb artifactId={lookItem.artifact.id} key={lookItem.artifact.id} kind={kindOf(lookItem.artifact.tags)} live projectId={lookItem.artifact.projectId} title={lookItem.artifact.name} versionId={lookItem.artifact.currentVersionId} />}
+           title={lookItem.artifact.name}
+         />
+       ) : null}
+diff --git a/apps/web/src/dada/motion.css b/apps/web/src/dada/motion.css
+index 166d73f..02bf446 100644
+--- a/apps/web/src/dada/motion.css
++++ b/apps/web/src/dada/motion.css
+@@ -361,3 +361,15 @@
+ .ds-row--link:hover { background: var(--d-hover); }
+ .ds-row--link > svg { color: var(--d-ink-3); }
+ .ds-agent-face { align-items: center; background: #6b5bd6; border-radius: 28%; color: #fff; display: inline-flex; flex: none; font: 600 11px/1 var(--d-font); height: 22px; justify-content: center; object-fit: cover; width: 22px; }
++/* Card covers: the page's first picture full frame, else the kind's icon on a soft tint. Never a shrunken copy of the text. */
++.dada-thumb--cover { animation: none !important; background: none !important; }
++.dada-kcover { display: grid; height: 100%; place-items: center; width: 100%; }
++.dada-kcover.is-write { background: light-dark(#fbf5e6, #2a261d); }
++.dada-kcover.is-canvas { background: light-dark(#fbefec, #2c2220); }
++.dada-kcover.is-deck { background: light-dark(#ecf2fd, #1f2633); }
++.dada-kcover.is-board { background: light-dark(#f2eefe, #26223a); }
++.dada-kcover.is-sheet { background: light-dark(#eaf6ef, #1f2c25); }
++.dada-kcover .dada-kind { opacity: .85; transition: transform var(--d-dur-fast, 140ms) var(--d-ease-standard, ease); }
++.dada-card:hover .dada-kcover .dada-kind { transform: scale(1.06); }
++.dada-kcover.has-image { background: var(--d-bg-soft); }
++.dada-kcover img { display: block; height: 100%; object-fit: cover; width: 100%; }
+diff --git a/apps/web/src/dada/thumb.tsx b/apps/web/src/dada/thumb.tsx
+index a93d62a..cb0db42 100644
+--- a/apps/web/src/dada/thumb.tsx
++++ b/apps/web/src/dada/thumb.tsx
+@@ -18,6 +18,7 @@ export function KindIcon({ kind, size = 16 }: { readonly kind: ThumbKind; readon
+ /** Page documents already fetched, so a thumbnail shows at once on return. */
+ const docCache = new Map<string, string>();
+ const MAX_CACHED = 40;
++const coverCache = new Map<string, string | null>();
+ 
+ const KIND_LABEL: Record<ThumbKind, string> = { board: "Canvas", canvas: "Web", deck: "Deck", sheet: "Sheet", write: "Doc" };
+ export type ThumbKind = "board" | "canvas" | "deck" | "sheet" | "write";
+@@ -37,15 +38,47 @@ export function kindOf(tags: readonly string[]): ThumbKind {
+  * frameable. While it loads, a quiet shimmer; if it cannot load, a clean
+  * cover for the page type.
+  */
++/** The first real picture of a page (an <img>, or its og:image), or null. Tiny icons are skipped. */
++export function coverImageOf(html: string): string | null {
++  const doc = new DOMParser().parseFromString(html, "text/html");
++  const og = doc.querySelector('meta[property="og:image"]')?.getAttribute("content") ?? "";
++  if (/^(https:|data:image\/)/.test(og)) return og;
++  for (const img of Array.from(doc.querySelectorAll("img"))) {
++    const src = img.getAttribute("src") ?? "";
++    if (!/^(https:|data:image\/)/.test(src)) continue;
++    if (src.startsWith("data:image/svg") && src.length < 2000) continue;
++    const w = Number(img.getAttribute("width") ?? "0");
++    const h = Number(img.getAttribute("height") ?? "0");
++    if ((w > 0 && w < 120) || (h > 0 && h < 80)) continue;
++    return src;
++  }
++  return null;
++}
++
++/** A calm cover: the page's first picture, full frame, else the kind's icon on a soft tint. */
++export function KindCover({ image = null, kind }: { readonly image?: string | null; readonly kind: ThumbKind }) {
++  const [broken, setBroken] = useState(false);
++  return (
++    <span aria-hidden="true" className={`dada-kcover is-${kind} ${image !== null && !broken ? "has-image" : ""}`}>
++      {image !== null && !broken
++        ? <img alt="" decoding="async" loading="lazy" onError={() => setBroken(true)} referrerPolicy="no-referrer" src={image} />
++        : <KindIcon kind={kind} size={34} />}
++    </span>
++  );
++}
++
+ export function Thumb({
+   artifactId,
+   kind = "canvas",
++  live = false,
+   projectId,
+   title = "",
+   versionId,
+ }: {
+   readonly artifactId: string;
+   readonly kind?: ThumbKind;
++  /** true: the page itself, scaled down (quick look). false: a cover (picture or icon). */
++  readonly live?: boolean;
+   readonly projectId: string;
+   readonly title?: string;
+   readonly versionId: string;
+@@ -105,6 +138,19 @@ export function Thumb({
+   // eslint-disable-next-line react-hooks/exhaustive-deps
+   }, [artifactId, projectId, versionId, visible]);
+ 
++  if (!live) {
++    let image: string | null = null;
++    if (doc !== null) {
++      const cached = coverCache.get(versionId);
++      if (cached !== undefined) image = cached;
++      else {
++        try { image = coverImageOf((JSON.parse(doc) as { html: string }).html); } catch { image = null; }
++        coverCache.set(versionId, image);
++      }
++    }
++    return <div className="dada-thumb dada-thumb--cover is-loaded" ref={boxRef}><KindCover image={image} kind={kind} /></div>;
++  }
++
+   return (
+     <div aria-hidden="true" className={`dada-thumb is-${kind} ${loaded ? "is-loaded" : ""} ${failed ? "is-failed" : ""}`} ref={boxRef}>
+       {doc !== null && !failed ? <ThumbFrame doc={doc} onReady={() => setLoaded(true)} /> : null}
+diff --git a/src/http/create-http-app.ts b/src/http/create-http-app.ts
+index 17dbafb..fa133fd 100644
+--- a/src/http/create-http-app.ts
++++ b/src/http/create-http-app.ts
+@@ -4153,9 +4153,10 @@ function isContentBootstrapRequest(requestUrl: URL): boolean {
+ /**
+  * Dada Page: the shell may frame page thumbnails from the content domain.
+  * Those frames are sandboxed without same-origin rights by the shell itself.
++ * Card covers may show a page's first https picture (sent with no referrer).
+  */
+ function applicationShellContentSecurityPolicy(contentDomain: string): string {
+-  return `default-src 'self'; base-uri 'none'; connect-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; frame-src 'self' http://*.${contentDomain}:* https://*.${contentDomain}; img-src 'self' data:; object-src 'none'; script-src 'self'; style-src 'self'`;
++  return `default-src 'self'; base-uri 'none'; connect-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; frame-src 'self' http://*.${contentDomain}:* https://*.${contentDomain}; img-src 'self' data: https:; object-src 'none'; script-src 'self'; style-src 'self'`;
+ }
+ 
+ function reviewFrameContentSecurityPolicy(contentDomain: string): string {
+-- 
+2.43.0
+

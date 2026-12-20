@@ -1,0 +1,970 @@
+From ee74287719ba6244efda7d06ead616e2260adeb5 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 14:46:29 +0000
+Subject: [PATCH 6/6] Dada Page: own share dialog, settings inside the app,
+ French settings, cached library
+
+---
+ apps/web/src/dada/dada-shell.tsx              |  62 ++++--
+ apps/web/src/dada/dada.css                    |  60 ++++++
+ apps/web/src/dada/icons.tsx                   |   3 +
+ apps/web/src/dada/settings.tsx                | 179 ++++++++++++++++++
+ apps/web/src/dada/share.tsx                   | 151 +++++++++++++++
+ apps/web/src/dada/thumb.tsx                   |  17 +-
+ apps/web/src/review/review-app.tsx            |   6 +-
+ apps/web/src/review/review-settings.tsx       |   2 +-
+ apps/web/src/review/settings-api-keys.tsx     |  20 +-
+ apps/web/src/review/settings-members.tsx      |   6 +-
+ apps/web/src/review/settings-projects.tsx     |  34 ++--
+ apps/web/src/review/settings-public-links.tsx |  16 +-
+ 12 files changed, 496 insertions(+), 60 deletions(-)
+ create mode 100644 apps/web/src/dada/settings.tsx
+ create mode 100644 apps/web/src/dada/share.tsx
+
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index 9c7a6b7..313dbbf 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -11,12 +11,14 @@ import {
+   type Version,
+ } from "@/api/client";
+ import { formatRelativeTime, formatTimestamp } from "@/lib/presentation";
++import { isSettingsPath } from "../review/review-routes.ts";
+ import { ReviewCommentsInspector, useReviewComments } from "../review/review-comments.tsx";
+ import { ReviewPreview } from "../review/review-preview.tsx";
+-import { ReviewShareControl } from "../review/review-share.tsx";
+ 
+ import { Icon, type IconName } from "./icons.tsx";
+ import { notifyMentions } from "./mentions.ts";
++import { DadaSettings } from "./settings.tsx";
++import { DadaShare } from "./share.tsx";
+ import { Thumb } from "./thumb.tsx";
+ import "./dada.css";
+ 
+@@ -87,17 +89,20 @@ function plural(count: number, one: string, many: string): string {
+ 
+ /** The Dada Page application shell around artifact-server's review pieces. */
+ export function DadaShell({
++  onProjectsChanged,
+   onThemeChange,
+   projects,
+   session,
+   theme,
+ }: {
++  readonly onProjectsChanged: () => Promise<readonly Project[]>;
+   readonly onThemeChange: () => void;
+   readonly projects: readonly Project[];
+   readonly session: Session;
+   readonly theme: "dawn" | "moon";
+ }) {
+   const [route, setRoute] = useState<Route>(readRoute);
++  const [settingsPath, setSettingsPath] = useState<string | null>(() => isSettingsPath(window.location.pathname) ? window.location.pathname : null);
+   const [sideOpen, setSideOpen] = useState(() => readStored(SIDE_KEY, "1") === "1");
+   const [mobileSide, setMobileSide] = useState(false);
+   const [newOpen, setNewOpen] = useState(false);
+@@ -110,7 +115,10 @@ export function DadaShell({
+   );
+ 
+   useEffect(() => {
+-    const onPop = (): void => setRoute(readRoute());
++    const onPop = (): void => {
++      setRoute(readRoute());
++      setSettingsPath(isSettingsPath(window.location.pathname) ? window.location.pathname : null);
++    };
+     window.addEventListener("popstate", onPop);
+     const timer = window.setInterval(() => setNow(Date.now()), 60_000);
+     return () => {
+@@ -136,10 +144,17 @@ export function DadaShell({
+   const navigate = useCallback((next: Route): void => {
+     window.history.pushState(null, "", routeHref(next));
+     setRoute(next);
++    setSettingsPath(null);
+     setMobileSide(false);
+     document.querySelector(".dada-scroll")?.scrollTo(0, 0);
+   }, []);
+ 
++  const openSettings = useCallback((path: string): void => {
++    window.history.pushState(null, "", path);
++    setSettingsPath(path);
++    setMobileSide(false);
++  }, []);
++
+   useEffect(() => {
+     let current = true;
+     void loadLibrary(activeProjects, null, "").then((items) => {
+@@ -177,13 +192,13 @@ export function DadaShell({
+         <Icon name="plus" /><span>Nouvelle page</span>
+       </button>
+       <div className="dada-gap" />
+-      <button className={`dada-si ${route.artifactId === null && route.projectId === null ? "is-sel" : ""}`} onClick={() => navigate({ artifactId: null, projectId: null, versionId: null })} type="button">
++      <button className={`dada-si ${settingsPath === null && route.artifactId === null && route.projectId === null ? "is-sel" : ""}`} onClick={() => navigate({ artifactId: null, projectId: null, versionId: null })} type="button">
+         <Icon name="all" /><span>Toutes les pages</span>
+       </button>
+       <div className="dada-sh4">Dossiers</div>
+       {activeProjects.map((project) => (
+         <button
+-          className={`dada-si ${route.artifactId === null && route.projectId === project.id ? "is-sel" : ""}`}
++          className={`dada-si ${settingsPath === null && route.artifactId === null && route.projectId === project.id ? "is-sel" : ""}`}
+           key={project.id}
+           onClick={() => navigate({ artifactId: null, projectId: project.id, versionId: null })}
+           type="button"
+@@ -203,7 +218,7 @@ export function DadaShell({
+         </button>
+       ))}
+       <div className="dada-side__foot">
+-        <a className="dada-si" href="/review/settings/projects"><Icon name="gear" /><span>Réglages</span></a>
++        <button className={`dada-si ${settingsPath !== null ? "is-sel" : ""}`} onClick={() => openSettings("/review/settings/projects")} type="button"><Icon name="gear" /><span>Réglages</span></button>
+         <button className="dada-si" onClick={onThemeChange} type="button">
+           <Icon name="moon" /><span>{theme === "moon" ? "Thème clair" : "Thème sombre"}</span>
+         </button>
+@@ -216,11 +231,22 @@ export function DadaShell({
+   );
+ 
+   return (
+-    <div className={`dada-app ${sideOpen ? "" : "is-closed"} ${mobileSide ? "is-mobile-open" : ""} ${route.artifactId !== null ? "is-page" : ""}`}>
+-      {route.artifactId !== null ? null : sidebar}
++    <div className={`dada-app ${sideOpen ? "" : "is-closed"} ${mobileSide ? "is-mobile-open" : ""} ${settingsPath === null && route.artifactId !== null ? "is-page" : ""}`}>
++      {settingsPath === null && route.artifactId !== null ? null : sidebar}
+       {mobileSide ? <button aria-label="Fermer le menu" className="dada-scrim" onClick={() => setMobileSide(false)} type="button" /> : null}
+       <div className="dada-main">
+-        {route.artifactId !== null && route.projectId !== null ? (
++        {settingsPath !== null ? (
++          <DadaSettings
++            navigateHome={() => navigate({ artifactId: null, projectId: null, versionId: null })}
++            onMenu={() => setMobileSide(true)}
++            onOpenSide={sideOpen ? null : toggleSide}
++            onProjectsChanged={onProjectsChanged}
++            open={openSettings}
++            path={settingsPath}
++            projects={projects}
++            session={session}
++          />
++        ) : route.artifactId !== null && route.projectId !== null ? (
+           <PageView
+             artifactId={route.artifactId}
+             key={route.artifactId}
+@@ -251,6 +277,9 @@ export function DadaShell({
+   );
+ }
+ 
++/** Last library seen per set of folders, shown at once while it refreshes. */
++const libraryCache = new Map<string, readonly LibraryItem[]>();
++
+ async function loadLibrary(
+   projects: readonly Project[],
+   _cursor: string | null,
+@@ -303,7 +332,8 @@ function Library({
+   readonly projectName: string | null;
+   readonly projects: readonly Project[];
+ }) {
+-  const [items, setItems] = useState<readonly LibraryItem[] | null>(null);
++  const cacheKey = projects.map((project) => project.id).join(",");
++  const [items, setItems] = useState<readonly LibraryItem[] | null>(() => libraryCache.get(cacheKey) ?? null);
+   const [error, setError] = useState<string | null>(null);
+   const [query, setQuery] = useState("");
+   const [layout, setLayout] = useState<Layout>(() => readStored(LAYOUT_KEY, "grid") === "list" ? "list" : "grid");
+@@ -312,7 +342,10 @@ function Library({
+     let current = true;
+     const timer = window.setTimeout(() => {
+       loadLibrary(projects, null, query).then(
+-        (loaded) => { if (current) { setItems(loaded); setError(null); } },
++        (loaded) => {
++          if (query === "") libraryCache.set(cacheKey, loaded);
++          if (current) { setItems(loaded); setError(null); }
++        },
+         (caught: unknown) => { if (current) setError(caught instanceof Error ? caught.message : "Chargement impossible."); },
+       );
+     }, query === "" ? 0 : 250);
+@@ -596,12 +629,11 @@ function PageView({
+         ) : null}
+         <span className="dada-sep" />
+         <button aria-label="Présenter" className="dada-b dada-b--icon" onClick={present} title="Présenter en plein écran" type="button"><Icon name="play" /></button>
+-        <ReviewShareControl
++        <DadaShare
+           details={details}
++          download={download}
+           onArtifactChanged={(artifact) => setDetails((current) => current === null ? current : { ...current, artifact })}
+-          selectedPath={null}
+-          selectedVersion={selected}
+-          triggerClassName="dada-b dada-b--primary"
++          version={selected}
+         />
+         <button aria-label="Infos" className={`dada-b dada-b--icon ${panel === "info" ? "is-on" : ""}`} onClick={() => togglePanel("info")} title="Infos, ouvrir seule, télécharger" type="button"><Icon name="dots" /></button>
+       </header>
+@@ -731,7 +763,7 @@ function NewPageDialog({ onClose }: { readonly onClose: () => void }) {
+           <li>Dis-lui de le publier. Tu le retrouves ici, prêt à partager.</li>
+         </ol>
+         <div className="dada-dialog__foot">
+-          <a className="dada-b" href="/review/settings/mcp">Voir l'adresse du connecteur</a>
++          <a className="dada-b" href="/review/settings/mcp" onClick={(event) => { event.preventDefault(); onClose(); window.history.pushState(null, "", "/review/settings/mcp"); window.dispatchEvent(new PopStateEvent("popstate")); }}>Voir l'adresse du connecteur</a>
+           <button className="dada-b dada-b--primary" onClick={onClose} type="button">Compris</button>
+         </div>
+       </div>
+diff --git a/apps/web/src/dada/dada.css b/apps/web/src/dada/dada.css
+index 2abc450..7961c7f 100644
+--- a/apps/web/src/dada/dada.css
++++ b/apps/web/src/dada/dada.css
+@@ -144,3 +144,63 @@
+ .dada-mention-detail { color: var(--d-ink-2); font-size: 12px; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+ .dada-mention-hint { color: var(--d-ink-2); font-size: 12px; margin: 0; }
+ .dada-panel .as-comments__agents, .dada-panel .as-comments__send-all, .dada-panel .as-comments__agent-error { display: none; }
++
++/* Share dialog */
++.dada-share { padding: 6px 6px 10px; width: 480px; }
++.dada-share .dada-dialog__head h2 { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.dada-share__label { color: var(--d-ink-2); font-size: 12px; padding: 4px 10px 6px; }
++.dada-share__options { display: grid; gap: 2px; padding: 0 4px; }
++.dada-share__option { align-items: center; background: none; border: 0; border-radius: var(--d-radius); color: var(--d-ink); cursor: pointer; display: flex; font: 14px/1.3 var(--d-font); gap: 10px; padding: 8px 8px; text-align: left; }
++.dada-share__option:hover { background: var(--d-hover); }
++.dada-share__option[aria-checked="true"] { background: var(--d-bg-soft); }
++.dada-share__option > span { display: grid; flex: 1; gap: 2px; }
++.dada-share__option small { color: var(--d-ink-2); font-size: 12px; }
++.dada-share__option svg:last-child { color: var(--d-accent); }
++.dada-share__link { display: flex; gap: 6px; padding: 12px 10px 4px; }
++.dada-share__link input { background: var(--d-bg-soft); border: 0; border-radius: var(--d-radius-sm); color: var(--d-ink-2); flex: 1; font: 13px var(--d-font); min-width: 0; padding: 0 10px; }
++.dada-share__link input:focus { outline: 2px solid var(--d-accent-soft); }
++.dada-share__note, .dada-share__msg { color: var(--d-ink-2); font-size: 12px; margin: 0; padding: 2px 10px; }
++.dada-share__msg { color: var(--d-ink); }
++.dada-share__more { align-items: center; background: none; border: 0; color: var(--d-ink-2); cursor: pointer; display: flex; font: 13px var(--d-font); gap: 4px; margin: 8px 4px 0; padding: 6px; }
++.dada-share__more svg { transition: transform var(--d-fast) var(--d-ease); }
++.dada-share__more[aria-expanded="true"] svg { transform: rotate(90deg); }
++.dada-share__extra { display: grid; gap: 1px; padding: 0 4px; }
++.dada-share__row { align-items: center; background: none; border: 0; border-radius: var(--d-radius-sm); color: var(--d-ink); cursor: pointer; display: flex; font: 13px var(--d-font); justify-content: space-between; padding: 7px 8px; text-decoration: none; }
++.dada-share__row:hover { background: var(--d-hover); }
++.dada-share__row-act { align-items: center; color: var(--d-ink-2); display: inline-flex; gap: 6px; }
++
++/* Settings inside the shell */
++.dada-settings { margin: 0 auto; max-width: 880px; padding: 0 var(--d-6) var(--d-8); width: 100%; }
++.dada-settings__tabs { border-bottom: 1px solid var(--d-line); display: flex; flex-wrap: wrap; gap: 2px; margin-bottom: var(--d-6); padding-bottom: 6px; }
++.dada-tab { background: none; border: 0; border-radius: var(--d-radius-sm); color: var(--d-ink-2); cursor: pointer; font: 500 14px var(--d-font); padding: 6px 10px; }
++.dada-tab:hover { background: var(--d-hover); color: var(--d-ink); }
++.dada-tab.is-on { color: var(--d-ink); box-shadow: inset 0 -2px 0 var(--d-ink); border-radius: 0; }
++.dada-settings__body { font: 14px/1.5 var(--d-font); }
++.dada-settings__body * { letter-spacing: normal !important; }
++.dada-settings__body .uppercase { text-transform: none !important; }
++.dada-settings__body h1, .dada-settings__body h2 { font-family: var(--d-display); font-weight: 500; }
++.dada-settings__body h1 { font-size: 26px; }
++.dada-settings__body h2, .dada-settings__body .font-heading { font-family: var(--d-display) !important; font-weight: 500 !important; }
++.dada-settings__body .border, .dada-settings__body [class*="border"] { border-color: var(--d-line) !important; }
++.dada-settings__body section, .dada-settings__body .border.p-5, .dada-settings__body [data-slot="card"] { border-radius: var(--d-radius-lg) !important; }
++.dada-settings__body .overflow-x-auto.border { border-radius: var(--d-radius-lg); }
++.dada-settings__body thead tr { background: transparent !important; color: var(--d-ink-2); font-size: 12px; }
++.dada-settings__body td, .dada-settings__body th { padding-block: 10px !important; }
++.dada-settings__body [data-slot="button"], .dada-settings__body button, .dada-settings__body input, .dada-settings__body select, .dada-settings__body textarea { border-radius: var(--d-radius-sm) !important; font-family: var(--d-font) !important; }
++.dada-settings__body [data-slot="input"], .dada-settings__body input:not([type="checkbox"]):not([type="radio"]), .dada-settings__body select, .dada-settings__body textarea { background: var(--d-bg-soft) !important; border-color: transparent !important; }
++.dada-settings__body [data-slot="badge"] { border-radius: 999px !important; text-transform: none !important; }
++.dada-settings__body > div > header:first-child, .dada-settings__body [data-slot="page-header"] { margin-bottom: 8px; }
++.dada-thumb iframe { opacity: 0; transition: opacity 180ms var(--d-ease); }
++.dada-thumb iframe.is-loaded { opacity: 1; }
++.dada-thumb { background: var(--d-bg-soft); }
++.dada-settings__frame { border: 0; height: calc(100dvh - 240px); min-height: 520px; width: 100%; }
++.dada-connect h2 { font: 500 24px/1.2 var(--d-display); margin: 0 0 6px; }
++.dada-connect h3 { font-size: 14px; font-weight: 600; margin: 0 0 8px; }
++.dada-connect__addr { padding: 16px 0 20px; }
++.dada-connect__cols { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); margin-bottom: 16px; }
++.dada-connect__cols section { background: var(--d-bg-soft); border-radius: var(--d-radius-lg); padding: 16px 18px; }
++.dada-connect ol { margin: 0; padding-left: 18px; }
++.dada-connect li { margin: 4px 0; }
++.dada-muted { color: var(--d-ink-2); }
++.dada-settings__body [data-slot="page-header"] p:empty, .dada-settings__body header p:empty { display: none; }
++.dada-connect ol { list-style: decimal; }
+diff --git a/apps/web/src/dada/icons.tsx b/apps/web/src/dada/icons.tsx
+index f409b86..e5666d2 100644
+--- a/apps/web/src/dada/icons.tsx
++++ b/apps/web/src/dada/icons.tsx
+@@ -22,6 +22,9 @@ const paths = {
+   moon: "M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z",
+   page: "M6 3.5h8.5L19 8v12.5H6zM14 3.5V8h5",
+   back: "M19 12H5M11 6l-6 6 6 6",
++  share: "M12 15V4M8 8l4-4 4 4M5 12v7h14v-7",
++  copy: "M9 9h10v10H9zM5 15V5h10",
++  chev: "m9 6 6 6-6 6",
+ } as const;
+ 
+ export type IconName = keyof typeof paths;
+diff --git a/apps/web/src/dada/settings.tsx b/apps/web/src/dada/settings.tsx
+new file mode 100644
+index 0000000..5cc14ca
+--- /dev/null
++++ b/apps/web/src/dada/settings.tsx
+@@ -0,0 +1,179 @@
++import { useEffect, useState, type MouseEvent } from "react";
++
++import type { Project, Session } from "@/api/client";
++
++import { parseSettingsRoute } from "../review/review-routes.ts";
++import { SettingsContent } from "../review/review-settings.tsx";
++import { Icon } from "./icons.tsx";
++
++const sections = [
++  { admin: false, href: "/review/settings/projects", kinds: ["projects", "project"], label: "Dossiers" },
++  { admin: false, href: "/review/settings/mcp", kinds: ["mcp"], label: "Connecteur Claude et ChatGPT" },
++  { admin: false, href: "/review/settings/team", kinds: ["team"], label: "Équipe" },
++  { admin: true, href: "/review/settings/members", kinds: ["members"], label: "Membres" },
++  { admin: true, href: "/review/settings/public-links", kinds: ["publicLinks"], label: "Liens publics" },
++  { admin: true, href: "/review/settings/api-keys", kinds: ["apiKeys"], label: "Clés API" },
++] as const;
++
++/**
++ * Settings inside the Dada shell: same sidebar, no page reload. The screens
++ * themselves come from artifact-server and are restyled in dada.css.
++ */
++export function DadaSettings({
++  navigateHome,
++  onMenu,
++  onOpenSide,
++  onProjectsChanged,
++  open,
++  path,
++  projects,
++  session,
++}: {
++  readonly navigateHome: () => void;
++  readonly onMenu: () => void;
++  readonly onOpenSide: (() => void) | null;
++  readonly onProjectsChanged: () => Promise<readonly Project[]>;
++  readonly open: (path: string) => void;
++  readonly path: string;
++  readonly projects: readonly Project[];
++  readonly session: Session;
++}) {
++  const hasCore = useCore();
++  const route = path === "/review/settings/team" ? { kind: "team" as const } : parseSettingsRoute(path);
++  const principal = session.principal;
++  const directHuman = principal.kind === "human" && principal.authorizedByPrincipalId === null;
++  const canManageProjects = directHuman || principal.capabilities.includes("project:manage");
++  const administrator = directHuman && principal.membershipRole === "administrator";
++  const current = sections.find((section) => (section.kinds as readonly string[]).includes(route.kind));
++
++  // Links inside the screens stay in the app instead of reloading the page.
++  const keepInApp = (event: MouseEvent<HTMLElement>): void => {
++    const anchor = (event.target as HTMLElement).closest("a");
++    if (anchor === null || anchor.target === "_blank" || event.metaKey || event.ctrlKey) return;
++    const url = new URL(anchor.href, window.location.href);
++    if (url.origin !== window.location.origin) return;
++    if (url.pathname.startsWith("/review/settings")) {
++      event.preventDefault();
++      open(url.pathname);
++    } else if (url.pathname === "/review" && url.search === "") {
++      event.preventDefault();
++      navigateHome();
++    }
++  };
++
++  return (
++    <>
++      <header className="dada-top">
++        {onOpenSide !== null ? (
++          <button aria-label="Ouvrir la barre latérale" className="dada-b dada-b--icon dada-desktop" onClick={onOpenSide} type="button"><Icon name="side" /></button>
++        ) : null}
++        <button aria-label="Menu" className="dada-b dada-b--icon dada-mobile" onClick={onMenu} type="button"><Icon name="side" /></button>
++        <nav className="dada-crumb" aria-label="Fil d'Ariane">
++          <span className="dada-b dada-crumb__cur"><Icon name="gear" />Réglages{current !== undefined ? ` · ${current.label}` : ""}</span>
++        </nav>
++      </header>
++      <div className="dada-scroll">
++        <div className="dada-settings">
++          <h1 className="dada-title">Réglages</h1>
++          <nav aria-label="Sections des réglages" className="dada-tabs dada-settings__tabs">
++            {sections.filter((section) => (!section.admin || administrator)
++              && (section.href !== "/review/settings/projects" || canManageProjects)
++              && (section.href !== "/review/settings/team" || hasCore)
++              && (section.href !== "/review/settings/members" || !hasCore)).map((section) => (
++              <button
++                aria-current={current === section ? "page" : undefined}
++                className={`dada-tab ${current === section ? "is-on" : ""}`}
++                key={section.href}
++                onClick={() => open(section.href)}
++                type="button"
++              >
++                {section.label}
++              </button>
++            ))}
++          </nav>
++          <div className="dada-settings__body" onClickCapture={keepInApp}>
++{route.kind === "team" ? (
++              <iframe className="dada-settings__frame" src="/id/team" title="Équipe" />
++            ) : route.kind === "mcp" ? (
++              <ConnectorScreen hasCore={hasCore} />
++            ) : (
++            <SettingsContent
++              administrator={administrator}
++              canManageProjects={canManageProjects}
++              key={path}
++              onProjectsChanged={onProjectsChanged}
++              projects={projects}
++              route={route}
++              session={session}
++              viewerId={principal.id}
++            />
++            )}
++          </div>
++        </div>
++      </div>
++    </>
++  );
++}
++
++/** True when Dada core (accounts, team, connector) runs beside the library. */
++function useCore(): boolean {
++  const [present, setPresent] = useState(false);
++  useEffect(() => {
++    let current = true;
++    fetch("/id/healthz", { credentials: "same-origin" }).then(
++      (response) => { if (current) setPresent(response.ok); },
++      () => undefined,
++    );
++    return () => {
++      current = false;
++    };
++  }, []);
++  return present;
++}
++
++function ConnectorScreen({ hasCore }: { readonly hasCore: boolean }) {
++  const address = `${window.location.origin}${hasCore ? "/connect/mcp" : "/mcp"}`;
++  const [copied, setCopied] = useState(false);
++  const copy = async (): Promise<void> => {
++    try {
++      await navigator.clipboard.writeText(address);
++      setCopied(true);
++      window.setTimeout(() => setCopied(false), 1800);
++    } catch {
++      setCopied(false);
++    }
++  };
++  return (
++    <div className="dada-connect">
++      <h2>Relier Dada Page à Claude ou ChatGPT</h2>
++      <p className="dada-muted">Une seule fois. Ensuite, dis simplement « publie ça sur Dada Page » dans la conversation.</p>
++      <div className="dada-share__link dada-connect__addr">
++        <input aria-label="Adresse du connecteur" onFocus={(event) => event.currentTarget.select()} readOnly value={address} />
++        <button className="dada-b dada-b--primary" onClick={() => void copy()} type="button">
++          <Icon name={copied ? "check" : "copy"} />{copied ? "Copié" : "Copier l'adresse"}
++        </button>
++      </div>
++      <div className="dada-connect__cols">
++        <section>
++          <h3>Dans Claude</h3>
++          <ol>
++            <li>Réglages, puis Connecteurs.</li>
++            <li>« Ajouter un connecteur personnalisé ».</li>
++            <li>Nom : Dada Page. Colle l'adresse ci-dessus.</li>
++            <li>Connecte-toi avec ton compte Dada Page.</li>
++          </ol>
++        </section>
++        <section>
++          <h3>Dans ChatGPT</h3>
++          <ol>
++            <li>Réglages, puis Applications et connecteurs.</li>
++            <li>Mode développeur, puis « Créer ».</li>
++            <li>Nom : Dada Page. Colle l'adresse ci-dessus.</li>
++            <li>Connecte-toi avec ton compte Dada Page.</li>
++          </ol>
++        </section>
++      </div>
++      <p className="dada-muted">Jamais de mot de passe ni de clé dans la conversation : la connexion se fait dans une fenêtre à part.</p>
++    </div>
++  );
++}
+diff --git a/apps/web/src/dada/share.tsx b/apps/web/src/dada/share.tsx
+new file mode 100644
+index 0000000..7d4193c
+--- /dev/null
++++ b/apps/web/src/dada/share.tsx
+@@ -0,0 +1,151 @@
++import { useEffect, useState } from "react";
++
++import { api, type AccessSetting, type Artifact, type ArtifactDetails, type ArtifactVersion } from "@/api/client";
++
++import { Icon } from "./icons.tsx";
++
++type Copied = "link" | "version" | "raw" | "agent" | null;
++
++/**
++ * Share, the Dada way: one short centred dialog. Who can open the page, one
++ * link to copy, and the technical links folded under "Plus d'options".
++ */
++export function DadaShare({
++  details,
++  download,
++  onArtifactChanged,
++  version,
++}: {
++  readonly details: ArtifactDetails | null;
++  readonly download: string | null;
++  readonly onArtifactChanged: (artifact: Artifact) => void;
++  readonly version: ArtifactVersion | null;
++}) {
++  const [open, setOpen] = useState(false);
++  const [more, setMore] = useState(false);
++  const [pending, setPending] = useState(false);
++  const [copied, setCopied] = useState<Copied>(null);
++  const [message, setMessage] = useState<string | null>(null);
++
++  useEffect(() => {
++    if (!open) return;
++    const onKey = (event: KeyboardEvent): void => {
++      if (event.key === "Escape" && !pending) setOpen(false);
++    };
++    window.addEventListener("keydown", onKey);
++    return () => window.removeEventListener("keydown", onKey);
++  }, [open, pending]);
++
++  useEffect(() => {
++    if (copied === null) return;
++    const timer = window.setTimeout(() => setCopied(null), 1800);
++    return () => window.clearTimeout(timer);
++  }, [copied]);
++
++  const access = details?.artifact.accessSetting ?? "account_required";
++  // Public pages open without an account at /artifacts/<id>; team pages need
++  // the review address, which follows the latest version too.
++  const teamLink = details === null ? "" : `${window.location.origin}/review?project=${encodeURIComponent(details.artifact.projectId)}&artifact=${encodeURIComponent(details.artifact.id)}`;
++  const link = access === "public_link" ? (details?.links.artifact ?? "") : teamLink;
++
++  const copy = async (text: string, what: Exclude<Copied, null>): Promise<void> => {
++    try {
++      await navigator.clipboard.writeText(text);
++      setCopied(what);
++      setMessage(null);
++    } catch {
++      setMessage("Le lien n'a pas pu être copié. Sélectionne-le à la main.");
++    }
++  };
++
++  const changeAccess = async (next: AccessSetting): Promise<void> => {
++    if (details === null || next === access) return;
++    setPending(true);
++    setMessage(null);
++    try {
++      const changed = await api.changeAccess(details.artifact.projectId, details.artifact.id, details.artifact.currentVersionId, next, crypto.randomUUID());
++      onArtifactChanged(changed.artifact);
++      setMessage(next === "public_link" ? "Toute personne qui a le lien peut maintenant ouvrir la page." : "Il faut maintenant un compte de l'équipe pour ouvrir la page.");
++    } catch (caught) {
++      setMessage(caught instanceof Error ? caught.message : "L'accès n'a pas pu être modifié.");
++    } finally {
++      setPending(false);
++    }
++  };
++
++  const agentPrompt = details === null || version === null ? "" : [
++    `Relis la page « ${details.artifact.name} » sur Dada Page (version ${version.version.number}).`,
++    `Lien : ${version.links.review}`,
++    "Avec le connecteur Dada Page : lis les commentaires (read_comments), corrige, puis publie une nouvelle version sur le même lien.",
++  ].join("\n");
++
++  return (
++    <>
++      <button className="dada-b dada-b--primary" disabled={details === null} onClick={() => { setOpen(true); setMore(false); setMessage(null); }} type="button">
++        <Icon name="share" />Partager
++      </button>
++      {open && details !== null ? (
++        <div className="dada-modal" onClick={(event) => { if (event.target === event.currentTarget && !pending) setOpen(false); }} role="presentation">
++          <div aria-label="Partager" aria-modal="true" className="dada-dialog dada-share" role="dialog">
++            <div className="dada-dialog__head">
++              <h2>Partager « {details.artifact.name} »</h2>
++              <button aria-label="Fermer" className="dada-b dada-b--icon" onClick={() => setOpen(false)} type="button"><Icon name="x" /></button>
++            </div>
++
++            <div className="dada-share__label">Qui peut ouvrir la page</div>
++            <div className="dada-share__options" role="radiogroup">
++              <button aria-checked={access === "account_required"} className="dada-share__option" disabled={pending} onClick={() => void changeAccess("account_required")} role="radio" type="button">
++                <Icon name="lock" />
++                <span><strong>L'équipe</strong><small>Il faut un compte de l'espace.</small></span>
++                {access === "account_required" ? <Icon name="check" /> : null}
++              </button>
++              <button aria-checked={access === "public_link"} className="dada-share__option" disabled={pending} onClick={() => void changeAccess("public_link")} role="radio" type="button">
++                <Icon name="globe" />
++                <span><strong>Toute personne avec le lien</strong><small>Sans compte, en lecture.</small></span>
++                {access === "public_link" ? <Icon name="check" /> : null}
++              </button>
++            </div>
++
++            <div className="dada-share__link">
++              <input aria-label="Lien de la page" onFocus={(event) => event.currentTarget.select()} readOnly value={link} />
++              <button className="dada-b dada-b--primary" onClick={() => void copy(link, "link")} type="button">
++                <Icon name={copied === "link" ? "check" : "copy"} />{copied === "link" ? "Copié" : "Copier le lien"}
++              </button>
++            </div>
++            <p className="dada-share__note">{access === "public_link" ? "S'ouvre sans compte et montre toujours la dernière version." : "Pour les membres de l'équipe. Montre toujours la dernière version."}</p>
++            {message !== null ? <p className="dada-share__msg" role="status">{message}</p> : null}
++
++            <button aria-expanded={more} className="dada-share__more" onClick={() => setMore((value) => !value)} type="button">
++              <Icon name="chev" />Plus d'options
++            </button>
++            {more ? (
++              <div className="dada-share__extra">
++                {version !== null ? (
++                  <ShareRow copied={copied === "version"} label="Cette version précise" onCopy={() => void copy(version.links.review, "version")} />
++                ) : null}
++                {version !== null ? (
++                  <ShareRow copied={copied === "raw"} label="La page seule, sans les outils" onCopy={() => void copy(version.links.version, "raw")} />
++                ) : null}
++                {agentPrompt !== "" ? (
++                  <ShareRow copied={copied === "agent"} label="Consigne pour un agent (Claude, ChatGPT…)" onCopy={() => void copy(agentPrompt, "agent")} />
++                ) : null}
++                {download !== null ? (
++                  <a className="dada-share__row" download href={download}><span>Télécharger</span><Icon name="dl" /></a>
++                ) : null}
++              </div>
++            ) : null}
++          </div>
++        </div>
++      ) : null}
++    </>
++  );
++}
++
++function ShareRow({ copied, label, onCopy }: { readonly copied: boolean; readonly label: string; readonly onCopy: () => void }) {
++  return (
++    <button className="dada-share__row" onClick={onCopy} type="button">
++      <span>{label}</span>
++      <span className="dada-share__row-act">{copied ? "Copié" : "Copier"}<Icon name={copied ? "check" : "copy"} /></span>
++    </button>
++  );
++}
+diff --git a/apps/web/src/dada/thumb.tsx b/apps/web/src/dada/thumb.tsx
+index 6414061..507401c 100644
+--- a/apps/web/src/dada/thumb.tsx
++++ b/apps/web/src/dada/thumb.tsx
+@@ -7,6 +7,10 @@ import { api } from "@/api/client";
+  * card scrolls into view, from the page's own content origin, in a sandbox
+  * without same-origin rights, and ignores the pointer so the card stays a link.
+  */
++/** Preview addresses already issued, so a thumbnail shows at once on return. */
++const srcCache = new Map<string, { readonly src: string; readonly at: number }>();
++const SRC_TTL = 10 * 60_000;
++
+ export function Thumb({
+   artifactId,
+   projectId,
+@@ -17,8 +21,11 @@ export function Thumb({
+   readonly versionId: string;
+ }) {
+   const boxRef = useRef<HTMLDivElement>(null);
+-  const [visible, setVisible] = useState(false);
+-  const [src, setSrc] = useState<string | null>(null);
++  const cached = srcCache.get(versionId);
++  const fresh = cached !== undefined && Date.now() - cached.at < SRC_TTL ? cached.src : null;
++  const [visible, setVisible] = useState(fresh !== null);
++  const [src, setSrc] = useState<string | null>(fresh);
++  const [loaded, setLoaded] = useState(false);
+   const [failed, setFailed] = useState(false);
+ 
+   useEffect(() => {
+@@ -42,7 +49,7 @@ export function Thumb({
+   }, []);
+ 
+   useEffect(() => {
+-    if (!visible) return;
++    if (!visible || src !== null) return;
+     let current = true;
+     void (async () => {
+       try {
+@@ -56,6 +63,7 @@ export function Thumb({
+           ?.mediaType.startsWith("text/html") ?? false;
+         if (!isHtml) throw new Error("not html");
+         const url = new URL(entry.split("/").map(encodeURIComponent).join("/"), lease.baseUrl.endsWith("/") ? lease.baseUrl : `${lease.baseUrl}/`);
++        srcCache.set(versionId, { at: Date.now(), src: url.toString() });
+         if (current) setSrc(url.toString());
+       } catch {
+         if (current) setFailed(true);
+@@ -64,12 +72,13 @@ export function Thumb({
+     return () => {
+       current = false;
+     };
++  // eslint-disable-next-line react-hooks/exhaustive-deps
+   }, [artifactId, projectId, versionId, visible]);
+ 
+   return (
+     <div aria-hidden="true" className="dada-thumb" ref={boxRef}>
+       {src !== null ? (
+-        <iframe loading="lazy" referrerPolicy="no-referrer" sandbox="allow-scripts" src={src} tabIndex={-1} title="" />
++        <iframe className={loaded ? "is-loaded" : ""} loading="lazy" onLoad={() => setLoaded(true)} referrerPolicy="no-referrer" sandbox="allow-scripts" src={src} tabIndex={-1} title="" />
+       ) : (
+         <span className="dada-thumb__empty">{failed ? "Aperçu indisponible" : ""}</span>
+       )}
+diff --git a/apps/web/src/review/review-app.tsx b/apps/web/src/review/review-app.tsx
+index 152b76f..297b7c3 100644
+--- a/apps/web/src/review/review-app.tsx
++++ b/apps/web/src/review/review-app.tsx
+@@ -479,7 +479,8 @@ export function ReviewApp() {
+   }
+   if (session === null) return null;
+ 
+-  if (isSettingsPath(window.location.pathname)) {
++  const classic = new URLSearchParams(window.location.search).get("classic") === "1";
++  if (isSettingsPath(window.location.pathname) && classic) {
+     return (
+       <ReviewSettings
+         onProjectsChanged={loadProjects}
+@@ -491,9 +492,10 @@ export function ReviewApp() {
+     );
+   }
+ 
+-  if (new URLSearchParams(window.location.search).get("classic") !== "1") {
++  if (!classic) {
+     return (
+       <DadaShell
++        onProjectsChanged={loadProjects}
+         onThemeChange={() => setTheme((current) => current === "moon" ? "dawn" : "moon")}
+         projects={projects}
+         session={session}
+diff --git a/apps/web/src/review/review-settings.tsx b/apps/web/src/review/review-settings.tsx
+index 167b2b0..26a54b2 100644
+--- a/apps/web/src/review/review-settings.tsx
++++ b/apps/web/src/review/review-settings.tsx
+@@ -111,7 +111,7 @@ export function ReviewSettings({
+   );
+ }
+ 
+-function SettingsContent({
++export function SettingsContent({
+   administrator,
+   canManageProjects,
+   onProjectsChanged,
+diff --git a/apps/web/src/review/settings-api-keys.tsx b/apps/web/src/review/settings-api-keys.tsx
+index 693c7d5..44aa924 100644
+--- a/apps/web/src/review/settings-api-keys.tsx
++++ b/apps/web/src/review/settings-api-keys.tsx
+@@ -29,14 +29,14 @@ const capabilities: readonly {
+   readonly label: string;
+   readonly value: PrincipalCapability;
+ }[] = [
+-  { description: "List and read artifact metadata.", label: "Lire les pages", value: "artifact:read" },
+-  { description: "Create new artifacts.", label: "Créer des pages", value: "artifact:create" },
+-  { description: "Publish new immutable versions.", label: "Publier des versions", value: "artifact:publish:any" },
+-  { description: "Restore, change tags and access, or tombstone.", label: "Gérer les pages", value: "artifact:manage:any" },
+-  { description: "Open account-required artifact content.", label: "Issue content sessions", value: "content-session:issue" },
+-  { description: "Create, rename, archive, and unarchive projects.", label: "Gérer les dossiers", value: "project:manage" },
+-  { description: "Register a coding agent and claim dispatched annotations.", label: "Relier des agents", value: "agent:connect" },
+-  { description: "Read, reply to, and resolve review comments.", label: "Gérer les commentaires", value: "comment:write" },
++  { description: "Lister et lire les pages.", label: "Lire les pages", value: "artifact:read" },
++  { description: "Créer de nouvelles pages.", label: "Créer des pages", value: "artifact:create" },
++  { description: "Publier de nouvelles versions.", label: "Publier des versions", value: "artifact:publish:any" },
++  { description: "Rétablir, changer l'accès ou supprimer.", label: "Gérer les pages", value: "artifact:manage:any" },
++  { description: "Ouvrir les pages réservées à l'équipe.", label: "Ouvrir les pages privées", value: "content-session:issue" },
++  { description: "Créer, renommer et archiver les dossiers.", label: "Gérer les dossiers", value: "project:manage" },
++  { description: "Relier un agent et lui envoyer des commentaires.", label: "Relier des agents", value: "agent:connect" },
++  { description: "Lire, répondre et résoudre les commentaires.", label: "Gérer les commentaires", value: "comment:write" },
+ ];
+ 
+ /** Format one instant as the browser's local wall-clock minute value. */
+@@ -222,14 +222,14 @@ export function ApiKeysScreen() {
+                   onClick={() => void issue()}
+                   type="button"
+                 >
+-                  {pending ? "Issuing…" : "Créer une clé API"}
++                  {pending ? "Création…" : "Créer une clé API"}
+                 </Button>
+               </DialogFooter>
+             </DialogContent>
+           </Dialog>
+         )}
+         description="Chaque clé API a des droits précis, une date d'expiration et peut être révoquée. Le secret ne s'affiche qu'une fois."
+-        eyebrow="Administration"
++        eyebrow=""
+         title="Clés API"
+       />
+ 
+diff --git a/apps/web/src/review/settings-members.tsx b/apps/web/src/review/settings-members.tsx
+index 9bc9e7c..fefde3f 100644
+--- a/apps/web/src/review/settings-members.tsx
++++ b/apps/web/src/review/settings-members.tsx
+@@ -179,14 +179,14 @@ export function MembersScreen({viewerId}: {viewerId: string}) {
+                   onClick={() => void admit()}
+                   type="button"
+                 >
+-                  {pending ? "Admitting…" : "Ajouter un membre"}
++                  {pending ? "Ajout…" : "Ajouter un membre"}
+                 </Button>
+               </DialogFooter>
+             </DialogContent>
+           </Dialog>
+         )}
+-        description="One installation has one closed member group. There is no public sign-up or project-specific membership."
+-        eyebrow="Administration"
++        description="Les personnes qui peuvent ouvrir les pages réservées à l'équipe."
++        eyebrow=""
+         title="Membres"
+       />
+ 
+diff --git a/apps/web/src/review/settings-projects.tsx b/apps/web/src/review/settings-projects.tsx
+index db131eb..dcea3f4 100644
+--- a/apps/web/src/review/settings-projects.tsx
++++ b/apps/web/src/review/settings-projects.tsx
+@@ -102,19 +102,19 @@ export function SettingsProjects({
+                   Annuler
+                 </Button>
+                 <Button disabled={pending || name.trim() === ""} onClick={() => void createProject()} type="button">
+-                  {pending ? "Creating…" : "Créer le dossier"}
++                  {pending ? "Création…" : "Créer le dossier"}
+                 </Button>
+               </DialogFooter>
+             </DialogContent>
+           </Dialog>
+         ) : undefined}
+-        description="Create projects, open their artifacts, or manage their lifecycle."
++        description="Range les pages par projet. Renomme ou archive un dossier ici."
+         title="Dossiers"
+       />
+ 
+       {orderedProjects.length === 0 ? (
+         <StatePanel
+-          description="Create a project to begin organizing artifacts in this installation."
++          description="Crée un dossier pour ranger tes pages."
+           title="Aucun dossier"
+         />
+       ) : (
+@@ -222,7 +222,7 @@ export function SettingsProject({
+             Voir les dossiers
+           </ButtonLink>
+         )}
+-        description="The project named by this settings URL is unavailable."
++        description="Ce dossier n'existe pas ou n'est plus accessible."
+         title="Dossier introuvable"
+       />
+     );
+@@ -294,8 +294,8 @@ export function SettingsProject({
+           </ButtonLink>
+         )}
+         description={project.archivedAt === null
+-          ? "Manage this project's name, lifecycle, and optional history."
+-          : "This project is archived. Existing artifacts and immutable versions remain readable."}
++          ? "Nom du dossier, archivage et historique."
++          : "Ce dossier est archivé. Ses pages et leurs versions restent lisibles."}
+         title={project.name}
+       />
+       {error === null ? null : <ErrorPanel error={error} />}
+@@ -358,8 +358,8 @@ export function SettingsProject({
+               variant="outline"
+             >
+               {pending
+-                ? "Working…"
+-                : gitSetting?.enabled === true ? "Disable Git history" : "Enable Git history"}
++                ? "En cours…"
++                : gitSetting?.enabled === true ? "Désactiver l'historique Git" : "Activer l'historique Git"}
+             </Button>
+             {gitHistory.providerState === "available" ? null : (
+               <p className="mt-2 text-sm text-muted-foreground">
+@@ -375,8 +375,8 @@ export function SettingsProject({
+           <h2 className="font-heading text-lg font-semibold" id="project-lifecycle-heading">Project lifecycle</h2>
+           <p className="mt-1 max-w-2xl text-sm leading-6 text-muted-foreground">
+             {project.archivedAt === null
+-              ? "Archiving stops new artifacts and versions. Existing reads, links, and immutable history remain."
+-              : "Unarchive this project to accept new artifacts and versions again."}
++              ? "Archiver bloque les nouvelles pages et versions. Les liens et l'historique restent."
++              : "Désarchive ce dossier pour y publier à nouveau."}
+           </p>
+         </div>
+         {canManage ? (
+@@ -390,20 +390,20 @@ export function SettingsProject({
+                 />
+               )}
+             >
+-              {project.archivedAt === null ? "Archive project" : "Unarchive project"}
++              {project.archivedAt === null ? "Archiver le dossier" : "Désarchiver le dossier"}
+             </DialogTrigger>
+             <DialogContent>
+               <DialogHeader>
+-                <DialogTitle>{project.archivedAt === null ? "Archive project?" : "Unarchive project?"}</DialogTitle>
++                <DialogTitle>{project.archivedAt === null ? "Archiver le dossier ?" : "Désarchiver le dossier ?"}</DialogTitle>
+                 <DialogDescription>
+                   {project.archivedAt === null
+-                    ? "New publication stops. Saved artifacts, links, and immutable versions remain readable."
+-                    : "This project will accept new artifacts and versions again."}
++                    ? "Plus aucune publication. Les pages, liens et versions restent lisibles."
++                    : "Le dossier acceptera à nouveau des pages et des versions."}
+                 </DialogDescription>
+               </DialogHeader>
+               <DialogFooter>
+                 <Button disabled={pending} onClick={() => void changeArchiveState()} type="button" variant={project.archivedAt === null ? "destructive" : "default"}>
+-                  {pending ? "Working…" : project.archivedAt === null ? "Archive project" : "Unarchive project"}
++                  {pending ? "En cours…" : project.archivedAt === null ? "Archiver le dossier" : "Désarchiver le dossier"}
+                 </Button>
+               </DialogFooter>
+             </DialogContent>
+@@ -414,7 +414,7 @@ export function SettingsProject({
+       <Dialog onOpenChange={(open) => { if (!open) setGitEstimate(null); }} open={gitEstimate !== null}>
+         <DialogContent>
+           <DialogHeader>
+-            <DialogTitle>Enable Git history?</DialogTitle>
++            <DialogTitle>Activer l'historique Git ?</DialogTitle>
+             <DialogDescription>
+               Existing and future versions will be copied to derived Cloudflare Artifacts repositories.
+             </DialogDescription>
+@@ -432,7 +432,7 @@ export function SettingsProject({
+           <DialogFooter>
+             <Button disabled={pending} onClick={() => setGitEstimate(null)} type="button" variant="outline">Annuler</Button>
+             <Button disabled={pending} onClick={() => void changeGitHistory(true)} type="button">
+-              {pending ? "Enabling…" : "Enable Git history"}
++              {pending ? "Activation…" : "Enable Git history"}
+             </Button>
+           </DialogFooter>
+         </DialogContent>
+diff --git a/apps/web/src/review/settings-public-links.tsx b/apps/web/src/review/settings-public-links.tsx
+index d48bc56..9801429 100644
+--- a/apps/web/src/review/settings-public-links.tsx
++++ b/apps/web/src/review/settings-public-links.tsx
+@@ -229,7 +229,7 @@ export function PublicLinksScreen() {
+       if (ready.length === 0) {
+         setFailures(retained);
+         if (alreadyPrivate.size > 0) {
+-          setNotice("The remaining public links were already private when their current state was refreshed.");
++          setNotice("Les autres liens étaient déjà privés.");
+         }
+         return;
+       }
+@@ -248,7 +248,7 @@ export function PublicLinksScreen() {
+   if (loading && pages.length === 0) {
+     return (
+       <StatePanel
+-        description="Loading active public links across every project."
++        description="Chargement des liens publics."
+         title="Chargement des liens publics"
+       />
+     );
+@@ -265,8 +265,8 @@ export function PublicLinksScreen() {
+             Recharger
+           </Button>
+         )}
+-        description="See every active artifact that currently allows public-link access, then make individual links or a bounded selection private."
+-        eyebrow="Administration"
++        description="Toutes les pages ouvertes à toute personne qui a le lien. Tu peux les rendre privées ici."
++        eyebrow=""
+         title="Liens publics"
+       />
+ 
+@@ -311,7 +311,7 @@ export function PublicLinksScreen() {
+       {loadedItems.length === 0 && fullyLoaded
+         ? (
+           <StatePanel
+-            description="No active artifact in this installation currently allows public-link access."
++            description="Aucune page n'est ouverte par lien public."
+             title="Aucun lien public"
+           />
+         )
+@@ -338,7 +338,7 @@ export function PublicLinksScreen() {
+                   type="button"
+                   variant="outline"
+                 >
+-                  {fullyLoaded ? "Select all" : "Select all loaded"} ({loadedItems.length})
++                  {fullyLoaded ? "Tout sélectionner" : "Sélectionner les pages chargées"} ({loadedItems.length})
+                 </Button>
+                 <Button
+                   disabled={selectedKeys.size === 0}
+@@ -365,8 +365,8 @@ export function PublicLinksScreen() {
+               </div>
+               <p className="basis-full text-xs leading-5 text-muted-foreground sm:order-3">
+                 {fullyLoaded
+-                  ? "All inventory pages are loaded, so Select all covers every listed public link."
+-                  : "More inventory pages exist. Select all loaded never includes pages you have not visited."}
++                  ? "Tous les liens sont chargés."
++                  : "Il reste des liens à charger : la sélection ne couvre que ceux affichés."}
+                 {loadedItems.length > maximumBulkSize
+                   ? ` Select visible or choose up to ${maximumBulkSize} links for one bulk change.`
+                   : ""}
+-- 
+2.43.0
+

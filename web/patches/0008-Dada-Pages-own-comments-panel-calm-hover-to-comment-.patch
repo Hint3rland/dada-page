@@ -1,0 +1,1821 @@
+From 6d05a90a5d1d5badfa2d8165f965f5de7b5279e7 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 16:51:45 +0000
+Subject: [PATCH 8/8] Dada Page: own comments panel, calm hover to comment,
+ real page covers, nested folders with drag and drop, Pond-inspired motion,
+ settings rebuilt
+
+---
+ apps/web/src/dada/comments.tsx        | 230 ++++++++++++++++++++
+ apps/web/src/dada/dada-shell.tsx      | 107 ++++++++--
+ apps/web/src/dada/dada.css            |  73 +++++++
+ apps/web/src/dada/folder-tree.tsx     | 233 ++++++++++++++++++++
+ apps/web/src/dada/folders.ts          | 116 ++++++++++
+ apps/web/src/dada/icons.tsx           |   4 +
+ apps/web/src/dada/motion.css          | 159 ++++++++++++++
+ apps/web/src/dada/settings.tsx        | 295 +++++++++++++++++++-------
+ apps/web/src/dada/thumb.tsx           | 105 +++++++--
+ patches/@plannotator__ui@0.31.0.patch |  67 ++++++
+ pnpm-lock.yaml                        |   6 +-
+ 11 files changed, 1280 insertions(+), 115 deletions(-)
+ create mode 100644 apps/web/src/dada/comments.tsx
+ create mode 100644 apps/web/src/dada/folder-tree.tsx
+ create mode 100644 apps/web/src/dada/folders.ts
+ create mode 100644 apps/web/src/dada/motion.css
+
+diff --git a/apps/web/src/dada/comments.tsx b/apps/web/src/dada/comments.tsx
+new file mode 100644
+index 0000000..1d46b22
+--- /dev/null
++++ b/apps/web/src/dada/comments.tsx
+@@ -0,0 +1,230 @@
++import { useState } from "react";
++
++import type { CommentReply, CommentThread } from "@/api/client";
++import { CommentComposer } from "@/components/comments/comment-composer";
++import { useCommentDraft } from "@/components/comments/comment-drafts";
++import { maximumCommentBodyCharacters } from "@/components/comments/comment-limits";
++import { formatRelativeTime } from "@/lib/presentation";
++import type { ReviewCommentSession } from "../review/review-comments.tsx";
++
++/**
++ * Dada Page comments panel: a calm list in the style of Notion and the
++ * Claude Artifacts side panel. One composer on top, then threads with an
++ * avatar, a name, a quiet date, the quoted passage and small text actions.
++ */
++export function DadaComments({
++  canComment,
++  canDeleteAny,
++  principalId,
++  session,
++  versionId,
++}: {
++  readonly canComment: boolean;
++  readonly canDeleteAny: boolean;
++  readonly principalId: string;
++  readonly session: ReviewCommentSession;
++  readonly versionId: string | null;
++}) {
++  const [view, setView] = useState<"open" | "resolved">("open");
++  const open = session.threads.filter((thread) => thread.state === "open");
++  const resolved = session.threads.filter((thread) => thread.state === "resolved");
++  const shown = view === "open" ? open : resolved;
++  const quotes = new Map(session.annotations.map((item) => [item.threadId, item.anchor?.originalText ?? ""]));
++  const now = Date.now();
++
++  return (
++    <div className="dc">
++      {canComment && versionId !== null && session.artifactId !== null ? (
++        <NewComment artifactId={session.artifactId} key={versionId} principalId={principalId} session={session} versionId={versionId} />
++      ) : null}
++      {session.error === null ? null : <p className="dc-error" role="alert">{frenchError(session.error.message)}</p>}
++      <div className="dc-tabs" role="tablist">
++        <button aria-selected={view === "open"} onClick={() => setView("open")} role="tab" type="button">
++          Ouverts{open.length > 0 ? <span>{open.length}</span> : null}
++        </button>
++        <button aria-selected={view === "resolved"} onClick={() => setView("resolved")} role="tab" type="button">
++          Résolus{resolved.length > 0 ? <span>{resolved.length}</span> : null}
++        </button>
++      </div>
++      {shown.length === 0 ? (
++        <p className="dc-empty">
++          {session.loading ? "Chargement…" : view === "open" ? (resolved.length > 0 ? "Tout est résolu." : "Pas encore de commentaire.") : "Aucun commentaire résolu."}
++        </p>
++      ) : (
++        <ol className="dc-list">
++          {shown.map((thread) => (
++            <Thread
++              canComment={canComment}
++              canDeleteAny={canDeleteAny}
++              key={thread.id}
++              now={now}
++              principalId={principalId}
++              quote={quotes.get(thread.id) ?? ""}
++              replies={session.repliesByThread.get(thread.id) ?? []}
++              selected={session.selectedThreadId === thread.id}
++              session={session}
++              thread={thread}
++            />
++          ))}
++        </ol>
++      )}
++    </div>
++  );
++}
++
++function NewComment({ artifactId, principalId, session, versionId }: {
++  readonly artifactId: string;
++  readonly principalId: string;
++  readonly session: ReviewCommentSession;
++  readonly versionId: string;
++}) {
++  const draft = useCommentDraft({ artifactId, principalId, threadId: null, versionId });
++  return (
++    <div className="dc-new">
++      <CommentComposer
++        cancelLabel={null}
++        draftRestored={draft.restored}
++        initialBody={draft.initialBody}
++        inputId={`dada-new-${versionId}`}
++        key={`new-${versionId}-${draft.restored ? "draft" : "empty"}`}
++        label="Commentaire sur toute la page"
++        maximumCharacters={maximumCommentBodyCharacters}
++        onBodyChange={draft.onBodyChange}
++        onCancel={null}
++        onDiscardDraft={draft.onDiscard}
++        onSubmit={async (body) => {
++          const saved = await session.submit(body, null, null);
++          if (saved) draft.onPosted();
++          return saved;
++        }}
++        submitLabel="Publier"
++      />
++    </div>
++  );
++}
++
++function Thread({ canComment, canDeleteAny, now, principalId, quote, replies, selected, session, thread }: {
++  readonly canComment: boolean;
++  readonly canDeleteAny: boolean;
++  readonly now: number;
++  readonly principalId: string;
++  readonly quote: string;
++  readonly replies: readonly CommentReply[];
++  readonly selected: boolean;
++  readonly session: ReviewCommentSession;
++  readonly thread: CommentThread;
++}) {
++  const [replying, setReplying] = useState(false);
++  const anchored = thread.path !== null && quote !== "";
++  return (
++    <li
++      aria-current={selected ? "true" : undefined}
++      className={`dc-thread ${selected ? "is-sel" : ""} ${thread.state === "resolved" ? "is-done" : ""}`}
++      onClick={(event) => {
++        if (!anchored) return;
++        if ((event.target as HTMLElement).closest("button, textarea, a") !== null) return;
++        session.selectThread(thread.id);
++      }}
++    >
++      {quote === "" ? null : <blockquote className="dc-quote">{short(quote)}</blockquote>}
++      <Message author={thread.author.displayName} body={thread.body} at={thread.createdAt} now={now} />
++      {replies.map((reply) => (
++        <Reply canDelete={canComment && (canDeleteAny || reply.author.principalId === principalId)} key={reply.id} now={now} reply={reply} session={session} />
++      ))}
++      {replying && session.artifactId !== null ? (
++        <ReplyBox artifactId={session.artifactId} onDone={() => setReplying(false)} principalId={principalId} session={session} thread={thread} />
++      ) : (
++        <div className="dc-actions">
++          {canComment && thread.state === "open" ? <button onClick={() => setReplying(true)} type="button">Répondre</button> : null}
++          {canComment ? (
++            <button onClick={() => void session.changeState(thread)} type="button">{thread.state === "open" ? "Résoudre" : "Rouvrir"}</button>
++          ) : null}
++          {anchored ? <button onClick={() => session.selectThread(thread.id)} type="button">Voir dans la page</button> : null}
++        </div>
++      )}
++    </li>
++  );
++}
++
++function Message({ author, at, body, now }: { readonly author: string; readonly at: string; readonly body: string; readonly now: number }) {
++  const agent = body.startsWith("🤖");
++  const match = agent ? /^🤖\s*([^:]{1,40}):\s*/u.exec(body) : null;
++  const name = match?.[1]?.trim() ?? author;
++  const text = match === null ? body : body.slice(match[0].length);
++  return (
++    <div className="dc-msg">
++      <span className={`dc-avatar ${agent ? "is-agent" : ""}`} aria-hidden="true">{name.slice(0, 1).toUpperCase()}</span>
++      <div className="dc-msg__main">
++        <div className="dc-msg__head">
++          <strong>{name}</strong>
++          <time dateTime={at} title={new Date(at).toLocaleString("fr-FR")}>{formatRelativeTime(at, now)}</time>
++        </div>
++        <p className="dc-msg__body">{highlightMentions(text)}</p>
++      </div>
++    </div>
++  );
++}
++
++function Reply({ canDelete, now, reply, session }: {
++  readonly canDelete: boolean;
++  readonly now: number;
++  readonly reply: CommentReply;
++  readonly session: ReviewCommentSession;
++}) {
++  return (
++    <div className="dc-reply">
++      <Message author={reply.author.displayName} at={reply.createdAt} body={reply.body} now={now} />
++      {canDelete ? (
++        <button aria-label="Supprimer la réponse" className="dc-reply__del" onClick={() => void session.deleteReply(reply)} title="Supprimer" type="button">×</button>
++      ) : null}
++    </div>
++  );
++}
++
++function ReplyBox({ artifactId, onDone, principalId, session, thread }: {
++  readonly artifactId: string;
++  readonly onDone: () => void;
++  readonly principalId: string;
++  readonly session: ReviewCommentSession;
++  readonly thread: CommentThread;
++}) {
++  const draft = useCommentDraft({ artifactId, principalId, threadId: thread.id, versionId: null });
++  return (
++    <div className="dc-replybox">
++      <CommentComposer
++        cancelLabel="Annuler"
++        draftRestored={draft.restored}
++        initialBody={draft.initialBody}
++        inputId={`dada-reply-${thread.id}`}
++        label="Répondre"
++        maximumCharacters={maximumCommentBodyCharacters}
++        onBodyChange={draft.onBodyChange}
++        onCancel={onDone}
++        onDiscardDraft={draft.onDiscard}
++        onSubmit={async (body, key) => {
++          const saved = await session.createReply(thread, body, key);
++          if (saved) {
++            draft.onPosted();
++            onDone();
++          }
++          return saved;
++        }}
++        submitLabel="Répondre"
++      />
++    </div>
++  );
++}
++
++function short(text: string): string {
++  const flat = text.replace(/\s+/gu, " ").trim();
++  return flat.length > 140 ? `${flat.slice(0, 140)}…` : flat;
++}
++
++function highlightMentions(text: string) {
++  const parts = text.split(/(@[\p{L}\p{N}_.-]+)/u);
++  return parts.map((part, index) => part.startsWith("@") ? <span className="dc-at" key={index}>{part}</span> : part);
++}
++
++function frenchError(message: string): string {
++  return /[a-z]/u.test(message) && !/[éèàç]/u.test(message) ? "Les commentaires n’ont pas pu être chargés. Réessaie dans un instant." : message;
++}
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index 313dbbf..f95716d 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -1,4 +1,4 @@
+-import { useCallback, useEffect, useMemo, useState } from "react";
++import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+ 
+ import {
+   api,
+@@ -12,20 +12,25 @@ import {
+ } from "@/api/client";
+ import { formatRelativeTime, formatTimestamp } from "@/lib/presentation";
+ import { isSettingsPath } from "../review/review-routes.ts";
+-import { ReviewCommentsInspector, useReviewComments } from "../review/review-comments.tsx";
++import { useReviewComments } from "../review/review-comments.tsx";
++import { DadaComments } from "./comments.tsx";
+ import { ReviewPreview } from "../review/review-preview.tsx";
+ 
+ import { Icon, type IconName } from "./icons.tsx";
+ import { notifyMentions } from "./mentions.ts";
+ import { DadaSettings } from "./settings.tsx";
+ import { DadaShare } from "./share.tsx";
+-import { Thumb } from "./thumb.tsx";
++import { kindOf, Thumb } from "./thumb.tsx";
++import { FolderTree } from "./folder-tree.tsx";
++import { cachedTree, type LibraryTree, loadTree, PAGE_DRAG_TYPE, pagesIn, subtree } from "./folders.ts";
+ import "./dada.css";
++import "./motion.css";
+ 
+ type Panel = "comments" | "versions" | "info";
+ type Layout = "grid" | "list";
+ 
+ interface Route {
++  readonly folderId?: string | null;
+   readonly projectId: string | null;
+   readonly artifactId: string | null;
+   readonly versionId: string | null;
+@@ -48,6 +53,7 @@ function readRoute(): Route {
+   const search = new URLSearchParams(window.location.search);
+   return {
+     artifactId: search.get("artifact"),
++    folderId: search.get("folder"),
+     projectId: search.get("project"),
+     versionId: search.get("version"),
+   };
+@@ -55,6 +61,7 @@ function readRoute(): Route {
+ 
+ function routeHref(route: Route): string {
+   const search = new URLSearchParams();
++  if (route.folderId != null) search.set("folder", route.folderId);
+   if (route.projectId !== null) search.set("project", route.projectId);
+   if (route.artifactId !== null) search.set("artifact", route.artifactId);
+   if (route.versionId !== null) search.set("version", route.versionId);
+@@ -108,6 +115,18 @@ export function DadaShell({
+   const [newOpen, setNewOpen] = useState(false);
+   const [recent, setRecent] = useState<readonly LibraryItem[]>([]);
+   const [now, setNow] = useState(() => Date.now());
++  const [tree, setTree] = useState<LibraryTree | null>(cachedTree);
++  const [toast, setToast] = useState<string | null>(null);
++  const refreshTree = useCallback(async (): Promise<void> => {
++    const next = await loadTree();
++    setTree(next);
++  }, []);
++  useEffect(() => { void refreshTree(); }, [refreshTree]);
++  useEffect(() => {
++    if (toast === null) return;
++    const timer = window.setTimeout(() => setToast(null), 2600);
++    return () => window.clearTimeout(timer);
++  }, [toast]);
+ 
+   const activeProjects = useMemo(
+     () => projects.filter((project) => project.archivedAt === null),
+@@ -192,11 +211,19 @@ export function DadaShell({
+         <Icon name="plus" /><span>Nouvelle page</span>
+       </button>
+       <div className="dada-gap" />
+-      <button className={`dada-si ${settingsPath === null && route.artifactId === null && route.projectId === null ? "is-sel" : ""}`} onClick={() => navigate({ artifactId: null, projectId: null, versionId: null })} type="button">
++      <button className={`dada-si ${settingsPath === null && route.artifactId === null && route.projectId === null && (route.folderId ?? null) === null ? "is-sel" : ""}`} onClick={() => navigate({ artifactId: null, projectId: null, versionId: null })} type="button">
+         <Icon name="all" /><span>Toutes les pages</span>
+       </button>
+-      <div className="dada-sh4">Dossiers</div>
+-      {activeProjects.map((project) => (
++      {tree !== null ? (
++        <FolderTree
++          onChanged={refreshTree}
++          onOpen={(folderId) => navigate({ artifactId: null, folderId, projectId: null, versionId: null })}
++          onToast={setToast}
++          selectedId={settingsPath === null && route.artifactId === null ? route.folderId ?? null : null}
++          tree={tree}
++        />
++      ) : <div className="dada-sh4">Dossiers</div>}
++      {tree !== null ? null : activeProjects.map((project) => (
+         <button
+           className={`dada-si ${settingsPath === null && route.artifactId === null && route.projectId === project.id ? "is-sel" : ""}`}
+           key={project.id}
+@@ -218,7 +245,7 @@ export function DadaShell({
+         </button>
+       ))}
+       <div className="dada-side__foot">
+-        <button className={`dada-si ${settingsPath !== null ? "is-sel" : ""}`} onClick={() => openSettings("/review/settings/projects")} type="button"><Icon name="gear" /><span>Réglages</span></button>
++        <button className={`dada-si ${settingsPath !== null ? "is-sel" : ""}`} onClick={() => openSettings("/review/settings/profile")} type="button"><Icon name="gear" /><span>Réglages</span></button>
+         <button className="dada-si" onClick={onThemeChange} type="button">
+           <Icon name="moon" /><span>{theme === "moon" ? "Thème clair" : "Thème sombre"}</span>
+         </button>
+@@ -241,10 +268,12 @@ export function DadaShell({
+             onMenu={() => setMobileSide(true)}
+             onOpenSide={sideOpen ? null : toggleSide}
+             onProjectsChanged={onProjectsChanged}
++            onThemeChange={onThemeChange}
+             open={openSettings}
+             path={settingsPath}
+             projects={projects}
+             session={session}
++            theme={theme}
+           />
+         ) : route.artifactId !== null && route.projectId !== null ? (
+           <PageView
+@@ -261,18 +290,21 @@ export function DadaShell({
+           />
+         ) : (
+           <Library
+-            key={route.projectId ?? "all"}
++            folder={route.folderId == null || tree === null ? null : { id: route.folderId, tree }}
++            key={route.folderId ?? route.projectId ?? "all"}
++            onFolders={(folderId) => navigate({ artifactId: null, folderId, projectId: null, versionId: null })}
+             navigate={navigate}
+             now={now}
+             onMenu={() => setMobileSide(true)}
+             onNew={() => setNewOpen(true)}
+             onOpenSide={sideOpen ? null : toggleSide}
+-            projectName={route.projectId === null ? null : projectName(route.projectId)}
++            projectName={route.folderId != null ? (tree?.folders.find((folder) => folder.id === route.folderId)?.title ?? "Dossier") : route.projectId === null ? null : projectName(route.projectId)}
+             projects={route.projectId === null ? activeProjects : activeProjects.filter((project) => project.id === route.projectId)}
+           />
+         )}
+       </div>
+       {newOpen ? <NewPageDialog onClose={() => setNewOpen(false)} /> : null}
++      {toast !== null ? <div className="dada-toast" role="status">{toast}</div> : null}
+     </div>
+   );
+ }
+@@ -280,7 +312,7 @@ export function DadaShell({
+ /** Last library seen per set of folders, shown at once while it refreshes. */
+ const libraryCache = new Map<string, readonly LibraryItem[]>();
+ 
+-async function loadLibrary(
++export async function loadLibrary(
+   projects: readonly Project[],
+   _cursor: string | null,
+   search: string,
+@@ -315,8 +347,19 @@ function TopBar({
+   );
+ }
+ 
++/** A page card carries what the sidebar needs to file it into a folder. */
++function dragPage(event: React.DragEvent, item: LibraryItem): void {
++  const kind = kindOf(item.artifact.tags);
++  const url = `${window.location.origin}${routeHref({ artifactId: item.artifact.id, projectId: item.artifact.projectId, versionId: null })}`;
++  event.dataTransfer.setData(PAGE_DRAG_TYPE, JSON.stringify({ kind: kind === "canvas" ? "page" : kind, ref: item.artifact.id, title: item.artifact.name, url }));
++  event.dataTransfer.setData("text/uri-list", url);
++  event.dataTransfer.effectAllowed = "move";
++}
++
+ function Library({
++  folder,
+   navigate,
++  onFolders,
+   now,
+   onMenu,
+   onNew,
+@@ -324,7 +367,9 @@ function Library({
+   projectName,
+   projects,
+ }: {
++  readonly folder: { readonly id: string; readonly tree: LibraryTree } | null;
+   readonly navigate: (route: Route) => void;
++  readonly onFolders: (folderId: string) => void;
+   readonly now: number;
+   readonly onMenu: () => void;
+   readonly onNew: () => void;
+@@ -333,7 +378,16 @@ function Library({
+   readonly projects: readonly Project[];
+ }) {
+   const cacheKey = projects.map((project) => project.id).join(",");
+-  const [items, setItems] = useState<readonly LibraryItem[] | null>(() => libraryCache.get(cacheKey) ?? null);
++  const [loadedItems, setLoadedItems] = useState<{ readonly key: string; readonly list: readonly LibraryItem[] } | null>(() => {
++    const cached = libraryCache.get(cacheKey);
++    return cached === undefined ? null : { key: cacheKey, list: cached };
++  });
++  const allItems = loadedItems !== null && loadedItems.key === cacheKey ? loadedItems.list : libraryCache.get(cacheKey) ?? null;
++  const filed = useMemo(() => folder === null ? null : pagesIn(folder.tree, folder.id), [folder]);
++  const items = allItems === null || filed === null ? allItems : allItems.filter((item) => filed.has(item.artifact.id));
++  const subfolders = folder === null ? [] : folder.tree.folders.filter((entry) => entry.parent_id === folder.id).sort((a, b) => a.title.localeCompare(b.title, "fr"));
++  const projectsRef = useRef(projects);
++  projectsRef.current = projects;
+   const [error, setError] = useState<string | null>(null);
+   const [query, setQuery] = useState("");
+   const [layout, setLayout] = useState<Layout>(() => readStored(LAYOUT_KEY, "grid") === "list" ? "list" : "grid");
+@@ -341,10 +395,10 @@ function Library({
+   useEffect(() => {
+     let current = true;
+     const timer = window.setTimeout(() => {
+-      loadLibrary(projects, null, query).then(
++      loadLibrary(projectsRef.current, null, query).then(
+         (loaded) => {
+           if (query === "") libraryCache.set(cacheKey, loaded);
+-          if (current) { setItems(loaded); setError(null); }
++          if (current) { setLoadedItems({ key: cacheKey, list: loaded }); setError(null); }
+         },
+         (caught: unknown) => { if (current) setError(caught instanceof Error ? caught.message : "Chargement impossible."); },
+       );
+@@ -353,7 +407,7 @@ function Library({
+       current = false;
+       window.clearTimeout(timer);
+     };
+-  }, [projects, query]);
++  }, [cacheKey, query]);
+ 
+   const title = projectName === null ? "Toutes les pages" : projectName === "Default" ? "Général" : projectName;
+   const open = (items ?? []).reduce((sum, item) => sum + item.commentCount, 0);
+@@ -377,7 +431,6 @@ function Library({
+           <div className="dada-pills">
+             <span className="dada-pill">{items === null ? "…" : plural(items.length, "page", "pages")}</span>
+             {open > 0 ? <span className="dada-pill"><Icon name="cmt" size={13} />{plural(open, "commentaire", "commentaires")}</span> : null}
+-            <span className="dada-pill"><Icon name="spark" size={13} />Publiées depuis Claude ou ChatGPT</span>
+           </div>
+           <div className="dada-views">
+             <button className={`dada-b ${layout === "grid" ? "is-sel" : ""}`} onClick={() => chooseLayout("grid")} type="button"><Icon name="all" />Galerie</button>
+@@ -388,10 +441,24 @@ function Library({
+               <input aria-label="Chercher une page" id="dada-q" onChange={(event) => setQuery(event.target.value)} placeholder="Chercher" type="search" value={query} />
+             </label>
+           </div>
++          {subfolders.length > 0 ? (
++            <div className="dada-subfolders">
++              {subfolders.map((entry) => (
++                <button className="dada-subfolder" key={entry.id} onClick={() => onFolders(entry.id)} type="button">
++                  <Icon name="folder" /><span>{entry.title}</span>
++                  <small>{pagesIn(folder!.tree, entry.id).size || ""}</small>
++                </button>
++              ))}
++            </div>
++          ) : null}
+           {error !== null ? (
+             <div className="dada-empty"><strong>La liste n'a pas pu se charger</strong>{error}</div>
+           ) : items === null ? (
+-            <div className="dada-empty">Chargement…</div>
++            <div aria-busy="true" aria-label="Chargement" className={layout === "grid" ? "dada-grid" : "dada-rows"}>
++              {[0, 1, 2, 3, 4, 5].map((index) => layout === "grid" ? (
++                <span className="dada-card dada-skel" key={index}><span className="dada-thumb" /><span className="dada-card__body"><span className="dada-skel__line" /><span className="dada-skel__line is-short" /></span></span>
++              ) : <span className="dada-skel__row" key={index} />)}
++            </div>
+           ) : items.length === 0 ? (
+             <div className="dada-empty">
+               <strong>{query === "" ? "Aucune page ici pour l'instant" : "Aucune page ne correspond"}</strong>
+@@ -402,6 +469,8 @@ function Library({
+               {items.map((item) => (
+                 <a
+                   className="dada-card"
++                  draggable
++                  onDragStart={(event) => dragPage(event, item)}
+                   href={routeHref({ artifactId: item.artifact.id, projectId: item.artifact.projectId, versionId: null })}
+                   key={item.artifact.id}
+                   onClick={(event) => {
+@@ -410,7 +479,7 @@ function Library({
+                     navigate({ artifactId: item.artifact.id, projectId: item.artifact.projectId, versionId: null });
+                   }}
+                 >
+-                  <Thumb artifactId={item.artifact.id} projectId={item.artifact.projectId} versionId={item.artifact.currentVersionId} />
++                  <Thumb artifactId={item.artifact.id} kind={kindOf(item.artifact.tags)} projectId={item.artifact.projectId} title={item.artifact.name} versionId={item.artifact.currentVersionId} />
+                   <span className="dada-card__body">
+                     <span className="dada-card__title">{item.artifact.name}</span>
+                     <span className="dada-card__meta">
+@@ -429,7 +498,7 @@ function Library({
+               <thead><tr><th>Nom</th><th className="dada-hm">Versions</th><th className="dada-hm">Accès</th><th>Créée</th></tr></thead>
+               <tbody>
+                 {items.map((item) => (
+-                  <tr key={item.artifact.id} onClick={() => navigate({ artifactId: item.artifact.id, projectId: item.artifact.projectId, versionId: null })}>
++                  <tr draggable key={item.artifact.id} onDragStart={(event) => dragPage(event, item)} onClick={() => navigate({ artifactId: item.artifact.id, projectId: item.artifact.projectId, versionId: null })}>
+                     <td className="dada-table__name">
+                       <a
+                         href={routeHref({ artifactId: item.artifact.id, projectId: item.artifact.projectId, versionId: null })}
+@@ -687,7 +756,7 @@ function PageView({
+               {panel === "comments" ? (
+                 <>
+                   {canComment && isHtml ? <p className="dada-hint">{annotate ? "Clique sur un élément de la page, ou sélectionne du texte." : "Clique sur « Commenter » en haut, puis sur la page. Claude lit les commentaires et peut faire la correction."}</p> : null}
+-                  <ReviewCommentsInspector
++                  <DadaComments
+                     canComment={canComment}
+                     canDeleteAny={canDeleteAny}
+                     principalId={principal.id}
+diff --git a/apps/web/src/dada/dada.css b/apps/web/src/dada/dada.css
+index 7961c7f..830e7fc 100644
+--- a/apps/web/src/dada/dada.css
++++ b/apps/web/src/dada/dada.css
+@@ -204,3 +204,76 @@
+ .dada-muted { color: var(--d-ink-2); }
+ .dada-settings__body [data-slot="page-header"] p:empty, .dada-settings__body header p:empty { display: none; }
+ .dada-connect ol { list-style: decimal; }
++
++/* Comments panel (our own, Notion / Artifacts style) */
++.dc { display: flex; flex-direction: column; gap: 12px; }
++.dc-new { background: var(--d-bg-soft); border-radius: 10px; padding: 8px 10px; }
++.dc .as-comment-composer { gap: 6px; }
++.dc .as-comment-composer__label { border: 0; clip: rect(0 0 0 0); height: 1px; overflow: hidden; position: absolute; width: 1px; }
++.dc .as-comment-composer__input { background: transparent; border: 0; box-shadow: none; font: 14px/1.5 var(--d-font); min-height: 40px; padding: 4px 0; resize: none; }
++.dc .as-comment-composer__input:focus-visible { box-shadow: none; outline: none; }
++.dc .as-comment-composer__input::placeholder { color: var(--d-ink-3); }
++.dc .dada-mention-hint { color: var(--d-ink-3); font-size: 12px; }
++.dc .as-comment-composer__actions { justify-content: flex-end; }
++.dc .as-comment-composer__actions button { border-radius: 999px; font: 500 12.5px/1 var(--d-font); height: 26px; padding: 0 12px; }
++.dc .as-comment-composer__actions button[data-variant="default"], .dc .as-comment-composer__actions button:first-child { background: var(--d-ink); color: var(--d-bg); }
++.dc .as-comment-composer__actions button:first-child:disabled { background: var(--d-line); color: var(--d-ink-3); opacity: 1; }
++.dc-replybox { background: var(--d-bg-soft); border-radius: 8px; margin: 4px 0 0 30px; padding: 6px 10px; }
++.dc-tabs { border-bottom: 1px solid var(--d-line); display: flex; gap: 16px; padding: 0 4px; }
++.dc-tabs button { background: none; border: 0; border-bottom: 2px solid transparent; color: var(--d-ink-2); cursor: pointer; display: inline-flex; font: 500 13px/1 var(--d-font); gap: 6px; margin-bottom: -1px; padding: 8px 0; }
++.dc-tabs button[aria-selected="true"] { border-bottom-color: var(--d-ink); color: var(--d-ink); }
++.dc-tabs span { color: var(--d-ink-3); font-weight: 400; }
++.dc-empty { color: var(--d-ink-3); font-size: 13px; margin: 8px 4px; }
++.dc-error { color: var(--d-accent); font-size: 13px; margin: 0 4px; }
++.dc-list { display: flex; flex-direction: column; gap: 2px; list-style: none; margin: 0; padding: 0; }
++.dc-thread { border-radius: 10px; display: flex; flex-direction: column; gap: 8px; padding: 10px 8px; transition: background .12s; }
++.dc-thread:hover { background: var(--d-hover); }
++.dc-thread.is-sel { background: var(--d-hover); box-shadow: inset 2px 0 0 var(--d-accent); }
++.dc-thread.is-done .dc-msg__body { color: var(--d-ink-2); }
++.dc-thread + .dc-thread { border-top: 1px solid var(--d-line); border-radius: 0 0 10px 10px; }
++.dc-thread + .dc-thread:hover, .dc-thread + .dc-thread.is-sel { border-radius: 10px; }
++.dc-quote { border-left: 2px solid var(--d-line); color: var(--d-ink-2); font-size: 13px; line-height: 1.45; margin: 0 0 0 30px; padding: 0 0 0 8px; }
++.dc-msg { display: flex; gap: 10px; }
++.dc-avatar { align-items: center; background: var(--d-bg-soft); border-radius: 50%; color: var(--d-ink-2); display: inline-flex; flex: none; font: 600 11px/1 var(--d-font); height: 20px; justify-content: center; margin-top: 1px; width: 20px; }
++.dc-avatar.is-agent { background: var(--d-accent); color: #fff; }
++.dc-msg__main { min-width: 0; flex: 1; }
++.dc-msg__head { align-items: baseline; display: flex; gap: 8px; }
++.dc-msg__head strong { font-size: 13.5px; font-weight: 600; }
++.dc-msg__head time { color: var(--d-ink-3); font-size: 12px; }
++.dc-msg__body { font-size: 14px; line-height: 1.5; margin: 2px 0 0; overflow-wrap: anywhere; white-space: pre-wrap; }
++.dc-at { color: var(--d-accent); font-weight: 500; }
++.dc-reply { position: relative; }
++.dc-reply__del { background: none; border: 0; border-radius: 4px; color: var(--d-ink-3); cursor: pointer; font-size: 15px; line-height: 1; opacity: 0; padding: 2px 5px; position: absolute; right: 0; top: 0; }
++.dc-reply:hover .dc-reply__del { opacity: 1; }
++.dc-reply__del:hover { background: var(--d-hover); color: var(--d-ink); }
++.dc-actions { display: flex; gap: 2px; margin-left: 24px; min-height: 22px; opacity: 0; transition: opacity .12s; }
++.dc-thread:hover .dc-actions, .dc-thread.is-sel .dc-actions, .dc-thread:focus-within .dc-actions { opacity: 1; }
++@media (hover: none) { .dc-actions { opacity: 1; } }
++.dc-actions button { background: none; border: 0; border-radius: 6px; color: var(--d-ink-2); cursor: pointer; font: 500 12.5px/1 var(--d-font); padding: 5px 6px; }
++.dc-actions button:hover { background: var(--d-hover); color: var(--d-ink); }
++
++/* Library: covers and loading without jumps */
++@keyframes dada-shimmer { from { background-position: 100% 0; } to { background-position: -100% 0; } }
++.dada-thumb { background: linear-gradient(90deg, var(--d-bg-soft) 0%, color-mix(in srgb, var(--d-bg-soft) 55%, #fff) 50%, var(--d-bg-soft) 100%) 0 0 / 200% 100%; animation: dada-shimmer 1.4s linear infinite; }
++.dada-thumb.is-loaded, .dada-thumb.is-failed { animation: none; background: #fff; }
++.dada-thumb iframe { transition: opacity 240ms var(--d-ease); }
++.dada-cover { display: flex; flex-direction: column; gap: 6px; height: 100%; justify-content: flex-end; padding: 14px 16px; }
++.dada-thumb.is-failed.is-canvas { background: #fbeae8; }
++.dada-thumb.is-failed.is-deck { background: #e7ecfb; }
++.dada-thumb.is-failed.is-write { background: #fbf3dc; }
++.dada-thumb.is-failed.is-sheet { background: #e4f3e8; }
++.dada-cover__kind { color: var(--d-ink-2); font: 600 11px/1 var(--d-font); letter-spacing: .04em; text-transform: uppercase; }
++.dada-cover__title { color: var(--d-ink); display: -webkit-box; font: 600 17px/1.2 var(--d-display); overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
++.dada-skel { pointer-events: none; }
++.dada-skel__line { background: var(--d-bg-soft); border-radius: 4px; display: block; height: 12px; margin: 4px 0; width: 80%; }
++.dada-skel__line.is-short { width: 45%; }
++.dada-rows { display: flex; flex-direction: column; gap: 6px; }
++.dada-skel__row { background: var(--d-bg-soft); border-radius: 6px; display: block; height: 36px; }
++.dada-grid, .dada-rows, .dada-list { animation: dada-fade 160ms var(--d-ease); }
++@keyframes dada-fade { from { opacity: .4; } to { opacity: 1; } }
++
++.dc .as-comment-composer__actions button { letter-spacing: 0; text-transform: none; }
++.dc-thread { position: relative; }
++.dc-actions { background: var(--d-bg); border-radius: 8px; box-shadow: var(--d-shadow-overlay, 0 0 0 1px var(--d-line)); margin: 0; min-height: 0; padding: 2px; position: absolute; right: 8px; top: 6px; }
++.dc-thread.is-sel .dc-actions { opacity: 0; }
++.dc-thread:hover .dc-actions, .dc-thread:focus-within .dc-actions { opacity: 1; }
+diff --git a/apps/web/src/dada/folder-tree.tsx b/apps/web/src/dada/folder-tree.tsx
+new file mode 100644
+index 0000000..8b3a986
+--- /dev/null
++++ b/apps/web/src/dada/folder-tree.tsx
+@@ -0,0 +1,233 @@
++import { useEffect, useRef, useState } from "react";
++
++import { Icon } from "./icons.tsx";
++import {
++  createFolder,
++  deleteFolder,
++  filePage,
++  type LibraryFolder,
++  type LibraryTree,
++  moveFolder,
++  PAGE_DRAG_TYPE,
++  renameFolder,
++} from "./folders.ts";
++
++const FOLDER_DRAG_TYPE = "application/x-dada-folder";
++const OPEN_KEY = "dada-open-folders";
++
++function readOpen(): ReadonlySet<string> {
++  try {
++    return new Set(JSON.parse(window.localStorage.getItem(OPEN_KEY) ?? "[]") as string[]);
++  } catch {
++    return new Set();
++  }
++}
++
++/** Sidebar folders, Notion style: nested, + on hover, drop a page or a folder on a row. */
++export function FolderTree({
++  onChanged,
++  onOpen,
++  onToast,
++  selectedId,
++  tree,
++}: {
++  readonly onChanged: () => Promise<void>;
++  readonly onOpen: (folderId: string) => void;
++  readonly onToast: (text: string) => void;
++  readonly selectedId: string | null;
++  readonly tree: LibraryTree;
++}) {
++  const [open, setOpen] = useState<ReadonlySet<string>>(readOpen);
++  const [creatingIn, setCreatingIn] = useState<string | "root" | null>(null);
++  const [renaming, setRenaming] = useState<string | null>(null);
++  const [menu, setMenu] = useState<string | null>(null);
++  const [over, setOver] = useState<string | null>(null);
++
++  const toggle = (id: string, force?: boolean): void => {
++    setOpen((current) => {
++      const next = new Set(current);
++      if (force ?? !next.has(id)) next.add(id); else next.delete(id);
++      try { window.localStorage.setItem(OPEN_KEY, JSON.stringify([...next])); } catch { /* visit only */ }
++      return next;
++    });
++  };
++
++  const children = (parentId: string | null): readonly LibraryFolder[] =>
++    tree.folders.filter((folder) => folder.parent_id === parentId).sort((a, b) => a.title.localeCompare(b.title, "fr"));
++
++  const run = async (work: () => Promise<unknown>, done?: string): Promise<void> => {
++    try {
++      await work();
++      await onChanged();
++      if (done !== undefined) onToast(done);
++    } catch (caught) {
++      onToast(caught instanceof Error ? caught.message : "Ça n'a pas marché.");
++    }
++  };
++
++  const accepts = (event: React.DragEvent): boolean =>
++    event.dataTransfer.types.includes(PAGE_DRAG_TYPE) || event.dataTransfer.types.includes(FOLDER_DRAG_TYPE);
++
++  const drop = (event: React.DragEvent, target: LibraryFolder | null): void => {
++    event.preventDefault();
++    setOver(null);
++    const page = event.dataTransfer.getData(PAGE_DRAG_TYPE);
++    const folderId = event.dataTransfer.getData(FOLDER_DRAG_TYPE);
++    const name = target?.title ?? "Dossiers";
++    if (page !== "") {
++      const parsed = JSON.parse(page) as { ref: string; title: string; kind: string; url: string };
++      void run(() => filePage(parsed, target?.id ?? null), `« ${parsed.title} » rangée dans ${name}.`);
++      if (target !== null) toggle(target.id, true);
++    } else if (folderId !== "" && folderId !== target?.id) {
++      void run(() => moveFolder(folderId, target?.id ?? null), `Dossier déplacé dans ${name}.`);
++    }
++  };
++
++  const dropProps = (target: LibraryFolder | null) => ({
++    onDragLeave: () => setOver((current) => current === (target?.id ?? "root") ? null : current),
++    onDragOver: (event: React.DragEvent) => {
++      if (!accepts(event)) return;
++      event.preventDefault();
++      event.dataTransfer.dropEffect = "move";
++      setOver(target?.id ?? "root");
++    },
++    onDrop: (event: React.DragEvent) => drop(event, target),
++  });
++
++  const row = (folder: LibraryFolder, depth: number): React.ReactNode => {
++    const kids = children(folder.id);
++    const isOpen = open.has(folder.id);
++    return (
++      <div key={folder.id}>
++        <div
++          className={`dada-fo ${selectedId === folder.id ? "is-sel" : ""} ${over === folder.id ? "is-over" : ""}`}
++          draggable={renaming !== folder.id}
++          onDragStart={(event) => {
++            event.dataTransfer.setData(FOLDER_DRAG_TYPE, folder.id);
++            event.dataTransfer.effectAllowed = "move";
++          }}
++          style={{ paddingLeft: 4 + depth * 14 }}
++          {...dropProps(folder)}
++        >
++          <button aria-label={isOpen ? "Replier" : "Déplier"} className={`dada-fo__chev ${kids.length === 0 ? "is-empty" : ""} ${isOpen ? "is-open" : ""}`} onClick={() => toggle(folder.id)} type="button">
++            <Icon name="chev" size={12} />
++          </button>
++          {renaming === folder.id ? (
++            <NameInput
++              initial={folder.title}
++              onCancel={() => setRenaming(null)}
++              onSubmit={(name) => {
++                setRenaming(null);
++                if (name !== folder.title) void run(() => renameFolder(folder.id, name));
++              }}
++            />
++          ) : (
++            <button className="dada-fo__name" onClick={() => onOpen(folder.id)} onDoubleClick={() => setRenaming(folder.id)} type="button">
++              <Icon name="folder" /><span>{folder.title}</span>
++            </button>
++          )}
++          <span className="dada-fo__tools">
++            <button aria-label="Plus d'actions" onClick={() => setMenu(menu === folder.id ? null : folder.id)} title="Renommer, supprimer" type="button"><Icon name="dots" size={14} /></button>
++            <button aria-label="Nouveau sous-dossier" onClick={() => { setCreatingIn(folder.id); toggle(folder.id, true); }} title="Nouveau sous-dossier" type="button"><Icon name="plus" size={14} /></button>
++          </span>
++          {menu === folder.id ? (
++            <Menu onClose={() => setMenu(null)}>
++              <button onClick={() => { setMenu(null); setRenaming(folder.id); }} type="button">Renommer</button>
++              <button onClick={() => { setMenu(null); setCreatingIn(folder.id); toggle(folder.id, true); }} type="button">Nouveau sous-dossier</button>
++              <button className="is-danger" onClick={() => { setMenu(null); void run(() => deleteFolder(folder.id), "Dossier supprimé."); }} type="button">Supprimer (si vide)</button>
++            </Menu>
++          ) : null}
++        </div>
++        {isOpen ? (
++          <>
++            {kids.map((kid) => row(kid, depth + 1))}
++            {creatingIn === folder.id ? creator(folder.id, depth + 1) : null}
++          </>
++        ) : null}
++      </div>
++    );
++  };
++
++  const creator = (parentId: string | null, depth: number): React.ReactNode => (
++    <div className="dada-fo is-new" style={{ paddingLeft: 4 + depth * 14 }}>
++      <span className="dada-fo__chev is-empty" />
++      <Icon name="folder" />
++      <NameInput
++        initial=""
++        onCancel={() => setCreatingIn(null)}
++        onSubmit={(name) => {
++          setCreatingIn(null);
++          void run(() => createFolder(name, parentId));
++        }}
++        placeholder="Nom du dossier"
++      />
++    </div>
++  );
++
++  const roots = children(null);
++  return (
++    <div className="dada-folders">
++      <div className={`dada-sh4 dada-sh4--tools ${over === "root" ? "is-over" : ""}`} {...dropProps(null)}>
++        <span>Dossiers</span>
++        <button aria-label="Nouveau dossier" onClick={() => setCreatingIn("root")} title="Nouveau dossier" type="button"><Icon name="plus" size={14} /></button>
++      </div>
++      {roots.map((folder) => row(folder, 0))}
++      {creatingIn === "root" ? creator(null, 0) : null}
++      {roots.length === 0 && creatingIn !== "root" ? (
++        <button className="dada-si dada-si--ghost" onClick={() => setCreatingIn("root")} type="button"><Icon name="plus" /><span>Nouveau dossier</span></button>
++      ) : null}
++    </div>
++  );
++}
++
++function NameInput({ initial, onCancel, onSubmit, placeholder }: {
++  readonly initial: string;
++  readonly onCancel: () => void;
++  readonly onSubmit: (name: string) => void;
++  readonly placeholder?: string;
++}) {
++  const [value, setValue] = useState(initial);
++  const ref = useRef<HTMLInputElement>(null);
++  const done = useRef(false);
++  useEffect(() => {
++    ref.current?.focus();
++    ref.current?.select();
++  }, []);
++  const finish = (): void => {
++    if (done.current) return;
++    done.current = true;
++    const name = value.trim();
++    if (name === "") onCancel(); else onSubmit(name);
++  };
++  return (
++    <input
++      className="dada-fo__input"
++      onBlur={finish}
++      onChange={(event) => setValue(event.target.value)}
++      onKeyDown={(event) => {
++        if (event.key === "Enter") { event.preventDefault(); finish(); }
++        if (event.key === "Escape") { event.preventDefault(); done.current = true; onCancel(); }
++      }}
++      placeholder={placeholder}
++      ref={ref}
++      value={value}
++    />
++  );
++}
++
++function Menu({ children, onClose }: { readonly children: React.ReactNode; readonly onClose: () => void }) {
++  const ref = useRef<HTMLDivElement>(null);
++  useEffect(() => {
++    const onDown = (event: MouseEvent): void => {
++      if (ref.current !== null && !ref.current.contains(event.target as Node)) onClose();
++    };
++    const onKey = (event: KeyboardEvent): void => { if (event.key === "Escape") onClose(); };
++    window.addEventListener("mousedown", onDown);
++    window.addEventListener("keydown", onKey);
++    return () => {
++      window.removeEventListener("mousedown", onDown);
++      window.removeEventListener("keydown", onKey);
++    };
++  }, [onClose]);
++  return <div className="dada-fo__menu" ref={ref} role="menu">{children}</div>;
++}
+diff --git a/apps/web/src/dada/folders.ts b/apps/web/src/dada/folders.ts
+new file mode 100644
+index 0000000..266d04c
+--- /dev/null
++++ b/apps/web/src/dada/folders.ts
+@@ -0,0 +1,116 @@
++/**
++ * Nested folders from Dada core (/id/api/library). The library tree lives in
++ * core, not in artifact-server: a page is filed by an item whose `ref` is the
++ * artifact id. Without core (plain artifact-server) every call returns null
++ * and the shell falls back to artifact-server projects.
++ */
++
++export interface LibraryFolder {
++  readonly id: string;
++  readonly title: string;
++  readonly parent_id: string | null;
++}
++
++export interface LibraryFiled {
++  readonly id: string;
++  readonly kind: string;
++  readonly ref: string;
++  readonly title: string;
++  readonly folder_id: string | null;
++}
++
++export interface LibraryTree {
++  readonly folders: readonly LibraryFolder[];
++  readonly items: readonly LibraryFiled[];
++}
++
++let cached: LibraryTree | null = null;
++let missing = false;
++
++export function cachedTree(): LibraryTree | null {
++  return cached;
++}
++
++export async function loadTree(): Promise<LibraryTree | null> {
++  if (missing) return null;
++  try {
++    const response = await fetch("/id/api/library/tree", { credentials: "same-origin", headers: { accept: "application/json" } });
++    if (response.status === 404) {
++      missing = true;
++      return null;
++    }
++    if (!response.ok) return cached;
++    const body = (await response.json()) as LibraryTree;
++    cached = {
++      folders: body.folders.map((folder) => ({ id: folder.id, parent_id: folder.parent_id, title: folder.title })),
++      items: body.items.map((item) => ({ folder_id: item.folder_id, id: item.id, kind: item.kind, ref: item.ref, title: item.title })),
++    };
++    return cached;
++  } catch {
++    return cached;
++  }
++}
++
++async function send(method: string, path: string, body?: unknown): Promise<unknown> {
++  const response = await fetch(`/id/api/library${path}`, {
++    body: JSON.stringify(body ?? {}),
++    credentials: "same-origin",
++    headers: { accept: "application/json", "content-type": "application/json" },
++    method,
++  });
++  const data = (await response.json().catch(() => ({}))) as { error?: string };
++  if (!response.ok) throw new Error(frenchError(data.error ?? ""));
++  return data;
++}
++
++function frenchError(message: string): string {
++  if (/empty/iu.test(message)) return "Ce dossier n'est pas vide.";
++  if (/exists|already/iu.test(message)) return "Un dossier porte déjà ce nom ici.";
++  if (/sign in/iu.test(message)) return "Connecte-toi d'abord.";
++  return "Ça n'a pas marché. Réessaie.";
++}
++
++export function createFolder(name: string, parentId: string | null): Promise<unknown> {
++  return send("POST", "/folders", { name, parent_id: parentId });
++}
++
++export function renameFolder(id: string, name: string): Promise<unknown> {
++  return send("PATCH", `/folders/${encodeURIComponent(id)}`, { name });
++}
++
++export function moveFolder(id: string, parentId: string | null): Promise<unknown> {
++  return send("PATCH", `/folders/${encodeURIComponent(id)}`, { parent_id: parentId });
++}
++
++export function deleteFolder(id: string): Promise<unknown> {
++  return send("DELETE", `/folders/${encodeURIComponent(id)}`);
++}
++
++/** Files a page into a folder (creates its library entry if it has none). */
++export function filePage(page: { readonly ref: string; readonly title: string; readonly kind: string; readonly url: string }, folderId: string | null): Promise<unknown> {
++  return send("POST", "/items", { folder_id: folderId, kind: page.kind, ref: page.ref, title: page.title, url: page.url });
++}
++
++/** The folder and every folder below it. */
++export function subtree(tree: LibraryTree, folderId: string): ReadonlySet<string> {
++  const ids = new Set([folderId]);
++  let grew = true;
++  while (grew) {
++    grew = false;
++    for (const folder of tree.folders) {
++      if (folder.parent_id !== null && ids.has(folder.parent_id) && !ids.has(folder.id)) {
++        ids.add(folder.id);
++        grew = true;
++      }
++    }
++  }
++  return ids;
++}
++
++/** Artifact ids filed in a folder or below it. */
++export function pagesIn(tree: LibraryTree, folderId: string): ReadonlySet<string> {
++  const ids = subtree(tree, folderId);
++  return new Set(tree.items.filter((item) => item.folder_id !== null && ids.has(item.folder_id)).map((item) => item.ref));
++}
++
++export const PAGE_DRAG_TYPE = "application/x-dada-page";
+diff --git a/apps/web/src/dada/icons.tsx b/apps/web/src/dada/icons.tsx
+index e5666d2..9332959 100644
+--- a/apps/web/src/dada/icons.tsx
++++ b/apps/web/src/dada/icons.tsx
+@@ -10,6 +10,10 @@ const paths = {
+   dots: "M5 12h.01M12 12h.01M19 12h.01",
+   x: "m6 6 12 12M18 6 6 18",
+   play: "M8 5.5v13l10.5-6.5z",
++  user: "M12 12a3.75 3.75 0 1 0 0-7.5 3.75 3.75 0 0 0 0 7.5zM5 19.5c.9-3.2 3.7-5 7-5s6.1 1.8 7 5",
++  users: "M9 11.5a3.25 3.25 0 1 0 0-6.5 3.25 3.25 0 0 0 0 6.5zM3 19c.8-2.9 3.1-4.5 6-4.5s5.2 1.6 6 4.5M15.5 5.2a3.25 3.25 0 0 1 0 6.1M17.5 14.8c1.7.6 3 1.9 3.5 4.2",
++  key: "M14.5 9.5a4.5 4.5 0 1 1-1.3-3.2 4.5 4.5 0 0 1 1.3 3.2zM13.2 12.7 20 19.5M17.5 17l2-2",
++  ext: "M14 4.5h5.5V10M19.5 4.5 11 13M18 14v4.5a1 1 0 0 1-1 1H5.5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1H10",
+   check: "m5 12.5 4.5 4.5L19 7.5",
+   dl: "M12 4v11M8 11l4 4 4-4M5 20h14",
+   open: "M14 4h6v6M20 4l-9 9M18 14v5H5V6h5",
+diff --git a/apps/web/src/dada/motion.css b/apps/web/src/dada/motion.css
+new file mode 100644
+index 0000000..9be75d9
+--- /dev/null
++++ b/apps/web/src/dada/motion.css
+@@ -0,0 +1,159 @@
++/*
++ * Dada Page motion and surfaces.
++ *
++ * Durations, curves, the two-layer shadows and the popup entrance below are
++ * adapted from Pond's design tokens (packages/theme motion.css, shadow.css,
++ * shared popup and dialog styles):
++ *   Pond, Copyright (c) 2026 Raphael Salaja, MIT License.
++ *   https://github.com/raphaelsalaja/pond
++ * Permission is hereby granted, free of charge, to any person obtaining a copy
++ * of this software and associated documentation files (the "Software"), to deal
++ * in the Software without restriction, including without limitation the rights
++ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++ * copies of the Software, subject to the conditions of the MIT License: the
++ * above copyright notice and this permission notice shall be included in all
++ * copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED
++ * "AS IS", WITHOUT WARRANTY OF ANY KIND.
++ */
++:root {
++  --d-dur-fast: 80ms;
++  --d-dur-snap: 150ms;
++  --d-dur-medium: 200ms;
++  --d-dur-emph: 250ms;
++  --d-ease-standard: cubic-bezier(0.25, 0.46, 0.45, 0.94);
++  --d-ease-snap: cubic-bezier(0.22, 1, 0.36, 1);
++  --d-ease-decel: cubic-bezier(0.165, 0.84, 0.44, 1);
++  --d-ease-inout: cubic-bezier(0.42, 0, 0.58, 1);
++  /* In the page: a hairline and a contact shadow. Above the page: a soft drop. */
++  --d-shadow-card: 0 0 0 1px var(--d-line), 0 3px 6px -2px rgb(0 0 0 / 0.02), 0 1px 1px rgb(0 0 0 / 0.04);
++  --d-shadow-card-hover: 0 0 0 1px var(--d-line), 0 6px 14px -6px rgb(0 0 0 / 0.10), 0 2px 4px -2px rgb(0 0 0 / 0.06);
++  --d-shadow-overlay: 0 0 0 1px light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.08)), 0 2px 3px -2px rgb(0 0 0 / 0.06), 0 3px 12px -4px rgb(0 0 0 / 0.10), 0 4px 16px -8px rgb(0 0 0 / 0.05);
++  --d-shadow-dialog: 0 0 0 1px light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.08)), 0 0 3px rgb(0 0 0 / 0.12), 0 16px 24px rgb(0 0 0 / 0.06);
++}
++
++@keyframes d-pop-in { from { opacity: 0; transform: scale(0.94) translateY(-4px); } }
++@keyframes d-dialog-in { from { opacity: 0; transform: scale(0.97); } }
++@keyframes d-fade-in { from { opacity: 0; } }
++@keyframes d-slide-in { from { opacity: 0; transform: translateX(12px); } }
++@keyframes d-rise-in { from { opacity: 0; transform: translateY(6px); } }
++@keyframes d-toast-in { from { opacity: 0; transform: translate(-50%, 8px) scale(0.98); } }
++
++/* Buttons give a little under the pointer; colours ease, nothing jumps. */
++.dada-b, .dada-si, .dada-share__option, .dc-actions button, .dada-fo__tools button {
++  transition: background-color var(--d-dur-snap) var(--d-ease-inout), color var(--d-dur-snap) var(--d-ease-inout), box-shadow var(--d-dur-snap) var(--d-ease-inout), scale var(--d-dur-snap) var(--d-ease-inout);
++}
++.dada-b:active:not(:disabled), .dada-si:active, .dada-share__option:active { scale: 0.98; }
++
++/* Cards: hairline at rest, a soft lift on hover. */
++.dada-card { box-shadow: var(--d-shadow-card); transition: box-shadow var(--d-dur-medium) var(--d-ease-standard), translate var(--d-dur-medium) var(--d-ease-snap), background-color var(--d-dur-snap) var(--d-ease-inout); }
++.dada-card:hover { background: var(--d-bg-raised); box-shadow: var(--d-shadow-card-hover); translate: 0 -1px; }
++.dada-card:active { scale: 0.995; }
++.dada-card[draggable="true"] { cursor: pointer; -webkit-user-drag: element; }
++.dada-grid > .dada-card { animation: d-rise-in var(--d-dur-emph) var(--d-ease-decel) both; }
++.dada-grid > .dada-card:nth-child(2) { animation-delay: 20ms; }
++.dada-grid > .dada-card:nth-child(3) { animation-delay: 40ms; }
++.dada-grid > .dada-card:nth-child(4) { animation-delay: 60ms; }
++.dada-grid > .dada-card:nth-child(n+5) { animation-delay: 80ms; }
++
++/* Popups: scale in from their anchor, dialogs from the centre. */
++.dada-modal { animation: d-fade-in var(--d-dur-medium) var(--d-ease-decel); }
++.dada-dialog { animation: d-dialog-in var(--d-dur-medium) var(--d-ease-decel); box-shadow: var(--d-shadow-dialog); border-radius: 12px; }
++.dada-menu, .dada-fo__menu, .dada-mention-menu, .dada-info { animation: d-pop-in var(--d-dur-emph) var(--d-ease-snap); box-shadow: var(--d-shadow-overlay); transform-origin: top right; }
++.dada-panel { animation: d-slide-in var(--d-dur-emph) var(--d-ease-decel); }
++.dada-toast { animation: d-toast-in var(--d-dur-emph) var(--d-ease-snap); }
++.dada-scroll > .dada-wide, .dada-settings { animation: d-fade-in var(--d-dur-medium) var(--d-ease-decel); }
++.dada-thumb iframe { transition: opacity var(--d-dur-emph) var(--d-ease-decel); }
++
++@media (prefers-reduced-motion: reduce) {
++  *, *::before, *::after { animation-duration: 1ms !important; animation-delay: 0ms !important; transition-duration: 1ms !important; }
++}
++
++/* Sidebar folders */
++.dada-folders { display: flex; flex-direction: column; gap: 1px; }
++.dada-sh4--tools { align-items: center; border-radius: var(--d-radius-sm); display: flex; justify-content: space-between; margin: 18px 0 4px; padding: 0 4px 0 8px; height: 24px; }
++.dada-sh4--tools button { align-items: center; background: none; border: 0; border-radius: 4px; color: var(--d-ink-3); cursor: pointer; display: inline-flex; height: 20px; justify-content: center; opacity: 0; width: 20px; transition: opacity var(--d-dur-snap) var(--d-ease-inout), background-color var(--d-dur-snap); }
++.dada-sh4--tools:hover button, .dada-sh4--tools button:focus-visible { opacity: 1; }
++.dada-sh4--tools button:hover { background: var(--d-hover); color: var(--d-ink); }
++.dada-sh4--tools.is-over { background: rgb(232 71 58 / 0.08); box-shadow: inset 0 0 0 1px rgb(232 71 58 / 0.4); }
++.dada-fo { align-items: center; border-radius: var(--d-radius-sm); display: flex; gap: 2px; height: 30px; padding-right: 4px; position: relative; transition: background-color var(--d-dur-snap) var(--d-ease-inout), box-shadow var(--d-dur-snap); }
++.dada-fo:hover { background: var(--d-hover); }
++.dada-fo.is-sel { background: var(--d-press); }
++.dada-fo.is-sel .dada-fo__name { color: var(--d-ink); }
++.dada-fo.is-over { background: rgb(232 71 58 / 0.08); box-shadow: inset 0 0 0 1px rgb(232 71 58 / 0.45); }
++.dada-fo__chev { align-items: center; background: none; border: 0; border-radius: 4px; color: var(--d-ink-3); cursor: pointer; display: inline-flex; flex: none; height: 20px; justify-content: center; padding: 0; width: 18px; }
++.dada-fo__chev svg { transition: rotate var(--d-dur-emph) var(--d-ease-snap); }
++.dada-fo__chev.is-open svg { rotate: 90deg; }
++.dada-fo__chev.is-empty { visibility: hidden; }
++.dada-fo__chev:hover { background: var(--d-hover); color: var(--d-ink); }
++.dada-fo__name { align-items: center; background: none; border: 0; color: var(--d-ink-2); cursor: pointer; display: flex; flex: 1; font: 500 14px/1 var(--d-font); gap: 8px; height: 100%; min-width: 0; padding: 0 4px; text-align: left; }
++.dada-fo__name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.dada-fo__name svg { flex: none; height: 16px; width: 16px; }
++.dada-fo > svg { color: var(--d-ink-2); flex: none; height: 16px; margin: 0 8px 0 4px; width: 16px; }
++.dada-fo__tools { display: flex; gap: 1px; opacity: 0; transition: opacity var(--d-dur-snap) var(--d-ease-inout); }
++.dada-fo:hover .dada-fo__tools, .dada-fo:focus-within .dada-fo__tools { opacity: 1; }
++.dada-fo__tools button { align-items: center; background: none; border: 0; border-radius: 4px; color: var(--d-ink-3); cursor: pointer; display: inline-flex; height: 22px; justify-content: center; width: 22px; }
++.dada-fo__tools button:hover { background: var(--d-press); color: var(--d-ink); }
++.dada-fo__input { background: var(--d-bg-raised); border: 0; border-radius: 4px; box-shadow: 0 0 0 1px var(--d-line), 0 0 0 3px rgb(232 71 58 / 0.15); color: var(--d-ink); flex: 1; font: 500 14px/1 var(--d-font); height: 24px; min-width: 0; outline: none; padding: 0 6px; }
++.dada-fo__menu { background: var(--d-bg-raised); border-radius: 10px; display: flex; flex-direction: column; min-width: 190px; padding: 4px; position: absolute; right: 0; top: 30px; z-index: 20; }
++.dada-fo__menu button { background: none; border: 0; border-radius: 6px; color: var(--d-ink); cursor: pointer; font: 14px/1 var(--d-font); padding: 8px 10px; text-align: left; transition: background-color var(--d-dur-fast); }
++.dada-fo__menu button:hover { background: var(--d-hover); }
++.dada-fo__menu .is-danger { color: var(--d-accent); }
++.dada-si--ghost { color: var(--d-ink-3); }
++
++/* Folder view: sub-folders above the pages */
++.dada-subfolders { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
++.dada-subfolder { align-items: center; background: var(--d-bg-raised); border: 0; border-radius: 8px; box-shadow: var(--d-shadow-card); color: var(--d-ink); cursor: pointer; display: inline-flex; font: 500 14px/1 var(--d-font); gap: 8px; height: 36px; padding: 0 12px; transition: box-shadow var(--d-dur-medium) var(--d-ease-standard), translate var(--d-dur-medium) var(--d-ease-snap); }
++.dada-subfolder:hover { box-shadow: var(--d-shadow-card-hover); translate: 0 -1px; }
++.dada-subfolder small { color: var(--d-ink-3); font-size: 12px; }
++
++/* Settings: section list on the left, one calm column (layout after Pond's settings page) */
++.ds { display: grid; gap: 48px; grid-template-columns: 200px minmax(0, 640px); justify-content: center; margin: 0 auto; padding: 40px 32px 96px; }
++.ds-nav { align-self: start; display: flex; flex-direction: column; gap: 16px; position: sticky; top: 16px; }
++.ds-nav__group { display: flex; flex-direction: column; gap: 1px; }
++.ds-nav__label { color: var(--d-ink-3); font-size: 12px; font-weight: 500; padding: 0 10px 4px; }
++.ds-nav__item { align-items: center; background: none; border: 0; border-radius: 6px; color: var(--d-ink-2); cursor: pointer; display: flex; font: 500 14px/1 var(--d-font); gap: 10px; height: 30px; padding: 0 10px; text-align: left; transition: background-color var(--d-dur-snap) var(--d-ease-inout), color var(--d-dur-snap) var(--d-ease-inout); }
++.ds-nav__item:hover { background: var(--d-hover); color: var(--d-ink); }
++.ds-nav__item.is-on { background: var(--d-press); color: var(--d-ink); }
++.ds-nav__item:active { scale: 0.98; }
++.ds-main { animation: d-rise-in var(--d-dur-emph) var(--d-ease-decel); display: flex; flex-direction: column; gap: 28px; min-width: 0; }
++.ds-head h1 { font: 600 28px/1.2 var(--d-display); margin: 0 0 6px; }
++.ds-head p { color: var(--d-ink-2); font-size: 14px; margin: 0; max-width: 60ch; }
++.ds-group { display: flex; flex-direction: column; gap: 10px; }
++.ds-group h2 { color: var(--d-ink-2); font: 500 13px/1 var(--d-font); margin: 0; padding: 0 16px; }
++.ds-card { background: var(--d-bg-raised); border-radius: 12px; box-shadow: var(--d-shadow-card); display: flex; flex-direction: column; overflow: hidden; }
++.ds-row { align-items: center; display: flex; gap: 16px; min-height: 60px; padding: 12px 16px; }
++.ds-row + .ds-row { border-top: 1px solid var(--d-line); }
++.ds-row__text { display: flex; flex: 1; flex-direction: column; gap: 3px; min-width: 0; }
++.ds-row__title { align-items: center; color: var(--d-ink); display: flex; font-size: 14px; font-weight: 500; gap: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.ds-row__desc { color: var(--d-ink-2); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.ds-row__desc a { color: var(--d-ink-2); text-decoration: underline; text-decoration-color: var(--d-line); text-underline-offset: 3px; }
++.ds-row__control { align-items: center; display: flex; flex: none; gap: 8px; }
++.ds-btn { border-radius: 8px; box-shadow: 0 0 0 1px var(--d-line), 0 1px 2px rgb(0 0 0 / 0.04); font-size: 13px; height: 30px; padding: 0 12px; }
++.ds-btn.dada-b--primary { box-shadow: none; }
++.ds-avatar { align-items: center; background: var(--d-accent); border-radius: 50%; color: #fff; display: inline-flex; font: 600 14px/1 var(--d-font); height: 32px; justify-content: center; width: 32px; }
++.ds-tag { background: var(--d-bg-soft); border-radius: 999px; color: var(--d-ink-2); font-size: 12.5px; padding: 4px 10px; }
++.ds-seg { background: var(--d-bg-soft); border-radius: 8px; display: inline-flex; gap: 2px; padding: 2px; }
++.ds-seg button { background: none; border: 0; border-radius: 6px; color: var(--d-ink-2); cursor: pointer; font: 500 13px/1 var(--d-font); height: 26px; padding: 0 12px; transition: background-color var(--d-dur-snap) var(--d-ease-inout), box-shadow var(--d-dur-snap), color var(--d-dur-snap); }
++.ds-seg button[aria-checked="true"] { background: var(--d-bg-raised); box-shadow: 0 0 0 1px var(--d-line), 0 1px 2px rgb(0 0 0 / 0.06); color: var(--d-ink); }
++.ds-code { background: var(--d-bg-soft); border-top: 1px solid var(--d-line); color: var(--d-ink); cursor: text; font: 13px/1.4 ui-monospace, "SF Mono", Menlo, monospace; overflow-wrap: anywhere; padding: 12px 16px; user-select: all; }
++.ds-cols { display: grid; gap: 16px; grid-template-columns: 1fr 1fr; }
++.ds-steps { color: var(--d-ink); counter-reset: s; display: flex; flex-direction: column; font-size: 14px; gap: 10px; list-style: none; margin: 0; padding: 14px 16px; }
++.ds-steps li { align-items: baseline; counter-increment: s; display: flex; gap: 10px; }
++.ds-steps li::before { align-items: center; background: var(--d-bg-soft); border-radius: 50%; color: var(--d-ink-2); content: counter(s); display: inline-flex; flex: none; font-size: 11.5px; font-weight: 600; height: 20px; justify-content: center; width: 20px; }
++.ds-note { color: var(--d-ink-2); font-size: 13px; margin: 0; padding: 0 16px; }
++.ds-empty { color: var(--d-ink-2); font-size: 14px; padding: 20px 16px; }
++.ds-error { color: var(--d-accent); font-size: 13px; margin: 0; }
++.ds-frame { background: transparent; border: 0; border-radius: 12px; box-shadow: var(--d-shadow-card); height: calc(100dvh - 260px); min-height: 520px; width: 100%; }
++.ds-legacy { margin-top: 4px; }
++.ds-legacy > div > header:first-child h1, .ds-legacy > div > header:first-child h2, .ds-legacy > div > header:first-child p { display: none; }
++@media (max-width: 860px) {
++  .ds { gap: 20px; grid-template-columns: minmax(0, 1fr); padding: 20px 16px 64px; }
++  .ds-nav { flex-direction: row; flex-wrap: wrap; position: static; }
++  .ds-nav__label { display: none; }
++  .ds-cols { grid-template-columns: 1fr; }
++}
++.ds-legacy > div > header:first-child { border: 0 !important; justify-content: flex-end; margin: -84px 0 0 !important; padding: 0 !important; pointer-events: none; }
++.ds-legacy > div > header:first-child * { pointer-events: auto; }
++.ds-legacy > div > header:first-child [data-slot="button"], .ds-legacy > div > header:first-child button { border-radius: 8px !important; font-size: 13px !important; height: 32px !important; }
++.ds-legacy .overflow-x-auto.border, .ds-legacy [data-slot="card"], .ds-legacy section.border { border: 0 !important; border-radius: 12px !important; box-shadow: var(--d-shadow-card); }
++.ds-legacy table { font-size: 13px; }
+diff --git a/apps/web/src/dada/settings.tsx b/apps/web/src/dada/settings.tsx
+index 5cc14ca..562119b 100644
+--- a/apps/web/src/dada/settings.tsx
++++ b/apps/web/src/dada/settings.tsx
+@@ -1,50 +1,87 @@
+ import { useEffect, useState, type MouseEvent } from "react";
+ 
+-import type { Project, Session } from "@/api/client";
++import { api, type Artifact, type Project, type Session } from "@/api/client";
+ 
+ import { parseSettingsRoute } from "../review/review-routes.ts";
+ import { SettingsContent } from "../review/review-settings.tsx";
+-import { Icon } from "./icons.tsx";
++import { loadLibrary } from "./dada-shell.tsx";
++import { Icon, type IconName } from "./icons.tsx";
+ 
+-const sections = [
+-  { admin: false, href: "/review/settings/projects", kinds: ["projects", "project"], label: "Dossiers" },
+-  { admin: false, href: "/review/settings/mcp", kinds: ["mcp"], label: "Connecteur Claude et ChatGPT" },
+-  { admin: false, href: "/review/settings/team", kinds: ["team"], label: "Équipe" },
+-  { admin: true, href: "/review/settings/members", kinds: ["members"], label: "Membres" },
+-  { admin: true, href: "/review/settings/public-links", kinds: ["publicLinks"], label: "Liens publics" },
+-  { admin: true, href: "/review/settings/api-keys", kinds: ["apiKeys"], label: "Clés API" },
+-] as const;
++type SectionId = "profile" | "team" | "members" | "public" | "projects" | "mcp" | "apiKeys";
++interface Section {
++  readonly id: SectionId;
++  readonly href: string;
++  readonly label: string;
++  readonly icon: IconName;
++  readonly group: string;
++  readonly description: string;
++}
++
++const SECTIONS: readonly Section[] = [
++  { description: "Ton nom, ton adresse et l'apparence.", group: "Compte", href: "/review/settings/profile", icon: "user", id: "profile", label: "Profil" },
++  { description: "Les personnes de l'espace, leurs rôles et les invitations.", group: "Espace", href: "/review/settings/team", icon: "users", id: "team", label: "Équipe" },
++  { description: "Les personnes qui peuvent ouvrir les pages réservées à l'équipe.", group: "Espace", href: "/review/settings/members", icon: "users", id: "members", label: "Membres" },
++  { description: "Les pages que toute personne avec le lien peut ouvrir.", group: "Espace", href: "/review/settings/public-links", icon: "globe", id: "public", label: "Pages publiques" },
++  { description: "Les dossiers de l'espace.", group: "Espace", href: "/review/settings/projects", icon: "folder", id: "projects", label: "Dossiers" },
++  { description: "Publier depuis une conversation, en un mot.", group: "Connexions", href: "/review/settings/mcp", icon: "spark", id: "mcp", label: "Claude et ChatGPT" },
++  { description: "Pour les scripts et les outils. Une clé ne s'affiche qu'une fois.", group: "Connexions", href: "/review/settings/api-keys", icon: "key", id: "apiKeys", label: "Clés d'accès" },
++];
++
++function sectionOf(path: string): SectionId {
++  if (path.endsWith("/profile")) return "profile";
++  if (path.endsWith("/team")) return "team";
++  if (path.endsWith("/members")) return "members";
++  if (path.includes("/public-links")) return "public";
++  if (path.endsWith("/mcp") || path.endsWith("/webmcp")) return "mcp";
++  if (path.includes("/api-keys")) return "apiKeys";
++  if (path.includes("/projects") || path.endsWith("/settings") || path.endsWith("/settings/")) return "projects";
++  return "profile";
++}
+ 
+ /**
+- * Settings inside the Dada shell: same sidebar, no page reload. The screens
+- * themselves come from artifact-server and are restyled in dada.css.
++ * Settings inside the Dada shell, in the spirit of Notion and Pond: a short
++ * list of sections on the left, one calm column on the right, rows grouped in
++ * quiet cards. Our own screens where it matters (profile, public pages,
++ * connector); artifact-server's screens, restyled, for the rest.
+  */
+ export function DadaSettings({
+   navigateHome,
+   onMenu,
+   onOpenSide,
+   onProjectsChanged,
++  onThemeChange,
+   open,
+   path,
+   projects,
+   session,
++  theme,
+ }: {
+   readonly navigateHome: () => void;
+   readonly onMenu: () => void;
+   readonly onOpenSide: (() => void) | null;
+   readonly onProjectsChanged: () => Promise<readonly Project[]>;
++  readonly onThemeChange: () => void;
+   readonly open: (path: string) => void;
+   readonly path: string;
+   readonly projects: readonly Project[];
+   readonly session: Session;
++  readonly theme: "dawn" | "moon";
+ }) {
+   const hasCore = useCore();
+-  const route = path === "/review/settings/team" ? { kind: "team" as const } : parseSettingsRoute(path);
+   const principal = session.principal;
+   const directHuman = principal.kind === "human" && principal.authorizedByPrincipalId === null;
+   const canManageProjects = directHuman || principal.capabilities.includes("project:manage");
+   const administrator = directHuman && principal.membershipRole === "administrator";
+-  const current = sections.find((section) => (section.kinds as readonly string[]).includes(route.kind));
++  const visible = SECTIONS.filter((section) => {
++    if (section.id === "team") return hasCore;
++    if (section.id === "members") return !hasCore && administrator;
++    if (section.id === "projects") return !hasCore && canManageProjects;
++    if (section.id === "apiKeys" || section.id === "public") return administrator || section.id === "public";
++    return true;
++  });
++  const wanted = sectionOf(path);
++  const current = visible.find((section) => section.id === wanted) ?? visible[0]!;
++  const legacyRoute = parseSettingsRoute(current.id === "projects" && !path.includes("/projects") ? "/review/settings/projects" : path);
+ 
+   // Links inside the screens stay in the app instead of reloading the page.
+   const keepInApp = (event: MouseEvent<HTMLElement>): void => {
+@@ -61,6 +98,8 @@ export function DadaSettings({
+     }
+   };
+ 
++  const groups = [...new Set(visible.map((section) => section.group))];
++
+   return (
+     <>
+       <header className="dada-top">
+@@ -69,52 +108,168 @@ export function DadaSettings({
+         ) : null}
+         <button aria-label="Menu" className="dada-b dada-b--icon dada-mobile" onClick={onMenu} type="button"><Icon name="side" /></button>
+         <nav className="dada-crumb" aria-label="Fil d'Ariane">
+-          <span className="dada-b dada-crumb__cur"><Icon name="gear" />Réglages{current !== undefined ? ` · ${current.label}` : ""}</span>
++          <span className="dada-b dada-crumb__cur"><Icon name="gear" />Réglages</span>
+         </nav>
+       </header>
+       <div className="dada-scroll">
+-        <div className="dada-settings">
+-          <h1 className="dada-title">Réglages</h1>
+-          <nav aria-label="Sections des réglages" className="dada-tabs dada-settings__tabs">
+-            {sections.filter((section) => (!section.admin || administrator)
+-              && (section.href !== "/review/settings/projects" || canManageProjects)
+-              && (section.href !== "/review/settings/team" || hasCore)
+-              && (section.href !== "/review/settings/members" || !hasCore)).map((section) => (
+-              <button
+-                aria-current={current === section ? "page" : undefined}
+-                className={`dada-tab ${current === section ? "is-on" : ""}`}
+-                key={section.href}
+-                onClick={() => open(section.href)}
+-                type="button"
+-              >
+-                {section.label}
+-              </button>
++        <div className="ds">
++          <nav aria-label="Sections des réglages" className="ds-nav">
++            {groups.map((group) => (
++              <div className="ds-nav__group" key={group}>
++                <div className="ds-nav__label">{group}</div>
++                {visible.filter((section) => section.group === group).map((section) => (
++                  <button
++                    aria-current={current.id === section.id ? "page" : undefined}
++                    className={`ds-nav__item ${current.id === section.id ? "is-on" : ""}`}
++                    key={section.id}
++                    onClick={() => open(section.href)}
++                    type="button"
++                  >
++                    <Icon name={section.icon} size={15} />{section.label}
++                  </button>
++                ))}
++              </div>
+             ))}
+           </nav>
+-          <div className="dada-settings__body" onClickCapture={keepInApp}>
+-{route.kind === "team" ? (
+-              <iframe className="dada-settings__frame" src="/id/team" title="Équipe" />
+-            ) : route.kind === "mcp" ? (
++          <main className="ds-main" key={current.id} onClickCapture={keepInApp}>
++            <header className="ds-head">
++              <h1>{current.label}</h1>
++              <p>{current.description}</p>
++            </header>
++            {current.id === "profile" ? (
++              <ProfileScreen onThemeChange={onThemeChange} session={session} theme={theme} />
++            ) : current.id === "team" ? (
++              <iframe className="ds-frame" src="/id/team" title="Équipe" />
++            ) : current.id === "mcp" ? (
+               <ConnectorScreen hasCore={hasCore} />
++            ) : current.id === "public" ? (
++              <PublicPagesScreen canChange={administrator || canManageProjects} projects={projects} />
+             ) : (
+-            <SettingsContent
+-              administrator={administrator}
+-              canManageProjects={canManageProjects}
+-              key={path}
+-              onProjectsChanged={onProjectsChanged}
+-              projects={projects}
+-              route={route}
+-              session={session}
+-              viewerId={principal.id}
+-            />
++              <div className="dada-settings__body ds-legacy">
++                <SettingsContent
++                  administrator={administrator}
++                  canManageProjects={canManageProjects}
++                  key={path}
++                  onProjectsChanged={onProjectsChanged}
++                  projects={projects}
++                  route={legacyRoute}
++                  session={session}
++                  viewerId={principal.id}
++                />
++              </div>
+             )}
+-          </div>
++          </main>
+         </div>
+       </div>
+     </>
+   );
+ }
+ 
++function Row({ children, description, title }: { readonly children?: React.ReactNode; readonly description?: React.ReactNode; readonly title: React.ReactNode }) {
++  return (
++    <div className="ds-row">
++      <div className="ds-row__text">
++        <div className="ds-row__title">{title}</div>
++        {description === undefined ? null : <div className="ds-row__desc">{description}</div>}
++      </div>
++      {children === undefined ? null : <div className="ds-row__control">{children}</div>}
++    </div>
++  );
++}
++
++function Group({ children, title }: { readonly children: React.ReactNode; readonly title?: string }) {
++  return (
++    <section className="ds-group">
++      {title === undefined ? null : <h2>{title}</h2>}
++      <div className="ds-card">{children}</div>
++    </section>
++  );
++}
++
++function ProfileScreen({ onThemeChange, session, theme }: {
++  readonly onThemeChange: () => void;
++  readonly session: Session;
++  readonly theme: "dawn" | "moon";
++}) {
++  const principal = session.principal;
++  const name = (principal.displayName === "Local administrator" ? "Administrateur" : principal.displayName ?? "—");
++  const role = principal.membershipRole === "administrator" ? "Administrateur" : "Membre";
++  return (
++    <>
++      <Group>
++        <Row description="Ton nom dans les commentaires et les mentions." title={name}>
++          <span className="ds-avatar">{name.slice(0, 1).toUpperCase()}</span>
++        </Row>
++        <Row description="Ce que tu peux faire dans l'espace." title="Rôle"><span className="ds-tag">{role}</span></Row>
++      </Group>
++      <Group title="Apparence">
++        <Row description="Clair le jour, sombre le soir. Le choix reste sur cet appareil." title="Thème">
++          <div className="ds-seg" role="radiogroup">
++            <button aria-checked={theme === "dawn"} onClick={() => { if (theme !== "dawn") onThemeChange(); }} role="radio" type="button">Clair</button>
++            <button aria-checked={theme === "moon"} onClick={() => { if (theme !== "moon") onThemeChange(); }} role="radio" type="button">Sombre</button>
++          </div>
++        </Row>
++        <Row description="L'interface est en français." title="Langue"><span className="ds-tag">Français</span></Row>
++      </Group>
++      <Group title="Session">
++        <Row description="Sur cet appareil seulement." title="Se déconnecter">
++          <button className="dada-b ds-btn" onClick={() => void api.logout().finally(() => window.location.assign("/review"))} type="button">Se déconnecter</button>
++        </Row>
++      </Group>
++    </>
++  );
++}
++
++function PublicPagesScreen({ canChange, projects }: { readonly canChange: boolean; readonly projects: readonly Project[] }) {
++  const [items, setItems] = useState<readonly Artifact[] | null>(null);
++  const [busy, setBusy] = useState<string | null>(null);
++  const [error, setError] = useState<string | null>(null);
++  const load = async (): Promise<void> => {
++    const all = await loadLibrary(projects.filter((project) => project.archivedAt === null), null, "");
++    setItems(all.map((item) => item.artifact).filter((artifact) => artifact.accessSetting === "public_link"));
++  };
++  useEffect(() => {
++    load().catch(() => setError("La liste n'a pas pu se charger."));
++  // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [projects]);
++  const makePrivate = async (artifact: Artifact): Promise<void> => {
++    setBusy(artifact.id);
++    setError(null);
++    try {
++      await api.changeAccess(artifact.projectId, artifact.id, artifact.currentVersionId, "account_required", crypto.randomUUID());
++      await load();
++    } catch {
++      setError("Le changement n'a pas marché. Réessaie.");
++    } finally {
++      setBusy(null);
++    }
++  };
++  return (
++    <>
++      {error === null ? null : <p className="ds-error">{error}</p>}
++      <Group>
++        {items === null ? (
++          <div className="ds-row"><span className="dada-skel__line" /></div>
++        ) : items.length === 0 ? (
++          <div className="ds-empty">Aucune page publique. Une page devient publique depuis « Partager ».</div>
++        ) : items.map((artifact) => (
++          <Row
++            description={<a href={`/review?project=${encodeURIComponent(artifact.projectId)}&artifact=${encodeURIComponent(artifact.id)}`}>Ouvrir la page</a>}
++            key={artifact.id}
++            title={<><Icon name="globe" size={14} />{artifact.name}</>}
++          >
++            {canChange ? (
++              <button className="dada-b ds-btn" disabled={busy === artifact.id} onClick={() => void makePrivate(artifact)} type="button">
++                {busy === artifact.id ? "…" : "Réserver à l'équipe"}
++              </button>
++            ) : null}
++          </Row>
++        ))}
++      </Group>
++    </>
++  );
++}
++
+ /** True when Dada core (accounts, team, connector) runs beside the library. */
+ function useCore(): boolean {
+   const [present, setPresent] = useState(false);
+@@ -144,36 +299,34 @@ function ConnectorScreen({ hasCore }: { readonly hasCore: boolean }) {
+     }
+   };
+   return (
+-    <div className="dada-connect">
+-      <h2>Relier Dada Page à Claude ou ChatGPT</h2>
+-      <p className="dada-muted">Une seule fois. Ensuite, dis simplement « publie ça sur Dada Page » dans la conversation.</p>
+-      <div className="dada-share__link dada-connect__addr">
+-        <input aria-label="Adresse du connecteur" onFocus={(event) => event.currentTarget.select()} readOnly value={address} />
+-        <button className="dada-b dada-b--primary" onClick={() => void copy()} type="button">
+-          <Icon name={copied ? "check" : "copy"} />{copied ? "Copié" : "Copier l'adresse"}
+-        </button>
+-      </div>
+-      <div className="dada-connect__cols">
+-        <section>
+-          <h3>Dans Claude</h3>
+-          <ol>
++    <>
++      <Group>
++        <Row description="La même adresse pour Claude et ChatGPT." title="Adresse du connecteur">
++          <button className="dada-b dada-b--primary ds-btn" onClick={() => void copy()} type="button">
++            <Icon name={copied ? "check" : "copy"} size={14} />{copied ? "Copiée" : "Copier"}
++          </button>
++        </Row>
++        <div className="ds-code" onClick={(event) => window.getSelection()?.selectAllChildren(event.currentTarget)}>{address}</div>
++      </Group>
++      <div className="ds-cols">
++        <Group title="Dans Claude">
++          <ol className="ds-steps">
+             <li>Réglages, puis Connecteurs.</li>
+             <li>« Ajouter un connecteur personnalisé ».</li>
+-            <li>Nom : Dada Page. Colle l'adresse ci-dessus.</li>
+-            <li>Connecte-toi avec ton compte Dada Page.</li>
++            <li>Nom : Dada Page. Colle l'adresse.</li>
++            <li>Connecte-toi avec ton compte.</li>
+           </ol>
+-        </section>
+-        <section>
+-          <h3>Dans ChatGPT</h3>
+-          <ol>
+-            <li>Réglages, puis Applications et connecteurs.</li>
++        </Group>
++        <Group title="Dans ChatGPT">
++          <ol className="ds-steps">
++            <li>Réglages, puis Applications.</li>
+             <li>Mode développeur, puis « Créer ».</li>
+-            <li>Nom : Dada Page. Colle l'adresse ci-dessus.</li>
+-            <li>Connecte-toi avec ton compte Dada Page.</li>
++            <li>Nom : Dada Page. Colle l'adresse.</li>
++            <li>Connecte-toi avec ton compte.</li>
+           </ol>
+-        </section>
++        </Group>
+       </div>
+-      <p className="dada-muted">Jamais de mot de passe ni de clé dans la conversation : la connexion se fait dans une fenêtre à part.</p>
+-    </div>
++      <p className="ds-note">Ensuite, dis « publie ça sur Dada Page » dans la conversation. Jamais de mot de passe ni de clé dans le chat : la connexion se fait dans une fenêtre à part.</p>
++    </>
+   );
+ }
+diff --git a/apps/web/src/dada/thumb.tsx b/apps/web/src/dada/thumb.tsx
+index 507401c..33500ab 100644
+--- a/apps/web/src/dada/thumb.tsx
++++ b/apps/web/src/dada/thumb.tsx
+@@ -1,30 +1,49 @@
+ import { useEffect, useRef, useState } from "react";
+ 
+ import { api } from "@/api/client";
++import { reviewProtocolVersion } from "@/review-frame/protocol";
+ 
+ /**
+  * A live, scaled-down view of a page's current version. It loads only when the
+  * card scrolls into view, from the page's own content origin, in a sandbox
+  * without same-origin rights, and ignores the pointer so the card stays a link.
+  */
+-/** Preview addresses already issued, so a thumbnail shows at once on return. */
+-const srcCache = new Map<string, { readonly src: string; readonly at: number }>();
+-const SRC_TTL = 10 * 60_000;
++/** Page documents already fetched, so a thumbnail shows at once on return. */
++const docCache = new Map<string, string>();
++const MAX_CACHED = 40;
+ 
++const KIND_LABEL: Record<ThumbKind, string> = { canvas: "Canvas", deck: "Deck", sheet: "Sheet", write: "Write" };
++export type ThumbKind = "canvas" | "deck" | "sheet" | "write";
++export function kindOf(tags: readonly string[]): ThumbKind {
++  if (tags.includes("deck")) return "deck";
++  if (tags.includes("write")) return "write";
++  if (tags.includes("sheet")) return "sheet";
++  return "canvas";
++}
++
++/**
++ * A live, scaled-down view of a page's current version. The HTML is read
++ * through the app's own API (the same path as the page view) and shown in a
++ * sandboxed srcdoc frame, so it never depends on the content domain being
++ * frameable. While it loads, a quiet shimmer; if it cannot load, a clean
++ * cover for the page type.
++ */
+ export function Thumb({
+   artifactId,
++  kind = "canvas",
+   projectId,
++  title = "",
+   versionId,
+ }: {
+   readonly artifactId: string;
++  readonly kind?: ThumbKind;
+   readonly projectId: string;
++  readonly title?: string;
+   readonly versionId: string;
+ }) {
+   const boxRef = useRef<HTMLDivElement>(null);
+-  const cached = srcCache.get(versionId);
+-  const fresh = cached !== undefined && Date.now() - cached.at < SRC_TTL ? cached.src : null;
+-  const [visible, setVisible] = useState(fresh !== null);
+-  const [src, setSrc] = useState<string | null>(fresh);
++  const [visible, setVisible] = useState(docCache.has(versionId));
++  const [doc, setDoc] = useState<string | null>(docCache.get(versionId) ?? null);
+   const [loaded, setLoaded] = useState(false);
+   const [failed, setFailed] = useState(false);
+ 
+@@ -36,7 +55,7 @@ export function Thumb({
+         setVisible(true);
+         observer.disconnect();
+       }
+-    }, { rootMargin: "200px" });
++    }, { rootMargin: "300px" });
+     observer.observe(box);
+     const resize = new ResizeObserver(() => {
+       box.style.setProperty("--dada-thumb-scale", String(box.clientWidth / 1280));
+@@ -49,22 +68,24 @@ export function Thumb({
+   }, []);
+ 
+   useEffect(() => {
+-    if (!visible || src !== null) return;
++    if (!visible || doc !== null) return;
+     let current = true;
+     void (async () => {
+       try {
+-        const [version, lease] = await Promise.all([
+-          api.version(projectId, artifactId, versionId),
+-          api.previewLease(projectId, artifactId, versionId),
+-        ]);
++        const version = await api.version(projectId, artifactId, versionId);
+         const entry = version.manifest.entryPath;
+         const isHtml = version.manifest.entries
+           .find((item) => item.path === entry)
+           ?.mediaType.startsWith("text/html") ?? false;
+         if (!isHtml) throw new Error("not html");
+-        const url = new URL(entry.split("/").map(encodeURIComponent).join("/"), lease.baseUrl.endsWith("/") ? lease.baseUrl : `${lease.baseUrl}/`);
+-        srcCache.set(versionId, { at: Date.now(), src: url.toString() });
+-        if (current) setSrc(url.toString());
++        // No preview lease: each lease opens a new content subdomain (and, on a
++        // self-hosted server, a new certificate). Pages are self-contained.
++        const html = await api.versionFile(projectId, artifactId, versionId, entry);
++        const base = null;
++        const next = JSON.stringify({ base, entry, html });
++        if (docCache.size >= MAX_CACHED) docCache.delete(docCache.keys().next().value as string);
++        docCache.set(versionId, next);
++        if (current) setDoc(next);
+       } catch {
+         if (current) setFailed(true);
+       }
+@@ -76,12 +97,52 @@ export function Thumb({
+   }, [artifactId, projectId, versionId, visible]);
+ 
+   return (
+-    <div aria-hidden="true" className="dada-thumb" ref={boxRef}>
+-      {src !== null ? (
+-        <iframe className={loaded ? "is-loaded" : ""} loading="lazy" onLoad={() => setLoaded(true)} referrerPolicy="no-referrer" sandbox="allow-scripts" src={src} tabIndex={-1} title="" />
+-      ) : (
+-        <span className="dada-thumb__empty">{failed ? "Aperçu indisponible" : ""}</span>
+-      )}
++    <div aria-hidden="true" className={`dada-thumb is-${kind} ${loaded ? "is-loaded" : ""} ${failed ? "is-failed" : ""}`} ref={boxRef}>
++      {doc !== null && !failed ? <ThumbFrame doc={doc} onReady={() => setLoaded(true)} /> : null}
++      {failed ? (
++        <span className="dada-cover">
++          <span className="dada-cover__kind">{KIND_LABEL[kind]}</span>
++          <span className="dada-cover__title">{title}</span>
++        </span>
++      ) : null}
+     </div>
+   );
+ }
++
++/**
++ * The page drawn by the app's own review frame (read only, no annotations):
++ * it carries the CSP that lets a page keep its inline styles, and it needs no
++ * per-preview content subdomain (no new certificate per card).
++ */
++function ThumbFrame({ doc, onReady }: { readonly doc: string; readonly onReady: () => void }) {
++  const ref = useRef<HTMLIFrameElement>(null);
++  const [shown, setShown] = useState(false);
++  useEffect(() => {
++    const { base, entry, html } = JSON.parse(doc) as { base: string | null; entry: string; html: string };
++    const onMessage = (event: MessageEvent<unknown>): void => {
++      if (event.source !== ref.current?.contentWindow || event.origin !== window.location.origin) return;
++      const data = event.data as { type?: string } | null;
++      if (data?.type !== "as-review-ready") return;
++      ref.current?.contentWindow?.postMessage({
++        annotateModeActive: false,
++        annotations: [],
++        baseHref: base,
++        entryPath: entry,
++        html,
++        isLight: true,
++        readOnly: true,
++        themeTokens: {},
++        type: "as-review-init",
++        v: reviewProtocolVersion,
++      }, window.location.origin);
++      window.setTimeout(() => {
++        setShown(true);
++        onReady();
++      }, 250);
++    };
++    window.addEventListener("message", onMessage);
++    return () => window.removeEventListener("message", onMessage);
++  // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [doc]);
++  return <iframe className={shown ? "is-loaded" : ""} ref={ref} src="/review-frame" tabIndex={-1} title="" />;
++}
+diff --git a/patches/@plannotator__ui@0.31.0.patch b/patches/@plannotator__ui@0.31.0.patch
+index c4a301f..e44c003 100644
+--- a/patches/@plannotator__ui@0.31.0.patch
++++ b/patches/@plannotator__ui@0.31.0.patch
+@@ -140,3 +140,70 @@ index 337065dc0d49079e806fd9e09abadf8aec4bd36e..4bd158fb1220af480bae51c2ad15e0ee
+            >
+              <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M7.5 8.25h9m-9 3H12m-9.75 1.51c0 1.6 1.123 2.994 2.707 3.227 1.087.16 2.185.283 3.293.369V21l4.076-4.076a1.526 1.526 0 011.037-.443 48.282 48.282 0 005.68-.494c1.584-.233 2.707-1.626 2.707-3.228V6.741c0-1.602-1.123-2.995-2.707-3.228A48.394 48.394 0 0012 3c-2.392 0-4.744.175-7.043.513C3.373 3.746 2.25 5.14 2.25 6.741v6.018z" />
++diff --git a/components/html-viewer/bridge-script.ts b/components/html-viewer/bridge-script.ts
++index 939c91888ae5d5ce64d996acc58fc497da36b599..58bab1b4bd40198e089ac698921b63d2fed92dab 100644
++--- a/components/html-viewer/bridge-script.ts
+++++ b/components/html-viewer/bridge-script.ts
++@@ -23,7 +23,7 @@ export const ANNOTATION_HIGHLIGHT_CSS = `
++  * elements — it draws the dedicated overlay box below — but keyboard (vim)
++  * navigation keeps this class-based visual. */
++ .plannotator-pinpoint-hover {
++-  background-color: oklch(from var(--pn-focus-highlight, #4493f8) l c h / 0.12) !important;
+++  background-color: rgb(232 71 58 / 0.08) !important;
++   border-radius: 3px;
++   cursor: pointer !important;
++ }
++@@ -39,16 +39,24 @@ export const ANNOTATION_HIGHLIGHT_CSS = `
++   pointer-events: none;
++   display: none;
++   box-sizing: border-box;
++-  border: 2px solid oklch(from var(--pn-focus-highlight, #4493f8) l c h / 0.85);
++-  border-radius: 5px;
++-  background: oklch(from var(--pn-focus-highlight, #4493f8) l c h / 0.06);
+++  /* Dada Page: a quiet tint with a hairline, a few pixels outside the text. */
+++  border: 0;
+++  border-radius: 3px;
+++  background: rgb(232 71 58 / 0.045);
+++  outline: 1px solid rgb(232 71 58 / 0.32);
+++  outline-offset: 3px;
++ }
++ [data-plannotator-pinpoint-box].pn-pin-enter {
++   animation: pn-pinpoint-in 0.12s ease-out;
++ }
++ [data-plannotator-pinpoint-box][data-pinned] {
++-  border-color: var(--pn-accent, #d97757);
++-  background: oklch(from var(--pn-accent, #d97757) l c h / 0.08);
+++  background: rgb(232 71 58 / 0.07);
+++  outline: 1.5px solid rgb(232 71 58 / 0.65);
+++  outline-offset: 3px;
+++}
+++/* Dada Page: no technical label ("Paragraph", "Heading") over the page. */
+++[data-plannotator-pinpoint-label] {
+++  display: none !important;
++ }
++ @keyframes pn-pinpoint-in {
++   from { opacity: 0; transform: scale(0.985); }
++@@ -1291,16 +1299,16 @@ export const BRIDGE_SCRIPT = `(function() {
++   var OVERLAY_CSS = [
++     '.pn-layer { position: fixed; inset: 0; pointer-events: none; }',
++     '.pn-hl { position: fixed; pointer-events: none; border-radius: 2px; box-sizing: border-box; }',
++-    '.pn-hl-comment { background: oklch(0.70 0.18 60 / 0.28); border-bottom: 2px solid var(--pn-accent, #d97757); }',
+++    '.pn-hl-comment { background: rgb(232 71 58 / 0.10); border-bottom: 1.5px solid rgb(232 71 58 / 0.75); }',
++     '.pn-hl-deletion { background: oklch(from var(--pn-destructive, #c0392b) l c h / 0.28); background-image: linear-gradient(to bottom, transparent calc(50% - 1px), var(--pn-destructive, #c0392b) calc(50% - 1px), var(--pn-destructive, #c0392b) calc(50% + 1px), transparent calc(50% + 1px)); }',
++-    '.pn-hl-focus { background: oklch(from var(--pn-focus-highlight, #4493f8) l c h / 0.35); box-shadow: 0 0 8px oklch(from var(--pn-focus-highlight, #4493f8) l c h / 0.4); }',
++-    '.pn-hl-draft { background: oklch(from var(--pn-focus-highlight, #4493f8) l c h / 0.22); }',
++-    '.pn-hl-hover { filter: brightness(1.25) saturate(1.1); }',
+++    '.pn-hl-focus { background: rgb(232 71 58 / 0.20); border-bottom: 1.5px solid #e8473a; }',
+++    '.pn-hl-draft { background: rgb(232 71 58 / 0.14); }',
+++    '.pn-hl-hover { background: rgb(232 71 58 / 0.18); }',
++     '.pn-marker { position: fixed; width: 25px; height: 25px; border: 0; padding: 0; margin: 0; background: transparent; transform: translate(-50%, -50%); pointer-events: auto; cursor: pointer; display: flex; align-items: center; justify-content: center; animation: pn-marker-in 0.2s ease-out both; }',
++     '.pn-marker[data-selected="true"] { transform: translate(-50%, -50%) scale(1.08); }',
++-    '.pn-marker-icon { pointer-events: none; display: block; position: absolute; top: 0; left: 0; width: 100%; height: 100%; filter: drop-shadow(0 1px 3px rgba(0,0,0,.3)); }',
++-    '.pn-marker-icon path { fill: var(--pn-accent, #d97757); stroke: #fff; stroke-width: 1.65; }',
++-    '.pn-marker-num { pointer-events: none; position: relative; transform: translate(-0.5px, -1.5px); color: #fff; font: 700 10px/1 system-ui, -apple-system, sans-serif; user-select: none; }',
+++    '.pn-marker-icon { pointer-events: none; display: block; position: absolute; top: 0; left: 0; width: 100%; height: 100%; filter: drop-shadow(0 1px 2px rgba(0,0,0,.25)); }',
+++    '.pn-marker-icon path { fill: #e8473a; stroke: #fff; stroke-width: 1.65; }',
+++    '.pn-marker-num { pointer-events: none; position: relative; transform: translate(-0.5px, -1.5px); color: #fff; font: 600 11px/1 Inter, system-ui, -apple-system, sans-serif; user-select: none; }',
++     '@keyframes pn-marker-in { from { opacity: 0; } to { opacity: 1; } }',
++     '@media (prefers-reduced-motion: reduce) { .pn-marker { animation: none; } }',
++     ':host([data-pn-hittest]) .pn-marker, [data-plannotator-overlay-host][data-pn-hittest] .pn-marker { pointer-events: none !important; }',
+diff --git a/pnpm-lock.yaml b/pnpm-lock.yaml
+index 8cd9f95..1222b07 100644
+--- a/pnpm-lock.yaml
++++ b/pnpm-lock.yaml
+@@ -23,7 +23,7 @@ overrides:
+ 
+ patchedDependencies:
+   '@plannotator/ui@0.31.0':
+-    hash: 4f26438b3658a8f11d88a5b7ef8ffdb2c102db18a1a401d336b6d95c2876ecaf
++    hash: 67c0c94b867803f64dc72df8f09ec18ba6b217f6a41c81af8aac8f105c8caaf5
+     path: patches/@plannotator__ui@0.31.0.patch
+ 
+ importers:
+@@ -217,7 +217,7 @@ importers:
+         version: 1.1.9(react@19.2.8)
+       '@plannotator/ui':
+         specifier: 0.31.0
+-        version: 0.31.0(patch_hash=4f26438b3658a8f11d88a5b7ef8ffdb2c102db18a1a401d336b6d95c2876ecaf)(@codemirror/lang-css@6.3.1)(@codemirror/lang-html@6.4.12)(@lezer/markdown@1.7.2)(@shikijs/themes@4.6.1)(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(tailwindcss@4.3.3)(typescript@6.0.3)
++        version: 0.31.0(patch_hash=67c0c94b867803f64dc72df8f09ec18ba6b217f6a41c81af8aac8f105c8caaf5)(@codemirror/lang-css@6.3.1)(@codemirror/lang-html@6.4.12)(@lezer/markdown@1.7.2)(@shikijs/themes@4.6.1)(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(tailwindcss@4.3.3)(typescript@6.0.3)
+       class-variance-authority:
+         specifier: 0.7.1
+         version: 0.7.1
+@@ -11095,7 +11095,7 @@ snapshots:
+       '@codemirror/lang-yaml': 6.1.3
+       '@codemirror/legacy-modes': 6.5.3
+ 
+-  '@plannotator/ui@0.31.0(patch_hash=4f26438b3658a8f11d88a5b7ef8ffdb2c102db18a1a401d336b6d95c2876ecaf)(@codemirror/lang-css@6.3.1)(@codemirror/lang-html@6.4.12)(@lezer/markdown@1.7.2)(@shikijs/themes@4.6.1)(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(tailwindcss@4.3.3)(typescript@6.0.3)':
++  '@plannotator/ui@0.31.0(patch_hash=67c0c94b867803f64dc72df8f09ec18ba6b217f6a41c81af8aac8f105c8caaf5)(@codemirror/lang-css@6.3.1)(@codemirror/lang-html@6.4.12)(@lezer/markdown@1.7.2)(@shikijs/themes@4.6.1)(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)(tailwindcss@4.3.3)(typescript@6.0.3)':
+     dependencies:
+       '@base-ui/react': 1.7.0(@types/react@19.2.18)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+       '@codemirror/autocomplete': 6.20.3
+-- 
+2.43.0
+

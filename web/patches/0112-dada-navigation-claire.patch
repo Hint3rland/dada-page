@@ -1,0 +1,201 @@
+From d18783c0715e3e1fa3ef781a491d10996337edbe Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 18 Dec 2026 17:00:50 +0000
+Subject: [PATCH] =?UTF-8?q?Dada:=20navigation=20claire=20(Tout=20voir,=20c?=
+ =?UTF-8?q?hemin=20+=20retour/avancer,=20bo=C3=AEte=20par=20projet,=20Accu?=
+ =?UTF-8?q?eil=20sans=20doublons,=20M=C3=A9dias,=20index=20lisible=20sur?=
+ =?UTF-8?q?=20toute=20page)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/web/src/dada/core-pages.tsx  |  8 ++++----
+ apps/web/src/dada/dada-shell.tsx  | 32 +++++++++++++++++++++----------
+ apps/web/src/dada/folder-tree.tsx |  2 ++
+ apps/web/src/dada/i18n.ts         |  2 ++
+ apps/web/src/dada/motion.css      | 20 +++++++++++++++++++
+ 5 files changed, 50 insertions(+), 14 deletions(-)
+
+diff --git a/apps/web/src/dada/core-pages.tsx b/apps/web/src/dada/core-pages.tsx
+index f265179..06aef61 100644
+--- a/apps/web/src/dada/core-pages.tsx
++++ b/apps/web/src/dada/core-pages.tsx
+@@ -29,13 +29,13 @@ function isCorePage(path: string): boolean {
+ }
+ 
+ /** Unread notifications in the inbox, refreshed every minute and when the window comes back. */
+-export function useInboxCount(enabled: boolean, seen: unknown): number {
++export function useInboxCount(enabled: boolean, seen: unknown, projectId: string | null = null): number {
+   const [unread, setUnread] = useState(0);
+   useEffect(() => {
+     if (!enabled) return;
+     let current = true;
+     const load = (): void => {
+-      fetch("/id/api/inbox/count", { credentials: "same-origin" })
++      fetch(`/id/api/inbox/count${projectId !== null ? `?project=${encodeURIComponent(projectId)}` : ""}`, { credentials: "same-origin" })
+         .then((r) => (r.ok ? r.json() : null))
+         .then((data: { unread?: number } | null) => { if (current && data !== null) setUnread(data.unread ?? 0); })
+         .catch(() => undefined);
+@@ -48,7 +48,7 @@ export function useInboxCount(enabled: boolean, seen: unknown): number {
+       clearInterval(timer);
+       window.removeEventListener("focus", load);
+     };
+-  }, [enabled, seen]);
++  }, [enabled, seen, projectId]);
+   return unread;
+ }
+ 
+@@ -163,7 +163,7 @@ export function CoreView({
+     part === "Tâches" || part === "" ? { icon: "todo", label: t("Tâches") }
+       : part === "Propositions" ? { icon: "tray", label: t("Propositions") }
+         : part === "Membres" || part === "Rôles" ? { icon: "users", label: t("Membres") }
+-          : part === "Fichiers" ? { icon: "image", label: t("Fichiers") }
++          : part === "Médias" || part === "Médiathèque" || part === "Fichiers" ? { icon: "image", label: t("Médias") }
+           : { icon: "gear", label: t("Réglages du projet") };
+   return (
+     <>
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index da704bb..90fcc0f 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -308,10 +308,15 @@ export function DadaShell({
+ 
+   // Inside a project (one of its folders, or its task board, members or rules), the sidebar belongs to that project.
+   // The project of a core page: /id/projects/<id>/… or the media library /id/mediatheque?folder=<id>.
+-  const coreProject = corePath?.match(/^\/id\/projects\/([^/?]+)/)?.[1] ?? corePath?.match(/^\/id\/mediatheque[^#]*[?&]folder=([^&#]+)/)?.[1] ?? corePath?.match(/^\/id\/inbox[^#]*[?&]project=([^&#]+)/)?.[1] ?? null;
++  // Any core page can name its project with ?project= (the inbox, a proposal or a task opened from it, 18 Dec).
++  // A core page that names none (the home inbox, agents) shows the general menu, not the last project's.
++  const coreProject = corePath?.match(/^\/id\/projects\/([^/?]+)/)?.[1] ?? corePath?.match(/^\/id\/mediatheque[^#]*[?&]folder=([^&#]+)/)?.[1] ?? corePath?.match(/^\/id\/[^#]*[?&]project=([^&#]+)/)?.[1] ?? null;
++  const routeProject = route.folderId != null && route.folderId !== UNFILED ? route.folderId : null;
+   const sideProject: LibraryFolder | null = tree === null
+     ? null
+-    : projectOf(tree, coreProject !== null ? decodeURIComponent(coreProject) : route.folderId != null && route.folderId !== UNFILED ? route.folderId : null);
++    : projectOf(tree, coreProject !== null ? decodeURIComponent(coreProject) : corePath !== null && !corePath.startsWith("/id/versions/") ? null : routeProject);
++  // Inside a project the badge counts only that project's lines.
++  const projectUnread = useInboxCount(hasCore && sideProject !== null, corePath, sideProject?.id ?? null);
+   const goHome = (): void => navigate({ artifactId: null, folderId: null, projectId: null, versionId: null });
+   const onLibraryView = settingsPath === null && corePath === null && route.artifactId === null;
+   const projectBase = sideProject === null ? null : `/id/projects/${encodeURIComponent(sideProject.id)}`;
+@@ -330,7 +335,7 @@ export function DadaShell({
+       {hasCore ? (
+         <>
+           <button className={`dada-si ${corePath?.startsWith("/id/inbox") || coreTab === "/proposals" ? "is-sel" : ""}`} onClick={() => openCore(`/id/inbox?project=${encodeURIComponent(sideProject.id)}`)} type="button">
+-            <Icon name="inbox" /><span>{t("Boîte de réception")}</span>{unread > 0 ? <span className="dada-count dada-count--badge">{unread > 99 ? "99+" : unread}</span> : null}
++            <Icon name="inbox" /><span>{t("Boîte de réception")}</span>{projectUnread > 0 ? <span className="dada-count dada-count--badge">{projectUnread > 99 ? "99+" : projectUnread}</span> : null}
+           </button>
+           <button className={`dada-si ${coreTab === "" ? "is-sel" : ""}`} onClick={() => openCore(`/id/projects/${encodeURIComponent(sideProject.id)}`)} type="button">
+             <Icon name="todo" /><span>{t("Tâches")}</span>
+@@ -341,7 +346,7 @@ export function DadaShell({
+           </button>
+           {/* Photos, videos and files of the project (media library, 18 Dec). */}
+           <button className={`dada-si ${corePath?.startsWith("/id/mediatheque") ? "is-sel" : ""}`} onClick={() => openCore(`/id/mediatheque?folder=${encodeURIComponent(sideProject.id)}`)} type="button">
+-            <Icon name="image" /><span>{t("Fichiers")}</span>
++            <Icon name="image" /><span>{t("Médias")}</span>
+           </button>
+         </>
+       ) : null}
+@@ -547,6 +552,11 @@ function TopBar({
+         <button aria-label={t("Ouvrir la barre latérale")} className="dada-b dada-b--icon dada-desktop" onClick={onOpenSide} title={t("Ouvrir (Ctrl ou Cmd + \\)")} type="button"><Icon name="side" /></button>
+       ) : null}
+       <button aria-label="Menu" className="dada-b dada-b--icon dada-mobile" onClick={onMenu} type="button"><Icon name="side" /></button>
++      {/* Back and forward, like a file browser's (owner, 18 Dec): the browser's own history. */}
++      <span className="dada-hist dada-desktop">
++        <button aria-label={t("Retour")} className="dada-b dada-b--icon" onClick={() => window.history.back()} title={t("Retour")} type="button"><Icon name="left" /></button>
++        <button aria-label={t("Avancer")} className="dada-b dada-b--icon" onClick={() => window.history.forward()} title={t("Avancer")} type="button"><Icon name="chev" /></button>
++      </span>
+       <nav className="dada-crumb" aria-label={t("Fil d'Ariane")}>{children}</nav>
+       {right}
+     </header>
+@@ -599,16 +609,18 @@ function Library({
+   // Galerie and Liste show the pages kept right here (the rest is in the folders above);
+   // Feed shows every page inside, newest first, without the folders (owner, 18 Dec).
+   const feed = layout === "feed";
+-  const filed = useMemo(() => folder === null ? null : unfiled ? filedAnywhere(folder.tree) : feed ? pagesIn(folder.tree, folder.id)
+-    : new Set(folder.tree.items.filter((entry) => entry.folder_id === folder.id).map((entry) => entry.ref)), [feed, folder, unfiled]);
+-  const items = allItems === null || filed === null ? allItems : allItems.filter((item) => unfiled ? !filed.has(item.artifact.id) : filed.has(item.artifact.id));
+-  const [query, setQuery] = useState("");
+   const [libTree, setLibTree] = useState<LibraryTree | null>(() => cachedTree());
+   useEffect(() => {
+     let current = true;
+     void loadTree().then((loaded) => { if (current) setLibTree(loaded); });
+     return () => { current = false; };
+   }, []);
++  // The home page follows the same rule: under the projects, only the pages kept in no project (owner, 18 Dec).
++  const loose = unfiled || (folder === null && !feed && libTree !== null);
++  const filed = useMemo(() => folder === null ? (loose && libTree !== null ? filedAnywhere(libTree) : null) : unfiled ? filedAnywhere(folder.tree) : feed ? pagesIn(folder.tree, folder.id)
++    : new Set(folder.tree.items.filter((entry) => entry.folder_id === folder.id).map((entry) => entry.ref)), [feed, folder, libTree, loose, unfiled]);
++  const items = allItems === null || filed === null ? allItems : allItems.filter((item) => loose ? !filed.has(item.artifact.id) : filed.has(item.artifact.id));
++  const [query, setQuery] = useState("");
+   const writeDocs = useMemo(() => {
+     const tree = folder?.tree ?? libTree;
+     if (tree === null) return [];
+@@ -616,9 +628,9 @@ function Library({
+     const inside = folder === null || unfiled ? null : subtree(tree, folder.id);
+     const needle = query.trim().toLowerCase();
+     return tree.items.filter((entry) => (entry.kind === "write" || entry.kind === "board" || entry.kind === "sheet") && !known.has(entry.ref)
+-      && (unfiled ? entry.folder_id === null : inside === null || (entry.folder_id !== null && (feed ? inside.has(entry.folder_id) : entry.folder_id === folder?.id)))
++      && (loose ? entry.folder_id === null : inside === null || (entry.folder_id !== null && (feed ? inside.has(entry.folder_id) : entry.folder_id === folder?.id)))
+       && (needle === "" || entry.title.toLowerCase().includes(needle)));
+-  }, [allItems, feed, folder, libTree, query, unfiled]);
++  }, [allItems, feed, folder, libTree, loose, query, unfiled]);
+   // Covers: everything the team can see gets one, found in the background and saved for all.
+   const coverTasks = useMemo(() => {
+     const tasks = new Map<string, CoverTask>();
+diff --git a/apps/web/src/dada/folder-tree.tsx b/apps/web/src/dada/folder-tree.tsx
+index c1dca42..e5d3f65 100644
+--- a/apps/web/src/dada/folder-tree.tsx
++++ b/apps/web/src/dada/folder-tree.tsx
+@@ -244,6 +244,8 @@ export function FolderTree({
+         {/* The section title opens every folder and page of the project (owner, 17 Dec). */}
+         <div className={`dada-sh4 dada-sh4--tools ${selectedId === projectId ? "is-sel" : ""}`}>
+           {onOpenRoot ? <a className="dada-sh4__link" href="#" onClick={(event) => { event.preventDefault(); onOpenRoot(); }} title={t("Voir tous les dossiers et pages")}>{t("Dossiers et pages")}</a> : <span>{t("Dossiers et pages")}</span>}
++          {/* Said in words: the title alone did not read as a link (owner, 18 Dec). */}
++          {onOpenRoot && selectedId !== projectId ? <a className="dada-sh4__all" href="#" onClick={(event) => { event.preventDefault(); onOpenRoot(); }}>{t("Tout voir")}</a> : null}
+           <button aria-label={t("Nouveau dossier")} onClick={() => setCreatingIn(projectId)} title={t("Nouveau dossier")} type="button"><Icon name="plus" size={14} /></button>
+         </div>
+         {folders.map((folder) => row(folder, 0))}
+diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
+index 681daba..79d67fe 100644
+--- a/apps/web/src/dada/i18n.ts
++++ b/apps/web/src/dada/i18n.ts
+@@ -151,6 +151,8 @@ const EN: Readonly<Record<string, string>> = {
+   "Modifié le {date}": "Changed on {date}",
+   "{n} versions": "{n} versions",
+   "Fichiers": "Files",
++  "Médiathèque": "Media library",
++  "Médias": "Media",
+   "Adresse": "Address",
+   "Canvas libre": "Free canvas",
+   "Bientôt": "Soon",
+diff --git a/apps/web/src/dada/motion.css b/apps/web/src/dada/motion.css
+index da92d67..4a04654 100644
+--- a/apps/web/src/dada/motion.css
++++ b/apps/web/src/dada/motion.css
+@@ -546,3 +546,23 @@
+ .dada-pidx-folded { transition: opacity var(--d-dur-fast); }
+ .dada-pidx-folded.is-top { opacity: 0; }
+ .dada-pidx-folded.is-top:hover, .dada-pidx-folded.is-top:focus-within { opacity: 1; }
++/* « Tout voir » beside « Dossiers et pages »: says that the title opens every page of the project. */
++.dada-sh4__all { border-radius: 4px; color: var(--d-ink-3); font-size: 12px; font-weight: 500; margin-left: auto; padding: 1px 6px; text-decoration: none; text-transform: none; letter-spacing: 0; }
++.dada-sh4__all:hover { background: var(--d-hover); color: var(--d-ink); }
++.dada-sh4__all + button { margin-left: 2px; }
++/* Folder view (18 Dec): the whole path is shown again, each step clickable, with back and forward before it
++   (owner could not go back up from a sub-folder). */
++@media (min-width: 761px) { .dada-app:not(.is-closed) .dada-crumb > .dada-crumb__step { display: inline-flex; } }
++.dada-hist { align-items: center; display: inline-flex; gap: 0; margin-right: 4px; }
++.dada-hist .dada-b--icon { color: var(--d-ink-2); height: 28px; width: 26px; }
++
++/* The Web page index sits over the page itself, whose background is its own (often light, even in the dark theme).
++   So: a solid pill with a thin edge and a shadow, never see-through, and dashes in a neutral grey
++   that reads on a light or a dark page (owner, 18 Dec). */
++.dada-pidx-pill { background: var(--d-bg-raised); box-shadow: 0 0 0 1px var(--d-line), 0 2px 8px rgba(0,0,0,.12); }
++.dada-pidx-pill:hover, .dada-pidx-pill.on { background: var(--d-bg-raised); box-shadow: 0 0 0 1px var(--d-line-strong, var(--d-line)), 0 4px 14px rgba(0,0,0,.18); }
++.dada-pidx__count { background: var(--d-hover); color: var(--d-ink-2); }
++.dada-pidx-folded.is-top { opacity: 0; transition: none; }
++.dada-pidx-folded.is-top:hover, .dada-pidx-folded.is-top:focus-within { opacity: 1; }
++.dada-ptoc:not(:hover) i, .dn-toc:not(:hover) i { background: rgba(128,128,128,.55); height: 2px; }
++.dada-ptoc:not(:hover) .is-on i, .dn-toc:not(:hover) .is-on i { background: rgba(110,110,110,1); box-shadow: 0 0 0 1px rgba(255,255,255,.35); }
+-- 
+2.43.0
+

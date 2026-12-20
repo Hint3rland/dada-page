@@ -1,0 +1,388 @@
+From ef3c0b3590a9df130e898b79909fd28d22cea5f6 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 14 Dec 2026 21:37:17 +0000
+Subject: [PATCH 30/31] =?UTF-8?q?Dada=20Pages:=20one=20sidebar=20tree,=20p?=
+ =?UTF-8?q?rojects=20(top=20folders)=20open=20on=20T=C3=A2ches=20then=20th?=
+ =?UTF-8?q?eir=20folders=20with=20page=20counts,=20=C3=80=20ranger=20for?=
+ =?UTF-8?q?=20pages=20in=20no=20folder,=20Accueil=20with=20project=20cards?=
+ =?UTF-8?q?,=20path=20in=20the=20top=20bar?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/web/src/dada/dada-shell.tsx  | 68 +++++++++++++++++--------------
+ apps/web/src/dada/folder-tree.tsx | 45 ++++++++++++++++----
+ apps/web/src/dada/folders.ts      | 21 ++++++++++
+ apps/web/src/dada/i18n.ts         |  6 +++
+ apps/web/src/dada/icons.tsx       |  2 +
+ apps/web/src/dada/motion.css      | 12 ++++++
+ 6 files changed, 114 insertions(+), 40 deletions(-)
+
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index 3cb3e25..b4a0a91 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -26,7 +26,7 @@ import { FolderTree } from "./folder-tree.tsx";
+ import { type EditTarget, NOTE_TAG, NoteEditor } from "./note-editor.tsx";
+ import { TextEditMode } from "./text-edit.tsx";
+ import { publishFiles } from "./publish.ts";
+-import { cachedTree, type LibraryTree, loadTree, PAGE_DRAG_TYPE, pagesIn, subtree } from "./folders.ts";
++import { cachedTree, filedAnywhere, type LibraryTree, loadTree, PAGE_DRAG_TYPE, pagesIn, subtree, UNFILED } from "./folders.ts";
+ import "./dada.css";
+ import "./motion.css";
+ import "./pond.css";
+@@ -261,9 +261,8 @@ export function DadaShell({
+   }, [hasCore]);
+   const showKeys = useCallback((): void => setKeySheet(true), []);
+   const jumps: readonly Jump[] = useMemo(() => [
+-    { key: "t", label: t("Toutes les pages"), run: () => navigate({ artifactId: null, projectId: null, versionId: null }) },
++    { key: "a", label: t("Accueil"), run: () => navigate({ artifactId: null, projectId: null, versionId: null }) },
+     ...(hasCore && hasInbox ? [{ key: "b", label: t("Boîte de réception"), run: () => openCore("/id/inbox") }] : []),
+-    ...(hasCore ? [{ key: "p", label: t("Projets et tâches"), run: () => openCore("/id/projects") }] : []),
+     { key: "r", label: t("Réglages"), run: () => openSettings("/review/settings/profile") },
+   ], [hasCore, hasInbox, navigate, openCore, openSettings]);
+   const jumpWaiting = useJumps(jumps, showKeys);
+@@ -294,22 +293,19 @@ export function DadaShell({
+       </button>
+       <div className="dada-gap" />
+       <button className={`dada-si ${settingsPath === null && corePath === null && route.artifactId === null && route.projectId === null && (route.folderId ?? null) === null ? "is-sel" : ""}`} onClick={() => navigate({ artifactId: null, projectId: null, versionId: null })} type="button">
+-        <Icon name="all" /><span>{t("Toutes les pages")}</span>
++        <Icon name="home" /><span>{t("Accueil")}</span>
+       </button>
+-      {hasCore ? (
+-        <button className={`dada-si ${corePath !== null && !corePath.startsWith("/id/inbox") ? "is-sel" : ""}`} onClick={() => openCore("/id/projects")} type="button">
+-          <Icon name="board" /><span>{t("Projets et tâches")}</span>
+-        </button>
+-      ) : null}
+       {tree !== null ? (
+         <FolderTree
+           onChanged={refreshTree}
+           onOpen={(folderId) => navigate({ artifactId: null, folderId, projectId: null, versionId: null })}
++          onTasks={hasCore ? (projectId) => openCore(`/id/projects/${encodeURIComponent(projectId)}`) : null}
+           onToast={setToast}
+-          selectedId={settingsPath === null && route.artifactId === null ? route.folderId ?? null : null}
++          selectedId={settingsPath === null && corePath === null && route.artifactId === null ? route.folderId ?? null : null}
++          tasksSelected={corePath?.match(/^\/id\/projects\/([^/?]+)/)?.[1] ?? null}
+           tree={tree}
+         />
+-      ) : <div className="dada-sh4">{t("Dossiers")}</div>}
++      ) : <div className="dada-sh4">{t("Projets")}</div>}
+       {tree !== null ? null : activeProjects.map((project) => (
+         <button
+           className={`dada-si ${settingsPath === null && corePath === null && route.artifactId === null && route.projectId === project.id ? "is-sel" : ""}`}
+@@ -320,17 +316,6 @@ export function DadaShell({
+           <Icon name="folder" /><span>{project.name === "Default" ? t("Général") : project.name}</span>
+         </button>
+       ))}
+-      {recent.length > 0 ? <div className="dada-sh4">{t("Récentes")}</div> : null}
+-      {recent.map((item) => (
+-        <button
+-          className={`dada-si dada-si--page ${corePath === null && settingsPath === null && route.artifactId === item.artifact.id ? "is-sel" : ""}`}
+-          key={item.artifact.id}
+-          onClick={() => navigate({ artifactId: item.artifact.id, projectId: item.artifact.projectId, versionId: null })}
+-          type="button"
+-        >
+-          <KindIcon kind={kindOf(item.artifact.tags)} /><span>{item.artifact.name}</span>
+-        </button>
+-      ))}
+       <div className="dada-side__foot">
+         <button className={`dada-si ${settingsPath !== null ? "is-sel" : ""}`} onClick={() => openSettings("/review/settings/profile")} type="button"><Icon name="gear" /><span>{t("Réglages")}</span></button>
+         <button className="dada-si" onClick={onThemeChange} type="button">
+@@ -405,7 +390,7 @@ export function DadaShell({
+             onNew={(event) => openNew(event, "right")}
+             onOpenSide={sideOpen ? null : toggleSide}
+             onTreeChanged={refreshTree}
+-            projectName={route.folderId != null ? (tree?.folders.find((folder) => folder.id === route.folderId)?.title ?? t("Dossier")) : route.projectId === null ? null : projectName(route.projectId)}
++            projectName={route.folderId === UNFILED ? t("À ranger") : route.folderId != null ? (tree?.folders.find((folder) => folder.id === route.folderId)?.title ?? t("Dossier")) : route.projectId === null ? null : projectName(route.projectId)}
+             projects={route.projectId === null ? activeProjects : activeProjects.filter((project) => project.id === route.projectId)}
+           />
+         )}
+@@ -504,8 +489,9 @@ function Library({
+     return cached === undefined ? null : { key: cacheKey, list: cached };
+   });
+   const allItems = loadedItems !== null && loadedItems.key === cacheKey ? loadedItems.list : libraryCache.get(cacheKey) ?? null;
+-  const filed = useMemo(() => folder === null ? null : pagesIn(folder.tree, folder.id), [folder]);
+-  const items = allItems === null || filed === null ? allItems : allItems.filter((item) => filed.has(item.artifact.id));
++  const unfiled = folder?.id === UNFILED;
++  const filed = useMemo(() => folder === null ? null : unfiled ? filedAnywhere(folder.tree) : pagesIn(folder.tree, folder.id), [folder, unfiled]);
++  const items = allItems === null || filed === null ? allItems : allItems.filter((item) => unfiled ? !filed.has(item.artifact.id) : filed.has(item.artifact.id));
+   const [query, setQuery] = useState("");
+   const [libTree, setLibTree] = useState<LibraryTree | null>(() => cachedTree());
+   useEffect(() => {
+@@ -517,13 +503,15 @@ function Library({
+     const tree = folder?.tree ?? libTree;
+     if (tree === null) return [];
+     const known = new Set((allItems ?? []).map((item) => item.artifact.id));
+-    const inside = folder === null ? null : subtree(tree, folder.id);
++    const inside = folder === null || unfiled ? null : subtree(tree, folder.id);
+     const needle = query.trim().toLowerCase();
+     return tree.items.filter((entry) => (entry.kind === "write" || entry.kind === "board") && !known.has(entry.ref)
+-      && (inside === null || (entry.folder_id !== null && inside.has(entry.folder_id)))
++      && (unfiled ? entry.folder_id === null : inside === null || (entry.folder_id !== null && inside.has(entry.folder_id)))
+       && (needle === "" || entry.title.toLowerCase().includes(needle)));
+-  }, [allItems, folder, libTree, query]);
+-  const subfolders = folder === null ? [] : folder.tree.folders.filter((entry) => entry.parent_id === folder.id).sort((a, b) => a.title.localeCompare(b.title, "fr"));
++  }, [allItems, folder, libTree, query, unfiled]);
++  // Home shows the projects as folder cards; a folder shows its sub-folders.
++  const cardTree = folder?.tree ?? libTree;
++  const subfolders = cardTree === null || unfiled ? [] : cardTree.folders.filter((entry) => entry.parent_id === (folder?.id ?? null)).sort((a, b) => a.title.localeCompare(b.title, "fr"));
+   const projectsRef = useRef(projects);
+   projectsRef.current = projects;
+   const [error, setError] = useState<string | null>(null);
+@@ -546,7 +534,7 @@ function Library({
+     };
+   }, [cacheKey, query]);
+ 
+-  const title = projectName === null ? t("Toutes les pages") : projectName === "Default" ? t("Général") : projectName;
++  const title = projectName === null ? t("Accueil") : projectName === "Default" ? t("Général") : projectName;
+   const open = (items ?? []).reduce((sum, item) => sum + item.commentCount, 0);
+   const chooseLayout = (next: Layout): void => {
+     setLayout(next);
+@@ -622,6 +610,19 @@ function Library({
+     return () => window.removeEventListener("keydown", onKey);
+   }, [look, order]);
+   const lookItem = look === null ? undefined : (items ?? []).find((item) => item.artifact.id === look.id);
++  // The path above this folder, so the top bar says where you are (Aube / Scène 2 / …).
++  const ancestors = useMemo(() => {
++    if (folder === null || unfiled) return [];
++    const out: { id: string; title: string }[] = [];
++    let parent = folder.tree.folders.find((entry) => entry.id === folder.id)?.parent_id ?? null;
++    while (parent !== null && out.length < 8) {
++      const found = folder.tree.folders.find((entry) => entry.id === parent);
++      if (found === undefined) break;
++      out.unshift({ id: found.id, title: found.title });
++      parent = found.parent_id;
++    }
++    return out;
++  }, [folder, unfiled]);
+ 
+   return (
+     <>
+@@ -630,6 +631,11 @@ function Library({
+         onOpenSide={onOpenSide}
+         right={<button aria-haspopup="menu" aria-keyshortcuts="N" className="dada-b dada-b--primary" data-new-page="" onClick={onNew} title="Nouvelle page (N)" type="button"><Icon name="plus" />{t("Nouvelle page")}<Kbd keys={["N"]} /></button>}
+       >
++        {ancestors.map((entry) => (
++          <span className="dada-crumb__step" key={entry.id}>
++            <button className="dada-b" onClick={() => onFolders(entry.id)} type="button">{entry.title}</button><i>/</i>
++          </span>
++        ))}
+         <span className="dada-b dada-crumb__cur">{title}</span>
+       </TopBar>
+       <div className="dada-scroll">
+@@ -652,7 +658,7 @@ function Library({
+           {subfolders.length > 0 ? (
+             <div className="dada-subfolders">
+               {subfolders.map((entry) => (
+-                <FolderCard key={entry.id} onOpen={() => onFolders(entry.id)} title={entry.title} tree={folder!.tree} folderId={entry.id} />
++                <FolderCard key={entry.id} onOpen={() => onFolders(entry.id)} title={entry.title} tree={cardTree!} folderId={entry.id} />
+               ))}
+             </div>
+           ) : null}
+diff --git a/apps/web/src/dada/folder-tree.tsx b/apps/web/src/dada/folder-tree.tsx
+index 53a1a6d..a1743fe 100644
+--- a/apps/web/src/dada/folder-tree.tsx
++++ b/apps/web/src/dada/folder-tree.tsx
+@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
+ 
+ import { Icon } from "./icons.tsx";
+ import {
++  countIn,
+   createFolder,
+   deleteFolder,
+   filePage,
+@@ -9,6 +10,8 @@ import {
+   type LibraryTree,
+   moveFolder,
+   PAGE_DRAG_TYPE,
++  projectColor,
++  UNFILED,
+   renameFolder,
+ } from "./folders.ts";
+ import type { ToastAction } from "./pond.tsx";
+@@ -25,18 +28,28 @@ function readOpen(): ReadonlySet<string> {
+   }
+ }
+ 
+-/** Sidebar folders, Notion style: nested, + on hover, drop a page or a folder on a row. */
++/**
++ * Sidebar projects, Finder style: a project is a top folder; open it to see its
++ * tasks, then its folders and sub-folders, each with its page count. Pages in no
++ * folder wait in « À ranger ». + on hover, drop a page or a folder on a row.
++ */
+ export function FolderTree({
+   onChanged,
+   onOpen,
++  onTasks,
+   onToast,
+   selectedId,
++  tasksSelected,
+   tree,
+ }: {
+   readonly onChanged: () => Promise<void>;
+   readonly onOpen: (folderId: string) => void;
++  /** Opens a project's task board (core); null without core. */
++  readonly onTasks: ((projectId: string) => void) | null;
+   readonly onToast: (text: string, action?: ToastAction) => void;
+   readonly selectedId: string | null;
++  /** The project whose task board is open, if any. */
++  readonly tasksSelected: string | null;
+   readonly tree: LibraryTree;
+ }) {
+   const [open, setOpen] = useState<ReadonlySet<string>>(readOpen);
+@@ -81,7 +94,7 @@ export function FolderTree({
+     setOver(null);
+     const page = event.dataTransfer.getData(PAGE_DRAG_TYPE);
+     const folderId = event.dataTransfer.getData(FOLDER_DRAG_TYPE);
+-    const name = target?.title ?? t("Dossiers");
++    const name = target?.title ?? t("À ranger");
+     if (page !== "") {
+       const parsed = JSON.parse(page) as { ref: string; title: string; kind: string; url: string };
+       const before = tree.items.find((item) => item.ref === parsed.ref)?.folder_id ?? null;
+@@ -134,10 +147,14 @@ export function FolderTree({
+               }}
+             />
+           ) : (
+-            <button className="dada-fo__name" onClick={() => onOpen(folder.id)} onDoubleClick={() => setRenaming(folder.id)} type="button">
+-              <Icon name="folder" /><span>{folder.title}</span>
++            <button className={`dada-fo__name ${depth === 0 ? "is-project" : ""}`} onClick={() => { onOpen(folder.id); if (kids.length > 0 || onTasks !== null) toggle(folder.id, true); }} onDoubleClick={() => setRenaming(folder.id)} type="button">
++              {depth === 0
++                ? <span aria-hidden="true" className="dada-pj" style={{ background: projectColor(folder.id) }}>{folder.title.trim().charAt(0).toUpperCase() || "·"}</span>
++                : <Icon name="folder" />}
++              <span>{folder.title}</span>
+             </button>
+           )}
++          <span className="dada-fo__n">{countIn(tree, folder.id) || ""}</span>
+           <span className="dada-fo__tools">
+             <button aria-label={t("Plus d'actions")} onClick={() => setMenu(menu === folder.id ? null : folder.id)} title={t("Renommer, supprimer")} type="button"><Icon name="dots" size={14} /></button>
+             <button aria-label={t("Nouveau sous-dossier")} onClick={() => { setCreatingIn(folder.id); toggle(folder.id, true); }} title={t("Nouveau sous-dossier")} type="button"><Icon name="plus" size={14} /></button>
+@@ -152,6 +169,12 @@ export function FolderTree({
+         </div>
+         {isOpen ? (
+           <>
++            {depth === 0 && onTasks !== null ? (
++              <div className={`dada-fo dada-fo--tasks ${tasksSelected === folder.id ? "is-sel" : ""}`} style={{ paddingLeft: 4 + (depth + 1) * 14 }}>
++                <span className="dada-fo__chev is-empty" />
++                <button className="dada-fo__name" onClick={() => onTasks(folder.id)} type="button"><Icon name="todo" /><span>{t("Tâches")}</span></button>
++              </div>
++            ) : null}
+             {kids.map((kid) => row(kid, depth + 1))}
+             {creatingIn === folder.id ? creator(folder.id, depth + 1) : null}
+           </>
+@@ -171,7 +194,7 @@ export function FolderTree({
+           setCreatingIn(null);
+           void run(() => createFolder(name, parentId));
+         }}
+-        placeholder={t("Nom du dossier")}
++        placeholder={parentId === null ? t("Nom du projet") : t("Nom du dossier")}
+       />
+     </div>
+   );
+@@ -179,15 +202,19 @@ export function FolderTree({
+   const roots = children(null);
+   return (
+     <div className="dada-folders">
+-      <div className={`dada-sh4 dada-sh4--tools ${over === "root" ? "is-over" : ""}`} {...dropProps(null)}>
+-        <span>{t("Dossiers")}</span>
+-        <button aria-label={t("Nouveau dossier")} onClick={() => setCreatingIn("root")} title={t("Nouveau dossier")} type="button"><Icon name="plus" size={14} /></button>
++      <div className="dada-sh4 dada-sh4--tools">
++        <span>{t("Projets")}</span>
++        <button aria-label={t("Nouveau projet")} onClick={() => setCreatingIn("root")} title={t("Nouveau projet")} type="button"><Icon name="plus" size={14} /></button>
+       </div>
+       {roots.map((folder) => row(folder, 0))}
+       {creatingIn === "root" ? creator(null, 0) : null}
+       {roots.length === 0 && creatingIn !== "root" ? (
+-        <button className="dada-si dada-si--ghost" onClick={() => setCreatingIn("root")} type="button"><Icon name="plus" /><span>{t("Nouveau dossier")}</span></button>
++        <button className="dada-si dada-si--ghost" onClick={() => setCreatingIn("root")} type="button"><Icon name="plus" /><span>{t("Nouveau projet")}</span></button>
+       ) : null}
++      <div className={`dada-fo dada-fo--unfiled ${selectedId === UNFILED ? "is-sel" : ""} ${over === "root" ? "is-over" : ""}`} {...dropProps(null)}>
++        <span className="dada-fo__chev is-empty" />
++        <button className="dada-fo__name" onClick={() => onOpen(UNFILED)} title={t("Les pages qui ne sont dans aucun dossier. Glisse une page ici pour la sortir de son dossier.")} type="button"><Icon name="tray" /><span>{t("À ranger")}</span></button>
++      </div>
+     </div>
+   );
+ }
+diff --git a/apps/web/src/dada/folders.ts b/apps/web/src/dada/folders.ts
+index d2d9247..1ab83aa 100644
+--- a/apps/web/src/dada/folders.ts
++++ b/apps/web/src/dada/folders.ts
+@@ -114,4 +114,25 @@ export function pagesIn(tree: LibraryTree, folderId: string): ReadonlySet<string
+   return new Set(tree.items.filter((item) => item.folder_id !== null && ids.has(item.folder_id)).map((item) => item.ref));
+ }
+ 
++/** The "À ranger" view: pages that sit in no folder. */
++export const UNFILED = "a-ranger";
++
++/** Artifact ids filed somewhere (any folder). */
++export function filedAnywhere(tree: LibraryTree): ReadonlySet<string> {
++  return new Set(tree.items.filter((item) => item.folder_id !== null).map((item) => item.ref));
++}
++
++/** Number of pages in a folder and below it. */
++export function countIn(tree: LibraryTree, folderId: string): number {
++  return pagesIn(tree, folderId).size;
++}
++
++/** A calm, stable colour for a project's initial. */
++export function projectColor(id: string): string {
++  const palette = ["#1f1e1c", "#d9634c", "#2f6fe0", "#c8900e", "#2f9e5b", "#8b5cf6", "#6b6a66", "#0f8a8a"];
++  let hash = 2166136261;
++  for (const ch of id) hash = Math.imul(hash ^ ch.charCodeAt(0), 16777619) >>> 0;
++  return palette[hash % palette.length] ?? "#1f1e1c";
++}
++
+ export const PAGE_DRAG_TYPE = "application/x-dada-page";
+diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
+index 76a4428..f7e6144 100644
+--- a/apps/web/src/dada/i18n.ts
++++ b/apps/web/src/dada/i18n.ts
+@@ -193,6 +193,12 @@ const EN: Readonly<Record<string, string>> = {
+   "Retour": "Back",
+   "Rendre publique": "Make public",
+   "Sans titre": "Untitled",
++  "Accueil": "Home",
++  "Nouveau projet": "New project",
++  "Nom du projet": "Project name",
++  "Tâches": "Tasks",
++  "À ranger": "To file",
++  "Les pages qui ne sont dans aucun dossier. Glisse une page ici pour la sortir de son dossier.": "Pages in no folder. Drop a page here to take it out of its folder.",
+   "Agents reliés": "Connected agents",
+   "Coupé": "Cut off",
+   "Boîte de réception": "Inbox",
+diff --git a/apps/web/src/dada/icons.tsx b/apps/web/src/dada/icons.tsx
+index 1657827..17ba9ef 100644
+--- a/apps/web/src/dada/icons.tsx
++++ b/apps/web/src/dada/icons.tsx
+@@ -24,6 +24,8 @@ const drawings = {
+   users: "<path d=\"M 6 5.75 A 3 3 0 1 0 12 5.75 A 3 3 0 1 0 6 5.75 Z\"/><path d=\"M 8.75 15.625 L 3.875 15.625 A 5.125 4.5 0 0 1 8.5 11.125\"/><path d=\"M 10.625 13.125 H 15.625 M 13.125 10.625 V 15.625\"/>",
+   key: "<path d=\"M 2.375 12.25 A 3.375 3.375 0 1 0 9.125 12.25 A 3.375 3.375 0 1 0 2.375 12.25 Z\"/><path d=\"M 8.125 9.875 L 14.75 3.25\"/><path d=\"M 14 4 L 15.25 5.125\"/><path d=\"M 12.125 5.875 L 13.125 7\"/>",
+   ext: "<path d=\"M 7.25 2.375 L 4.625 2.375 A 2.25 2.25 0 0 0 2.375 4.625 L 2.375 13.375 A 2.25 2.25 0 0 0 4.625 15.625 L 13.375 15.625 A 2.25 2.25 0 0 0 15.625 13.375 L 15.625 10.75\"/><path d=\"M 8.375 9.625 L 15.625 2.375\"/><path d=\"M 11.375 2.375 L 14.625 2.375 A 1 1 0 0 1 15.625 3.375 L 15.625 6.625\"/>",
++  home: "<path d=\"M 2.875 8.125 L 9 3 L 15.125 8.125\"/><path d=\"M 4.375 7 V 14.375 A 1.25 1.25 0 0 0 5.625 15.625 H 12.375 A 1.25 1.25 0 0 0 13.625 14.375 V 7\"/><path d=\"M 7.375 15.625 V 11.25 H 10.625 V 15.625\"/>",
++  tray: "<path d=\"M 2.375 10.375 H 6.125 L 7.125 12.125 H 10.875 L 11.875 10.375 H 15.625\"/><path d=\"M 2.375 10.375 V 14.375 A 1.25 1.25 0 0 0 3.625 15.625 H 14.375 A 1.25 1.25 0 0 0 15.625 14.375 V 10.375\"/><path d=\"M 5.125 7.375 H 12.875\"/><path d=\"M 6.375 4.375 H 11.625\"/>",
+   check: "<path d=\"M 3.875 9.375 L 6.25 11.75 A 1.125 1.125 0 0 0 7.75 11.75 L 14.125 5.375\"/>",
+   dl: "<path d=\"M 9 2.375 V 10.75\"/><path d=\"M 5.5 7.25 L 8.125 9.875 A 1.25 1.25 0 0 0 9.875 9.875 L 12.5 7.25\"/><path d=\"M 2.375 11.25 L 2.375 13.375 A 2.25 2.25 0 0 0 4.625 15.625 L 13.375 15.625 A 2.25 2.25 0 0 0 15.625 13.375 L 15.625 11.25\"/>",
+   open: "<path d=\"M 8.375 14.625 L 4.625 14.625 A 2.25 2.25 0 0 1 2.375 12.375 L 2.375 5.625 A 2.25 2.25 0 0 1 4.625 3.375 L 13.375 3.375 A 2.25 2.25 0 0 1 15.625 5.625 L 15.625 8.75\"/><path d=\"M 2.375 6.625 H 15.625\"/><path d=\"M 10.625 13.125 H 15.625 M 13.125 10.625 V 15.625\"/>",
+diff --git a/apps/web/src/dada/motion.css b/apps/web/src/dada/motion.css
+index 02bf446..0e5c2df 100644
+--- a/apps/web/src/dada/motion.css
++++ b/apps/web/src/dada/motion.css
+@@ -373,3 +373,15 @@
+ .dada-card:hover .dada-kcover .dada-kind { transform: scale(1.06); }
+ .dada-kcover.has-image { background: var(--d-bg-soft); }
+ .dada-kcover img { display: block; height: 100%; object-fit: cover; width: 100%; }
++/* Sidebar: projects as a Finder-like tree. */
++.dada-pj { border-radius: 5px; color: #fff; display: inline-grid; flex: none; font: 600 10.5px/1 var(--d-font); height: 18px; margin: 0 8px 0 3px; place-items: center; width: 18px; }
++.dada-fo__name.is-project { color: var(--d-ink); font-weight: 500; }
++.dada-fo__n { color: var(--d-ink-3); flex: none; font-size: 11.5px; font-variant-numeric: tabular-nums; margin-left: auto; padding: 0 6px; }
++.dada-fo:hover .dada-fo__n, .dada-fo:focus-within .dada-fo__n { display: none; }
++.dada-fo--tasks .dada-fo__name, .dada-fo--unfiled .dada-fo__name { color: var(--d-ink-2); }
++.dada-fo--unfiled { margin-top: 2px; }
++.dada-fo__tools { display: none; }
++.dada-fo:hover .dada-fo__tools, .dada-fo:focus-within .dada-fo__tools { display: flex; }
++.dada-fo__name .dada-pj { margin: 0 0 0 1px; }
++.dada-crumb__step { align-items: center; display: inline-flex; flex: none; gap: 2px; }
++.dada-crumb__step .dada-b { color: var(--d-ink-2); max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
+-- 
+2.43.0
+

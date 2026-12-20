@@ -1,0 +1,78 @@
+From 1cb9cf097dfd6e9cb872816f30b23d0d6eee3f12 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 18 Dec 2026 08:27:20 +0000
+Subject: [PATCH] Dada: index des pages Web en bouton compact (ne couvre plus
+ le titre), test du changement d'onglet sans recharger
+
+---
+ apps/web/src/dada/motion.css      |  9 +++++++++
+ tests/browser/dada-nav-capture.ts | 22 +++++++++++++++++++++-
+ 2 files changed, 30 insertions(+), 1 deletion(-)
+
+diff --git a/apps/web/src/dada/motion.css b/apps/web/src/dada/motion.css
+index 7e0a64d..1c9f84a 100644
+--- a/apps/web/src/dada/motion.css
++++ b/apps/web/src/dada/motion.css
+@@ -461,6 +461,11 @@
+ .dada-pidx-pill:hover, .dada-pidx-pill.on { background: var(--d-press, var(--d-line)); }
+ .dada-pidx__count { background: var(--d-bg-raised); border-radius: 999px; color: var(--d-ink-2); display: grid; font-size: 11.5px; height: 20px; min-width: 20px; padding: 0 5px; place-items: center; }
+ .dada-pidx__title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++/* Folded, the button stays small (icon and count) so it does not cover the page's title; the section's name shows under the mouse or when open (18 Dec). */
++.dada-pidx-pill .dada-pidx__title { display: none; }
++.dada-pidx-pill:hover .dada-pidx__title, .dada-pidx-pill.on .dada-pidx__title, .dada-pidx-pill:focus-visible .dada-pidx__title { display: block; }
++.dada-pidx-folded { left: 12px; top: 12px; }
++.dada-pidx-pill { padding: 5px 8px; gap: 6px; }
+ .dada-pidx__chev { flex: none; }
+ .dada-pidx-backdrop { inset: 0; position: fixed; z-index: 41; }
+ .dada-pidx-menu { animation: dn-toc-open 140ms ease-out; background: var(--d-bg-raised); border-radius: var(--d-radius-lg, 16px); box-shadow: var(--d-shadow-menu); left: 0; max-height: 60vh; overflow: auto; padding: 8px; position: absolute; top: 44px; transform-origin: top left; width: 280px; z-index: 42; }
+@@ -527,3 +532,7 @@
+ .dada-feed__meta .dada-sp { display: none; }
+ @media (max-width: 760px) { .dada-feed__where { display: none; } }
+ .dada-feed__meta .dada-card__kind { display: none; }
++
++/* One tab of a set to the next (another brick): cross-fade instead of a blank flash (18 Dec). */
++@view-transition { navigation: auto; }
++::view-transition-group(root) { animation-duration: .18s; }
+diff --git a/tests/browser/dada-nav-capture.ts b/tests/browser/dada-nav-capture.ts
+index 3b687c0..2295b89 100644
+--- a/tests/browser/dada-nav-capture.ts
++++ b/tests/browser/dada-nav-capture.ts
+@@ -23,7 +23,7 @@ async function newPage(theme: "light" | "dark", width = 1440, height = 900): Pro
+   await ctx.addCookies([{name, value, url: core}]);
+   const page = await ctx.newPage();
+   page.on("pageerror", (e) => errors.push(e.message));
+-  page.on("console", (m) => { if (m.type() === "error" && !/favicon|401|404/.test(m.text())) errors.push(m.text()); });
++  page.on("console", (m) => { if (m.type() === "error" && !/favicon|401|404|ViewTransition/.test(m.text())) errors.push(m.text()); });
+   await page.route(/\/id\//, async (route) => {
+     const url = new URL(route.request().url());
+     if (url.origin === core) return route.continue();
+@@ -111,6 +111,26 @@ try {
+     await page.goto(`${server.baseUrl}/review?artifact=${cut.body.artifact.id}&project=${cut.body.artifact.projectId ?? ""}`);
+     await page.locator("dada-nav").waitFor({state: "attached", timeout: 15000});
+     await shot(page, `5-page-web-${n}`);
++    // From one Web tab to another only the content changes: no reload (a mark set on the window survives).
++    await page.evaluate(() => { (window as any).__noReload = 1; });
++    await page.locator("dada-nav .tab", {hasText: "Références client"}).click();
++    await page.waitForURL((u) => u.search.includes(refs.body.artifact.id), {timeout: 10000});
++    await page.waitForTimeout(1500);
++    if (!(await page.evaluate(() => (window as any).__noReload === 1))) errors.push("tab switch reloaded the page");
++    await shot(page, `5b-onglet-sans-recharger-${n}`);
++    await page.locator("dada-nav .tab", {hasText: "Découpage complet"}).click();
++    await page.waitForURL((u) => u.search.includes(cut.body.artifact.id), {timeout: 10000});
++    await page.waitForTimeout(1500);
++    if (!(await page.evaluate(() => (window as any).__noReload === 1))) errors.push("tab switch back reloaded the page");
++    // To another brick (the Sheet) the page loads, cross-faded; the bar is drawn again there.
++    await page.locator("dada-nav .tab", {hasText: "Suivi"}).hover();
++    await page.waitForTimeout(300);
++    await page.locator("dada-nav .tab", {hasText: "Suivi"}).click();
++    await page.waitForURL((u) => u.pathname.startsWith("/id/sheet/"), {timeout: 15000});
++    await page.locator("dada-nav").waitFor({state: "attached", timeout: 15000});
++    if (!(await page.evaluate(() => [...document.styleSheets].some((s) => (s.href ?? "").endsWith("/id/nav.css"))))) errors.push("nav.css missing on the Sheet");
++    await page.goto(`${server.baseUrl}/review?artifact=${cut.body.artifact.id}&project=${cut.body.artifact.projectId ?? ""}`);
++    await page.locator("dada-nav").waitFor({state: "attached", timeout: 15000});
+     // « + »: the panel to add a page as a tab, or make a new one; « Détacher » shows on a tab under the mouse.
+     await page.locator("dada-nav .add").click();
+     await page.locator("dada-nav .pop .row").first().waitFor({timeout: 10000}).catch(() => undefined);
+-- 
+2.43.0
+

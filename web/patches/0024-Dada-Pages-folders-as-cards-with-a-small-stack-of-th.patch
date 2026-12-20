@@ -1,0 +1,120 @@
+From 0233f89b60959eea94fd667e717b61d2937883f2 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 13 Dec 2026 19:56:18 +0000
+Subject: [PATCH 24/24] Dada Page: folders as cards with a small stack of the
+ pages inside, tinted by kind
+
+---
+ apps/web/src/dada/dada-shell.tsx | 37 ++++++++++++++++++++++++++++----
+ apps/web/src/dada/i18n.ts        |  3 +++
+ apps/web/src/dada/motion.css     | 28 ++++++++++++++++++++++++
+ 3 files changed, 64 insertions(+), 4 deletions(-)
+
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index bb59e18..ba7378d 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -551,10 +551,7 @@ function Library({
+           {subfolders.length > 0 ? (
+             <div className="dada-subfolders">
+               {subfolders.map((entry) => (
+-                <button className="dada-subfolder" key={entry.id} onClick={() => onFolders(entry.id)} type="button">
+-                  <Icon name="folder" /><span>{entry.title}</span>
+-                  <small>{pagesIn(folder!.tree, entry.id).size || ""}</small>
+-                </button>
++                <FolderCard key={entry.id} onOpen={() => onFolders(entry.id)} title={entry.title} tree={folder!.tree} folderId={entry.id} />
+               ))}
+             </div>
+           ) : null}
+@@ -1006,6 +1003,38 @@ function PageView({
+   );
+ }
+ 
++/** A folder as a card: a small stack of the pages inside, tinted by their kind. */
++function FolderCard({ folderId, onOpen, title, tree }: {
++  readonly folderId: string;
++  readonly onOpen: () => void;
++  readonly title: string;
++  readonly tree: LibraryTree;
++}) {
++  const inside = subtree(tree, folderId);
++  const pages = tree.items.filter((item) => item.folder_id !== null && inside.has(item.folder_id));
++  const kinds = pages.slice(0, 3).map((item) => (item.kind === "deck" ? "deck" : item.kind === "write" ? "write" : "canvas"));
++  const folders = tree.folders.filter((entry) => entry.parent_id === folderId).length;
++  const main = kinds[0] ?? "none";
++  const count = [
++    pages.length > 0 ? plural(pages.length, "page", "pages") : "",
++    folders > 0 ? plural(folders, "dossier", "dossiers") : "",
++  ].filter(Boolean).join(" · ") || t("Vide");
++  return (
++    <button className="dada-fcard" onClick={onOpen} type="button">
++      <span className={`dada-fcard__stack is-${kinds.length}`} aria-hidden="true">
++        {kinds.map((kind, index) => (
++          <span className={`dada-fcard__sheet is-${kind}`} key={index}><i className="is-title" /><i /><i /><i className="is-short" /></span>
++        ))}
++      </span>
++      <span className="dada-fcard__name">
++        <svg aria-hidden="true" className={`dada-fcard__ico is-${main}`} height="16" viewBox="0 0 18 18" width="16"><path d="M2 4.5a1.5 1.5 0 0 1 1.5-1.5h3.2l1.6 1.8h6.2A1.5 1.5 0 0 1 16 6.3v7.2a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 2 13.5z" fill="currentColor" /></svg>
++        <span>{title}</span>
++      </span>
++      <span className="dada-fcard__meta">{count}</span>
++    </button>
++  );
++}
++
+ /** Opens a new Dada Write document. Returns false when this server has no Dada Write. */
+ async function newWriteDoc(folderId: string | null): Promise<boolean> {
+   try {
+diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
+index 6b0342f..afeed7d 100644
+--- a/apps/web/src/dada/i18n.ts
++++ b/apps/web/src/dada/i18n.ts
+@@ -127,6 +127,9 @@ const EN: Readonly<Record<string, string>> = {
+   "Retour": "Back",
+   "Rendre publique": "Make public",
+   "Sans titre": "Untitled",
++  "dossier": "folder",
++  "dossiers": "folders",
++  "Vide": "Empty",
+   "Copier pour l'agent": "Copy for agent",
+   "Pas copié": "Not copied",
+   "Copie le contexte de cette section pour le coller dans la conversation avec ton agent, puis écris ta demande.": "Copies this section's context so you can paste it into your agent's chat, then write your request.",
+diff --git a/apps/web/src/dada/motion.css b/apps/web/src/dada/motion.css
+index 2ec573f..fd8027c 100644
+--- a/apps/web/src/dada/motion.css
++++ b/apps/web/src/dada/motion.css
+@@ -322,3 +322,31 @@
+ .ds-head { align-items: flex-start; display: flex; gap: 16px; justify-content: space-between; }
+ .ds-head__text { min-width: 0; }
+ .ds-copyagent { flex: none; gap: 6px; margin-top: 2px; white-space: nowrap; }
++
++/* Folders as cards: a small stack of the pages inside, tinted by kind. */
++.dada-subfolders { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); margin: 0 0 22px; }
++.dada-fcard { background: var(--d-bg-side); border: 0; border-radius: 12px; color: var(--d-ink); cursor: pointer; display: flex; flex-direction: column; font: inherit; padding: 12px 12px 10px; text-align: left; transition: box-shadow var(--d-dur-medium) var(--d-ease-standard), translate var(--d-dur-medium) var(--d-ease-snap); }
++.dada-fcard:hover { box-shadow: var(--d-shadow-card-hover); translate: 0 -2px; }
++.dada-fcard__stack { display: block; height: 84px; margin-bottom: 10px; position: relative; }
++.dada-fcard__sheet { background: var(--d-bg); border-radius: 7px; border-top: 3px solid var(--d-ink-3); box-shadow: 0 0 0 1px var(--d-line), 0 2px 6px rgb(15 15 15 / 0.06); height: 76px; overflow: hidden; position: absolute; transition: rotate var(--d-dur-medium) var(--d-ease-snap), translate var(--d-dur-medium) var(--d-ease-snap); width: 58%; }
++.dada-fcard__sheet i { background: var(--d-line); border-radius: 2px; display: block; height: 4px; margin: 7px 9px 0; }
++.dada-fcard__sheet i.is-title { background: var(--d-line-strong); height: 6px; margin-top: 9px; width: 55%; }
++.dada-fcard__sheet i.is-short { width: 40%; }
++.dada-fcard__sheet.is-write { border-top-color: #c8900e; }
++.dada-fcard__sheet.is-canvas { border-top-color: #e8473a; }
++.dada-fcard__sheet.is-deck { border-top-color: #2f6fe0; }
++.dada-fcard__sheet:nth-child(1) { left: 6%; rotate: -5deg; top: 8px; }
++.dada-fcard__sheet:nth-child(2) { left: 21%; rotate: 1deg; top: 2px; z-index: 1; }
++.dada-fcard__sheet:nth-child(3) { left: 36%; rotate: 6deg; top: 9px; z-index: 2; }
++.dada-fcard__stack.is-1 .dada-fcard__sheet { left: 21%; rotate: -2deg; }
++.dada-fcard:hover .dada-fcard__sheet:nth-child(1) { rotate: -8deg; translate: -4px 0; }
++.dada-fcard:hover .dada-fcard__sheet:nth-child(3) { rotate: 9deg; translate: 4px 0; }
++.dada-fcard__name { align-items: center; display: flex; font-weight: 500; gap: 8px; min-width: 0; }
++.dada-fcard__name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.dada-fcard__ico { color: var(--d-ink-3); flex: none; }
++.dada-fcard__ico.is-write { color: #c8900e; }
++.dada-fcard__ico.is-canvas { color: #e8473a; }
++.dada-fcard__ico.is-deck { color: #2f6fe0; }
++.dada-fcard__meta { color: var(--d-ink-3); font-size: 12px; margin: 2px 0 0 24px; }
++@media (prefers-reduced-motion: reduce) { .dada-fcard, .dada-fcard__sheet { transition: none; } }
++.dada-fcard__stack.is-0::after { border: 1.5px dashed var(--d-line-strong); border-radius: 7px; content: ""; height: 64px; left: 50%; position: absolute; top: 10px; translate: -50% 0; width: 46%; }
+-- 
+2.43.0
+

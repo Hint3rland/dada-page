@@ -1,0 +1,95 @@
+import { url } from "./base.js";
+
+/**
+ * The shared library (projects, folders, pages, decks, documents), served by
+ * core on the same site under /id. Alone, without core, the editor still
+ * works: "@" then only finds this editor's own documents.
+ */
+const API = "/id/api/library";
+
+export interface LibraryEntry {
+  id: string;
+  kind: string;
+  title: string;
+  path?: string[];
+  url?: string;
+}
+
+/** The address that opens an entry, wherever it lives. */
+export function goUrl(id: string): string {
+  return `/id/library/go/${encodeURIComponent(id)}`;
+}
+
+let available: boolean | undefined;
+
+/** True once the library answered: this editor runs inside a full install. */
+export function libraryAvailable(): boolean {
+  return available === true;
+}
+
+async function call<T>(path: string, init?: RequestInit): Promise<T | null> {
+  if (available === false) return null;
+  try {
+    const r = await fetch(`${API}${path}`, {
+      credentials: "same-origin",
+      ...init,
+      headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+    });
+    if (r.status === 404 || !(r.headers.get("content-type") ?? "").includes("json")) {
+      available = false; // no library on this site
+      return null;
+    }
+    available = true;
+    return r.ok ? ((await r.json()) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface MentionTarget {
+  id: string;
+  kind: string;
+  title: string;
+  href: string;
+  path: string;
+}
+
+/** For the "@" menu: the library when there is one, else this editor's documents. */
+export async function searchTargets(q: string): Promise<MentionTarget[]> {
+  const found = await call<{ results: LibraryEntry[] }>(`/search?q=${encodeURIComponent(q)}&limit=8`);
+  if (found) {
+    return found.results.map((e) => ({ id: e.id, kind: e.kind, title: e.title, href: goUrl(e.id), path: (e.path ?? []).join(" / ") }));
+  }
+  const docs: { id: string; title: string }[] = await fetch(url("/api/docs")).then((r) => r.json()).catch(() => []);
+  const needle = q.toLowerCase();
+  return docs
+    .filter((d) => (d.title || "Sans titre").toLowerCase().includes(needle))
+    .slice(0, 8)
+    .map((d) => ({ id: `write:${d.id}`, kind: "write", title: d.title || "Sans titre", href: url(`/d/${d.id}`), path: "" }));
+}
+
+/** Registers this document in the library; returns its library id. */
+export async function registerDocument(docId: string, title: string, folderId?: string): Promise<string | null> {
+  const entry = await call<LibraryEntry>("/items", {
+    method: "POST",
+    body: JSON.stringify({
+      kind: "write",
+      ref: docId,
+      title: title || "Sans titre",
+      url: `${location.origin}${url(`/d/${docId}`)}`,
+      ...(folderId ? { folder_id: folderId } : {}),
+    }),
+  });
+  return entry?.id ?? null;
+}
+
+/** Replaces what this document links to. */
+export async function saveLinks(itemId: string, to: string[]): Promise<void> {
+  await call("/links", { method: "PUT", body: JSON.stringify({ from: itemId, to }) });
+}
+
+/** What links to this document. */
+export async function backlinks(itemId: string): Promise<LibraryEntry[] | null> {
+  const r = await call<{ links: LibraryEntry[] }>(`/links?to=${encodeURIComponent(itemId)}`);
+  return r?.links ?? null;
+}

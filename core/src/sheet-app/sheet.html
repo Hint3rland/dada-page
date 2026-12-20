@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{TITLE}} · Sheet</title>
+<link rel="stylesheet" href="/id/sheet-app/sheet.css">
+<!--theme-->
+<script type="application/json" id="boot">{{BOOT}}</script>
+<link rel="stylesheet" href="/id/nav.css">
+</head>
+<body>
+<header class="top">
+  <a class="b icon" id="back" aria-label="Retour à la bibliothèque" title="Retour"><i data-i="back"></i></a>
+  <div class="crumb" data-dada-nav-title><span class="folder" id="folder"></span><span class="brick"><i data-i="sheet"></i></span><b id="crumbTitle"></b></div>
+  <div data-dada-nav-slot></div>
+  <span class="when" id="when" data-dada-nav-title></span>
+  <span class="sp"></span>
+  <span class="sync" id="sync" title="Enregistré"></span>
+  <button class="b icon" id="themeBtn" aria-label="Clair ou sombre" title="Clair ou sombre"><i data-i="moon"></i></button>
+  <button class="b icon" id="exportBtn" aria-label="Exporter" title="Exporter (Excel, PDF, CSV…)"><i data-i="download"></i></button>
+  <button class="b icon" id="verBtn" aria-label="Versions" title="Versions"><i data-i="clock"></i></button>
+  <button class="b icon cmt" id="cmtBtn" aria-label="Commentaires" title="Commentaires"><i data-i="cmt"></i><span class="count" id="cmtCount"></span></button>
+  <button class="b primary" id="shareBtn" title="Partager"><i data-i="share"></i><span class="hide-s">Partager</span></button>
+</header>
+
+<div class="head">
+  <h1 class="title" id="title" contenteditable="plaintext-only" spellcheck="false"></h1>
+  <div class="bar">
+    <div class="tabs" id="tabs"></div>
+    <button class="b icon" id="addView" aria-label="Nouvelle vue" title="Nouvelle vue"><i data-i="plus"></i></button>
+    <span class="sp"></span>
+    <button class="b" id="filterBtn"><i data-i="filter"></i><span id="filterLbl">Filtre</span></button>
+    <button class="b" id="sortBtn"><i data-i="sort"></i><span id="sortLbl">Trier</span></button>
+    <button class="b" id="groupBtn"><i data-i="group"></i><span class="hide-s" id="groupPre">Grouper</span><span class="val" id="groupLbl">Aucun</span></button>
+    <span class="sepv hide-s"></span>
+    <button class="b" id="listsBtn"><i data-i="tag"></i><span>Listes</span></button>
+  </div>
+</div>
+<div class="cellbar" id="cellbar"><span class="ref" id="cref"></span><span class="cv" id="cval"></span></div>
+
+<main id="main"><div class="view" id="view"></div></main>
+
+<div class="float" id="float">
+  <div class="tools" id="floatTools">
+    <button class="ib" data-tip="Insérer une puce (@)" id="insChip"><i data-i="at"></i></button>
+    <button class="ib" data-tip="Nouvelle ligne" id="insRow"><i data-i="row"></i></button>
+    <button class="ib" data-tip="Nouvelle colonne" id="insCol"><i data-i="col"></i></button>
+    <span class="sepv"></span>
+    <button class="ib hide-s" data-tip="Importer un CSV" id="importBtn"><i data-i="upload"></i></button>
+    <button class="ib" data-tip="Commenter la cellule (C)" id="cmtCell"><i data-i="cmt"></i></button>
+    <span class="sepv"></span>
+    <button class="ask" id="askBtn"><span class="av agent">A</span><span class="lbl">Demander à l'agent</span></button>
+  </div>
+</div>
+<input type="file" id="csvIn" accept=".csv,text/csv,text/plain" hidden>
+
+<div class="askbox" id="ask">
+  <div id="answers"></div>
+  <textarea id="askText" rows="2" placeholder="Que doit faire l'agent sur ce Sheet ? Par exemple : ajoute une ligne par lieu repéré, avec qui s'en occupe."></textarea>
+  <div class="row"><span class="chip soft" id="askScope"></span><span class="sp"></span><button class="b" id="askCancel">Fermer</button><button class="b primary" id="askSend">Envoyer</button></div>
+  <p class="help">La demande part dans la boîte de réception de vos agents. L'agent modifie le Sheet en direct, puis répond ici.</p>
+</div>
+
+<aside class="panel" id="panel">
+  <div class="ph"><h2 id="panelTitle"></h2><button class="b icon" id="panelClose" aria-label="Fermer"><i data-i="x"></i></button></div>
+  <div class="pb" id="panelBody"></div>
+</aside>
+
+<div class="pop" id="pop"></div>
+<div class="hcard" id="hcard"></div>
+<div class="bubble" id="bubble"></div>
+<div class="toast" id="toast"><span id="toastText"></span><button class="b" id="toastUndo">Annuler</button></div>
+<script src="/id/sheet-app/sheet.js"></script>
+<script src="/id/export-menu.js" defer></script>
+<script src="/id/nav.js" defer></script>
+</body>
+</html>

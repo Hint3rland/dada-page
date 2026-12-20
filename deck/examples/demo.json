@@ -1,0 +1,98 @@
+{
+  "title": "Dada Deck",
+  "theme": "clair",
+  "lang": "fr",
+  "author": "Fait avec un agent · Dada Page",
+  "slides": [
+    {
+      "id": "ouverture",
+      "layout": "title",
+      "kicker": "Dada Page · brique 2",
+      "title": "Des slides que l'agent écrit, et que l'équipe présente.",
+      "subtitle": "Un deck est une page. On le lit, on le commente, on le présente en plein écran.",
+      "notes": "Ouvrir sur la promesse : l'agent fait le premier jet, l'équipe garde la main."
+    },
+    {
+      "id": "probleme",
+      "layout": "bullets",
+      "kicker": "Le constat",
+      "title": "Aujourd'hui, un deck fait par une IA reste coincé dans le chat.",
+      "notes": "Trois douleurs simples. Ne pas s'attarder.",
+      "bullets": [
+        "On copie-colle dans un autre outil, et la mise en page casse.",
+        "Les retours arrivent par mail, **loin des slides**.",
+        "Chaque correction repart de zéro dans une nouvelle conversation."
+      ]
+    },
+    {
+      "id": "chapitre-1",
+      "layout": "section",
+      "kicker": "Chapitre 1",
+      "title": "Comment ça marche"
+    },
+    {
+      "id": "trois-temps",
+      "layout": "columns",
+      "kicker": "En trois temps",
+      "title": "L'agent écrit, l'équipe commente, l'agent corrige.",
+      "columns": [
+        {
+          "heading": "1. Créer",
+          "body": "Dans Claude ou ChatGPT, on demande un deck. L'agent l'envoie à Dada Page et le montre dans le chat."
+        },
+        {
+          "heading": "2. Commenter",
+          "body": "On ouvre le lien. Toutes les slides sont à la suite : on clique sur un titre, une image, et on laisse un mot."
+        },
+        {
+          "heading": "3. Corriger",
+          "body": "L'agent lit les commentaires, change seulement les slides concernées et publie une nouvelle version."
+        }
+      ]
+    },
+    {
+      "id": "image-texte",
+      "layout": "image_text",
+      "kicker": "Mise en page",
+      "title": "Neuf mises en page, quatre thèmes.",
+      "body": "Titre, chapitre, liste, colonnes, citation, chiffre, image plein cadre, image et texte, et une slide libre en HTML.\n\nLe texte trop long se réduit tout seul pour tenir dans la slide.",
+      "image": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20800%20900%22%20preserveAspectRatio%3D%22xMidYMid%20slice%22%3E%3Crect%20width%3D%22800%22%20height%3D%22900%22%20fill%3D%22%23F1F1EF%22%2F%3E%3Ccircle%20cx%3D%22560%22%20cy%3D%22260%22%20r%3D%22230%22%20fill%3D%22%232E6FD8%22%2F%3E%3Crect%20x%3D%2290%22%20y%3D%22430%22%20width%3D%22420%22%20height%3D%22300%22%20fill%3D%22%23191919%22%20transform%3D%22rotate(-7%20300%20580)%22%2F%3E%3Crect%20x%3D%22430%22%20y%3D%22560%22%20width%3D%22250%22%20height%3D%22250%22%20fill%3D%22%23FFFFFF%22%20stroke%3D%22%23191919%22%20stroke-width%3D%2210%22%2F%3E%3Ccircle%20cx%3D%22190%22%20cy%3D%22210%22%20r%3D%2270%22%20fill%3D%22none%22%20stroke%3D%22%23191919%22%20stroke-width%3D%2210%22%2F%3E%3Cpath%20d%3D%22M60%20820%20L740%20700%22%20stroke%3D%22%232E6FD8%22%20stroke-width%3D%2218%22%2F%3E%3C%2Fsvg%3E",
+      "image_alt": "Collage de formes rouges et noires",
+      "image_side": "right"
+    },
+    {
+      "id": "chiffre",
+      "layout": "stat",
+      "title": "Pour présenter",
+      "value": "1 clic",
+      "label": "Plein écran, flèches du clavier, notes de l'orateur avec la touche N.",
+      "notes": "Montrer en direct : bouton Présenter, puis flèches, puis N."
+    },
+    {
+      "id": "citation",
+      "layout": "quote",
+      "quote": "Le premier jet vient de l'agent. La décision reste à l'équipe.",
+      "author": "Principe de Dada Page"
+    },
+    {
+      "id": "image-pleine",
+      "layout": "image",
+      "kicker": "Image plein cadre",
+      "title": "Une image, une idée.",
+      "image": "data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20800%20900%22%20preserveAspectRatio%3D%22xMidYMid%20slice%22%3E%3Crect%20width%3D%22800%22%20height%3D%22900%22%20fill%3D%22%23191919%22%2F%3E%3Crect%20x%3D%220%22%20y%3D%220%22%20width%3D%22800%22%20height%3D%22900%22%20fill%3D%22%23191919%22%2F%3E%3Ccircle%20cx%3D%22400%22%20cy%3D%22450%22%20r%3D%22300%22%20fill%3D%22%232E6FD8%22%2F%3E%3Crect%20x%3D%22140%22%20y%3D%22380%22%20width%3D%22520%22%20height%3D%22140%22%20fill%3D%22%23FFFFFF%22%20transform%3D%22rotate(12%20400%20450)%22%2F%3E%3Ccircle%20cx%3D%22640%22%20cy%3D%22170%22%20r%3D%2260%22%20fill%3D%22%23FFFFFF%22%2F%3E%3C%2Fsvg%3E",
+      "image_alt": "Grand disque rouge sur fond noir"
+    },
+    {
+      "id": "libre",
+      "layout": "html",
+      "html": "<div style=\"position:absolute;inset:0;display:grid;grid-template-columns:repeat(3,1fr);gap:2cqw;padding:7cqw\">\n<div style=\"background:var(--accent);display:flex;align-items:flex-end;padding:2cqw;font:700 3cqw/1 var(--display);color:var(--accent-ink)\">Dada</div>\n<div style=\"background:var(--ink);display:flex;align-items:flex-end;padding:2cqw;font:700 3cqw/1 var(--display);color:var(--bg)\">Deck</div>\n<div style=\"border:1px solid var(--line);border-radius:.6cqw;display:flex;align-items:flex-end;padding:2cqw;font:500 1.6cqw/1.3 var(--text)\">Slide libre : l'agent peut dessiner ce qu'il veut en HTML.</div>\n</div>"
+    },
+    {
+      "id": "fin",
+      "layout": "section",
+      "kicker": "Et ensuite",
+      "title": "Merci. À vos commentaires.",
+      "subtitle": "Cliquez sur une slide pour laisser un retour : l'agent le lira."
+    }
+  ]
+}

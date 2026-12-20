@@ -1,0 +1,58 @@
+From e52effa3e72a47799b55660f558b4a685efcbfb6 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 18 Dec 2026 22:03:36 +0000
+Subject: [PATCH] =?UTF-8?q?Dada:=20pas=20de=20Chercher=20ni=20Nouveau=20su?=
+ =?UTF-8?q?r=20Membres=20et=20R=C3=A9glages=20du=20projet?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/web/src/dada/core-pages.tsx  | 6 ++++--
+ tests/browser/dada-nav-capture.ts | 4 ++++
+ 2 files changed, 8 insertions(+), 2 deletions(-)
+
+diff --git a/apps/web/src/dada/core-pages.tsx b/apps/web/src/dada/core-pages.tsx
+index 06aef61..e9529c8 100644
+--- a/apps/web/src/dada/core-pages.tsx
++++ b/apps/web/src/dada/core-pages.tsx
+@@ -165,6 +165,7 @@ export function CoreView({
+         : part === "Membres" || part === "Rôles" ? { icon: "users", label: t("Membres") }
+           : part === "Médias" || part === "Médiathèque" || part === "Fichiers" ? { icon: "image", label: t("Médias") }
+           : { icon: "gear", label: t("Réglages du projet") };
++  const quiet = /^\/id\/projects\/[^/?]+\/(members|rules|skills|storage|software|roles)(\/|$|\?)/.test(path);
+   return (
+     <>
+       <header className="dada-top">
+@@ -179,10 +180,11 @@ export function CoreView({
+           </span>
+         ) : <span className="dada-pagename">{title.replace(/ · .*$/, "")}</span>}
+         <span className="dada-sp" />
+-        {inProject && onSearch !== undefined ? (
++        {/* Members and the project's settings have nothing to search or create (owner, 18 Dec). */}
++        {inProject && !quiet && onSearch !== undefined ? (
+           <button className="dada-find dada-find--top dada-find--button" style={{ marginLeft: "auto" }} onClick={onSearch} type="button"><Icon name="search" /><span>{t("Chercher")}</span></button>
+         ) : null}
+-        {inProject && onNew !== undefined ? (
++        {inProject && !quiet && onNew !== undefined ? (
+           <button aria-haspopup="menu" className="dada-b dada-b--primary" data-new-page="" onClick={onNew} title="Nouveau (N)" type="button"><Icon name="plus" />{t("Nouveau")}<Icon name="down" size={12} /></button>
+         ) : null}
+       </header>
+diff --git a/tests/browser/dada-nav-capture.ts b/tests/browser/dada-nav-capture.ts
+index 35ccb76..1c1e342 100644
+--- a/tests/browser/dada-nav-capture.ts
++++ b/tests/browser/dada-nav-capture.ts
+@@ -89,6 +89,10 @@ try {
+     await page.frameLocator(".dada-core-frame").locator(".board").waitFor({timeout: 15000});
+     await page.waitForTimeout(500);
+     await shot(page, `18-taches-${n}`);
++    await page.locator(".dada-si", {hasText: "Membres"}).click();
++    await page.frameLocator(".dada-core-frame").locator(".share").waitFor({timeout: 15000});
++    await page.waitForTimeout(500);
++    await shot(page, `18b-membres-${n}`);
+     await page.locator(".dada-si", {hasText: "Réglages du projet"}).click();
+     await page.frameLocator(".dada-core-frame").locator(".ptabs").waitFor({timeout: 15000});
+     await page.waitForTimeout(500);
+-- 
+2.43.0
+

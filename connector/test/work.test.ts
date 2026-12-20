@@ -1,0 +1,94 @@
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
+import type { McpServer } from "@modelcontextprotocol/server";
+import { describe, expect, it } from "vitest";
+import type { ArtifactServerClient } from "../src/artifact-server.js";
+import type { LibraryClient } from "../src/library.js";
+import { createServer } from "../src/server.js";
+
+async function connect(server: McpServer) {
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await server.connect(a);
+  const client = new Client({ name: "test", version: "0" });
+  await client.connect(b);
+  return client;
+}
+const text = (r: unknown) => (r as { content: { text: string }[] }).content[0]!.text;
+
+describe("tasks and proposals tools", () => {
+  it("says which tasks are for this agent, and gives a new task to someone by name", async () => {
+    const sent: unknown[] = [];
+    const base = { status: "todo", status_label: "À faire", holder: null, waits_for: [], link: "" };
+    const lib = {
+      link: (p: string) => p,
+      core: async (method: string, path: string, body?: unknown) => {
+        if (path === "/projects") return { projects: [{ id: "fld_1", name: "Aube", open_tasks: 2, open_proposals: 0, link: "" }] };
+        if (path === "/projects/fld_1/tasks" && method === "GET")
+          return {
+            you: { id: "agt_1", name: "Claude · pour Camille", owner: "usr_c" },
+            team: [{ id: "usr_c", name: "Camille", kind: "person" }, { id: "usr_e", name: "Nora", kind: "person" }, { id: "agt_1", name: "Claude · pour Camille", kind: "agent" }],
+            tasks: [
+              { ...base, id: "t1", title: "Relire", assignee: { id: "usr_c", name: "Camille" } },
+              { ...base, id: "t2", title: "Monter", assignee: { id: "usr_e", name: "Nora" } },
+            ],
+          };
+        if (path === "/projects/fld_1/tasks") {
+          sent.push(body);
+          return { existed: false, task: { ...base, id: "t3", title: "Photos", assignee: { id: "usr_e", name: "Nora" } } };
+        }
+        throw new Error(`unexpected ${method} ${path}`);
+      },
+    } as unknown as LibraryClient;
+    const c = await connect(createServer({ client: {} as ArtifactServerClient, library: lib }));
+    const list = text(await c.callTool({ name: "list_tasks", arguments: { project: "Aube" } }));
+    expect(list).toContain('"Relire" [task_id t1] · for you');
+    expect(list).toContain('"Monter" [task_id t2] · for Nora');
+    expect(text(await c.callTool({ name: "create_task", arguments: { project: "Aube", title: "Photos", for: "nora" } }))).toContain("for Nora");
+    expect(sent[0]).toMatchObject({ title: "Photos", assignee: "usr_e" });
+    const nobody = await c.callTool({ name: "create_task", arguments: { project: "Aube", title: "X", for: "Zoé" } });
+    expect(text(nobody)).toContain('No one called "Zoé"');
+  });
+
+  it("takes a task, and publishes a proposal only once a person confirmed it", async () => {
+    const calls: string[] = [];
+    let status = "open";
+    const published: { pageId?: string; html: string }[] = [];
+    const task = { id: "tsk_1", title: "Réécrire la note", status: "doing", status_label: "En cours", holder: { id: "agt_1", name: "Claude · pour Camille" }, waits_for: [], link: "/id/tasks/tsk_1" };
+    const lib = {
+      link: (p: string) => `https://dada.example${p}`,
+      core: async (method: string, path: string) => {
+        calls.push(`${method} ${path}`);
+        if (path === "/projects") return { projects: [{ id: "fld_1", name: "Nuit Blanche", open_tasks: 1, open_proposals: 0, link: "/id/projects/fld_1" }] };
+        if (path === "/projects/fld_1/tasks") return { tasks: [task] };
+        if (path === "/tasks/tsk_1/claim") return { task };
+        if (path === "/proposals/prp_1" && method === "GET")
+          return {
+            proposal: { id: "prp_1", kind: "page", ref: "art_1", title: "Note", status, status_label: status === "open" ? "À confirmer" : "Confirmée", decided_by: "Nora", link: "/id/proposals/prp_1" },
+            content: "<h1>v2</h1>",
+          };
+        if (path === "/proposals/prp_1/pushed") return {};
+        throw new Error(`unexpected ${method} ${path}`);
+      },
+    } as unknown as LibraryClient;
+    const artifacts = {
+      publishHtml: async (input: { title: string; html: string; pageId?: string }) => {
+        published.push(input);
+        return { pageId: input.pageId, versionId: "v2", versionNumber: 2, name: input.title, access: "workspace", links: { review: "https://pages.example/r/art_1" } };
+      },
+    } as unknown as ArtifactServerClient;
+    const c = await connect(createServer({ client: artifacts, library: lib }));
+    expect(c.getInstructions()).toContain("take_task");
+
+    expect(text(await c.callTool({ name: "list_tasks", arguments: { project: "nuit blanche" } }))).toContain('"Réécrire la note" [task_id tsk_1] · held by Claude · pour Camille');
+    expect(text(await c.callTool({ name: "take_task", arguments: { task_id: "tsk_1" } }))).toContain("You hold this task now");
+
+    const early = await c.callTool({ name: "push_proposal", arguments: { proposal_id: "prp_1" } });
+    expect(early.isError).toBe(true);
+    expect(text(early)).toContain("https://dada.example/id/proposals/prp_1");
+    expect(published).toHaveLength(0);
+
+    status = "confirmed";
+    expect(text(await c.callTool({ name: "push_proposal", arguments: { proposal_id: "prp_1" } }))).toContain("confirmed by Nora");
+    expect(published[0]).toMatchObject({ pageId: "art_1", html: "<h1>v2</h1>" });
+    expect(calls).toContain("POST /proposals/prp_1/pushed");
+  });
+});

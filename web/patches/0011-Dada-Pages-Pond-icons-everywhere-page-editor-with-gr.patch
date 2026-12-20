@@ -1,0 +1,1041 @@
+From f23a88c33fb53fefb048397d67f3404937ba50e1 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 11 Dec 2026 19:54:54 +0000
+Subject: [PATCH 11/11] Dada Page: Pond icons everywhere; page editor with
+ grouped toolbar, selection bubble, slash menu, Markdown starts, checklists
+ and a chapter rail (also in published pages)
+
+---
+ apps/web/src/dada/icons.tsx       | 114 +++--
+ apps/web/src/dada/motion.css      |  75 +++-
+ apps/web/src/dada/note-editor.tsx | 662 +++++++++++++++++++++++++++---
+ apps/web/src/dada/thumb.tsx       |   2 +-
+ 4 files changed, 744 insertions(+), 109 deletions(-)
+
+diff --git a/apps/web/src/dada/icons.tsx b/apps/web/src/dada/icons.tsx
+index 81cdcd1..c0fa48a 100644
+--- a/apps/web/src/dada/icons.tsx
++++ b/apps/web/src/dada/icons.tsx
+@@ -1,59 +1,85 @@
+-/** Small line icons for the Dada Page shell (24px grid, drawn at 16px). */
+-const paths = {
+-  side: "M4 6h16M4 12h10M4 18h16",
+-  search: "M11 4.5a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM20 20l-4-4",
+-  all: "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z",
+-  folder: "M3.5 6.5a1.5 1.5 0 0 1 1.5-1.5h4l2 2h8a1.5 1.5 0 0 1 1.5 1.5v9a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5z",
+-  plus: "M12 5v14M5 12h14",
+-  clock: "M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 8v4l3 2",
+-  cmt: "M5 18.5 6.2 15A7.5 7.5 0 1 1 9 18z",
+-  dots: "M5 12h.01M12 12h.01M19 12h.01",
+-  x: "m6 6 12 12M18 6 6 18",
+-  play: "M8 5.5v13l10.5-6.5z",
+-  image: "M4.5 5.5h15v13h-15zM4.5 15.5l4-4 3.5 3.5 2.5-2.5 5 5M15 9.5h.01",
+-  upload: "M12 15.5V4.5M7.5 9 12 4.5 16.5 9M4.5 15v3.5h15V15",
+-  pen: "M4.5 19.5l1-4L15.5 5.5l3 3-10 10zM13.5 7.5l3 3",
+-  deck: "M3.5 5.5h17v11h-17zM12 16.5v3M8.5 19.5h7",
+-  user: "M12 12a3.75 3.75 0 1 0 0-7.5 3.75 3.75 0 0 0 0 7.5zM5 19.5c.9-3.2 3.7-5 7-5s6.1 1.8 7 5",
+-  users: "M9 11.5a3.25 3.25 0 1 0 0-6.5 3.25 3.25 0 0 0 0 6.5zM3 19c.8-2.9 3.1-4.5 6-4.5s5.2 1.6 6 4.5M15.5 5.2a3.25 3.25 0 0 1 0 6.1M17.5 14.8c1.7.6 3 1.9 3.5 4.2",
+-  key: "M14.5 9.5a4.5 4.5 0 1 1-1.3-3.2 4.5 4.5 0 0 1 1.3 3.2zM13.2 12.7 20 19.5M17.5 17l2-2",
+-  ext: "M14 4.5h5.5V10M19.5 4.5 11 13M18 14v4.5a1 1 0 0 1-1 1H5.5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1H10",
+-  check: "m5 12.5 4.5 4.5L19 7.5",
+-  dl: "M12 4v11M8 11l4 4 4-4M5 20h14",
+-  open: "M14 4h6v6M20 4l-9 9M18 14v5H5V6h5",
+-  list: "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01",
+-  lock: "M5 11h14v9.5H5zM8 11V8a4 4 0 0 1 8 0v3",
+-  globe: "M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM3.5 12h17M12 3.5c2.8 3 2.8 14 0 17M12 3.5c-2.8 3-2.8 14 0 17",
+-  gear: "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z",
+-  out: "M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10",
+-  spark: "M12 3.5 13.8 10l6.7 2-6.7 2L12 20.5 10.2 14l-6.7-2 6.7-2z",
+-  moon: "M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z",
+-  page: "M6 3.5h8.5L19 8v12.5H6zM14 3.5V8h5",
+-  back: "M19 12H5M11 6l-6 6 6 6",
+-  share: "M12 15V4M8 8l4-4 4 4M5 12v7h14v-7",
+-  copy: "M9 9h10v10H9zM5 15V5h10",
+-  chev: "m9 6 6 6-6 6",
+-  code: "M8.5 8 4.5 12l4 4M15.5 8l4 4-4 4M13.5 5.5l-3 13",
+-  board: "M3.5 3.5h7v7h-7zM13.5 3.5h7v4h-7zM13.5 10.5h7v10h-7zM3.5 13.5h7v7h-7z",
+-  sheet: "M4 4.5h16v15H4zM4 9.5h16M4 14.5h16M10 4.5v15",
++/**
++ * Line icons for the Dada Page shell, drawn on an 18px grid at a 1.25 stroke.
++ *
++ * The drawings come from Pond's icon set (packages/icons), MIT License,
++ * Copyright (c) 2026 Raphael Salaja, https://github.com/raphaelsalaja/pond.
++ * The permission notice of that license applies to these drawings.
++ */
++const drawings = {
++  side: "<path d=\"M 4.625 3.375 L 13.375 3.375 A 2.25 2.25 0 0 1 15.625 5.625 L 15.625 12.375 A 2.25 2.25 0 0 1 13.375 14.625 L 4.625 14.625 A 2.25 2.25 0 0 1 2.375 12.375 L 2.375 5.625 A 2.25 2.25 0 0 1 4.625 3.375 Z\"/><path d=\"M 6.625 3.375 V 14.625\"/>",
++  search: "<path d=\"M 2.375 7.375 A 5 5 0 1 0 12.375 7.375 A 5 5 0 1 0 2.375 7.375 Z\"/><path d=\"M 10.875 10.875 L 15.25 15.25\"/>",
++  all: "<path d=\"M 3.625 2.375 L 6.625 2.375 A 1.25 1.25 0 0 1 7.875 3.625 L 7.875 6.625 A 1.25 1.25 0 0 1 6.625 7.875 L 3.625 7.875 A 1.25 1.25 0 0 1 2.375 6.625 L 2.375 3.625 A 1.25 1.25 0 0 1 3.625 2.375 Z\"/><path d=\"M 11.375 2.375 L 14.375 2.375 A 1.25 1.25 0 0 1 15.625 3.625 L 15.625 6.625 A 1.25 1.25 0 0 1 14.375 7.875 L 11.375 7.875 A 1.25 1.25 0 0 1 10.125 6.625 L 10.125 3.625 A 1.25 1.25 0 0 1 11.375 2.375 Z\"/><path d=\"M 3.625 10.125 L 6.625 10.125 A 1.25 1.25 0 0 1 7.875 11.375 L 7.875 14.375 A 1.25 1.25 0 0 1 6.625 15.625 L 3.625 15.625 A 1.25 1.25 0 0 1 2.375 14.375 L 2.375 11.375 A 1.25 1.25 0 0 1 3.625 10.125 Z\"/><path d=\"M 11.375 10.125 L 14.375 10.125 A 1.25 1.25 0 0 1 15.625 11.375 L 15.625 14.375 A 1.25 1.25 0 0 1 14.375 15.625 L 11.375 15.625 A 1.25 1.25 0 0 1 10.125 14.375 L 10.125 11.375 A 1.25 1.25 0 0 1 11.375 10.125 Z\"/>",
++  folder: "<path d=\"M 4.625 3.375 L 6.5 3.375 A 1.25 1.25 0 0 1 7.375 3.75 L 7.875 4.25 A 1.25 1.25 0 0 0 8.75 4.625 L 13.375 4.625 A 2.25 2.25 0 0 1 15.625 6.875 L 15.625 12.375 A 2.25 2.25 0 0 1 13.375 14.625 L 4.625 14.625 A 2.25 2.25 0 0 1 2.375 12.375 L 2.375 5.625 A 2.25 2.25 0 0 1 4.625 3.375 Z\"/>",
++  plus: "<path d=\"M 9 4.375 V 13.625 M 4.375 9 H 13.625\"/>",
++  clock: "<path d=\"M 2.125 9 A 6.875 6.875 0 1 0 15.875 9 A 6.875 6.875 0 1 0 2.125 9 Z\"/><path d=\"M 9 5.25 L 9 8.625 A 0.75 0.75 0 0 0 9.375 9.25 L 11.5 10.5\"/>",
++  cmt: "<path d=\"M 4.625 3 L 13.375 3 A 2.25 2.25 0 0 1 15.625 5.25 L 15.625 10.75 A 2.25 2.25 0 0 1 13.375 13 L 9 13 A 0.625 0.625 0 0 0 8.625 13.125 L 6.5 14.75 A 0.625 0.625 0 0 1 5.5 14.375 L 5.5 13 L 4 13 A 1.5 1.5 0 0 1 2.375 11.5 L 2.375 5.25 A 2.25 2.25 0 0 1 4.625 3 Z\"/>",
++  dots: "<g fill=\"currentColor\" stroke=\"none\"><path d=\"M 3 9 A 1.25 1.25 0 1 0 5.5 9 A 1.25 1.25 0 1 0 3 9 Z\"/><path d=\"M 7.75 9 A 1.25 1.25 0 1 0 10.25 9 A 1.25 1.25 0 1 0 7.75 9 Z\"/><path d=\"M 12.5 9 A 1.25 1.25 0 1 0 15 9 A 1.25 1.25 0 1 0 12.5 9 Z\"/></g>",
++  x: "<path d=\"M 4.75 4.75 L 13.25 13.25 M 13.25 4.75 L 4.75 13.25\"/>",
++  play: "<path d=\"M 7.375 4.375 L 13.25 7.875 A 1.25 1.25 0 0 1 13.25 10.125 L 7.375 13.625 A 1.25 1.25 0 0 1 5.5 12.5 L 5.5 5.5 A 1.25 1.25 0 0 1 7.375 4.375 Z\"/>",
++  image: "<path d=\"M 4.625 3.375 L 13.375 3.375 A 2.25 2.25 0 0 1 15.625 5.625 L 15.625 12.375 A 2.25 2.25 0 0 1 13.375 14.625 L 4.625 14.625 A 2.25 2.25 0 0 1 2.375 12.375 L 2.375 5.625 A 2.25 2.25 0 0 1 4.625 3.375 Z\"/><path d=\"M 2.375 11.25 L 5.625 8.5 A 1.25 1.25 0 0 1 7.375 8.625 L 12.75 14.625\"/><path d=\"M 10.75 7 A 1.25 1.25 0 1 0 13.25 7 A 1.25 1.25 0 1 0 10.75 7 Z\" fill=\"currentColor\" stroke=\"none\"/>",
++  upload: "<path d=\"M 9 10.75 V 2.375\"/><path d=\"M 5.5 5.875 L 8.125 3.25 A 1.25 1.25 0 0 1 9.875 3.25 L 12.5 5.875\"/><path d=\"M 2.375 11.25 L 2.375 13.375 A 2.25 2.25 0 0 0 4.625 15.625 L 13.375 15.625 A 2.25 2.25 0 0 0 15.625 13.375 L 15.625 11.25\"/>",
++  pen: "<path d=\"M 4.125 14.5 L 6.75 13.625 A 0.625 0.625 0 0 0 7 13.5 L 14.125 6.375 A 1.25 1.25 0 0 0 14.125 4.625 L 13.375 3.875 A 1.25 1.25 0 0 0 11.625 3.875 L 4.5 11 A 0.625 0.625 0 0 0 4.375 11.25 L 3.5 13.875 A 0.5 0.5 0 0 0 4.125 14.5 Z\"/><path d=\"M 10.25 5.375 L 12.625 7.75\"/>",
++  deck: "<path d=\"M 4.625 2.375 L 13.375 2.375 A 2.25 2.25 0 0 1 15.625 4.625 L 15.625 9.625 A 2.25 2.25 0 0 1 13.375 11.875 L 4.625 11.875 A 2.25 2.25 0 0 1 2.375 9.625 L 2.375 4.625 A 2.25 2.25 0 0 1 4.625 2.375 Z\"/><path d=\"M 9 11.875 V 15.625\"/><path d=\"M 6.25 15.625 H 11.75\"/>",
++  user: "<path d=\"M 6 5.75 A 3 3 0 1 0 12 5.75 A 3 3 0 1 0 6 5.75 Z\"/><path d=\"M 3.875 15.625 A 5.125 4.5 0 0 1 14.125 15.625 Z\"/>",
++  users: "<path d=\"M 6 5.75 A 3 3 0 1 0 12 5.75 A 3 3 0 1 0 6 5.75 Z\"/><path d=\"M 8.75 15.625 L 3.875 15.625 A 5.125 4.5 0 0 1 8.5 11.125\"/><path d=\"M 10.625 13.125 H 15.625 M 13.125 10.625 V 15.625\"/>",
++  key: "<path d=\"M 2.375 12.25 A 3.375 3.375 0 1 0 9.125 12.25 A 3.375 3.375 0 1 0 2.375 12.25 Z\"/><path d=\"M 8.125 9.875 L 14.75 3.25\"/><path d=\"M 14 4 L 15.25 5.125\"/><path d=\"M 12.125 5.875 L 13.125 7\"/>",
++  ext: "<path d=\"M 7.25 2.375 L 4.625 2.375 A 2.25 2.25 0 0 0 2.375 4.625 L 2.375 13.375 A 2.25 2.25 0 0 0 4.625 15.625 L 13.375 15.625 A 2.25 2.25 0 0 0 15.625 13.375 L 15.625 10.75\"/><path d=\"M 8.375 9.625 L 15.625 2.375\"/><path d=\"M 11.375 2.375 L 14.625 2.375 A 1 1 0 0 1 15.625 3.375 L 15.625 6.625\"/>",
++  check: "<path d=\"M 3.875 9.375 L 6.25 11.75 A 1.125 1.125 0 0 0 7.75 11.75 L 14.125 5.375\"/>",
++  dl: "<path d=\"M 9 2.375 V 10.75\"/><path d=\"M 5.5 7.25 L 8.125 9.875 A 1.25 1.25 0 0 0 9.875 9.875 L 12.5 7.25\"/><path d=\"M 2.375 11.25 L 2.375 13.375 A 2.25 2.25 0 0 0 4.625 15.625 L 13.375 15.625 A 2.25 2.25 0 0 0 15.625 13.375 L 15.625 11.25\"/>",
++  open: "<path d=\"M 8.375 14.625 L 4.625 14.625 A 2.25 2.25 0 0 1 2.375 12.375 L 2.375 5.625 A 2.25 2.25 0 0 1 4.625 3.375 L 13.375 3.375 A 2.25 2.25 0 0 1 15.625 5.625 L 15.625 8.75\"/><path d=\"M 2.375 6.625 H 15.625\"/><path d=\"M 10.625 13.125 H 15.625 M 13.125 10.625 V 15.625\"/>",
++  list: "<path d=\"M 2.375 4.5 A 1 1 0 1 0 4.375 4.5 A 1 1 0 1 0 2.375 4.5 Z\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M 6.625 4.5 H 15.625\"/><path d=\"M 2.375 9 A 1 1 0 1 0 4.375 9 A 1 1 0 1 0 2.375 9 Z\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M 6.625 9 H 15.625\"/><path d=\"M 2.375 13.5 A 1 1 0 1 0 4.375 13.5 A 1 1 0 1 0 2.375 13.5 Z\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M 6.625 13.5 H 15.625\"/>",
++  lock: "<path d=\"M 6 8 V 5.625 A 3 3 0 0 1 12 5.625 V 8\"/><path d=\"M 5.25 8 L 12.75 8 A 1.875 1.875 0 0 1 14.625 9.875 L 14.625 13.5 A 1.875 1.875 0 0 1 12.75 15.375 L 5.25 15.375 A 1.875 1.875 0 0 1 3.375 13.5 L 3.375 9.875 A 1.875 1.875 0 0 1 5.25 8 Z\"/><path d=\"M 9 11 V 12.75\"/>",
++  globe: "<path d=\"M 2.125 9 A 6.875 6.875 0 1 0 15.875 9 A 6.875 6.875 0 1 0 2.125 9 Z\"/><path d=\"M 9 2.125 A 3.25 6.875 0 0 1 9 15.875 A 3.25 6.875 0 0 1 9 2.125\"/><path d=\"M 2.125 9 H 15.875\"/>",
++  gear: "<path d=\"M 2.375 5.5 H 4.5\"/><path d=\"M 8.5 5.5 H 15.625\"/><path d=\"M 4.5 5.5 A 2 2 0 1 0 8.5 5.5 A 2 2 0 1 0 4.5 5.5 Z\"/><path d=\"M 2.375 12.5 H 9.5\"/><path d=\"M 13.5 12.5 H 15.625\"/><path d=\"M 9.5 12.5 A 2 2 0 1 0 13.5 12.5 A 2 2 0 1 0 9.5 12.5 Z\"/>",
++  out: "<path d=\"M 4.375 15.625 L 4.375 4.625 A 2.25 2.25 0 0 1 6.625 2.375 L 11.375 2.375 A 2.25 2.25 0 0 1 13.625 4.625 L 13.625 15.625\"/><path d=\"M 2.375 15.625 H 15.625\"/><path d=\"M 9.5 9.25 A 1.25 1.25 0 1 0 12 9.25 A 1.25 1.25 0 1 0 9.5 9.25 Z\" fill=\"currentColor\" stroke=\"none\"/>",
++  spark: "<path d=\"M 9 2.875 Q 9.75 8.25 15.125 9 Q 9.75 9.75 9 15.125 Q 8.25 9.75 2.875 9 Q 8.25 8.25 9 2.875 Z\"/>",
++  moon: "<path d=\"M 8.25 2.125 A 6.875 6.875 0 1 0 15.875 9.75 A 5.5 5.5 0 0 1 8.25 2.125 Z\"/>",
++  page: "<path d=\"M 5.625 2.375 L 10.375 2.375 A 0.625 0.625 0 0 1 10.75 2.5 L 14.5 6.25 A 0.625 0.625 0 0 1 14.625 6.625 L 14.625 13.375 A 2.25 2.25 0 0 1 12.375 15.625 L 5.625 15.625 A 2.25 2.25 0 0 1 3.375 13.375 L 3.375 4.625 A 2.25 2.25 0 0 1 5.625 2.375 Z\"/><path d=\"M 10.625 2.375 L 10.625 5.375 A 1 1 0 0 0 11.625 6.375 L 14.625 6.375 Z\" fill=\"currentColor\"/>",
++  back: "<path d=\"M 14.625 9 H 3.375\"/><path d=\"M 7.875 4.5 L 4.25 8.125 A 1.25 1.25 0 0 0 4.25 9.875 L 7.875 13.5\"/>",
++  share: "<path d=\"M 2.375 9 A 2 2 0 1 0 6.375 9 A 2 2 0 1 0 2.375 9 Z\"/><path d=\"M 11.625 4.375 A 2 2 0 1 0 15.625 4.375 A 2 2 0 1 0 11.625 4.375 Z\"/><path d=\"M 11.625 13.625 A 2 2 0 1 0 15.625 13.625 A 2 2 0 1 0 11.625 13.625 Z\"/><path d=\"M 6.125 8.125 L 11.875 5.25\"/><path d=\"M 6.125 9.875 L 11.875 12.75\"/>",
++  copy: "<path d=\"M 8.375 6.125 L 13.375 6.125 A 2.25 2.25 0 0 1 15.625 8.375 L 15.625 13.375 A 2.25 2.25 0 0 1 13.375 15.625 L 8.375 15.625 A 2.25 2.25 0 0 1 6.125 13.375 L 6.125 8.375 A 2.25 2.25 0 0 1 8.375 6.125 Z\"/><path d=\"M 4.875 11.875 L 4.625 11.875 A 2.25 2.25 0 0 1 2.375 9.625 L 2.375 4.625 A 2.25 2.25 0 0 1 4.625 2.375 L 9.625 2.375 A 2.25 2.25 0 0 1 11.875 4.625 L 11.875 4.875\"/>",
++  chev: "<path d=\"M 7 4.875 L 10.25 8.125 A 1.25 1.25 0 0 1 10.25 9.875 L 7 13.125\"/>",
++  code: "<path d=\"M 6.5 4.75 L 3.25 8.125 A 1.25 1.25 0 0 0 3.25 9.875 L 6.5 13.25\"/><path d=\"M 11.5 4.75 L 14.75 8.125 A 1.25 1.25 0 0 1 14.75 9.875 L 11.5 13.25\"/><path d=\"M 9 3.375 V 14.625\"/>",
++  board: "<path d=\"M 4.625 2.375 L 13.375 2.375 A 2.25 2.25 0 0 1 15.625 4.625 L 15.625 13.375 A 2.25 2.25 0 0 1 13.375 15.625 L 4.625 15.625 A 2.25 2.25 0 0 1 2.375 13.375 L 2.375 4.625 A 2.25 2.25 0 0 1 4.625 2.375 Z\"/><path d=\"M 6 6 L 10.75 6 A 1.25 1.25 0 0 1 12 7.25 L 12 12\"/><path d=\"M 4.75 6 A 1.25 1.25 0 1 0 7.25 6 A 1.25 1.25 0 1 0 4.75 6 Z\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M 10.75 12 A 1.25 1.25 0 1 0 13.25 12 A 1.25 1.25 0 1 0 10.75 12 Z\" fill=\"currentColor\" stroke=\"none\"/>",
++  sheet: "<path d=\"M 4.625 3.375 L 13.375 3.375 A 2.25 2.25 0 0 1 15.625 5.625 L 15.625 12.375 A 2.25 2.25 0 0 1 13.375 14.625 L 4.625 14.625 A 2.25 2.25 0 0 1 2.375 12.375 L 2.375 5.625 A 2.25 2.25 0 0 1 4.625 3.375 Z\"/><path d=\"M 2.375 6.875 H 15.625\"/><path d=\"M 6.625 6.875 V 14.625\"/><path d=\"M 2.375 10.75 H 15.625\"/>",
++  doc: "<path d=\"M 5.625 2.375 L 12.375 2.375 A 2.25 2.25 0 0 1 14.625 4.625 L 14.625 13.375 A 2.25 2.25 0 0 1 12.375 15.625 L 5.625 15.625 A 2.25 2.25 0 0 1 3.375 13.375 L 3.375 4.625 A 2.25 2.25 0 0 1 5.625 2.375 Z\"/><path d=\"M 6.375 6.25 H 11.625\"/><path d=\"M 6.375 9 H 11.625\"/><path d=\"M 6.375 11.75 H 9.625\"/>",
++  chevDown: "<path d=\"M 4.875 7 L 8.125 10.25 A 1.25 1.25 0 0 0 9.875 10.25 L 13.125 7\"/>",
++  h1: "<path d=\"M 2.375 3.375 V 14.625 M 7.125 3.375 V 14.625 M 2.375 9 H 7.125\"/><path d=\"M 11.125 4.875 L 12.75 3.875 A 0.5 0.5 0 0 1 13.5 4.25 L 13.5 14.625\"/><path d=\"M 11.125 14.625 H 15.625\"/>",
++  h2: "<path d=\"M 2.375 3.375 V 14.625 M 7.125 3.375 V 14.625 M 2.375 9 H 7.125\"/><path d=\"M 10.5 5.125 A 2.625 2.625 0 1 1 15.125 7.5\"/><path d=\"M 15.125 7.5 L 10.875 13.875 A 0.5 0.5 0 0 0 11.25 14.625 L 15.625 14.625\"/>",
++  h3: "<path d=\"M 2.375 3.375 V 14.625 M 7.125 3.375 V 14.625 M 2.375 9 H 7.125\"/><path d=\"M 10.25 4.875 A 2.625 2.625 0 1 1 12.625 8.625\"/><path d=\"M 12.625 8.625 A 3 3 0 1 1 10 13.125\"/><path d=\"M 11.875 8.625 H 12.625\"/>",
++  text: "<path d=\"M 3.375 3.375 H 14.625 M 9 3.375 V 14.625\"/>",
++  bold: "<path d=\"M 4.875 8.625 V 3.375 H 9.75 A 2.625 2.625 0 0 1 9.75 8.625 H 10.125 A 3 3 0 0 1 10.125 14.625 H 4.875 Z\"/><path d=\"M 4.875 8.625 H 9.75\"/>",
++  italic: "<path d=\"M 8.625 3.375 H 13.125\"/><path d=\"M 10.875 3.375 L 7.125 14.625\"/><path d=\"M 4.875 14.625 H 9.375\"/>",
++  strike: "<path d=\"M 12.625 3.375 H 9\"/><path d=\"M 9 3.375 A 2.5 2.5 0 0 0 7.5 7.875\"/><path d=\"M 7.5 7.875 L 10.5 10.125\"/><path d=\"M 10.5 10.125 A 2.5 2.5 0 0 1 9 14.625\"/><path d=\"M 9 14.625 H 5.375\"/><path d=\"M 3.375 9 H 14.625\"/>",
++  underline: "<path d=\"M 4.875 2.375 V 8 A 4.125 4.125 0 0 0 13.125 8 V 2.375\"/><path d=\"M 3.375 15.625 H 14.625\"/>",
++  ol: "<path d=\"M 3 3.625 L 3.875 3 A 0.5 0.5 0 0 1 4.625 3.375 L 4.625 7.375\"/><path d=\"M 9.125 4.5 H 15.625\"/><path d=\"M 2.625 11.75 A 1.75 1.75 0 1 1 5.125 13.875\"/><path d=\"M 5.125 13.875 L 3.875 14.75 A 0.5 0.5 0 0 0 4.125 15.625 L 6.125 15.625\"/><path d=\"M 9.125 13.5 H 15.625\"/>",
++  todo: "<path d=\"M 2.375 4.5 L 3.375 5.5 A 0.5 0.5 0 0 0 4.125 5.5 L 6.375 2.875\"/><path d=\"M 9.125 4.5 H 15.625\"/><path d=\"M 3.25 13.5 A 1 1 0 1 0 5.25 13.5 A 1 1 0 1 0 3.25 13.5 Z\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M 9.125 13.5 H 15.625\"/>",
++  quote: "<path d=\"M 3.375 3.375 V 14.625\"/><path d=\"M 6.625 4.5 H 15.625\"/><path d=\"M 6.625 9 H 15.625\"/><path d=\"M 6.625 13.5 H 12.125\"/>",
++  link: "<path d=\"M 7.5 5.5 H 6 A 3.5 3.5 0 0 0 6 12.5 H 7.5\"/><path d=\"M 10.5 5.5 H 12 A 3.5 3.5 0 0 1 12 12.5 H 10.5\"/><path d=\"M 6.5 9 H 11.5\"/>",
++  minus: "<path d=\"M 4.375 9 H 13.625\"/>",
++  undo: "<path d=\"M 3.375 5.875 H 10.75 A 4.875 4.875 0 0 1 10.75 15.625 H 6.375\"/><path d=\"M 6.875 2.375 L 4 5.25 A 1 1 0 0 0 4 6.5 L 6.875 9.375\"/>",
++  type: "<path d=\"M 2.375 14.625 L 4.75 6 A 0.75 0.75 0 0 1 6.25 6 L 8.625 14.625\"/><path d=\"M 3.5 10.75 H 7.5\"/><path d=\"M 10.625 12.25 A 2.375 2.375 0 1 0 15.375 12.25 A 2.375 2.375 0 1 0 10.625 12.25 Z\"/><path d=\"M 15.375 9.875 V 14.625\"/>",
++  inlineCode: "<path d=\"M 4.625 2.375 L 13.375 2.375 A 2.25 2.25 0 0 1 15.625 4.625 L 15.625 13.375 A 2.25 2.25 0 0 1 13.375 15.625 L 4.625 15.625 A 2.25 2.25 0 0 1 2.375 13.375 L 2.375 4.625 A 2.25 2.25 0 0 1 4.625 2.375 Z\"/><path d=\"M 7.75 6.5 L 5.875 8.375 A 0.875 0.875 0 0 0 5.875 9.625 L 7.75 11.5\"/><path d=\"M 10.25 6.5 L 12.125 8.375 A 0.875 0.875 0 0 1 12.125 9.625 L 10.25 11.5\"/>",
++  trash: "<path d=\"M 3.875 4.375 L 14.125 4.375 L 13.5 13.5 A 2.25 2.25 0 0 1 11.25 15.625 L 6.75 15.625 A 2.25 2.25 0 0 1 4.5 13.5 Z\"/><path d=\"M 2.375 4.375 H 15.625\"/><path d=\"M 6.625 4.375 L 6.625 2.875 A 0.5 0.5 0 0 1 7.125 2.375 L 10.875 2.375 A 0.5 0.5 0 0 1 11.375 2.875 L 11.375 4.375\"/>",
++  toc: "<path d=\"M 2.375 2.375 H 7.375\"/><path d=\"M 4.625 6.375 L 13.375 6.375 A 2.25 2.25 0 0 1 15.625 8.625 L 15.625 13.375 A 2.25 2.25 0 0 1 13.375 15.625 L 4.625 15.625 A 2.25 2.25 0 0 1 2.375 13.375 L 2.375 8.625 A 2.25 2.25 0 0 1 4.625 6.375 Z\"/>",
++  grip: "<g fill=\"currentColor\" stroke=\"none\"><path d=\"M 5.5 4.25 A 1.25 1.25 0 1 0 8 4.25 A 1.25 1.25 0 1 0 5.5 4.25 Z\"/><path d=\"M 10 4.25 A 1.25 1.25 0 1 0 12.5 4.25 A 1.25 1.25 0 1 0 10 4.25 Z\"/><path d=\"M 5.5 9 A 1.25 1.25 0 1 0 8 9 A 1.25 1.25 0 1 0 5.5 9 Z\"/><path d=\"M 10 9 A 1.25 1.25 0 1 0 12.5 9 A 1.25 1.25 0 1 0 10 9 Z\"/><path d=\"M 5.5 13.75 A 1.25 1.25 0 1 0 8 13.75 A 1.25 1.25 0 1 0 5.5 13.75 Z\"/><path d=\"M 10 13.75 A 1.25 1.25 0 1 0 12.5 13.75 A 1.25 1.25 0 1 0 10 13.75 Z\"/></g>"
+ } as const;
+ 
+-export type IconName = keyof typeof paths;
++export type IconName = keyof typeof drawings;
+ 
+ export function Icon({ name, size = 16 }: { readonly name: IconName; readonly size?: number }) {
+   return (
+     <svg
+       aria-hidden="true"
++      dangerouslySetInnerHTML={{ __html: drawings[name] }}
+       fill="none"
+       height={size}
+       stroke="currentColor"
+       strokeLinecap="round"
+       strokeLinejoin="round"
+-      strokeWidth={1.7}
+-      viewBox="0 0 24 24"
++      strokeWidth={1.25}
++      viewBox="0 0 18 18"
+       width={size}
+-    >
+-      <path d={paths[name]} />
+-    </svg>
++    />
+   );
+ }
+diff --git a/apps/web/src/dada/motion.css b/apps/web/src/dada/motion.css
+index f96bcf4..d4a7931 100644
+--- a/apps/web/src/dada/motion.css
++++ b/apps/web/src/dada/motion.css
+@@ -200,16 +200,71 @@
+ .dn-body a { color: inherit; text-decoration: underline; text-decoration-color: var(--d-accent); text-underline-offset: 3px; }
+ .dn-body img { border-radius: 8px; display: block; margin: 18px 0; max-width: 100%; }
+ .dn-error { background: rgb(232 71 58 / 0.08); border-radius: 8px; color: var(--d-accent); font-size: 13px; margin: 0 0 16px; padding: 8px 12px; }
+-.dn-tools { align-items: center; animation: d-toast-in var(--d-dur-emph) var(--d-ease-snap); background: var(--d-bg-raised); border-radius: 12px; bottom: 24px; box-shadow: var(--d-shadow-overlay); display: flex; gap: 2px; left: 50%; padding: 4px; position: absolute; transform: translateX(-50%); }
+-.dn-tools > button { align-items: center; background: none; border: 0; border-radius: 8px; color: var(--d-ink-2); cursor: pointer; display: inline-flex; font: 600 13px/1 var(--d-font); height: 32px; justify-content: center; min-width: 32px; padding: 0 8px; transition: background-color var(--d-dur-snap) var(--d-ease-inout), color var(--d-dur-snap); }
+-.dn-tools > button:hover { background: var(--d-hover); color: var(--d-ink); }
+-.dn-tools > button:active { scale: 0.96; }
+-.dn-tools .is-i { font-family: var(--d-display); font-style: italic; font-size: 15px; }
+-.dn-tools .is-b { font-weight: 800; }
+-.dn-tools__sep { background: var(--d-line); height: 18px; margin: 0 4px; width: 1px; }
+-.dn-link { align-items: center; display: inline-flex; gap: 4px; margin: 0 4px; }
+-.dn-link input { background: var(--d-bg-soft); border: 0; border-radius: 6px; color: var(--d-ink); font: 13px var(--d-font); height: 28px; outline: none; padding: 0 8px; width: 220px; }
+-.dn-link button { background: var(--d-ink); border: 0; border-radius: 6px; color: var(--d-bg); cursor: pointer; font: 600 12px var(--d-font); height: 28px; padding: 0 10px; }
++.dn-body h3 { font: 600 18px/1.4 var(--d-font); margin: 22px 0 6px; }
++.dn-body pre { background: var(--d-bg-soft); border-radius: 8px; font: 14px/1.6 ui-monospace, "SF Mono", Menlo, monospace; margin: 14px 0; padding: 12px 14px; white-space: pre-wrap; }
++.dn-body code { background: var(--d-bg-soft); border-radius: 4px; font: .88em ui-monospace, "SF Mono", Menlo, monospace; padding: 1px 5px; }
++.dn-body pre code { background: none; padding: 0; }
++.dn-body hr { border: 0; border-top: 1px solid var(--d-line); margin: 28px 0; }
++.dn-body ul.todo { list-style: none; padding-left: 4px; }
++.dn-body ul.todo li { padding-left: 28px; position: relative; }
++.dn-body ul.todo li::before { border: 1.25px solid var(--d-ink-3); border-radius: 4px; content: ""; cursor: pointer; height: 16px; left: 0; position: absolute; top: .3em; width: 16px; }
++.dn-body ul.todo li[data-checked] { color: var(--d-ink-3); text-decoration: line-through; }
++.dn-body ul.todo li[data-checked]::before { background: var(--d-accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 9.5l2.5 2.5L13 6.5'/%3E%3C/svg%3E") center/14px no-repeat; border-color: var(--d-accent); }
++
++/* Bottom toolbar, selection bubble, slash menu: one family of small controls */
++.dn-tools { align-items: center; animation: d-toast-in var(--d-dur-emph) var(--d-ease-snap); background: var(--d-bg-raised); border-radius: 12px; bottom: 24px; box-shadow: var(--d-shadow-overlay); display: flex; gap: 2px; left: 50%; padding: 4px; position: absolute; transform: translateX(-50%); z-index: 20; }
++.dn-tb { align-items: center; background: none; border: 0; border-radius: 7px; color: var(--d-ink-2); cursor: pointer; display: inline-flex; font: 500 13px/1 var(--d-font); gap: 4px; height: 30px; justify-content: center; min-width: 30px; padding: 0 7px; transition: background-color var(--d-dur-snap) var(--d-ease-inout), color var(--d-dur-snap); white-space: nowrap; }
++.dn-tb:hover, .dn-tb.is-open { background: var(--d-hover); color: var(--d-ink); }
++.dn-tb:active { scale: .96; }
++.dn-tb[aria-pressed="true"] { background: var(--d-hover); color: var(--d-ink); }
++.dn-tb__label { color: var(--d-ink); }
++.dn-tb__chev { color: var(--d-ink-3); display: inline-flex; margin-left: -1px; }
++.dn-sep { background: var(--d-line); flex: none; height: 16px; margin: 0 3px; width: 1px; }
++.dn-dd { position: relative; }
++.dn-menu { animation: d-pop-in var(--d-dur-emph) var(--d-ease-snap); background: var(--d-bg-raised); border-radius: 10px; box-shadow: var(--d-shadow-overlay); display: flex; flex-direction: column; min-width: 220px; padding: 4px; position: absolute; z-index: 40; }
++.dn-tools .dn-menu { bottom: calc(100% + 8px); left: 0; transform-origin: bottom left; }
++.dn-bubble .dn-menu { left: 0; top: calc(100% + 6px); transform-origin: top left; }
++.dn-menu__head { color: var(--d-ink-3); font: 500 12px var(--d-font); padding: 6px 8px 4px; }
++.dn-menu__it { align-items: center; background: none; border: 0; border-radius: 6px; color: var(--d-ink); cursor: pointer; display: flex; font: 14px/1 var(--d-font); gap: 10px; height: 32px; padding: 0 8px; text-align: left; white-space: nowrap; }
++.dn-menu__it:hover, .dn-menu__it.is-hi { background: var(--d-hover); }
++.dn-menu__it > svg { color: var(--d-ink-2); flex: none; }
++.dn-menu__it > span { flex: 1; }
++.dn-menu__it kbd { color: var(--d-ink-3); font: 12px var(--d-font); margin-left: 16px; }
++.dn-menu__it.is-on { color: var(--d-accent); }
++.dn-menu__it.is-on > svg { color: var(--d-accent); }
++.dn-slash { max-height: 320px; overflow: auto; transform-origin: top left; }
++.dn-bubble { align-items: center; animation: d-pop-in var(--d-dur-medium) var(--d-ease-snap); background: var(--d-bg-raised); border-radius: 10px; box-shadow: var(--d-shadow-overlay); display: flex; gap: 1px; padding: 3px; position: absolute; transform: translate(-50%, calc(-100% - 10px)); z-index: 30; }
++.dn-linkbox { gap: 6px; padding: 4px 4px 4px 10px; }
++.dn-linkbox > svg { color: var(--d-ink-3); flex: none; }
++.dn-linkbox input { background: none; border: 0; color: var(--d-ink); font: 13px var(--d-font); height: 28px; outline: none; width: 240px; }
++.dn-linkbox__ok { background: var(--d-ink); border: 0; border-radius: 7px; color: var(--d-bg); cursor: pointer; font: 600 12px var(--d-font); height: 28px; padding: 0 10px; }
++.dn-help { width: 420px; }
++.dn-help dl { margin: 0; padding: 4px 12px 12px; }
++.dn-help dl > div { align-items: center; border-bottom: 1px solid var(--d-line); display: flex; justify-content: space-between; padding: 8px 0; }
++.dn-help dl > div:last-child { border-bottom: 0; }
++.dn-help dt { color: var(--d-ink); font-size: 14px; }
++.dn-help dd { margin: 0; }
++.dn-help kbd { background: var(--d-bg-soft); border-radius: 5px; color: var(--d-ink-2); font: 12px var(--d-font); padding: 3px 7px; }
++
++/* Chapter rail: a dash per heading, titles on hover (like Claude's docs) */
++.dn-toc { left: 16px; max-height: 70%; position: absolute; top: 50%; transform: translateY(-50%); z-index: 15; }
++.dn-toc ol { list-style: none; margin: 0; padding: 6px 0; }
++.dn-toc button { align-items: center; background: none; border: 0; color: var(--d-ink-2); cursor: pointer; display: flex; height: 14px; padding: 0; text-align: left; width: 100%; }
++.dn-toc i { background: var(--d-line-strong, #d3d2ce); border-radius: 1px; display: block; height: 1.5px; transition: background-color var(--d-dur-fast), width var(--d-dur-fast) var(--d-ease-snap); width: 14px; }
++.dn-toc .l2 i { width: 10px; }
++.dn-toc .l3 i { width: 7px; }
++.dn-toc .is-on i { background: var(--d-ink); width: 18px; }
++.dn-toc span { display: none; }
++.dn-toc:hover { animation: d-pop-in var(--d-dur-medium) var(--d-ease-snap); background: var(--d-bg-raised); border-radius: 10px; box-shadow: var(--d-shadow-overlay); overflow: auto; transform-origin: left center; width: 240px; }
++.dn-toc:hover ol { padding: 6px; }
++.dn-toc:hover button { border-radius: 6px; font: 13px/1.3 var(--d-font); height: auto; padding: 5px 8px; }
++.dn-toc:hover button:hover { background: var(--d-hover); color: var(--d-ink); }
++.dn-toc:hover .l2 { padding-left: 16px; }
++.dn-toc:hover .l3 { padding-left: 24px; }
++.dn-toc:hover .is-on { color: var(--d-ink); font-weight: 500; }
++.dn-toc:hover i { display: none; }
++.dn-toc:hover span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++@media (max-width: 1000px) { .dn-toc { display: none; } }
+ .dn-body:focus, .dn-body:focus-visible, .dn-title:focus-visible { outline: none !important; box-shadow: none !important; }
+ .dn-body ul { list-style: disc; }
+ .dn-body ol { list-style: decimal; }
+diff --git a/apps/web/src/dada/note-editor.tsx b/apps/web/src/dada/note-editor.tsx
+index 5baf6d9..7efdb13 100644
+--- a/apps/web/src/dada/note-editor.tsx
++++ b/apps/web/src/dada/note-editor.tsx
+@@ -1,7 +1,7 @@
+-import { useEffect, useRef, useState } from "react";
++import { useCallback, useEffect, useRef, useState } from "react";
+ 
+ import { api } from "@/api/client";
+-import { Icon } from "./icons.tsx";
++import { Icon, type IconName } from "./icons.tsx";
+ import { type Published, publishFiles, utf8 } from "./publish.ts";
+ 
+ /** A page written in the app: title + rich text, published as one self-contained HTML file. */
+@@ -15,26 +15,72 @@ export interface EditTarget {
+ }
+ 
+ const NOTE_CSS = `
+-*{box-sizing:border-box}html{background:#fff;color:#1f1e1c}
++*{box-sizing:border-box}html{background:#fff;color:#1f1e1c;scroll-behavior:smooth}
+ body{margin:0;font:17px/1.65 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+ main{max-width:720px;margin:0 auto;padding:72px 24px 120px}
+ h1.dada-note-title{font:600 44px/1.15 "Source Serif 4","Iowan Old Style",Georgia,serif;margin:0 0 28px;letter-spacing:-.01em}
+ #dada-note h1{font:600 30px/1.25 "Source Serif 4",Georgia,serif;margin:40px 0 12px}
+-#dada-note h2{font:600 22px/1.3 "Source Serif 4",Georgia,serif;margin:32px 0 8px}
++#dada-note h2{font:600 23px/1.3 "Source Serif 4",Georgia,serif;margin:32px 0 8px}
++#dada-note h3{font:600 18px/1.4 Inter,sans-serif;margin:24px 0 6px}
++#dada-note h1,#dada-note h2,#dada-note h3{scroll-margin-top:24px}
+ #dada-note p{margin:0 0 14px}#dada-note ul,#dada-note ol{margin:0 0 14px;padding-left:24px}#dada-note li{margin:4px 0}
++#dada-note ul.todo{list-style:none;padding-left:4px}#dada-note ul.todo li{padding-left:28px;position:relative}
++#dada-note ul.todo li::before{content:"";position:absolute;left:0;top:.3em;width:16px;height:16px;border:1.25px solid #a6a5a1;border-radius:4px}
++#dada-note ul.todo li[data-checked]{color:#8a8985;text-decoration:line-through}
++#dada-note ul.todo li[data-checked]::before{background:#e8473a url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 18 18' fill='none' stroke='white' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 9.5l2.5 2.5L13 6.5'/%3E%3C/svg%3E") center/14px no-repeat;border-color:#e8473a}
+ #dada-note blockquote{border-left:3px solid #e8473a;margin:18px 0;padding:2px 0 2px 16px;color:#55534e}
++#dada-note pre{background:#f7f7f5;border-radius:8px;font:14px/1.6 ui-monospace,"SF Mono",Menlo,monospace;margin:16px 0;overflow:auto;padding:14px 16px;white-space:pre-wrap}
++#dada-note code{background:#f1f0ec;border-radius:4px;font:.88em ui-monospace,"SF Mono",Menlo,monospace;padding:1px 5px}
++#dada-note pre code{background:none;padding:0}
+ #dada-note a{color:#1f1e1c;text-decoration:underline;text-decoration-color:#e8473a;text-underline-offset:3px}
+ #dada-note img{display:block;max-width:100%;height:auto;border-radius:8px;margin:20px 0}
+ #dada-note hr{border:0;border-top:1px solid #ebeae6;margin:32px 0}
++.dada-toc{position:fixed;left:16px;top:50%;transform:translateY(-50%);z-index:5;max-height:70vh}
++.dada-toc ol{list-style:none;margin:0;padding:6px 0}
++.dada-toc a{display:flex;align-items:center;height:14px;color:inherit;text-decoration:none}
++.dada-toc a i{display:block;height:1.5px;width:14px;border-radius:1px;background:#d3d2ce;transition:background .15s,width .15s}
++.dada-toc a.l2 i{width:10px}.dada-toc a.l3 i{width:7px}
++.dada-toc a.on i{background:#1f1e1c;width:18px}
++.dada-toc span{display:none}
++.dada-toc:hover{background:#fff;border-radius:10px;box-shadow:0 0 0 1px rgb(0 0 0/.06),0 3px 12px -4px rgb(0 0 0/.12);overflow:auto;width:240px}
++.dada-toc:hover ol{padding:6px}
++.dada-toc:hover a{height:auto;padding:5px 8px;border-radius:6px;font-size:13px;line-height:1.3;color:#6b6a66}
++.dada-toc:hover a:hover{background:#f1f0ec;color:#1f1e1c}
++.dada-toc:hover a.l2{padding-left:16px}.dada-toc:hover a.l3{padding-left:24px}
++.dada-toc:hover a.on{color:#1f1e1c;font-weight:500}
++.dada-toc:hover i{display:none}.dada-toc:hover span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
++@media (max-width:1000px){.dada-toc{display:none}}
+ @media (max-width:600px){main{padding:40px 18px 80px}h1.dada-note-title{font-size:34px}}
+ `;
+ 
++const NOTE_TOC_SCRIPT = `(function(){var l=[].slice.call(document.querySelectorAll('.dada-toc a'));if(!l.length)return;function u(){var y=window.scrollY+120,c=l[0];l.forEach(function(a){var t=document.getElementById(a.hash.slice(1));if(t&&t.getBoundingClientRect().top+window.scrollY<=y)c=a});l.forEach(function(a){a.classList.toggle('on',a===c)})}addEventListener('scroll',u,{passive:true});u()})();`;
++
++function slug(text: string, used: Set<string>): string {
++  const base = text.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/gu, "").replace(/[^a-z0-9]+/gu, "-").replace(/^-|-$/gu, "").slice(0, 48) || "section";
++  let id = base;
++  for (let n = 2; used.has(id); n += 1) id = `${base}-${n}`;
++  used.add(id);
++  return id;
++}
++
+ function escapeHtml(text: string): string {
+   return text.replace(/[&<>"]/gu, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c] ?? c);
+ }
+ 
+ export function noteHtml(title: string, body: string): string {
+-  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="generator" content="Dada Page"><title>${escapeHtml(title)}</title><style>${NOTE_CSS}</style></head><body><main><h1 class="dada-note-title">${escapeHtml(title)}</h1><article id="dada-note">${body}</article></main></body></html>`;
++  // Give every heading a stable anchor, and build the small chapter rail from them.
++  const doc = new DOMParser().parseFromString(`<article>${body}</article>`, "text/html");
++  const used = new Set<string>(["top"]);
++  const entries: string[] = [];
++  for (const heading of doc.querySelectorAll<HTMLElement>("article > h1, article > h2, article > h3")) {
++    const text = (heading.textContent ?? "").trim();
++    if (text === "") continue;
++    heading.id = slug(text, used);
++    entries.push(`<li><a class="l${heading.tagName.slice(1)}" href="#${heading.id}"><i></i><span>${escapeHtml(text)}</span></a></li>`);
++  }
++  const content = doc.querySelector("article")?.innerHTML ?? body;
++  const toc = entries.length < 2 ? "" : `<nav class="dada-toc" aria-label="Sommaire"><ol><li><a class="l1" href="#top"><i></i><span>${escapeHtml(title)}</span></a></li>${entries.join("")}</ol></nav><script>${NOTE_TOC_SCRIPT}</script>`;
++  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="generator" content="Dada Page"><title>${escapeHtml(title)}</title><style>${NOTE_CSS}</style></head><body>${toc}<main><h1 class="dada-note-title" id="top">${escapeHtml(title)}</h1><article id="dada-note">${content}</article></main></body></html>`;
+ }
+ 
+ /** Reads a page written here back into title + body. Null when the page was not written with this editor. */
+@@ -45,16 +91,137 @@ export function parseNote(html: string): { title: string; body: string } | null
+   return { body: article.innerHTML, title: doc.querySelector("h1.dada-note-title")?.textContent ?? "" };
+ }
+ 
+-const TOOLS = [
+-  { cmd: "formatBlock", arg: "h1", icon: "H1", label: "Titre" },
+-  { cmd: "formatBlock", arg: "h2", icon: "H2", label: "Sous-titre" },
+-  { cmd: "formatBlock", arg: "p", icon: "¶", label: "Texte" },
+-  { cmd: "bold", arg: undefined, icon: "B", label: "Gras" },
+-  { cmd: "italic", arg: undefined, icon: "I", label: "Italique" },
+-  { cmd: "insertUnorderedList", arg: undefined, icon: "•", label: "Liste" },
+-  { cmd: "insertOrderedList", arg: undefined, icon: "1.", label: "Liste numérotée" },
+-  { cmd: "formatBlock", arg: "blockquote", icon: "“", label: "Citation" },
+-] as const;
++
++function placeCaret(node: Node, offset: number): void {
++  const range = document.createRange();
++  range.setStart(node, offset);
++  range.collapse(true);
++  const selection = window.getSelection();
++  selection?.removeAllRanges();
++  selection?.addRange(range);
++}
++
++type BlockKind = "p" | "h1" | "h2" | "h3" | "blockquote" | "pre" | "ul" | "ol" | "todo";
++
++const IS_MAC = typeof navigator !== "undefined" && /Mac|iPhone|iPad/u.test(navigator.platform);
++const MOD = IS_MAC ? "⌘" : "Ctrl+";
++const ALT = IS_MAC ? "⌥" : "Alt+";
++const SHIFT = IS_MAC ? "⇧" : "Maj+";
++
++interface Choice {
++  readonly id: string;
++  readonly icon: IconName;
++  readonly label: string;
++  readonly hint?: string;
++  readonly keys?: readonly string[];
++}
++
++const STYLES: readonly (Choice & { readonly block: BlockKind })[] = [
++  { block: "p", hint: `${MOD}${ALT}0`, icon: "text", id: "p", keys: ["texte", "paragraphe"], label: "Texte" },
++  { block: "h1", hint: `${MOD}${ALT}1`, icon: "h1", id: "h1", keys: ["titre", "h1"], label: "Titre 1" },
++  { block: "h2", hint: `${MOD}${ALT}2`, icon: "h2", id: "h2", keys: ["titre", "h2", "sous-titre"], label: "Titre 2" },
++  { block: "h3", hint: `${MOD}${ALT}3`, icon: "h3", id: "h3", keys: ["titre", "h3"], label: "Titre 3" },
++  { block: "blockquote", hint: "> espace", icon: "quote", id: "blockquote", keys: ["citation", "quote"], label: "Citation" },
++  { block: "pre", icon: "code", id: "pre", keys: ["code"], label: "Bloc de code" },
++];
++const LISTS: readonly (Choice & { readonly block: BlockKind })[] = [
++  { block: "ul", hint: "- espace", icon: "list", id: "ul", keys: ["liste", "puces"], label: "Liste à puces" },
++  { block: "ol", hint: "1. espace", icon: "ol", id: "ol", keys: ["liste", "numérotée"], label: "Liste numérotée" },
++  { block: "todo", hint: "[] espace", icon: "todo", id: "todo", keys: ["cases", "tâches", "todo"], label: "Cases à cocher" },
++];
++const INSERTS: readonly Choice[] = [
++  { icon: "image", id: "image", keys: ["image", "photo"], label: "Image" },
++  { hint: `${MOD}K`, icon: "link", id: "link", keys: ["lien"], label: "Lien" },
++  { hint: "---", icon: "minus", id: "hr", keys: ["séparateur", "ligne"], label: "Séparateur" },
++];
++const SHORTCUTS: readonly (readonly [string, string])[] = [
++  ["Gras", `${MOD}B`], ["Italique", `${MOD}I`], ["Souligné", `${MOD}U`], ["Barré", `${MOD}${SHIFT}X`], ["Code", `${MOD}E`], ["Lien", `${MOD}K`],
++  ["Texte", `${MOD}${ALT}0`], ["Titre 1, 2, 3", `${MOD}${ALT}1, 2, 3`], ["Liste à puces", `${MOD}${SHIFT}8`], ["Liste numérotée", `${MOD}${SHIFT}7`],
++  ["Menu des blocs", "/"], ["Publier", `${MOD}Entrée`],
++];
++
++function norm(text: string): string {
++  return text.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/gu, "");
++}
++
++/** Hook for a small dropdown: closes on outside click or Escape. */
++function useDismiss(open: boolean, close: () => void, ref: React.RefObject<HTMLElement | null>): void {
++  useEffect(() => {
++    if (!open) return;
++    const onDown = (event: PointerEvent): void => { if (ref.current !== null && !ref.current.contains(event.target as Node)) close(); };
++    const onKey = (event: KeyboardEvent): void => { if (event.key === "Escape") close(); };
++    window.addEventListener("pointerdown", onDown, true);
++    window.addEventListener("keydown", onKey);
++    return () => { window.removeEventListener("pointerdown", onDown, true); window.removeEventListener("keydown", onKey); };
++  }, [open, close, ref]);
++}
++
++function Dropdown({ active, choices, icon, label, onPick, title }: {
++  readonly active?: string;
++  readonly choices: readonly Choice[];
++  readonly icon: IconName;
++  readonly label?: string;
++  readonly onPick: (id: string) => void;
++  readonly title: string;
++}) {
++  const [open, setOpen] = useState(false);
++  const ref = useRef<HTMLSpanElement>(null);
++  const close = useCallback(() => setOpen(false), []);
++  useDismiss(open, close, ref);
++  return (
++    <span className="dn-dd" ref={ref}>
++      <button aria-expanded={open} aria-haspopup="menu" className={`dn-tb ${open ? "is-open" : ""}`} onMouseDown={(event) => { event.preventDefault(); setOpen(!open); }} title={title} type="button">
++        <Icon name={icon} />{label === undefined ? null : <span className="dn-tb__label">{label}</span>}<span className="dn-tb__chev"><Icon name="chevDown" size={12} /></span>
++      </button>
++      {open ? (
++        <span className="dn-menu" role="menu">
++          {choices.map((choice) => (
++            <button className={`dn-menu__it ${active === choice.id ? "is-on" : ""}`} key={choice.id} onMouseDown={(event) => { event.preventDefault(); setOpen(false); onPick(choice.id); }} role="menuitem" type="button">
++              <Icon name={choice.icon} /><span>{choice.label}</span>{choice.hint === undefined ? null : <kbd>{choice.hint}</kbd>}
++            </button>
++          ))}
++        </span>
++      ) : null}
++    </span>
++  );
++}
++
++interface Heading { readonly el: HTMLElement; readonly level: number; readonly text: string }
++
++/** The chapter rail on the left: one dash per heading, opens into titles on hover. */
++function Toc({ headings, scrollRef, title }: { readonly headings: readonly Heading[]; readonly scrollRef: React.RefObject<HTMLDivElement | null>; readonly title: string }) {
++  const [active, setActive] = useState(-1);
++  useEffect(() => {
++    const scroller = scrollRef.current;
++    if (scroller === null) return;
++    const update = (): void => {
++      const top = scroller.getBoundingClientRect().top + 120;
++      let current = -1;
++      headings.forEach((heading, index) => { if (heading.el.getBoundingClientRect().top <= top) current = index; });
++      setActive(current);
++    };
++    update();
++    scroller.addEventListener("scroll", update, { passive: true });
++    return () => scroller.removeEventListener("scroll", update);
++  }, [headings, scrollRef]);
++  if (headings.length < 2) return null;
++  const go = (el: HTMLElement | null): void => {
++    const scroller = scrollRef.current;
++    if (scroller === null) return;
++    const y = el === null ? 0 : el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop - 24;
++    scroller.scrollTo({ behavior: "smooth", top: y });
++  };
++  return (
++    <nav aria-label="Sommaire" className="dn-toc">
++      <ol>
++        <li><button className={`l1 ${active === -1 ? "is-on" : ""}`} onClick={() => go(null)} type="button"><i /><span>{title.trim() === "" ? "Sans titre" : title}</span></button></li>
++        {headings.map((heading, index) => (
++          <li key={index}><button className={`l${heading.level} ${active === index ? "is-on" : ""}`} onClick={() => go(heading.el)} type="button"><i /><span>{heading.text}</span></button></li>
++        ))}
++      </ol>
++    </nav>
++  );
++}
+ 
+ export function NoteEditor({
+   existing,
+@@ -72,10 +239,33 @@ export function NoteEditor({
+   const [busy, setBusy] = useState(false);
+   const [error, setError] = useState<string | null>(null);
+   const [empty, setEmpty] = useState(true);
++  const [block, setBlock] = useState<BlockKind>("p");
++  const [marks, setMarks] = useState({ bold: false, italic: false, strike: false, underline: false });
++  const [bubble, setBubble] = useState<{ left: number; top: number } | null>(null);
++  const [slash, setSlash] = useState<{ left: number; top: number; query: string; index: number } | null>(null);
++  const [linking, setLinking] = useState<{ range: Range; left: number; top: number } | null>(null);
++  const [linkUrl, setLinkUrl] = useState("");
++  const [helpOpen, setHelpOpen] = useState(false);
++  const [headings, setHeadings] = useState<readonly Heading[]>([]);
++  const rootRef = useRef<HTMLDivElement>(null);
++  const scrollRef = useRef<HTMLDivElement>(null);
+   const bodyRef = useRef<HTMLDivElement>(null);
+   const fileRef = useRef<HTMLInputElement>(null);
+   const titleRef = useRef<HTMLTextAreaElement>(null);
+ 
++  const refreshHeadings = useCallback((): void => {
++    const body = bodyRef.current;
++    if (body === null) return;
++    setHeadings([...body.querySelectorAll<HTMLElement>(":scope > h1, :scope > h2, :scope > h3")]
++      .map((el) => ({ el, level: Number(el.tagName.slice(1)), text: (el.textContent ?? "").trim() }))
++      .filter((heading) => heading.text !== ""));
++  }, []);
++
++  const refreshEmpty = (): void => {
++    const body = bodyRef.current;
++    setEmpty(body === null || ((body.textContent ?? "").trim() === "" && body.querySelector("img, hr") === null));
++  };
++
+   useEffect(() => {
+     if (existing === null) {
+       titleRef.current?.focus();
+@@ -91,14 +281,15 @@ export function NoteEditor({
+         if (note === null) throw new Error("not a note");
+         setTitle(note.title);
+         if (bodyRef.current !== null) bodyRef.current.innerHTML = note.body;
+-        setEmpty((bodyRef.current?.textContent ?? "").trim() === "" && bodyRef.current?.querySelector("img") == null);
++        refreshEmpty();
++        refreshHeadings();
+         setReady(true);
+       } catch {
+         if (current) setError("Cette page n'a pas été écrite ici : demande à Claude de la modifier.");
+       }
+     })();
+     return () => { current = false; };
+-  }, [existing]);
++  }, [existing, refreshHeadings]);
+ 
+   useEffect(() => {
+     const el = titleRef.current;
+@@ -107,34 +298,196 @@ export function NoteEditor({
+     el.style.height = `${el.scrollHeight}px`;
+   }, [title]);
+ 
+-  const run = (cmd: string, arg?: string): void => {
+-    bodyRef.current?.focus();
++  /** The top-level block (or list item's list) that holds the caret. */
++  const currentBlock = (): HTMLElement | null => {
++    const body = bodyRef.current;
++    const selection = window.getSelection();
++    if (body === null || selection === null || selection.rangeCount === 0) return null;
++    let node: Node | null = selection.anchorNode;
++    if (node === null || !body.contains(node)) return null;
++    if (node === body) {
++      // Caret on an empty line straight in the editor: give it a paragraph.
++      const child = body.childNodes[selection.anchorOffset] ?? null;
++      node = child;
++      if (node === null || node.nodeName === "BR") {
++        const p = document.createElement("p");
++        p.innerHTML = "<br>";
++        if (node === null) body.append(p); else (node as ChildNode).replaceWith(p);
++        placeCaret(p, 0);
++        return p;
++      }
++    }
++    while (node !== null && node.parentNode !== body) node = node.parentNode;
++    if (node instanceof Text) {
++      // Bare text typed straight into the editor: wrap it in a paragraph, keep the caret.
++      const offset = selection.anchorNode === node ? selection.anchorOffset : (node.textContent ?? "").length;
++      const p = document.createElement("p");
++      node.replaceWith(p);
++      p.append(node);
++      placeCaret(node, offset);
++      return p;
++    }
++    return node instanceof HTMLElement ? node : null;
++  };
++  const currentItem = (): HTMLElement | null => {
++    const selection = window.getSelection();
++    let node: Node | null = selection?.anchorNode ?? null;
++    while (node !== null && node !== bodyRef.current) {
++      if (node instanceof HTMLElement && node.tagName === "LI") return node;
++      node = node.parentNode;
++    }
++    return null;
++  };
++
++  const relativeRect = (rect: DOMRect): { left: number; top: number; bottom: number } => {
++    const root = rootRef.current?.getBoundingClientRect();
++    return { bottom: rect.bottom - (root?.top ?? 0), left: rect.left + rect.width / 2 - (root?.left ?? 0), top: rect.top - (root?.top ?? 0) };
++  };
++
++  /** Keeps the toolbars in step with the caret and the selection. */
++  const syncSelection = useCallback((): void => {
++    const body = bodyRef.current;
++    const selection = window.getSelection();
++    if (body === null || selection === null || selection.rangeCount === 0 || !body.contains(selection.anchorNode)) {
++      setBubble(null);
++      return;
++    }
++    const top = currentBlock();
++    const tag = top?.tagName.toLowerCase() ?? "p";
++    setBlock(tag === "ul" && top?.classList.contains("todo") ? "todo" : (["h1", "h2", "h3", "blockquote", "pre", "ul", "ol"].includes(tag) ? tag : "p") as BlockKind);
++    setMarks({
++      bold: document.queryCommandState("bold"),
++      italic: document.queryCommandState("italic"),
++      strike: document.queryCommandState("strikeThrough"),
++      underline: document.queryCommandState("underline"),
++    });
++    const range = selection.getRangeAt(0);
++    if (selection.isCollapsed || range.toString().trim() === "") {
++      setBubble(null);
++      return;
++    }
++    const at = relativeRect(range.getBoundingClientRect());
++    setBubble({ left: at.left, top: at.top });
++  // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, []);
++
++  useEffect(() => {
++    document.execCommand("defaultParagraphSeparator", false, "p");
++    document.addEventListener("selectionchange", syncSelection);
++    return () => document.removeEventListener("selectionchange", syncSelection);
++  }, [syncSelection]);
++
++  const changed = (): void => {
++    refreshEmpty();
++    refreshHeadings();
++    syncSelection();
++  };
++
++  const exec = (cmd: string, arg?: string): void => {
++    if (!bodyRef.current?.contains(document.activeElement) && document.activeElement !== bodyRef.current) bodyRef.current?.focus();
+     document.execCommand(cmd, false, arg);
+-    setEmpty(false);
++    changed();
++  };
++
++  /** Moves the caret's list item out of its list as a block of the given kind, splitting the list. */
++  const fromList = (li: HTMLElement, tag: string): void => {
++    const list = li.parentElement;
++    if (list === null) return;
++    const block = document.createElement(tag);
++    while (li.firstChild !== null) block.append(li.firstChild);
++    if (block.childNodes.length === 0) block.innerHTML = "<br>";
++    const rest = document.createElement(list.tagName);
++    rest.className = list.className;
++    while (li.nextSibling !== null) rest.append(li.nextSibling);
++    li.remove();
++    list.after(block);
++    if (rest.childNodes.length > 0) block.after(rest);
++    if (list.childNodes.length === 0) list.remove();
++    placeCaret(block, block.childNodes.length > 0 && block.firstChild?.nodeName !== "BR" ? block.childNodes.length : 0);
++  };
++
++  const setBlockKind = (kind: BlockKind): void => {
++    bodyRef.current?.focus();
++    const top = currentBlock();
++    if (top === null) return;
++    const li = currentItem();
++    const isList = top.tagName === "UL" || top.tagName === "OL";
++    const wasTodo = top.tagName === "UL" && top.classList.contains("todo");
++    if (kind === "ul" || kind === "ol" || kind === "todo") {
++      const want = kind === "ol" ? "OL" : "UL";
++      if (isList) {
++        const same = top.tagName === want && (kind === "todo") === wasTodo;
++        if (same) { if (li !== null) fromList(li, "p"); changed(); return; }
++        let list: HTMLElement = top;
++        if (top.tagName !== want) {
++          list = document.createElement(want);
++          while (top.firstChild !== null) list.append(top.firstChild);
++          top.replaceWith(list);
++        }
++        list.classList.toggle("todo", kind === "todo");
++        if (list.className === "") list.removeAttribute("class");
++        if (li !== null) placeCaret(li, li.childNodes.length);
++        changed();
++        return;
++      }
++      const list = document.createElement(want);
++      if (kind === "todo") list.className = "todo";
++      const item = document.createElement("li");
++      const hadText = (top.textContent ?? "") !== "";
++      while (top.firstChild !== null) item.append(top.firstChild);
++      if (!hadText) item.innerHTML = "<br>";
++      list.append(item);
++      top.replaceWith(list);
++      placeCaret(item, hadText ? item.childNodes.length : 0);
++      changed();
++      return;
++    }
++    const tag = kind === "p" ? "p" : kind;
++    if (isList) {
++      if (li !== null) fromList(li, tag);
++      changed();
++      return;
++    }
++    if (top.tagName.toLowerCase() === tag) return;
++    const block = document.createElement(tag);
++    const hadText = (top.textContent ?? "") !== "";
++    while (top.firstChild !== null) block.append(top.firstChild);
++    if (!hadText) block.innerHTML = "<br>";
++    top.replaceWith(block);
++    placeCaret(block, hadText ? block.childNodes.length : 0);
++    changed();
++  };
++
++  const inlineCode = (): void => {
++    const selection = window.getSelection();
++    const text = selection?.toString() ?? "";
++    if (text === "") return;
++    exec("insertHTML", `<code>${escapeHtml(text)}</code>&#8203;`);
+   };
+ 
+-  const [linking, setLinking] = useState<Range | null>(null);
+-  const [linkUrl, setLinkUrl] = useState("");
+   const startLink = (): void => {
+     const selection = window.getSelection();
+     const range = selection !== null && selection.rangeCount > 0 ? selection.getRangeAt(0).cloneRange() : null;
+-    if (range === null || !bodyRef.current?.contains(range.commonAncestorContainer)) {
++    if (range === null || range.collapsed || !bodyRef.current?.contains(range.commonAncestorContainer)) {
+       setError("Sélectionne d'abord le texte à relier.");
++      window.setTimeout(() => setError(null), 2500);
+       return;
+     }
++    const at = relativeRect(range.getBoundingClientRect());
+     setLinkUrl("https://");
+-    setLinking(range);
++    setLinking({ left: at.left, range, top: at.top });
+   };
+   const applyLink = (): void => {
+-    const range = linking;
++    const target = linking;
+     setLinking(null);
+     const url = linkUrl.trim();
+-    if (range === null || !/^https?:\/\/./u.test(url)) return;
++    if (target === null) return;
+     bodyRef.current?.focus();
+     const selection = window.getSelection();
+     selection?.removeAllRanges();
+-    selection?.addRange(range);
+-    run("createLink", url);
++    selection?.addRange(target.range);
++    if (url === "" || url === "https://") exec("unlink");
++    else if (/^(https?:\/\/|mailto:|\/)./u.test(url)) exec("createLink", url);
+   };
+ 
+   const addImage = (file: File): void => {
+@@ -143,14 +496,165 @@ export function NoteEditor({
+       return;
+     }
+     const reader = new FileReader();
+-    reader.onload = () => {
+-      bodyRef.current?.focus();
+-      document.execCommand("insertHTML", false, `<img alt="" src="${String(reader.result)}">`);
+-      setEmpty(false);
+-    };
++    reader.onload = () => exec("insertHTML", `<img alt="" src="${String(reader.result)}"><p><br></p>`);
+     reader.readAsDataURL(file);
+   };
+ 
++  const insert = (id: string): void => {
++    if (id === "image") fileRef.current?.click();
++    if (id === "link") startLink();
++    if (id === "hr") exec("insertHTML", "<hr><p><br></p>");
++  };
++
++  // The "/" menu: every block style, list and insert, filtered by what follows the slash.
++  const slashChoices = (query: string): readonly Choice[] => {
++    const all = [...STYLES, ...LISTS, ...INSERTS];
++    const q = norm(query);
++    return q === "" ? all : all.filter((choice) => norm(choice.label).includes(q) || (choice.keys ?? []).some((key) => norm(key).startsWith(q)));
++  };
++  const pickSlash = (id: string): void => {
++    const top = currentBlock();
++    const item = currentItem();
++    const holder = item ?? top;
++    if (holder !== null && /^\/\S*$/u.test(holder.textContent ?? "")) {
++      holder.innerHTML = "<br>";
++      const range = document.createRange();
++      range.setStart(holder, 0);
++      range.collapse(true);
++      const selection = window.getSelection();
++      selection?.removeAllRanges();
++      selection?.addRange(range);
++    }
++    setSlash(null);
++    const style = [...STYLES, ...LISTS].find((choice) => choice.id === id);
++    if (style !== undefined) setBlockKind(style.block);
++    else insert(id);
++  };
++
++  /** Markdown-style starts ("# ", "- ", "1. ", "> ", "[] ", "```") and the slash menu. */
++  const onInput = (): void => {
++    const top = currentBlock();
++    const holder = currentItem() ?? top;
++    const text = holder?.textContent ?? "";
++    const selection = window.getSelection();
++    if (holder !== null && selection?.isCollapsed === true) {
++      const starts: Record<string, BlockKind> = { "# ": "h1", "## ": "h2", "### ": "h3", "- ": "ul", "* ": "ul", "1. ": "ol", "> ": "blockquote", "[] ": "todo", "``` ": "pre", "```": "pre" };
++      const clean = text.replace(/ /gu, " ");
++      const kind = starts[clean];
++      if (kind !== undefined && (clean.endsWith(" ") || clean === "```")) {
++        holder.innerHTML = "<br>";
++        const range = document.createRange();
++        range.setStart(holder, 0);
++        range.collapse(true);
++        selection.removeAllRanges();
++        selection.addRange(range);
++        setBlockKind(kind);
++        setSlash(null);
++        changed();
++        return;
++      }
++      if (clean === "---" && holder === top) {
++        holder.remove();
++        exec("insertHTML", "<hr><p><br></p>");
++        return;
++      }
++      const match = /^\/(\S*)$/u.exec(clean);
++      if (match !== null) {
++        const rect = selection.getRangeAt(0).getBoundingClientRect();
++        const at = relativeRect(rect.width === 0 && rect.height === 0 ? holder.getBoundingClientRect() : rect);
++        setSlash((current) => ({ index: current !== null && current.query === match[1] ? current.index : 0, left: at.left, query: match[1] ?? "", top: at.bottom }));
++      } else if (slash !== null) {
++        setSlash(null);
++      }
++    }
++    changed();
++  };
++
++  const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
++    const mod = event.metaKey || event.ctrlKey;
++    if (slash !== null) {
++      const choices = slashChoices(slash.query);
++      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
++        event.preventDefault();
++        const step = event.key === "ArrowDown" ? 1 : choices.length - 1;
++        setSlash({ ...slash, index: choices.length === 0 ? 0 : (slash.index + step) % choices.length });
++        return;
++      }
++      if (event.key === "Enter" || event.key === "Tab") {
++        const choice = choices[slash.index];
++        if (choice !== undefined) {
++          event.preventDefault();
++          pickSlash(choice.id);
++          return;
++        }
++      }
++      if (event.key === "Escape") { event.preventDefault(); setSlash(null); return; }
++    }
++    if (mod && event.altKey && /^Digit[0-3]$/u.test(event.code)) {
++      event.preventDefault();
++      setBlockKind((["p", "h1", "h2", "h3"] as const)[Number(event.code.slice(5))] ?? "p");
++      return;
++    }
++    if (mod && event.shiftKey && (event.code === "Digit7" || event.code === "Digit8")) { event.preventDefault(); setBlockKind(event.code === "Digit7" ? "ol" : "ul"); return; }
++    if (mod && event.shiftKey && event.code === "KeyX") { event.preventDefault(); exec("strikeThrough"); return; }
++    if (mod && !event.shiftKey && event.code === "KeyE") { event.preventDefault(); inlineCode(); return; }
++    if (mod && !event.shiftKey && event.code === "KeyK") { event.preventDefault(); startLink(); return; }
++    if (mod && !event.shiftKey && event.code === "KeyU") { event.preventDefault(); exec("underline"); return; }
++    if (event.key === "Enter" && !event.shiftKey) {
++      const li = currentItem();
++      if (li !== null && (li.textContent ?? "").trim() === "") {
++        event.preventDefault();
++        fromList(li, "p");
++        changed();
++        return;
++      }
++    }
++    if (event.key === "Backspace") {
++      const li = currentItem();
++      const selection = window.getSelection();
++      if (li !== null && selection?.isCollapsed === true && (li.textContent ?? "") === "") {
++        event.preventDefault();
++        fromList(li, "p");
++        changed();
++        return;
++      }
++    }
++    // Leaving a heading with Enter goes back to plain text, like Notion.
++    if (event.key === "Enter" && !event.shiftKey) {
++      const top = currentBlock();
++      if (top !== null && /^(H1|H2|H3)$/u.test(top.tagName)) {
++        const selection = window.getSelection();
++        const range = selection?.getRangeAt(0);
++        if (range !== undefined && range.collapsed) {
++          const tail = document.createRange();
++          tail.setStart(range.endContainer, range.endOffset);
++          tail.setEnd(top, top.childNodes.length);
++          if (tail.toString() === "") {
++            event.preventDefault();
++            const p = document.createElement("p");
++            p.innerHTML = "<br>";
++            top.after(p);
++            const at = document.createRange();
++            at.setStart(p, 0);
++            at.collapse(true);
++            selection?.removeAllRanges();
++            selection?.addRange(at);
++            changed();
++          }
++        }
++      }
++    }
++  };
++
++  // A click on a checkbox ticks it.
++  const onBodyClick = (event: React.MouseEvent<HTMLDivElement>): void => {
++    const li = (event.target as HTMLElement).closest("ul.todo > li");
++    if (!(li instanceof HTMLElement)) return;
++    if (event.clientX - li.getBoundingClientRect().left > 24) return;
++    event.preventDefault();
++    li.toggleAttribute("data-checked");
++  };
++
+   const publish = async (): Promise<void> => {
+     const name = title.trim() === "" ? "Sans titre" : title.trim();
+     setBusy(true);
+@@ -183,17 +687,28 @@ export function NoteEditor({
+     return () => window.removeEventListener("keydown", onKey);
+   });
+ 
++  const styleLabel = [...STYLES, ...LISTS].find((choice) => choice.block === block)?.label ?? "Texte";
++  const styleIcon = [...STYLES, ...LISTS].find((choice) => choice.block === block)?.icon ?? "text";
++  const slashList = slash === null ? [] : slashChoices(slash.query);
++  const more: readonly Choice[] = [
++    { hint: `${MOD}Z`, icon: "undo", id: "undo", label: "Annuler" },
++    { icon: "text", id: "clear", label: "Effacer la mise en forme" },
++    { icon: "type", id: "help", label: "Raccourcis clavier" },
++  ];
++  const keep = (event: React.MouseEvent): void => event.preventDefault();
++
+   return (
+-    <div className="dn">
++    <div className="dn" ref={rootRef}>
+       <header className="dada-top dn-top">
+         <button className="dada-b" onClick={onCancel} type="button"><Icon name="back" />{existing === null ? "Annuler" : "Fermer sans publier"}</button>
+         <span className="dada-sp" />
+         <span className="dn-status">{busy ? "Publication…" : existing === null ? "Brouillon" : "Nouvelle version"}</span>
+-        <button className="dada-b dada-b--primary" disabled={busy || !ready} onClick={() => void publish()} title="Ctrl ou Cmd + Entrée" type="button">
++        <button className="dada-b dada-b--primary" disabled={busy || !ready} onClick={() => void publish()} title={`${MOD}Entrée`} type="button">
+           {existing === null ? "Publier" : "Publier la version"}
+         </button>
+       </header>
+-      <div className="dada-scroll dn-scroll">
++      <Toc headings={headings} scrollRef={scrollRef} title={title} />
++      <div className="dada-scroll dn-scroll" ref={scrollRef}>
+         <div className="dn-page">
+           {error === null ? null : <p className="dn-error">{error}</p>}
+           <textarea
+@@ -210,8 +725,10 @@ export function NoteEditor({
+             aria-label="Contenu"
+             className={`dn-body ${empty ? "is-empty" : ""}`}
+             contentEditable={ready}
+-            data-placeholder="Écris ici. Les outils sont en bas."
+-            onInput={(event) => setEmpty((event.currentTarget.textContent ?? "").trim() === "" && event.currentTarget.querySelector("img") === null)}
++            data-placeholder="Écris, ou tape « / » pour choisir un bloc."
++            onClick={onBodyClick}
++            onInput={onInput}
++            onKeyDown={onKeyDown}
+             onPaste={(event) => {
+               // Keep the text, drop foreign styles.
+               const text = event.clipboardData.getData("text/plain");
+@@ -227,23 +744,60 @@ export function NoteEditor({
+           />
+         </div>
+       </div>
+-      <div className="dn-tools" role="toolbar" aria-label="Mise en forme">
+-        {TOOLS.map((tool) => (
+-          <button aria-label={tool.label} key={tool.label} onMouseDown={(event) => { event.preventDefault(); run(tool.cmd, tool.arg); }} title={tool.label} type="button">
+-            <span className={tool.icon === "I" ? "is-i" : tool.icon === "B" ? "is-b" : ""}>{tool.icon}</span>
+-          </button>
+-        ))}
+-        <span className="dn-tools__sep" />
+-        {linking !== null ? (
+-          <span className="dn-link">
+-            <input aria-label="Adresse du lien" autoFocus onChange={(event) => setLinkUrl(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); applyLink(); } if (event.key === "Escape") setLinking(null); }} value={linkUrl} />
+-            <button onMouseDown={(event) => { event.preventDefault(); applyLink(); }} type="button">OK</button>
+-          </span>
+-        ) : null}
+-        <button aria-label="Lien" onMouseDown={(event) => { event.preventDefault(); startLink(); }} title="Lien" type="button"><Icon name="ext" size={15} /></button>
+-        <button aria-label="Image" onMouseDown={(event) => { event.preventDefault(); fileRef.current?.click(); }} title="Image" type="button"><Icon name="image" size={15} /></button>
+-        <input accept="image/*" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file !== undefined) addImage(file); event.target.value = ""; }} ref={fileRef} type="file" />
++
++      {bubble !== null && linking === null && slash === null ? (
++        <div className="dn-bubble" onMouseDown={keep} role="toolbar" aria-label="Texte sélectionné" style={{ left: bubble.left, top: bubble.top }}>
++          <Dropdown active={block} choices={[...STYLES, ...LISTS]} icon={styleIcon} label={styleLabel} onPick={(id) => setBlockKind(([...STYLES, ...LISTS].find((c) => c.id === id)?.block) ?? "p")} title="Style du bloc" />
++          <span className="dn-sep" />
++          <button aria-pressed={marks.bold} className="dn-tb" onClick={() => exec("bold")} title={`Gras  ${MOD}B`} type="button"><Icon name="bold" /></button>
++          <button aria-pressed={marks.italic} className="dn-tb" onClick={() => exec("italic")} title={`Italique  ${MOD}I`} type="button"><Icon name="italic" /></button>
++          <button aria-pressed={marks.underline} className="dn-tb" onClick={() => exec("underline")} title={`Souligné  ${MOD}U`} type="button"><Icon name="underline" /></button>
++          <button aria-pressed={marks.strike} className="dn-tb" onClick={() => exec("strikeThrough")} title={`Barré  ${MOD}${SHIFT}X`} type="button"><Icon name="strike" /></button>
++          <button className="dn-tb" onClick={inlineCode} title={`Code  ${MOD}E`} type="button"><Icon name="inlineCode" /></button>
++          <span className="dn-sep" />
++          <button className="dn-tb" onClick={startLink} title={`Lien  ${MOD}K`} type="button"><Icon name="link" /></button>
++        </div>
++      ) : null}
++
++      {linking !== null ? (
++        <div className="dn-bubble dn-linkbox" style={{ left: linking.left, top: linking.top }}>
++          <Icon name="link" />
++          <input aria-label="Adresse du lien" autoFocus onBlur={() => setLinking(null)} onChange={(event) => setLinkUrl(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); applyLink(); } if (event.key === "Escape") { event.preventDefault(); setLinking(null); } }} placeholder="Colle une adresse" value={linkUrl} />
++          <button className="dn-linkbox__ok" onMouseDown={(event) => { event.preventDefault(); applyLink(); }} type="button">Relier</button>
++        </div>
++      ) : null}
++
++      {slash !== null && slashList.length > 0 ? (
++        <div className="dn-menu dn-slash" onMouseDown={keep} role="listbox" aria-label="Blocs" style={slash.top + 340 > (rootRef.current?.clientHeight ?? 900) ? { bottom: (rootRef.current?.clientHeight ?? 900) - slash.top + 34, left: slash.left } : { left: slash.left, top: slash.top + 6 }}>
++          <div className="dn-menu__head">Blocs</div>
++          {slashList.map((choice, index) => (
++            <button aria-selected={index === slash.index} className={`dn-menu__it ${index === slash.index ? "is-hi" : ""}`} key={choice.id} onMouseDown={(event) => { event.preventDefault(); pickSlash(choice.id); }} onMouseEnter={() => setSlash({ ...slash, index })} role="option" type="button">
++              <Icon name={choice.icon} /><span>{choice.label}</span>{choice.hint === undefined ? null : <kbd>{choice.hint}</kbd>}
++            </button>
++          ))}
++        </div>
++      ) : null}
++
++      <div aria-label="Mise en forme" className="dn-tools" onMouseDown={(event) => { if ((event.target as HTMLElement).tagName !== "INPUT") event.preventDefault(); }} role="toolbar">
++        <Dropdown active={block} choices={STYLES} icon={STYLES.find((c) => c.block === block)?.icon ?? "text"} label={STYLES.find((c) => c.block === block)?.label ?? "Texte"} onPick={(id) => setBlockKind(STYLES.find((c) => c.id === id)?.block ?? "p")} title="Style du bloc" />
++        <Dropdown active={block} choices={LISTS} icon={LISTS.find((c) => c.block === block)?.icon ?? "list"} onPick={(id) => setBlockKind(LISTS.find((c) => c.id === id)?.block ?? "ul")} title="Listes" />
++        <Dropdown choices={INSERTS} icon="plus" onPick={insert} title="Insérer" />
++        <Dropdown choices={more} icon="dots" onPick={(id) => {
++          if (id === "undo") exec("undo");
++          if (id === "clear") { exec("removeFormat"); setBlockKind("p"); }
++          if (id === "help") setHelpOpen(true);
++        }} title="Plus" />
+       </div>
++      <input accept="image/*" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file !== undefined) addImage(file); event.target.value = ""; }} ref={fileRef} type="file" />
++
++      {helpOpen ? (
++        <div className="dada-modal" onClick={(event) => { if (event.target === event.currentTarget) setHelpOpen(false); }} role="presentation">
++          <div aria-label="Raccourcis clavier" aria-modal="true" className="dada-dialog dn-help" role="dialog">
++            <div className="dada-dialog__head"><h2>Raccourcis clavier</h2><button aria-label="Fermer" className="dada-b dada-b--icon" onClick={() => setHelpOpen(false)} type="button"><Icon name="x" /></button></div>
++            <dl>{SHORTCUTS.map(([label, keys]) => <div key={label}><dt>{label}</dt><dd><kbd>{keys}</kbd></dd></div>)}</dl>
++          </div>
++        </div>
++      ) : null}
+     </div>
+   );
+ }
+diff --git a/apps/web/src/dada/thumb.tsx b/apps/web/src/dada/thumb.tsx
+index 66896e0..c7fc6ea 100644
+--- a/apps/web/src/dada/thumb.tsx
++++ b/apps/web/src/dada/thumb.tsx
+@@ -20,7 +20,7 @@ const MAX_CACHED = 40;
+ 
+ const KIND_LABEL: Record<ThumbKind, string> = { board: "Canvas libre", canvas: "Canvas", deck: "Deck", sheet: "Sheet", write: "Page" };
+ export type ThumbKind = "board" | "canvas" | "deck" | "sheet" | "write";
+-const KIND_ICON: Record<ThumbKind, IconName> = { board: "board", canvas: "code", deck: "deck", sheet: "sheet", write: "pen" };
++const KIND_ICON: Record<ThumbKind, IconName> = { board: "board", canvas: "code", deck: "deck", sheet: "sheet", write: "doc" };
+ export function kindOf(tags: readonly string[]): ThumbKind {
+   if (tags.includes("deck")) return "deck";
+   if (tags.includes("board")) return "board";
+-- 
+2.43.0
+

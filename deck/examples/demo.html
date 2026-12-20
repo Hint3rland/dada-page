@@ -1,0 +1,865 @@
+<!DOCTYPE html>
+<html lang="fr" data-theme="clair">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="Dada Deck 0.2">
+<title>Dada Deck</title>
+<style>:root{--bg:#FFFFFF;--ink:#191919;--muted:#787774;--accent:#2E6FD8;--accent-ink:#FFFFFF;--line:rgba(55,53,47,.12);--stage:#FFFFFF;--chrome:#FFFFFF;--chrome-ink:#37352F;--display:ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", Helvetica, Arial, sans-serif;--text:ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", Helvetica, Arial, sans-serif;--mono:"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;--title-weight:700;--title-tracking:-0.02em}
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{-webkit-font-smoothing:antialiased}
+
+/* ---------- The viewer: one large slide at a time, sliding sideways ---------- */
+/* The interface keeps its own neutral colours, whatever the slides' theme. Values shared with the rest of Dada Page (design/tokens.css, --d-*). */
+:root{--ui-bg:#FFFFFF;--ui-stage:#F7F7F5;--ui-ink:#1F1E1C;--ui-muted:#73726E;--ui-faint:#A6A5A1;--ui-line:#EBEAE6;--ui-hover:rgba(55,53,47,.06);--ui-active:rgba(55,53,47,.09);--ui-pill:#F1F1EF;--ui-red:#E8473A;--ui-tint:#2E6FD8;--ui-edit:#2E6FD8;--ui-font:"Inter",ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;--ui-serif:"Source Serif 4","Iowan Old Style","Charter",Georgia,serif}
+html,body{height:100%}
+body{background:var(--ui-stage);color:var(--ui-ink);font-family:var(--ui-font);overflow:hidden}
+.app{height:100vh;height:100dvh;display:grid;grid-template-rows:44px minmax(0,1fr) auto auto}
+.top{display:flex;align-items:center;gap:6px;padding:0 10px 0 14px;background:var(--ui-bg);border-bottom:1px solid var(--ui-line);font:400 14px/1 var(--ui-font);min-width:0}
+.top .logo{flex:none;width:20px;height:20px;border-radius:5px;background:var(--ui-red);color:#fff;display:grid;place-items:center;font:700 11px/1 var(--ui-font)}
+.top .name{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;margin-left:4px}
+.top .count{flex:none;color:var(--ui-muted);font-variant-numeric:tabular-nums;margin-left:6px;padding:4px 7px;background:var(--ui-pill);border-radius:4px;font-size:12px}
+.top .grow{flex:1}
+.btn{appearance:none;border:0;background:transparent;color:var(--ui-ink);font:400 14px/1 var(--ui-font);height:30px;padding:0 10px;border-radius:6px;cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;text-decoration:none;flex:none}
+.btn:hover{background:var(--ui-hover)}
+.btn:focus-visible,.nav:focus-visible,.thumb:focus-visible{outline:2px solid var(--ui-tint);outline-offset:2px}
+.btn.primary{background:var(--ui-ink);color:#fff;font-weight:500;padding:0 12px}
+.btn.primary:hover{background:#3a3936}
+.btn.blue{background:var(--ui-edit);color:#fff;font-weight:500;padding:0 12px}
+.btn.blue:hover{filter:brightness(1.08)}
+.btn svg{width:15px;height:15px;flex:none}
+.btn[hidden]{display:none}
+/* Inside a review page the host puts its own buttons top right: keep ours next to the title. */
+/* Inside the library's page view, the app's own bar has the title and buttons: no second bar. */
+html.embedded:not(.presenting) .app{grid-template-rows:minmax(0,1fr) auto auto}
+html.embedded .top{display:none}
+html.embedded.presenting .app{grid-template-rows:minmax(0,1fr) 0 0}
+
+.stage{position:relative;min-height:0}
+.track{position:absolute;inset:0;display:flex;overflow-x:auto;overflow-y:hidden;scroll-snap-type:x mandatory;scrollbar-width:none;overscroll-behavior-x:contain}
+.track::-webkit-scrollbar{display:none}
+.frame{flex:0 0 100%;min-width:0;height:100%;scroll-snap-align:center;scroll-snap-stop:always;container-type:size;display:flex;align-items:center;justify-content:center;padding:0 72px}
+.frame .slide{width:min(100cqw - 144px,(100cqh - 56px)*16/9);border-radius:6px;box-shadow:0 0 0 1px rgba(15,15,15,.06),0 6px 24px -6px rgba(15,15,15,.18)}
+.frame .notes{display:none}
+.nav{position:absolute;top:50%;transform:translateY(-50%);z-index:3;width:40px;height:40px;border-radius:50%;border:1px solid var(--ui-line);background:var(--ui-bg);color:var(--ui-ink);display:grid;place-items:center;cursor:pointer;box-shadow:0 2px 8px rgba(15,15,15,.08);transition:opacity .15s}
+.nav svg{width:18px;height:18px}
+.nav:hover{background:#fff;box-shadow:0 2px 12px rgba(15,15,15,.14)}
+.nav.prev{left:16px}.nav.next{right:16px}
+.nav:disabled{opacity:0;pointer-events:none}
+
+.notesbar{background:var(--ui-bg);border-top:1px solid var(--ui-line);font:400 14px/1.5 var(--ui-font)}
+.notesbar summary{display:flex;align-items:center;gap:8px;cursor:pointer;list-style:none;padding:9px 16px;color:var(--ui-muted)}
+.notesbar summary::-webkit-details-marker{display:none}
+.notesbar summary::before{content:"";width:0;height:0;border-left:5px solid currentColor;border-top:4px solid transparent;border-bottom:4px solid transparent;transition:transform .15s}
+.notesbar[open] summary::before{transform:rotate(90deg)}
+.notesbar .t{padding:0 16px 12px 31px;max-height:22vh;overflow:auto;max-width:90ch;color:var(--ui-ink)}
+.notesbar .t p{margin:0 0 .5em}
+.notesbar .t .empty{color:var(--ui-faint)}
+
+.strip{display:flex;gap:10px;overflow-x:auto;padding:10px 16px 12px;background:var(--ui-bg);border-top:1px solid var(--ui-line);scrollbar-width:thin}
+.thumb{flex:none;display:flex;flex-direction:column;gap:5px;align-items:flex-start;appearance:none;border:0;background:none;padding:0;cursor:pointer;font:500 11px/1 var(--ui-font);color:var(--ui-faint)}
+.thumb .mini{text-align:left;font:400 16px/1.4 var(--text);color:var(--ink);width:112px;border-radius:4px;overflow:hidden;box-shadow:0 0 0 1px var(--ui-line);pointer-events:none}
+.thumb .mini .slide{box-shadow:none;border-radius:0}
+.thumb:hover .mini{box-shadow:0 0 0 1px var(--ui-faint)}
+.thumb.on{color:var(--ui-ink)}
+.thumb.on .mini{box-shadow:0 0 0 2px var(--ui-ink)}
+
+/* ---------- Editing text in place (editor page: always on) ---------- */
+.status{font:400 13px/1 var(--ui-font);color:var(--ui-faint);margin-right:4px;white-space:nowrap}
+.status.saving{color:var(--ui-muted)}
+.status.error{color:#B3261E}
+.btn[disabled]{opacity:.4;cursor:default;background:none}
+html.editing [data-f]{cursor:text;border-radius:.3cqw;outline:1px solid transparent;outline-offset:.4cqw;transition:outline-color .12s}
+html.editing .frame [data-f]:hover{outline-color:color-mix(in srgb,var(--ui-edit) 45%,transparent)}
+html.editing [data-f]:focus{outline:2px solid var(--ui-edit);outline-offset:.4cqw}
+html.editing [data-f]:empty::before{content:"\2026";opacity:.35}
+html.editing .notesbar .t{min-height:3.2em}
+html.editing .notesbar .t[data-f]{outline-offset:2px;border-radius:4px}
+.fmt{position:fixed;z-index:30;display:flex;align-items:center;gap:2px;padding:4px;background:#fff;border-radius:8px;box-shadow:0 0 0 1px rgba(15,15,15,.08),0 6px 20px -4px rgba(15,15,15,.22);font:500 14px/1 var(--ui-font);color:var(--ui-ink)}
+.fmt[hidden]{display:none}
+.fmt button{appearance:none;border:0;background:none;min-width:30px;height:30px;padding:0 7px;border-radius:6px;font:inherit;color:inherit;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+.fmt button:hover{background:var(--ui-hover)}
+.fmt button.on{background:var(--ui-hover);color:var(--ui-tint)}
+.fmt button svg{width:16px;height:16px}
+.fmt input{width:220px;height:30px;border:0;border-left:1px solid var(--ui-line);padding:0 10px;font:400 13px/1 var(--ui-font);outline:none;background:none;color:var(--ui-ink)}
+.fmt input[hidden]{display:none}
+.menu{position:fixed;z-index:31;min-width:200px;padding:5px;background:#fff;border-radius:10px;box-shadow:0 0 0 1px rgba(15,15,15,.08),0 10px 30px -6px rgba(15,15,15,.25);font:400 13.5px/1 var(--ui-font);color:var(--ui-ink)}
+.menu[hidden]{display:none}
+.menu button{display:block;width:100%;text-align:left;appearance:none;border:0;background:none;padding:8px 10px;border-radius:6px;font:inherit;color:inherit;cursor:pointer}
+.menu button:hover:not([disabled]),.menu button:focus-visible{background:var(--ui-hover);outline:none}
+.menu button[disabled]{opacity:.4;cursor:default}
+.menu button.danger{color:#B3261E}
+.menu .head{padding:7px 10px 4px;font:500 11.5px/1 var(--ui-font);color:var(--ui-faint)}
+.menu .sep{height:1px;background:var(--ui-line);margin:5px 4px}
+.thumb{position:relative}
+.thumb .more{position:absolute;top:4px;right:4px;width:22px;height:18px;border:0;border-radius:4px;background:rgba(255,255,255,.92);box-shadow:0 0 0 1px var(--ui-line);color:var(--ui-ink);font:700 12px/1 var(--ui-font);cursor:pointer;opacity:0;transition:opacity .12s}
+.thumb:hover .more,.thumb.on .more,.thumb .more:focus-visible{opacity:1}
+.thumb.dragging{opacity:.4}
+.thumb.drop-before .mini{box-shadow:-3px 0 0 0 var(--ui-tint),0 0 0 1px var(--ui-line)}
+.thumb.drop-after .mini{box-shadow:3px 0 0 0 var(--ui-tint),0 0 0 1px var(--ui-line)}
+.strip .add{flex:none;align-self:flex-start;width:63px;height:63px;margin-top:0;border:1px dashed var(--ui-faint);border-radius:4px;background:none;color:var(--ui-muted);font:300 26px/1 var(--ui-font);cursor:pointer}
+.strip .add:hover{background:var(--ui-hover);color:var(--ui-ink)}
+.toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%) translateY(20px);opacity:0;pointer-events:none;background:var(--ui-ink);color:#fff;font:500 13px/1 var(--ui-font);padding:11px 14px;border-radius:8px;transition:all .2s;z-index:20}
+.toast.show{opacity:1;transform:translateX(-50%)}
+.toast.error{background:#B3261E}
+
+/* ---------- One slide ---------- */
+.slide{position:relative;width:100%;aspect-ratio:16/9;container-type:inline-size;overflow:hidden;background:var(--bg);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08),0 12px 40px -12px rgba(0,0,0,.25);--fit:1}
+.slide .in{position:absolute;inset:6.5cqw 7cqw 7.5cqw;display:flex;flex-direction:column;justify-content:safe center;min-height:0}
+.slide .foot{position:absolute;left:7cqw;right:7cqw;bottom:3cqw;display:flex;justify-content:space-between;font:500 1cqw/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.slide p{margin:0 0 .7em}
+.slide p:last-child{margin-bottom:0}
+.slide a{color:inherit;text-decoration-color:var(--accent);text-underline-offset:.15em}
+.slide code{font-family:var(--mono);font-size:.88em;background:var(--line);padding:.05em .3em;border-radius:.2em}
+.slide strong{font-weight:700}
+.kicker{display:inline-block;align-self:flex-start;font:600 calc(1.25cqw*var(--fit))/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;color:var(--accent);margin-bottom:2.2cqw}
+.title{font-family:var(--display);font-weight:var(--title-weight);letter-spacing:var(--title-tracking);line-height:1.02;margin:0;font-size:calc(4.6cqw*var(--fit));text-wrap:balance}
+.sub{font-size:calc(2cqw*var(--fit));line-height:1.35;color:var(--muted);margin-top:2cqw;max-width:62cqw;text-wrap:pretty}
+.body{font-size:calc(1.9cqw*var(--fit));line-height:1.45;text-wrap:pretty}
+
+/* title */
+.slide[data-layout=title] .in{justify-content:safe flex-end}
+.slide[data-layout=title] .title{font-size:calc(8cqw*var(--fit));max-width:78cqw;line-height:.95}
+.slide[data-layout=title] .sub{font-size:calc(2.3cqw*var(--fit))}
+.slide[data-layout=title] .by{margin-top:3.2cqw;font:500 calc(1.3cqw*var(--fit))/1 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+
+/* section */
+.slide[data-layout=section]{background:var(--accent);color:var(--accent-ink)}
+.slide[data-layout=section] .kicker{color:inherit;opacity:.75}
+.slide[data-layout=section] .title{font-size:calc(7cqw*var(--fit));max-width:80cqw}
+.slide[data-layout=section] .sub{color:inherit;opacity:.8}
+.slide[data-layout=section] .foot{color:inherit;opacity:.6}
+
+/* bullets */
+.slide[data-layout=bullets] .in{justify-content:flex-start}
+.slide[data-layout=bullets] .title{margin-bottom:4cqw;max-width:80cqw}
+.list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:calc(1.6cqw*var(--fit));font-size:calc(2.2cqw*var(--fit));line-height:1.35;max-width:80cqw}
+.list li{position:relative;padding-left:3cqw;text-wrap:pretty}
+.list li::before{content:"";position:absolute;left:0;top:.42em;width:.62em;height:.62em;background:var(--accent)}
+
+/* columns */
+.slide[data-layout=columns] .in{justify-content:flex-start}
+.slide[data-layout=columns] .title{margin-bottom:4.5cqw;max-width:80cqw}
+.cols{display:grid;grid-template-columns:repeat(var(--n),1fr);gap:3.5cqw}
+.col{border-top:.35cqw solid var(--accent);padding-top:2cqw}
+.col h3{margin:0 0 1.2cqw;font-family:var(--display);font-weight:var(--title-weight);letter-spacing:-.01em;font-size:calc(2.1cqw*var(--fit));line-height:1.1}
+.col .body{font-size:calc(1.6cqw*var(--fit));color:var(--muted)}
+
+/* quote */
+.slide[data-layout=quote] blockquote{margin:0;position:relative;font-family:var(--display);font-weight:var(--title-weight);letter-spacing:-.02em;font-size:calc(4.2cqw*var(--fit));line-height:1.12;max-width:80cqw;text-wrap:balance}
+.slide[data-layout=quote] blockquote::before{content:"“";position:absolute;left:-.05em;top:-.62em;font-size:2.6em;line-height:1;color:var(--accent)}
+.slide[data-layout=quote] .who{margin-top:3.2cqw;font:500 calc(1.4cqw*var(--fit))/1.3 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+
+/* stat */
+.slide[data-layout=stat] .value{font-family:var(--display);font-weight:800;letter-spacing:-.05em;line-height:.85;font-size:calc(19cqw*var(--fit));color:var(--accent)}
+.slide[data-layout=stat] .label{margin-top:2.5cqw;font-size:calc(2.6cqw*var(--fit));line-height:1.25;max-width:60cqw;text-wrap:balance}
+.slide[data-layout=stat] .sub{font-size:calc(1.7cqw*var(--fit))}
+
+/* image, full bleed */
+.slide[data-layout=image] .bleed{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.slide[data-layout=image] .scrim{position:absolute;inset:auto 0 0 0;height:55%;background:linear-gradient(to top,rgba(0,0,0,.72),rgba(0,0,0,0))}
+.slide[data-layout=image] .in{justify-content:safe flex-end;color:#fff}
+.slide[data-layout=image] .title{font-size:calc(5cqw*var(--fit));max-width:70cqw}
+.slide[data-layout=image] .sub{color:rgba(255,255,255,.85)}
+.slide[data-layout=image] .kicker{color:#fff;opacity:.85}
+.slide[data-layout=image] .foot{color:rgba(255,255,255,.7)}
+.slide[data-layout=image].plain .scrim{display:none}
+
+/* image + text */
+.slide[data-layout=image_text] .split{position:absolute;inset:0;display:grid;grid-template-columns:1fr 1fr}
+.slide[data-layout=image_text] .split.left{direction:rtl}
+.slide[data-layout=image_text] .split>*{direction:ltr}
+.slide[data-layout=image_text] .pic{position:relative;overflow:hidden;background:var(--line)}
+.slide[data-layout=image_text] .pic img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.slide[data-layout=image_text] .txt{display:flex;flex-direction:column;justify-content:safe center;padding:6.5cqw 5.5cqw 7.5cqw 7cqw;min-height:0}
+.slide[data-layout=image_text] .title{font-size:calc(3.8cqw*var(--fit));margin-bottom:2.4cqw}
+.slide[data-layout=image_text] .body{font-size:calc(1.7cqw*var(--fit));color:var(--muted)}
+.slide[data-layout=image_text] .foot{left:auto;right:3cqw}
+.slide[data-layout=image_text] .foot span:first-child{display:none}
+.caption{margin-top:1.6cqw;font:500 calc(1.1cqw*var(--fit))/1.3 var(--mono);color:var(--muted)}
+
+/* free html */
+.slide[data-layout=html] .free{position:absolute;inset:0;font-size:1.6cqw}
+
+/* Dada theme: collage shapes on title slides */
+html[data-theme=dada] .slide[data-layout=title]::before{content:"";position:absolute;width:34cqw;height:34cqw;border-radius:50%;background:var(--accent);right:-7cqw;top:-9cqw}
+html[data-theme=dada] .slide[data-layout=title]::after{content:"";position:absolute;width:22cqw;height:3.2cqw;background:var(--ink);right:22cqw;top:7cqw;transform:rotate(-8deg)}
+html[data-theme=dada] .slide[data-layout=section]::after{content:"";position:absolute;width:20cqw;height:20cqw;border:.6cqw solid var(--accent-ink);border-radius:50%;right:-5cqw;top:-7cqw;opacity:.9}
+html[data-theme=nuit] .slide[data-layout=title]::before{content:"";position:absolute;right:7cqw;top:6.5cqw;width:6cqw;height:6cqw;background:var(--accent);border-radius:50%}
+html[data-theme=papier] .slide[data-layout=title] .title{font-style:italic}
+/* Clear theme: calm. No colour fields, small blue touches, round bullets, no mono labels. */
+html[data-theme=clair] .slide[data-layout=section]{background:#F7F7F5;color:var(--ink)}
+html[data-theme=clair] .slide[data-layout=section] .kicker{color:var(--accent);opacity:1}
+html[data-theme=clair] .slide[data-layout=section] .sub{color:var(--muted);opacity:1}
+html[data-theme=clair] .slide[data-layout=section] .foot{color:var(--muted);opacity:1}
+html[data-theme=clair] .kicker{font:600 calc(1.3cqw*var(--fit))/1 var(--text);letter-spacing:0;text-transform:none}
+html[data-theme=clair] .slide .foot,html[data-theme=clair] .slide[data-layout=title] .by,html[data-theme=clair] .slide[data-layout=quote] .who,html[data-theme=clair] .slide .caption{font-family:var(--text);letter-spacing:0;text-transform:none}
+html[data-theme=clair] .list li::before{width:.36em;height:.36em;top:.56em;left:.6cqw;border-radius:50%;background:var(--ink)}
+html[data-theme=clair] .col{border-top:1px solid var(--line)}
+html[data-theme=clair] .slide[data-layout=stat] .value{font-weight:700;letter-spacing:-.04em}
+html[data-theme=clair] .slide[data-layout=quote] blockquote{font-weight:600}
+html[data-theme=clair] .slide[data-layout=quote] blockquote::before{color:var(--muted)}
+
+/* ---------- Presenting: the same viewer, full screen, chrome hidden ---------- */
+html.presenting body{background:#000}
+html.presenting .app{grid-template-rows:0 minmax(0,1fr) 0 0}
+html.presenting .top,html.presenting .notesbar,html.presenting .strip,html.presenting .nav{display:none}
+html.presenting .frame{padding:0}
+html.presenting .frame .slide{width:min(100cqw,100cqh*16/9);box-shadow:none;border-radius:0;cursor:pointer}
+.progress{display:none}
+html.presenting .progress{display:block;position:fixed;left:0;bottom:0;height:3px;background:var(--accent);transition:width .25s ease;z-index:5}
+.hud{display:none}
+html.presenting .hud{display:flex;position:fixed;right:18px;bottom:14px;gap:6px;z-index:6;opacity:0;transition:opacity .3s;font:500 13px/1 var(--ui-font);color:#fff}
+html.presenting .hud.show{opacity:1}
+.hud button{appearance:none;border:0;background:rgba(255,255,255,.14);color:#fff;font:inherit;padding:9px 12px;border-radius:8px;cursor:pointer;backdrop-filter:blur(8px)}
+.hud .count{padding:9px 6px;opacity:.8}
+.speaker{display:none}
+html.presenting.show-notes .speaker{display:block;position:fixed;left:50%;bottom:24px;transform:translateX(-50%);width:min(860px,90vw);max-height:34vh;overflow:auto;background:rgba(20,20,22,.92);color:#f3f0e8;border-radius:14px;padding:18px 22px;font:400 17px/1.5 var(--ui-font);z-index:7;backdrop-filter:blur(10px)}
+.speaker .h{font:500 13px/1 var(--ui-font);opacity:.6;margin-bottom:10px}
+.speaker p{margin:0 0 .6em}
+
+/* ---------- Small screens ---------- */
+@media (max-width:700px){
+  .frame{padding:0 12px}
+  .frame .slide{width:min(100cqw - 24px,(100cqh - 24px)*16/9)}
+  .nav{display:none}
+  .top .btn span{display:none}
+  .thumb .mini{width:84px}
+}
+
+/* ---------- Print / PDF: one slide per page ---------- */
+@page{size:1600px 900px;margin:0}
+@media print{
+  html,body{background:#fff;height:auto;overflow:visible}
+  .app{display:block;height:auto}
+  .top,.notesbar,.strip,.nav,.hud,.progress,.speaker,.toast{display:none!important}
+  .stage,.track{position:static;display:block;overflow:visible}
+  .frame{display:block;height:auto;padding:0;container-type:normal;break-after:page;page-break-after:always}
+  .frame .slide{width:1600px;box-shadow:none;border-radius:0;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+}
+</style>
+</head>
+<body>
+<div class="app">
+<header class="top">
+<span class="logo" aria-hidden="true">D</span>
+<span class="name">Dada Deck</span>
+<span class="count" aria-live="polite">1 / 10</span>
+<span class="grow"></span>
+
+
+<button type="button" class="btn view-only" data-act="print" title="PDF"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6V2.5h7V6M4.5 11.5h-2v-5h11v5h-2"/><path d="M4.5 9.5h7v4h-7z"/></svg><span>PDF</span></button>
+<button type="button" class="btn primary view-only" data-act="present" title="Présenter (P)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.5v9l7.5-4.5z" fill="currentColor"/></svg><span>Présenter</span></button>
+</header>
+<main class="stage">
+<button type="button" class="nav prev" data-act="prev" aria-label="Précédente"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5L5.5 8 10 12.5"/></svg></button>
+<div class="track" tabindex="-1">
+<div class="frame" id="slide-ouverture" data-id="ouverture" role="group" aria-roledescription="slide" aria-label="1 / 10">
+<section class="slide" data-layout="title" aria-label="1"><div class="in"><div class="kicker" data-f="kicker">Dada Page · brique 2</div><h1 class="title" data-f="title">Des slides que l&#39;agent écrit, et que l&#39;équipe présente.</h1><div class="sub" data-f="subtitle">Un deck est une page. On le lit, on le commente, on le présente en plein écran.</div><div class="by">Fait avec un agent · Dada Page</div></div><div class="foot"><span>Dada Deck</span><span>01</span></div></section>
+<div class="notes" data-f="notes"><p>Ouvrir sur la promesse : l&#39;agent fait le premier jet, l&#39;équipe garde la main.</p></div>
+</div>
+<div class="frame" id="slide-probleme" data-id="probleme" role="group" aria-roledescription="slide" aria-label="2 / 10">
+<section class="slide" data-layout="bullets" aria-label="2"><div class="in"><div class="kicker" data-f="kicker">Le constat</div><h2 class="title" data-f="title">Aujourd&#39;hui, un deck fait par une IA reste coincé dans le chat.</h2><ul class="list"><li data-f="bullets.0">On copie-colle dans un autre outil, et la mise en page casse.</li><li data-f="bullets.1">Les retours arrivent par mail, <strong>loin des slides</strong>.</li><li data-f="bullets.2">Chaque correction repart de zéro dans une nouvelle conversation.</li></ul></div><div class="foot"><span>Dada Deck</span><span>02</span></div></section>
+<div class="notes" data-f="notes"><p>Trois douleurs simples. Ne pas s&#39;attarder.</p></div>
+</div>
+<div class="frame" id="slide-chapitre-1" data-id="chapitre-1" role="group" aria-roledescription="slide" aria-label="3 / 10">
+<section class="slide" data-layout="section" aria-label="3"><div class="in"><div class="kicker" data-f="kicker">Chapitre 1</div><h2 class="title" data-f="title">Comment ça marche</h2></div><div class="foot"><span>Dada Deck</span><span>03</span></div></section>
+<div class="notes" data-f="notes"></div>
+</div>
+<div class="frame" id="slide-trois-temps" data-id="trois-temps" role="group" aria-roledescription="slide" aria-label="4 / 10">
+<section class="slide" data-layout="columns" aria-label="4"><div class="in"><div class="kicker" data-f="kicker">En trois temps</div><h2 class="title" data-f="title">L&#39;agent écrit, l&#39;équipe commente, l&#39;agent corrige.</h2><div class="cols" style="--n:3"><div class="col"><h3 data-f="columns.0.heading">1. Créer</h3><div class="body" data-f="columns.0.body"><p>Dans Claude ou ChatGPT, on demande un deck. L&#39;agent l&#39;envoie à Dada Page et le montre dans le chat.</p></div></div><div class="col"><h3 data-f="columns.1.heading">2. Commenter</h3><div class="body" data-f="columns.1.body"><p>On ouvre le lien. Toutes les slides sont à la suite : on clique sur un titre, une image, et on laisse un mot.</p></div></div><div class="col"><h3 data-f="columns.2.heading">3. Corriger</h3><div class="body" data-f="columns.2.body"><p>L&#39;agent lit les commentaires, change seulement les slides concernées et publie une nouvelle version.</p></div></div></div></div><div class="foot"><span>Dada Deck</span><span>04</span></div></section>
+<div class="notes" data-f="notes"></div>
+</div>
+<div class="frame" id="slide-image-texte" data-id="image-texte" role="group" aria-roledescription="slide" aria-label="5 / 10">
+<section class="slide" data-layout="image_text" aria-label="5"><div class="split right"><div class="txt"><div class="kicker" data-f="kicker">Mise en page</div><h2 class="title" data-f="title">Neuf mises en page, quatre thèmes.</h2><div class="body" data-f="body"><p>Titre, chapitre, liste, colonnes, citation, chiffre, image plein cadre, image et texte, et une slide libre en HTML.</p><p>Le texte trop long se réduit tout seul pour tenir dans la slide.</p></div></div><div class="pic"><img src="data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20800%20900%22%20preserveAspectRatio%3D%22xMidYMid%20slice%22%3E%3Crect%20width%3D%22800%22%20height%3D%22900%22%20fill%3D%22%23F1F1EF%22%2F%3E%3Ccircle%20cx%3D%22560%22%20cy%3D%22260%22%20r%3D%22230%22%20fill%3D%22%232E6FD8%22%2F%3E%3Crect%20x%3D%2290%22%20y%3D%22430%22%20width%3D%22420%22%20height%3D%22300%22%20fill%3D%22%23191919%22%20transform%3D%22rotate(-7%20300%20580)%22%2F%3E%3Crect%20x%3D%22430%22%20y%3D%22560%22%20width%3D%22250%22%20height%3D%22250%22%20fill%3D%22%23FFFFFF%22%20stroke%3D%22%23191919%22%20stroke-width%3D%2210%22%2F%3E%3Ccircle%20cx%3D%22190%22%20cy%3D%22210%22%20r%3D%2270%22%20fill%3D%22none%22%20stroke%3D%22%23191919%22%20stroke-width%3D%2210%22%2F%3E%3Cpath%20d%3D%22M60%20820%20L740%20700%22%20stroke%3D%22%232E6FD8%22%20stroke-width%3D%2218%22%2F%3E%3C%2Fsvg%3E" alt="Collage de formes rouges et noires"></div></div><div class="foot"><span>Dada Deck</span><span>05</span></div></section>
+<div class="notes" data-f="notes"></div>
+</div>
+<div class="frame" id="slide-chiffre" data-id="chiffre" role="group" aria-roledescription="slide" aria-label="6 / 10">
+<section class="slide" data-layout="stat" aria-label="6"><div class="in"><div class="kicker" data-f="title">Pour présenter</div><div class="value" data-f="value">1 clic</div><div class="label" data-f="label">Plein écran, flèches du clavier, notes de l&#39;orateur avec la touche N.</div></div><div class="foot"><span>Dada Deck</span><span>06</span></div></section>
+<div class="notes" data-f="notes"><p>Montrer en direct : bouton Présenter, puis flèches, puis N.</p></div>
+</div>
+<div class="frame" id="slide-citation" data-id="citation" role="group" aria-roledescription="slide" aria-label="7 / 10">
+<section class="slide" data-layout="quote" aria-label="7"><div class="in"><blockquote data-f="quote">Le premier jet vient de l&#39;agent. La décision reste à l&#39;équipe.</blockquote><div class="who">— <span data-f="author">Principe de Dada Page</span></div></div><div class="foot"><span>Dada Deck</span><span>07</span></div></section>
+<div class="notes" data-f="notes"></div>
+</div>
+<div class="frame" id="slide-image-pleine" data-id="image-pleine" role="group" aria-roledescription="slide" aria-label="8 / 10">
+<section class="slide" data-layout="image" aria-label="8"><img class="bleed" src="data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20800%20900%22%20preserveAspectRatio%3D%22xMidYMid%20slice%22%3E%3Crect%20width%3D%22800%22%20height%3D%22900%22%20fill%3D%22%23191919%22%2F%3E%3Crect%20x%3D%220%22%20y%3D%220%22%20width%3D%22800%22%20height%3D%22900%22%20fill%3D%22%23191919%22%2F%3E%3Ccircle%20cx%3D%22400%22%20cy%3D%22450%22%20r%3D%22300%22%20fill%3D%22%232E6FD8%22%2F%3E%3Crect%20x%3D%22140%22%20y%3D%22380%22%20width%3D%22520%22%20height%3D%22140%22%20fill%3D%22%23FFFFFF%22%20transform%3D%22rotate(12%20400%20450)%22%2F%3E%3Ccircle%20cx%3D%22640%22%20cy%3D%22170%22%20r%3D%2260%22%20fill%3D%22%23FFFFFF%22%2F%3E%3C%2Fsvg%3E" alt="Grand disque rouge sur fond noir"><div class="scrim"></div><div class="in"><div class="kicker" data-f="kicker">Image plein cadre</div><h2 class="title" data-f="title">Une image, une idée.</h2></div><div class="foot"><span>Dada Deck</span><span>08</span></div></section>
+<div class="notes" data-f="notes"></div>
+</div>
+<div class="frame" id="slide-libre" data-id="libre" role="group" aria-roledescription="slide" aria-label="9 / 10">
+<section class="slide" data-layout="html" aria-label="9"><div class="free"><div style="position:absolute;inset:0;display:grid;grid-template-columns:repeat(3,1fr);gap:2cqw;padding:7cqw">
+<div style="background:var(--accent);display:flex;align-items:flex-end;padding:2cqw;font:700 3cqw/1 var(--display);color:var(--accent-ink)">Dada</div>
+<div style="background:var(--ink);display:flex;align-items:flex-end;padding:2cqw;font:700 3cqw/1 var(--display);color:var(--bg)">Deck</div>
+<div style="border:1px solid var(--line);border-radius:.6cqw;display:flex;align-items:flex-end;padding:2cqw;font:500 1.6cqw/1.3 var(--text)">Slide libre : l'agent peut dessiner ce qu'il veut en HTML.</div>
+</div></div><div class="foot"><span>Dada Deck</span><span>09</span></div></section>
+<div class="notes" data-f="notes"></div>
+</div>
+<div class="frame" id="slide-fin" data-id="fin" role="group" aria-roledescription="slide" aria-label="10 / 10">
+<section class="slide" data-layout="section" aria-label="10"><div class="in"><div class="kicker" data-f="kicker">Et ensuite</div><h2 class="title" data-f="title">Merci. À vos commentaires.</h2><div class="sub" data-f="subtitle">Cliquez sur une slide pour laisser un retour : l&#39;agent le lira.</div></div><div class="foot"><span>Dada Deck</span><span>10</span></div></section>
+<div class="notes" data-f="notes"></div>
+</div>
+</div>
+<button type="button" class="nav next" data-act="next" aria-label="Suivante"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5"/></svg></button>
+</main>
+<details class="notesbar"><summary>Notes de l'orateur</summary><div class="t"></div></details>
+<nav class="strip" aria-label="slides"></nav>
+</div>
+<div class="progress"></div>
+<div class="hud"><button type="button" data-act="prev" aria-label="Précédente">←</button><span class="count"></span><button type="button" data-act="next" aria-label="Suivante">→</button><button type="button" data-act="notes">Notes</button><button type="button" data-act="stop">Quitter</button></div>
+<aside class="speaker"><div class="h">Notes de l'orateur</div><div class="t"></div></aside>
+<div class="toast" role="status"></div>
+
+<script type="application/json" id="dada-deck-source">{"title":"Dada Deck","theme":"clair","lang":"fr","author":"Fait avec un agent · Dada Page","slides":[{"id":"ouverture","layout":"title","kicker":"Dada Page · brique 2","title":"Des slides que l'agent écrit, et que l'équipe présente.","subtitle":"Un deck est une page. On le lit, on le commente, on le présente en plein écran.","notes":"Ouvrir sur la promesse : l'agent fait le premier jet, l'équipe garde la main."},{"id":"probleme","layout":"bullets","kicker":"Le constat","title":"Aujourd'hui, un deck fait par une IA reste coincé dans le chat.","notes":"Trois douleurs simples. Ne pas s'attarder.","bullets":["On copie-colle dans un autre outil, et la mise en page casse.","Les retours arrivent par mail, **loin des slides**.","Chaque correction repart de zéro dans une nouvelle conversation."]},{"id":"chapitre-1","layout":"section","kicker":"Chapitre 1","title":"Comment ça marche"},{"id":"trois-temps","layout":"columns","kicker":"En trois temps","title":"L'agent écrit, l'équipe commente, l'agent corrige.","columns":[{"heading":"1. Créer","body":"Dans Claude ou ChatGPT, on demande un deck. L'agent l'envoie à Dada Page et le montre dans le chat."},{"heading":"2. Commenter","body":"On ouvre le lien. Toutes les slides sont à la suite : on clique sur un titre, une image, et on laisse un mot."},{"heading":"3. Corriger","body":"L'agent lit les commentaires, change seulement les slides concernées et publie une nouvelle version."}]},{"id":"image-texte","layout":"image_text","kicker":"Mise en page","title":"Neuf mises en page, quatre thèmes.","body":"Titre, chapitre, liste, colonnes, citation, chiffre, image plein cadre, image et texte, et une slide libre en HTML.\n\nLe texte trop long se réduit tout seul pour tenir dans la slide.","image":"data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20800%20900%22%20preserveAspectRatio%3D%22xMidYMid%20slice%22%3E%3Crect%20width%3D%22800%22%20height%3D%22900%22%20fill%3D%22%23F1F1EF%22%2F%3E%3Ccircle%20cx%3D%22560%22%20cy%3D%22260%22%20r%3D%22230%22%20fill%3D%22%232E6FD8%22%2F%3E%3Crect%20x%3D%2290%22%20y%3D%22430%22%20width%3D%22420%22%20height%3D%22300%22%20fill%3D%22%23191919%22%20transform%3D%22rotate(-7%20300%20580)%22%2F%3E%3Crect%20x%3D%22430%22%20y%3D%22560%22%20width%3D%22250%22%20height%3D%22250%22%20fill%3D%22%23FFFFFF%22%20stroke%3D%22%23191919%22%20stroke-width%3D%2210%22%2F%3E%3Ccircle%20cx%3D%22190%22%20cy%3D%22210%22%20r%3D%2270%22%20fill%3D%22none%22%20stroke%3D%22%23191919%22%20stroke-width%3D%2210%22%2F%3E%3Cpath%20d%3D%22M60%20820%20L740%20700%22%20stroke%3D%22%232E6FD8%22%20stroke-width%3D%2218%22%2F%3E%3C%2Fsvg%3E","image_alt":"Collage de formes rouges et noires","image_side":"right"},{"id":"chiffre","layout":"stat","title":"Pour présenter","value":"1 clic","label":"Plein écran, flèches du clavier, notes de l'orateur avec la touche N.","notes":"Montrer en direct : bouton Présenter, puis flèches, puis N."},{"id":"citation","layout":"quote","quote":"Le premier jet vient de l'agent. La décision reste à l'équipe.","author":"Principe de Dada Page"},{"id":"image-pleine","layout":"image","kicker":"Image plein cadre","title":"Une image, une idée.","image":"data:image/svg+xml;utf8,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20800%20900%22%20preserveAspectRatio%3D%22xMidYMid%20slice%22%3E%3Crect%20width%3D%22800%22%20height%3D%22900%22%20fill%3D%22%23191919%22%2F%3E%3Crect%20x%3D%220%22%20y%3D%220%22%20width%3D%22800%22%20height%3D%22900%22%20fill%3D%22%23191919%22%2F%3E%3Ccircle%20cx%3D%22400%22%20cy%3D%22450%22%20r%3D%22300%22%20fill%3D%22%232E6FD8%22%2F%3E%3Crect%20x%3D%22140%22%20y%3D%22380%22%20width%3D%22520%22%20height%3D%22140%22%20fill%3D%22%23FFFFFF%22%20transform%3D%22rotate(12%20400%20450)%22%2F%3E%3Ccircle%20cx%3D%22640%22%20cy%3D%22170%22%20r%3D%2260%22%20fill%3D%22%23FFFFFF%22%2F%3E%3C%2Fsvg%3E","image_alt":"Grand disque rouge sur fond noir"},{"id":"libre","layout":"html","html":"\u003cdiv style=\"position:absolute;inset:0;display:grid;grid-template-columns:repeat(3,1fr);gap:2cqw;padding:7cqw\"\u003e\n\u003cdiv style=\"background:var(--accent);display:flex;align-items:flex-end;padding:2cqw;font:700 3cqw/1 var(--display);color:var(--accent-ink)\"\u003eDada\u003c/div\u003e\n\u003cdiv style=\"background:var(--ink);display:flex;align-items:flex-end;padding:2cqw;font:700 3cqw/1 var(--display);color:var(--bg)\"\u003eDeck\u003c/div\u003e\n\u003cdiv style=\"border:1px solid var(--line);border-radius:.6cqw;display:flex;align-items:flex-end;padding:2cqw;font:500 1.6cqw/1.3 var(--text)\"\u003eSlide libre : l'agent peut dessiner ce qu'il veut en HTML.\u003c/div\u003e\n\u003c/div\u003e"},{"id":"fin","layout":"section","kicker":"Et ensuite","title":"Merci. À vos commentaires.","subtitle":"Cliquez sur une slide pour laisser un retour : l'agent le lira."}]}</script>
+<script type="application/json" id="dada-deck-words">{"slides":"slides","present":"Présenter","pdf":"PDF","notes":"Notes","speaker":"Notes de l'orateur","noNotes":"Pas de notes pour cette slide.","prev":"Précédente","next":"Suivante","exit":"Quitter","edit":"Modifier","comments":"Commentaires","editing":"Cliquez sur un texte pour le modifier","cancel":"Annuler","save":"Enregistrer","saving":"Enregistrement…","saved":"Enregistré : version","nothing":"Aucun changement à enregistrer.","failed":"Impossible d'enregistrer :","unsaved":"Des modifications ne sont pas enregistrées.","undo":"Annuler","allSaved":"Enregistré","bold":"Gras","italic":"Italique","link":"Lien","linkPh":"Coller un lien puis Entrée","clear":"Sans format","slideMenu":"Options de la slide","addSlide":"Ajouter une slide","addAfter":"Nouvelle slide après","duplicate":"Dupliquer","moveUp":"Déplacer avant","moveDown":"Déplacer après","remove":"Supprimer","lTitle":"Titre","lBullets":"Liste","lColumns":"Deux colonnes","lQuote":"Citation","lSection":"Section","lStat":"Chiffre clé","tTitle":"Titre de la slide","tSub":"Sous-titre","tPoint1":"Premier point","tPoint2":"Deuxième point","tLeft":"À gauche","tRight":"À droite","tText":"Votre texte","tQuote":"Une phrase qui compte.","tAuthor":"Quelqu'un","tSection":"Nouvelle partie","tValue":"42 %","tLabel":"Ce que ce chiffre veut dire","changing":"Mise à jour…"}</script>
+<script>
+(function(){
+  var root=document.documentElement;
+  var track=document.querySelector('.track');
+  var frames=[].slice.call(document.querySelectorAll('.track .frame'));
+  var strip=document.querySelector('.strip');
+  var counts=[].slice.call(document.querySelectorAll('.count'));
+  var progress=document.querySelector('.progress');
+  var hud=document.querySelector('.hud');
+  var notesT=document.querySelector('.notesbar .t');
+  var speakerT=document.querySelector('.speaker .t');
+  var toastEl=document.querySelector('.toast');
+  var W={}; try{ W=JSON.parse(document.getElementById('dada-deck-words').textContent); }catch(e){}
+  var deck=null; try{ deck=JSON.parse(document.getElementById('dada-deck-source').textContent); }catch(e){}
+  var current=0, hideTimer=null, thumbs=[];
+  // Inside someone else's page (a review page), make room for its buttons. Not in our own editor frame.
+  if(root.getAttribute('data-save-url')!=='parent'){ try{ if(window.self!==window.top) root.classList.add('embedded'); }catch(e){ root.classList.add('embedded'); } }
+
+  // ---------- text that holds too much shrinks ----------
+  function fit(slide){
+    var box=slide.querySelector('.in,.txt');
+    if(!box) return 0;
+    var f=1; slide.style.setProperty('--fit','1');
+    var tol=Math.max(4,box.clientHeight*0.012);
+    for(var i=0;i<14 && (box.scrollHeight>box.clientHeight+tol || box.scrollWidth>box.clientWidth+tol);i++){
+      f=f*0.93; slide.style.setProperty('--fit',f.toFixed(3));
+    }
+    return f;
+  }
+  function fitAll(){
+    frames.forEach(function(fr,k){
+      var f=fit(fr.querySelector('.slide'));
+      var t=thumbs[k]&&thumbs[k].querySelector('.slide'); if(t&&f) t.style.setProperty('--fit',f.toFixed(3));
+    });
+  }
+
+  // ---------- thumbnails ----------
+  function miniOf(fr){
+    var mini=document.createElement('div'); mini.className='mini';
+    var copy=fr.querySelector('.slide').cloneNode(true);
+    copy.querySelectorAll('[data-f]').forEach(function(n){ n.removeAttribute('data-f'); n.removeAttribute('contenteditable'); n.removeAttribute('spellcheck'); });
+    copy.querySelectorAll('[id]').forEach(function(n){ n.removeAttribute('id'); });
+    copy.setAttribute('aria-hidden','true');
+    mini.appendChild(copy);
+    return mini;
+  }
+  function refreshThumb(k){
+    var t=thumbs[k], fr=frames[k]; if(!t||!fr) return;
+    var f=fit(fr.querySelector('.slide'));
+    var m=miniOf(fr); t.replaceChild(m,t.querySelector('.mini'));
+    if(f) m.querySelector('.slide').style.setProperty('--fit',f.toFixed(3));
+  }
+  var dragFrom=-1;
+  function buildStrip(){
+    if(!strip) return;
+    strip.innerHTML=''; thumbs=[];
+    var edit=editing();
+    frames.forEach(function(fr,k){
+      var b=document.createElement('div'); b.className='thumb'; b.tabIndex=0; b.setAttribute('role','button');
+      b.setAttribute('aria-label',(k+1)+' / '+frames.length);
+      var n=document.createElement('span'); n.className='num'; n.textContent=String(k+1);
+      b.appendChild(miniOf(fr)); b.appendChild(n);
+      b.addEventListener('click',function(){ go(k); });
+      b.addEventListener('keydown',function(e){ if(e.key==='Enter'||e.key===' '){ e.preventDefault(); go(k); } });
+      if(edit){
+        var more=document.createElement('button'); more.type='button'; more.className='more'; more.textContent='…';
+        more.setAttribute('aria-label',W.slideMenu||''); more.title=W.slideMenu||'';
+        more.addEventListener('click',function(e){ e.stopPropagation(); go(k); slideMenu(more,k); });
+        b.appendChild(more);
+        b.draggable=true;
+        b.addEventListener('dragstart',function(e){ dragFrom=k; b.classList.add('dragging'); try{ e.dataTransfer.setData('text/plain',String(k)); e.dataTransfer.effectAllowed='move'; }catch(err){} });
+        b.addEventListener('dragend',function(){ b.classList.remove('dragging'); thumbs.forEach(function(t){ t.classList.remove('drop-before','drop-after'); }); });
+        b.addEventListener('dragover',function(e){
+          if(dragFrom<0) return; e.preventDefault();
+          var r=b.getBoundingClientRect(), after=e.clientX>r.left+r.width/2;
+          thumbs.forEach(function(t){ t.classList.remove('drop-before','drop-after'); });
+          b.classList.add(after?'drop-after':'drop-before');
+        });
+        b.addEventListener('drop',function(e){
+          e.preventDefault(); if(dragFrom<0) return;
+          var r=b.getBoundingClientRect(), after=e.clientX>r.left+r.width/2;
+          var to=k+(after?1:0); if(dragFrom<to) to--; var from=dragFrom; dragFrom=-1;
+          moveTo(from,to);
+        });
+      }
+      strip.appendChild(b); thumbs.push(b);
+    });
+    if(edit){
+      var add=document.createElement('button'); add.type='button'; add.className='add'; add.textContent='+';
+      add.setAttribute('aria-label',W.addSlide||''); add.title=W.addSlide||'';
+      add.addEventListener('click',function(){ openMenu(add,[{head:W.addAfter}].concat(layoutItems(current))); });
+      strip.appendChild(add);
+    }
+    thumbs.forEach(function(t,k){ t.classList.toggle('on',k===current); });
+  }
+
+  // ---------- moving between slides ----------
+  function width(){ return track.clientWidth||1; }
+  function go(i,instant){
+    i=Math.max(0,Math.min(frames.length-1,i));
+    track.scrollTo({left:i*width(),behavior:instant?'auto':'smooth'});
+    setCurrent(i);
+  }
+  function setCurrentForce(){ var c=current; current=-1; setCurrent(Math.max(0,c)); }
+  function setCurrent(i){
+    if(i===current) return;
+    if(notesT&&editing()){ var was=notesT.getAttribute('data-slide'); if(was&&touched[was]) notesStash[was]=textOf(notesT,'notes'); }
+    current=i;
+    counts.forEach(function(c){ c.textContent=(i+1)+' / '+frames.length; });
+    thumbs.forEach(function(t,k){ t.classList.toggle('on',k===i); });
+    var on=thumbs[i]; if(on&&strip){ var l=on.offsetLeft-strip.clientWidth/2+on.clientWidth/2; strip.scrollTo({left:l,behavior:'smooth'}); }
+    document.querySelectorAll('.nav.prev').forEach(function(b){ b.disabled=i===0; });
+    document.querySelectorAll('.nav.next').forEach(function(b){ b.disabled=i===frames.length-1; });
+    if(progress) progress.style.width=((i+1)/frames.length*100)+'%';
+    showNotes();
+    var id=frames[i].getAttribute('data-id');
+    try{ history.replaceState(null,'','#'+(presenting()?'present/':'')+id); }catch(e){}
+    tell({type:'dada-deck:slide',id:id});
+  }
+  var notesStash={};
+  function showNotes(){
+    var src=frames[current].querySelector('.notes');
+    var html=src?src.innerHTML.trim():'';
+    if(speakerT) speakerT.innerHTML=html||'<p style="opacity:.6">—</p>';
+    if(!notesT) return;
+    if(editing()){
+      var id=frames[current].getAttribute('data-id');
+      notesT.setAttribute('data-f','notes');
+      notesT.setAttribute('data-slide',id);
+      var v=notesStash[id]!==undefined?notesStash[id]:raw(id,'notes');
+      notesT.innerHTML=blk(v);
+      if(!presenting()) notesT.setAttribute('contenteditable','true');
+    }else{
+      notesT.removeAttribute('data-f'); notesT.removeAttribute('contenteditable');
+      notesT.innerHTML=html||'<p class="empty">'+(W.noNotes||'')+'</p>';
+    }
+  }
+  var scrollT=null;
+  track.addEventListener('scroll',function(){
+    clearTimeout(scrollT);
+    scrollT=setTimeout(function(){ setCurrent(Math.round(track.scrollLeft/width())); },60);
+  },{passive:true});
+
+  // ---------- presenting ----------
+  function presenting(){ return root.classList.contains('presenting'); }
+  function present(){
+    if(editing()){ if(document.activeElement&&document.activeElement.blur) document.activeElement.blur(); setEditable(false); hideFmt(); }
+    root.classList.add('presenting');
+    if(root.requestFullscreen && !document.fullscreenElement){ root.requestFullscreen().catch(function(){}); }
+    setTimeout(function(){ go(current,true); fitAll(); },60);
+    poke();
+  }
+  function stop(){
+    root.classList.remove('presenting','show-notes');
+    if(editing()) setEditable(true);
+    if(document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function(){});
+    setTimeout(function(){ go(current,true); fitAll(); },60);
+  }
+  function poke(){ if(!hud) return; hud.classList.add('show'); clearTimeout(hideTimer); hideTimer=setTimeout(function(){hud.classList.remove('show');},1800); }
+
+  // ---------- editing in place (editor page only) ----------
+  // No mode: in the editor page every text is editable at once. Changes save by themselves a moment
+  // after typing stops, as a new version. "Annuler" (⌘⇧Z) brings back the text before the last save.
+  var saveUrl=root.getAttribute('data-save-url');
+  var baseVersion=root.getAttribute('data-base-version');
+  var host=saveUrl==='parent'; // edits go to the page around this frame
+  var statusEl=document.querySelector('.status');
+  var undoBtn=document.querySelector('[data-act=undo]');
+  var fmt=document.querySelector('.fmt');
+  var menu=document.querySelector('.menu');
+  var touched={}; // slideId -> true when one of its texts changed since the last save
+  var undoStack=[]; // [{id, fields}] the values before each save
+  var saving=false, again=false, saveT=null, unsavedNow=false;
+  function tell(msg){ if(host&&window.parent!==window) window.parent.postMessage(msg,'*'); }
+  function editing(){ return root.classList.contains('editing'); }
+  function slideData(id){ return deck&&deck.slides.filter(function(s){return s.id===id;})[0]; }
+  function raw(id,path){
+    var s=slideData(id); if(!s) return '';
+    var parts=path.split('.'), v=s;
+    for(var i=0;i<parts.length && v!=null;i++) v=v[parts[i]];
+    return v==null?'':String(v);
+  }
+  function esc(t){ return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+  // The same light formatting as the server: **bold**, *italic*, code, [link](https://…).
+  function inl(t){
+    var codes=[], o=esc(t).replace(/\x60([^\x60]+)\x60/g,function(m,c){ codes.push(c); return '\u0000'+(codes.length-1)+'\u0000'; });
+    o=o.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g,function(m,l,u){ return /^(https?:\/\/|mailto:)/i.test(u.replace(/&amp;/g,'&'))?'<a href="'+u+'" target="_blank" rel="noopener noreferrer">'+l+'</a>':m; });
+    o=o.replace(/\*\*([^*]+)\*\*/g,'<strong>$1</strong>').replace(/(^|[^*])\*([^*\s][^*]*)\*/g,'$1<em>$2</em>');
+    return o.replace(/\u0000(\d+)\u0000/g,function(m,i){ return '<code>'+codes[+i]+'</code>'; }).replace(/\n/g,'<br>');
+  }
+  function blk(t){ return t.split(/\n\s*\n/).map(function(p){return p.trim();}).filter(Boolean).map(function(p){ return '<p>'+inl(p)+'</p>'; }).join(''); }
+  function isBlock(path){ return path==='body'||path==='notes'||/^columns\.\d+\.body$/.test(path); }
+  // What a person typed (rich text) back to the deck's light formatting.
+  function md(node){
+    var out='';
+    node.childNodes.forEach(function(n){
+      if(n.nodeType===3){ out+=n.nodeValue.replace(/ /g,' '); return; }
+      if(n.nodeType!==1) return;
+      var tag=n.tagName, inner=md(n);
+      var st=n.style||{}, bold=tag==='B'||tag==='STRONG'||(+st.fontWeight>=600)||st.fontWeight==='bold', it=tag==='I'||tag==='EM'||st.fontStyle==='italic';
+      if(tag==='BR'){ out+='\n'; return; }
+      if(tag==='A'&&n.getAttribute('href')&&inner.trim()){ out+='['+inner+']('+n.getAttribute('href')+')'; return; }
+      if(tag==='CODE'){ out+='\x60'+inner+'\x60'; return; }
+      if(bold&&inner.trim()) inner='**'+inner.trim()+'**'+(/\s$/.test(inner)?' ':'');
+      if(it&&inner.trim()) inner='*'+inner.trim()+'*'+(/\s$/.test(inner)?' ':'');
+      if(tag==='P'||tag==='DIV'||tag==='LI'){ out+=(out&&!/\n$/.test(out)?'\n':'')+inner+'\n'; return; }
+      out+=inner;
+    });
+    return out;
+  }
+  function textOf(el,path){
+    var t=md(el).replace(/\*\*\*\*/g,'');
+    t=isBlock(path)?t.replace(/\n{2,}/g,'\n\n').replace(/\n(?!\n)/g,'\n\n').replace(/\n{3,}/g,'\n\n'):t.replace(/\n+/g,' ');
+    return t.replace(/[ \t]+\n/g,'\n').trim();
+  }
+  function fieldOf(el){
+    var fr=el.closest('.frame');
+    var id=fr?fr.getAttribute('data-id'):el.getAttribute('data-slide');
+    return {id:id,path:el.getAttribute('data-f')};
+  }
+  function editableEls(){ return [].slice.call(document.querySelectorAll('.track .slide [data-f]')); }
+  function setEditable(on){
+    editableEls().forEach(function(el){ if(on){ el.setAttribute('contenteditable','true'); el.setAttribute('spellcheck','true'); } else el.removeAttribute('contenteditable'); });
+    if(notesT){ if(on) notesT.setAttribute('contenteditable','true'); else notesT.removeAttribute('contenteditable'); }
+  }
+  function startEdit(){
+    if(!saveUrl||!deck||editing()) return;
+    root.classList.add('editing');
+    setEditable(true);
+    var nb=document.querySelector('.notesbar'); if(nb) nb.open=true;
+    showNotes(); buildStrip(); setCurrentForce(); status('');
+  }
+  function status(kind,msg){
+    if(!statusEl) return;
+    statusEl.className='status'+(kind?' '+kind:'');
+    statusEl.textContent=msg!==undefined?msg:kind==='saving'?(W.saving||''):kind==='error'?'':(W.allSaved||'');
+  }
+  function markDirty(){ unsavedNow=true; tell({type:'dada-deck:dirty',dirty:true}); clearTimeout(saveT); saveT=setTimeout(save,900); }
+  document.addEventListener('input',function(e){
+    var el=e.target; if(!editing()||!el.closest) return;
+    el=el.closest('[data-f]'); if(!el) return;
+    var f=fieldOf(el); if(!f.id) return;
+    touched[f.id]=true; markDirty();
+  });
+  document.addEventListener('focusout',function(e){
+    var el=e.target; if(!editing()||!el.matches||!el.matches('[data-f]')) return;
+    if(unsavedNow){ clearTimeout(saveT); save(); }
+  });
+  // One slide's fields as they read now on screen (lists and columns are read whole, in order).
+  function fieldsNow(id){
+    var fr=frames.filter(function(f){return f.getAttribute('data-id')===id;})[0]; if(!fr) return {};
+    var s=slideData(id)||{}, fields={};
+    fr.querySelectorAll('.slide [data-f]').forEach(function(el){
+      var path=el.getAttribute('data-f');
+      if(/^bullets\./.test(path)||/^columns\./.test(path)) return;
+      fields[path]=textOf(el,path);
+    });
+    var lis=fr.querySelectorAll('.slide [data-f^="bullets."]');
+    if(lis.length||s.bullets) fields.bullets=[].map.call(lis,function(el){ return textOf(el,'bullets'); }).filter(function(b){ return b!==''; });
+    if(s.columns) fields.columns=s.columns.map(function(c,k){
+      var h=fr.querySelector('[data-f="columns.'+k+'.heading"]'), b=fr.querySelector('[data-f="columns.'+k+'.body"]');
+      var o={body:b?textOf(b,'columns.'+k+'.body'):c.body}; if(h) o.heading=textOf(h,'heading'); else if(c.heading) o.heading=c.heading; return o;
+    });
+    if(notesT&&notesT.getAttribute('data-slide')===id) fields.notes=textOf(notesT,'notes');
+    else if(notesStash[id]!==undefined) fields.notes=notesStash[id];
+    // Only what changed.
+    Object.keys(fields).forEach(function(k){ if(JSON.stringify(fields[k])===JSON.stringify(s[k]===undefined?(k==='bullets'?[]:''):s[k])) delete fields[k]; });
+    return fields;
+  }
+  function send(payload){
+    return host
+      ? new Promise(function(resolve){
+          function onReply(e){
+            if(e.source!==window.parent||!e.data||e.data.type!=='dada-deck:saved') return;
+            window.removeEventListener('message',onReply);
+            resolve({ok:!!e.data.ok,b:e.data});
+          }
+          window.addEventListener('message',onReply);
+          tell({type:'dada-deck:save',payload:payload});
+        })
+      : fetch(saveUrl,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
+          .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(b){ return {ok:r.ok,b:b}; }); });
+  }
+  function save(extraOps,thenReloadAt,skipUndo){
+    if(!saveUrl) return Promise.resolve(false);
+    if(saving){ again=true; return Promise.resolve(false); }
+    clearTimeout(saveT);
+    var edits=[], before=[];
+    Object.keys(touched).forEach(function(id){
+      var fields=fieldsNow(id); if(!Object.keys(fields).length) return;
+      var s=slideData(id), prev={};
+      Object.keys(fields).forEach(function(k){ prev[k]=s[k]===undefined?'':JSON.parse(JSON.stringify(s[k])); });
+      edits.push({op:'update_slide',id:id,fields:fields}); before.push({id:id,fields:prev,now:fields});
+    });
+    touched={};
+    if(extraOps) edits=edits.concat(extraOps);
+    if(!edits.length){ unsavedNow=false; tell({type:'dada-deck:dirty',dirty:false}); status(''); return Promise.resolve(true); }
+    saving=true; status('saving');
+    return send({base_version:baseVersion,edits:edits}).then(function(res){
+      saving=false;
+      if(!res.ok){ status('error',(W.failed||'')+' '+(res.b.error||'?')); toast((W.failed||'')+' '+(res.b.error||'?'),true); return false; }
+      if(res.b.version_id) baseVersion=res.b.version_id;
+      before.forEach(function(c){ var s=slideData(c.id); Object.keys(c.now).forEach(function(k){ if(c.now[k]===''||(Array.isArray(c.now[k])&&!c.now[k].length&&k!=='bullets')) delete s[k]; else s[k]=c.now[k]; }); });
+      if(before.length&&!skipUndo){ undoStack.push(before.map(function(c){ return {id:c.id,fields:c.fields}; })); }
+      if(undoBtn) undoBtn.disabled=!undoStack.length;
+      before.forEach(function(c){ delete notesStash[c.id]; });
+      unsavedNow=false; tell({type:'dada-deck:dirty',dirty:false}); status('');
+      refreshThumb(current);
+      if(thenReloadAt){ reloadAt(thenReloadAt); return true; }
+      if(again){ again=false; save(); }
+      return true;
+    }).catch(function(err){ saving=false; status('error',(W.failed||'')+' '+err.message); return false; });
+  }
+  function reloadAt(id){
+    status('saving',W.changing||'');
+    if(host){ tell({type:'dada-deck:reload',id:id}); return; }
+    location.replace(location.pathname+location.search+'#'+id); location.reload();
+  }
+  // Puts saved values back on screen (used by undo).
+  function showField(id,path,value){
+    var fr=frames.filter(function(f){return f.getAttribute('data-id')===id;})[0]; if(!fr) return;
+    if(path==='bullets'){
+      var ul=fr.querySelector('.slide ul'); if(!ul) return;
+      ul.innerHTML=(value||[]).map(function(b,k){ return '<li data-f="bullets.'+k+'" contenteditable="true">'+inl(b)+'</li>'; }).join('');
+      return;
+    }
+    if(path==='columns'){ (value||[]).forEach(function(c,k){ showField(id,'columns.'+k+'.heading',c.heading||''); showField(id,'columns.'+k+'.body',c.body||''); }); return; }
+    var el=fr.querySelector('[data-f="'+path+'"]'); if(el) el.innerHTML=isBlock(path)?blk(value||''):inl(value||'');
+    if(path==='notes'&&id===frames[current].getAttribute('data-id')) showNotes();
+  }
+  function undo(){
+    if(!undoStack.length||saving) return;
+    var last=undoStack.pop();
+    last.forEach(function(c){ Object.keys(c.fields).forEach(function(k){ showField(c.id,k,c.fields[k]); }); });
+    fitAll();
+    var ops=last.map(function(c){ return {op:'update_slide',id:c.id,fields:c.fields}; });
+    save(ops,null,true).then(function(ok){
+      if(!ok) return;
+      last.forEach(function(c){ var s=slideData(c.id); Object.keys(c.fields).forEach(function(k){ if(c.fields[k]==='') delete s[k]; else s[k]=c.fields[k]; }); });
+      if(undoBtn) undoBtn.disabled=!undoStack.length;
+    });
+  }
+  // Lists: Enter adds a point after this one, Backspace in an empty point removes it.
+  document.addEventListener('keydown',function(e){
+    var el=e.target; if(!editing()||!el.matches||!el.matches('[data-f][contenteditable]')) return;
+    var path=el.getAttribute('data-f');
+    if(e.key==='Enter'&&!e.shiftKey){
+      if(/^bullets\./.test(path)){
+        e.preventDefault();
+        var li=document.createElement('li'); li.setAttribute('data-f','bullets.new'); li.setAttribute('contenteditable','true'); li.innerHTML='<br>';
+        el.parentNode.insertBefore(li,el.nextSibling); renumber(el.parentNode); li.focus();
+        touched[fieldOf(el).id]=true; markDirty(); return;
+      }
+      if(!isBlock(path)){ e.preventDefault(); el.blur(); return; }
+    }
+    if(e.key==='Backspace'&&/^bullets\./.test(path)&&el.textContent===''){
+      var ul=el.parentNode, prev=el.previousElementSibling||el.nextElementSibling;
+      if(ul.children.length>1){ e.preventDefault(); touched[fieldOf(el).id]=true; el.remove(); renumber(ul); if(prev){ prev.focus(); caretEnd(prev); } markDirty(); }
+    }
+  },true);
+  function renumber(ul){ [].forEach.call(ul.children,function(li,k){ li.setAttribute('data-f','bullets.'+k); }); }
+  function caretEnd(el){ try{ var r=document.createRange(); r.selectNodeContents(el); r.collapse(false); var sel=window.getSelection(); sel.removeAllRanges(); sel.addRange(r); }catch(err){} }
+  // Pasted text arrives as plain text.
+  document.addEventListener('paste',function(e){
+    var el=e.target&&e.target.closest&&e.target.closest('[data-f][contenteditable]'); if(!el) return;
+    e.preventDefault(); var t=(e.clipboardData||window.clipboardData).getData('text/plain');
+    document.execCommand('insertText',false,isBlock(el.getAttribute('data-f'))?t:t.replace(/\s*\n\s*/g,' '));
+  });
+
+  // ---------- format bar, above the text being edited ----------
+  var fmtField=null, savedRange=null;
+  function placeFmt(){
+    if(!fmt||!fmtField) return;
+    var sel=window.getSelection(), r=null;
+    if(sel.rangeCount&&fmtField.contains(sel.anchorNode)){ var rr=sel.getRangeAt(0).getBoundingClientRect(); if(rr.width||rr.height) r=rr; }
+    var box=r||fmtField.getBoundingClientRect();
+    fmt.hidden=false;
+    var w=fmt.offsetWidth, h=fmt.offsetHeight;
+    var x=Math.max(8,Math.min(window.innerWidth-w-8,box.left+box.width/2-w/2));
+    var y=box.top-h-10; if(y<52) y=Math.min(window.innerHeight-h-8,(r||fmtField.getBoundingClientRect()).bottom+10);
+    fmt.style.left=x+'px'; fmt.style.top=y+'px';
+    var heavy=+getComputedStyle(fmtField).fontWeight>=600; // titles are bold already
+    fmt.querySelector('[data-fmt=bold]').hidden=heavy;
+    fmt.querySelector('[data-fmt=bold]').classList.toggle('on',document.queryCommandState('bold'));
+    fmt.querySelector('[data-fmt=italic]').classList.toggle('on',document.queryCommandState('italic'));
+  }
+  function hideFmt(){ if(fmt){ fmt.hidden=true; var i=fmt.querySelector('input'); i.hidden=true; i.value=''; } fmtField=null; }
+  document.addEventListener('focusin',function(e){
+    if(!editing()) return;
+    var el=e.target.closest&&e.target.closest('[data-f][contenteditable]');
+    if(el){ fmtField=el; placeFmt(); }
+  });
+  document.addEventListener('selectionchange',function(){ if(fmtField&&document.activeElement===fmtField) placeFmt(); });
+  document.addEventListener('focusout',function(e){
+    setTimeout(function(){ var a=document.activeElement; if(fmt&&!fmt.contains(a)&&!(a&&a.closest&&a.closest('[data-f][contenteditable]'))) hideFmt(); },0);
+  });
+  track.addEventListener('scroll',function(){ if(fmtField) placeFmt(); },{passive:true});
+  function linkMode(){
+    var sel=window.getSelection(); if(!fmtField||!sel.rangeCount) return;
+    savedRange=sel.getRangeAt(0).cloneRange();
+    var i=fmt.querySelector('input'); i.hidden=false; i.focus();
+  }
+  if(fmt){
+    fmt.addEventListener('mousedown',function(e){ if(e.target.tagName!=='INPUT') e.preventDefault(); });
+    fmt.querySelectorAll('[data-fmt]').forEach(function(b){
+      b.addEventListener('click',function(){
+        var a=b.getAttribute('data-fmt');
+        if(a==='link') return linkMode();
+        document.execCommand(a==='clear'?'removeFormat':a,false,null);
+        if(a==='clear') document.execCommand('unlink',false,null);
+        placeFmt();
+      });
+    });
+    var input=fmt.querySelector('input');
+    input.addEventListener('keydown',function(e){
+      if(e.key==='Escape'){ e.preventDefault(); input.hidden=true; if(fmtField){ fmtField.focus(); } return; }
+      if(e.key!=='Enter') return;
+      e.preventDefault();
+      var url=input.value.trim(); if(url&&!/^(https?:|mailto:)/i.test(url)) url='https://'+url;
+      var field=fmtField; input.hidden=true; input.value='';
+      if(!field) return;
+      field.focus();
+      var sel=window.getSelection(); if(savedRange){ sel.removeAllRanges(); sel.addRange(savedRange); }
+      if(url){ if(sel.isCollapsed) document.execCommand('insertHTML',false,'<a href="'+esc(url)+'">'+esc(url)+'</a>'); else document.execCommand('createLink',false,url); }
+      else document.execCommand('unlink',false,null);
+    });
+  }
+
+  // ---------- slides by hand: add, duplicate, delete, move ----------
+  function newId(){ return 's'+Date.now().toString(36).slice(-5)+Math.random().toString(36).slice(2,4); }
+  var TEMPLATES={
+    title:function(){ return {layout:'title',title:W.tTitle,subtitle:W.tSub}; },
+    bullets:function(){ return {layout:'bullets',title:W.tTitle,bullets:[W.tPoint1,W.tPoint2]}; },
+    columns:function(){ return {layout:'columns',title:W.tTitle,columns:[{heading:W.tLeft,body:W.tText},{heading:W.tRight,body:W.tText}]}; },
+    quote:function(){ return {layout:'quote',quote:W.tQuote,author:W.tAuthor}; },
+    section:function(){ return {layout:'section',title:W.tSection}; },
+    stat:function(){ return {layout:'stat',value:W.tValue,label:W.tLabel}; }
+  };
+  var LAYOUTS=[['title','lTitle'],['bullets','lBullets'],['columns','lColumns'],['quote','lQuote'],['section','lSection'],['stat','lStat']];
+  function idAt(k){ return frames[k]&&frames[k].getAttribute('data-id'); }
+  function change(ops,goTo){ save(ops,goTo); }
+  function addAfter(k,layout){ var s=TEMPLATES[layout](); s.id=newId(); change([{op:'insert_slide',after:idAt(k)||undefined,slide:s}],s.id); }
+  function duplicate(k){ var s=JSON.parse(JSON.stringify(slideData(idAt(k)))); s.id=newId(); change([{op:'insert_slide',after:idAt(k),slide:s}],s.id); }
+  function removeAt(k){ if(frames.length<2) return; var stay=idAt(k+1)||idAt(k-1); change([{op:'delete_slide',id:idAt(k)}],stay); }
+  function moveTo(k,to){ // to = index it should end up at
+    if(to<0||to>=frames.length||to===k) return;
+    var ids=frames.map(function(f){return f.getAttribute('data-id');}); var id=ids.splice(k,1)[0]; ids.splice(to,0,id);
+    change([{op:'move_slide',id:id,after:to===0?null:ids[to-1]}],id);
+  }
+  function openMenu(anchor,items){
+    if(!menu) return;
+    menu.innerHTML='';
+    items.forEach(function(it){
+      if(it==='-'){ var hr=document.createElement('div'); hr.className='sep'; menu.appendChild(hr); return; }
+      if(it.head){ var h=document.createElement('div'); h.className='head'; h.textContent=it.head; menu.appendChild(h); return; }
+      var b=document.createElement('button'); b.type='button'; b.setAttribute('role','menuitem'); b.textContent=it.label;
+      if(it.danger) b.className='danger'; if(it.disabled) b.disabled=true;
+      b.addEventListener('click',function(e){ e.stopPropagation(); closeMenu(); it.run(); });
+      menu.appendChild(b);
+    });
+    menu.hidden=false;
+    var r=anchor.getBoundingClientRect(), mh=menu.offsetHeight, mw=menu.offsetWidth;
+    menu.style.left=Math.max(8,Math.min(window.innerWidth-mw-8,r.left))+'px';
+    menu.style.top=Math.max(8,r.top-mh-6)+'px';
+    var first=menu.querySelector('button:not([disabled])'); if(first) first.focus();
+  }
+  function closeMenu(){ if(menu) menu.hidden=true; }
+  document.addEventListener('mousedown',function(e){ if(menu&&!menu.hidden&&!menu.contains(e.target)&&!(e.target.closest&&e.target.closest('.more,.add'))) closeMenu(); });
+  function layoutItems(k){ return LAYOUTS.map(function(l){ return {label:W[l[1]],run:function(){ addAfter(k,l[0]); }}; }); }
+  function slideMenu(anchor,k){
+    openMenu(anchor,[{head:W.addAfter}].concat(layoutItems(k)).concat(['-',
+      {label:W.duplicate,run:function(){ duplicate(k); }},
+      {label:W.moveUp,disabled:k===0,run:function(){ moveTo(k,k-1); }},
+      {label:W.moveDown,disabled:k===frames.length-1,run:function(){ moveTo(k,k+1); }},
+      '-',{label:W.remove,danger:true,disabled:frames.length<2,run:function(){ removeAt(k); }}]));
+  }
+  // The page around the deck (the library's page view, or our editor page) can drive it:
+  // {type:'dada-deck:present'}, {type:'dada-deck:print'}, {type:'dada-deck:go', id}.
+  window.addEventListener('message',function(e){
+    if(e.source!==window.parent||window.parent===window||!e.data) return;
+    if(e.data.type==='dada-deck:present'){ if(!presenting()) present(); return; }
+    if(e.data.type==='dada-deck:print'){ window.print(); return; }
+    if(e.data.type==='dada-deck:go'){
+      var at=frames.findIndex(function(f){return f.getAttribute('data-id')===e.data.id;});
+      if(at>=0) go(at,true);
+    }
+  });
+  window.addEventListener('beforeunload',function(e){ if(unsavedNow&&!saving){ save(); e.preventDefault(); e.returnValue=W.unsaved||''; } });
+
+  // ---------- keyboard, buttons, touch ----------
+  document.addEventListener('keydown',function(e){
+    var inText=e.target&&e.target.isContentEditable;
+    if((e.metaKey||e.ctrlKey)&&(e.key==='s'||e.key==='S')&&editing()){ e.preventDefault(); save(); return; }
+    if(inText&&(e.metaKey||e.ctrlKey)&&(e.key==='k'||e.key==='K')&&editing()){ e.preventDefault(); linkMode(); return; }
+    if(inText||(e.target&&e.target.tagName==='INPUT')){ if(e.key==='Escape'&&e.target.blur) e.target.blur(); return; }
+    if(e.metaKey||e.ctrlKey||e.altKey) return;
+    var k=e.key;
+    if(k==='ArrowRight'||k==='PageDown'||(presenting()&&(k===' '||k==='Enter'||k==='ArrowDown'))){ e.preventDefault(); go(current+1); }
+    else if(k==='ArrowLeft'||k==='PageUp'||(presenting()&&(k==='Backspace'||k==='ArrowUp'))){ e.preventDefault(); go(current-1); }
+    else if(k==='Home'){ go(0); } else if(k==='End'){ go(frames.length-1); }
+    else if(k==='Escape'){ if(presenting()) stop(); }
+    else if(k==='p'||k==='P'||k==='F5'){ if(!presenting()){ e.preventDefault(); present(); } }
+    else if(k==='n'||k==='N'){ if(presenting()) root.classList.toggle('show-notes'); else { var nb=document.querySelector('.notesbar'); if(nb) nb.open=!nb.open; } }
+    else if(k==='f'||k==='F'){ if(presenting()&&root.requestFullscreen&&!document.fullscreenElement) root.requestFullscreen().catch(function(){}); }
+    if(presenting()) poke();
+  });
+  document.addEventListener('fullscreenchange',function(){ setTimeout(function(){ go(current,true); fitAll(); },80); });
+  document.addEventListener('mousemove',function(){ if(presenting()) poke(); });
+  document.querySelectorAll('[data-act]').forEach(function(b){
+    b.addEventListener('click',function(e){
+      e.stopPropagation();
+      var a=b.getAttribute('data-act');
+      if(a==='present') present();
+      else if(a==='print') window.print();
+      else if(a==='prev') go(current-1); else if(a==='next') go(current+1);
+      else if(a==='notes') root.classList.toggle('show-notes');
+      else if(a==='stop') stop();
+      else if(a==='undo') undo();
+    });
+  });
+  frames.forEach(function(fr){
+    fr.querySelector('.slide').addEventListener('click',function(e){
+      if(!presenting() || e.target.closest('a')) return;
+      var r=this.getBoundingClientRect();
+      go(e.clientX<r.left+r.width*0.3?current-1:current+1); poke();
+    });
+  });
+
+  var resizeT=null;
+  window.addEventListener('resize',function(){ clearTimeout(resizeT); resizeT=setTimeout(function(){ go(current,true); fitAll(); },120); });
+  function start(){
+    buildStrip();
+    fitAll();
+    var h=decodeURIComponent(location.hash.slice(1));
+    var wantPresent=h.indexOf('present/')===0;
+    var id=wantPresent?h.slice(8):h;
+    var at=frames.findIndex(function(f){return f.getAttribute('data-id')===id;});
+    current=-1; go(at<0?0:at,true);
+    if(saveUrl) startEdit();
+    if(window.parent!==window) window.parent.postMessage({type:'dada-deck:ready',slides:frames.length,title:deck&&deck.title},'*');
+    if(wantPresent) present();
+  }
+  var started=false;
+  function once(){ if(!started){ started=true; start(); } }
+  if(document.fonts&&document.fonts.ready) document.fonts.ready.then(once);
+  window.addEventListener('load',once);
+  setTimeout(once,1500);
+})();
+</script>
+</body>
+</html>

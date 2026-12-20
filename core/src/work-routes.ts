@@ -1,0 +1,2066 @@
+import express, { type Express, type Request, type Response } from "express";
+import type { Agent, Role, Store, User } from "./db.ts";
+import type { Folder, Library, Viewer } from "./library.ts";
+import type { VersionStore } from "./versions.ts";
+import { proposalStatusLabel, reviewOfProposal, TASK_STATUSES, taskStatusLabel, Work, WorkError, type Proposal, type Task, type TaskStatus } from "./work.ts";
+import { esc, icons, page } from "./views.ts";
+import { reviewOf, type Pick } from "./review.ts";
+import { capLabel, CAPS, cleanRoleSet, LEAD, mergeRoles, roleIdFrom, RoleError, roleSetFrom, TEAM_ROLES_SCOPE, TEMPLATES, type Cap, type RoleDef, type RoleSet } from "./project-access.ts";
+
+/** Proposals that change who may do what: a role set for the team ("team") or for one project (its id). */
+export const ROLES_KIND = "roles";
+import { whoOf, type Notifier } from "./inbox-routes.ts";
+import { SKILL_KIND, skillRules, skillsTab, TEAM_SCOPE } from "./skills.ts";
+import { ago, CHECK_APP, Setup, SetupError, type Report } from "./setup.ts";
+import { CHECK_SCRIPT, checkAsk, setupAsk } from "./setup-check.ts";
+import { agentFaceUrl, avatar, changeList, dayLabel, previewOf, timeOf, whoLine, type Who } from "./viewer.ts";
+
+/**
+ * Projects, their task board, proposals and the versions timeline.
+ * Pages are plain HTML (they also open inside the app with ?embed=1); the same actions exist as JSON
+ * for the connector, acting as the person and the agent behind its token.
+ */
+export interface Actor {
+  user: User;
+  workspaceId: string;
+  role: Role;
+  agent: Agent | null;
+}
+
+export interface WorkDeps {
+  store: Store;
+  library: Library;
+  work: Work;
+  versions: VersionStore;
+  actor: (req: Request) => Promise<Actor | null>;
+  form: express.RequestHandler;
+  sameOrigin: express.RequestHandler;
+  /** Writes inbox lines for people and agents (optional: tests may leave it out). */
+  notifier?: Notifier;
+  /** Machines and places that report in (Réglages du projet > Stockage, Logiciels). Off when left out. */
+  setup?: Setup;
+  /** A machine's check script, signed with its agent's permanent key (setup reports only). */
+  keyActor?: (req: Request) => Actor | null;
+  /** This server's address, written into what agents are asked to install. */
+  publicUrl?: string;
+  /** Invites someone into a project by e-mail (adds a team member right away; anyone else gets a link). */
+  invite?: (a: Actor, project: Folder, email: string, role: string) => Promise<ProjectInviteResult>;
+}
+
+export type ProjectInviteResult =
+  | { kind: "added"; email: string; name: string }
+  | { kind: "invited"; email: string; link: string; mailed: boolean }
+  | { kind: "error"; email: string; error: string };
+
+const ITEM_FILE: Record<string, string> = { page: "index.html", deck: "deck.json", write: "doc.md", sheet: "sheet.json", skill: "SKILL.md", roles: "roles.json" };
+const KIND_LABEL: Record<string, string> = { page: "Page", deck: "Deck", write: "Document", sheet: "Tableur", skill: "Skill", roles: "Rôles" };
+
+/** Who acts, as stored on tasks and events: the agent when there is one. */
+function who(a: Actor): { id: string; name: string; owner?: string } {
+  return a.agent ? { id: a.agent.id, name: `${a.agent.name} · pour ${a.user.name}`, owner: a.user.id } : { id: a.user.id, name: a.user.name || a.user.email };
+}
+
+function initials(name: string): string {
+  return (
+    name
+      .split(/[\s·]+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((w) => w[0]!.toUpperCase())
+      .join("") || "?"
+  );
+}
+
+/** "Claude · pour Camille" with a robot dot, or a person with initials. */
+export function whoPill(label: string, isAgent: boolean, agentId?: string | null): string {
+  if (isAgent) {
+    const [agent, owner] = label.split(" · pour ");
+    if (agentId?.startsWith("agt_"))
+      return `<span class="who-pill agent" title="Agent"><img class="dot face" src="${agentFaceUrl(agentId)}" alt=""><b>${esc(agent)}</b>${owner ? ` · pour ${esc(owner)}` : ""}</span>`;
+    return `<span class="who-pill agent" title="Agent"><span class="dot">${esc((agent ?? "A").trim().charAt(0).toUpperCase())}</span><b>${esc(agent)}</b>${owner ? ` · pour ${esc(owner)}` : ""}</span>`;
+  }
+  return `<span class="who-pill"><span class="dot">${esc(initials(label))}</span><b>${esc(label)}</b></span>`;
+}
+
+function when(iso: string | null): string {
+  if (!iso) return "";
+  return new Date(iso).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+/** A small line diff (longest common subsequence), with long unchanged runs folded. */
+export function lineDiff(before: string, after: string): { kind: "same" | "add" | "del" | "gap"; text: string }[] {
+  const a = before.split("\n");
+  const b = after.split("\n");
+  if (a.length * b.length > 4_000_000) return [{ kind: "gap", text: "Trop long pour être comparé ligne à ligne." }];
+  const n = a.length;
+  const m = b.length;
+  const dp = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) dp[i]![j] = a[i] === b[j] ? dp[i + 1]![j + 1]! + 1 : Math.max(dp[i + 1]![j]!, dp[i]![j + 1]!);
+  const out: { kind: "same" | "add" | "del"; text: string }[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < n && j < m) {
+    if (a[i] === b[j]) (out.push({ kind: "same", text: a[i]! }), i++, j++);
+    else if (dp[i + 1]![j]! >= dp[i]![j + 1]!) out.push({ kind: "del", text: a[i++]! });
+    else out.push({ kind: "add", text: b[j++]! });
+  }
+  while (i < n) out.push({ kind: "del", text: a[i++]! });
+  while (j < m) out.push({ kind: "add", text: b[j++]! });
+  // Fold unchanged runs longer than 6 lines, keeping 2 lines of context on each side.
+  const folded: { kind: "same" | "add" | "del" | "gap"; text: string }[] = [];
+  for (let k = 0; k < out.length; ) {
+    if (out[k]!.kind !== "same") {
+      folded.push(out[k++]!);
+      continue;
+    }
+    let e = k;
+    while (e < out.length && out[e]!.kind === "same") e++;
+    const run = out.slice(k, e);
+    if (run.length > 6) {
+      folded.push(...run.slice(0, k === 0 ? 0 : 2), { kind: "gap", text: `… ${run.length - (k === 0 ? 2 : 4) - (e === out.length ? -2 : 0)} lignes identiques …` }, ...run.slice(e === out.length ? run.length : -2));
+    } else folded.push(...run);
+    k = e;
+  }
+  return folded;
+}
+
+function diffHtml(before: string, after: string): string {
+  const rows = lineDiff(before, after);
+  if (!rows.some((r) => r.kind === "add" || r.kind === "del")) return `<p class="lead">Aucune différence avec la version publiée.</p>`;
+  return `<div class="diff">${rows.map((r) => `<div class="${r.kind}">${r.kind === "add" ? "+ " : r.kind === "del" ? "− " : r.kind === "gap" ? "" : "  "}${esc(r.text)}</div>`).join("")}</div>`;
+}
+
+export function mountWork(app: Express, deps: WorkDeps): void {
+  const { store, library, work, versions, form, sameOrigin, notifier } = deps;
+  /** Inbox lines after a task or proposal changed. */
+  const told = {
+    created: (t: Task, a: Actor) => notifier?.taskAssigned(t, whoOf(a)),
+    assigned: (before: Task, after: Task, a: Actor) => {
+      if (after.assignee && after.assignee !== before.assignee) notifier?.taskAssigned(after, whoOf(a));
+    },
+    status: (before: Task, after: Task, a: Actor) => {
+      if (after.status !== before.status) notifier?.taskStatus(after, whoOf(a));
+    },
+    decided: (p: Proposal, a: Actor) => notifier?.proposalDecided(p, whoOf(a)),
+  };
+  const json = express.json({ limit: "12mb" });
+  const skills = skillRules({ store, library, versions, work, notifier });
+
+  const viewerOf = (a: Actor): Viewer => ({ userId: a.user.id, workspaceId: a.workspaceId, role: a.role });
+  /** The person's role in a project (an agent acts with its person's role). */
+  const roleIn = (a: Actor, project: Folder | null): string | null => library.roleAt(viewerOf(a), project?.id ?? null);
+  /** The person's rights in a project (an agent has its person's). */
+  const capsIn = (a: Actor, project: Folder | null): Set<Cap> => library.capsAt(viewerOf(a), project?.id ?? null);
+  const has = (a: Actor, project: Folder | null, cap: Cap) => capsIn(a, project).has(cap);
+  /** "Leads" in the project's rules: whoever may change the project's settings. */
+  const isLead = (a: Actor, project: Folder | null) => has(a, project, "settings");
+  const rolesOf = (a: Actor, project: Folder | null) => library.access.rolesFor(a.workspaceId, project?.id ?? null);
+  const roleLabelOf = (a: Actor, project: Folder | null, id: string | null) => (id ? (rolesOf(a, project).roles.find((r) => r.id === id)?.label ?? id) : "");
+  const NOT_ALLOWED = (cap: Cap) => `Your role in this project does not allow this (it needs the right "${cap}": ${capLabel[cap]}).`;
+  const mustBe = (a: Actor, project: Folder | null, cap: Cap) => {
+    if (!has(a, project, cap)) throw new WorkError(403, NOT_ALLOWED(cap));
+  };
+  /** Commenters and clients work on the tasks given to them (or to their agents); editors on any. */
+  const mayWorkOn = (a: Actor, t: Task, project: Folder) => {
+    const caps = capsIn(a, project);
+    if (caps.has("tasks")) return true;
+    if (!caps.has("view") || !t.assignee) return false;
+    return t.assignee === a.user.id || (t.assignee.startsWith("agt_") && store.agentById(t.assignee)?.owner_user_id === a.user.id);
+  };
+  const embedded = (req: Request) => req.query.embed === "1";
+  const q = (req: Request) => (embedded(req) ? "?embed=1" : "");
+
+  /** The projects the person sees: top-level folders of the library. */
+  const projectsOf = (a: Actor): Folder[] =>
+    [...library.visibleFolders(viewerOf(a)).values()].filter((f) => !f.parent_id).sort((x, y) => x.name.localeCompare(y.name, "fr"));
+  const project = (a: Actor, id: string): Folder => {
+    const f = library.folder(id);
+    if (!f || f.workspace_id !== a.workspaceId || f.parent_id || !library.canSeeFolder(viewerOf(a), f.id)) throw new WorkError(404, "No such project.");
+    return f;
+  };
+  /** The project an item is filed in (the root of its folder path), if any. */
+  const projectOfItem = (workspaceId: string, kind: string, ref: string): Folder | null => {
+    const item = library.itemByRef(workspaceId, kind as never, ref);
+    return item?.folder_id ? (library.pathOf(item.folder_id)[0] ?? null) : null;
+  };
+  const taskIn = (a: Actor, id: string): Task => {
+    const t = work.task(id);
+    if (!t || t.workspace_id !== a.workspaceId) throw new WorkError(404, "No such task.");
+    project(a, t.project_id);
+    return t;
+  };
+  const proposalIn = (a: Actor, id: string): Proposal => {
+    const p = work.proposal(id);
+    if (!p || p.workspace_id !== a.workspaceId) throw new WorkError(404, "No such proposal.");
+    if (p.project_id) project(a, p.project_id);
+    return p;
+  };
+  const canConfirm = (a: Actor, p: Proposal): string | null => {
+    if (p.kind === SKILL_KIND) return skills.whyNot(a, p);
+    if (p.kind === ROLES_KIND) {
+      if (a.agent) return "Only a person can confirm a proposal.";
+      return mayChangeRoles(a, p.ref) ? null : "Only the project's leads can confirm here.";
+    }
+    if (a.agent) return "Only a person can confirm a proposal.";
+    const proj = p.project_id ? library.folder(p.project_id) : null;
+    const rules = proj ? work.rules(proj.id) : null;
+    if (rules?.confirm === "leads" && !isLead(a, proj)) return "Only the project's leads can confirm here.";
+    if (!has(a, proj, "confirm")) return "Your role in this project does not let you confirm.";
+    return null;
+  };
+  const agentLabelOf = (agentId: string | null, personId: string): { label: string; agent: boolean } => {
+    const person = store.userById(personId);
+    const agent = agentId ? store.agentById(agentId) : null;
+    return agent ? { label: `${agent.name} · pour ${person?.name ?? "?"}`, agent: true } : { label: person?.name ?? "?", agent: false };
+  };
+  /** Who a task can be given to: the team's active people, then their active agents. */
+  /** Who a task can be given to: the project's people who may comment or more, then their active agents. */
+  const assignables = (workspaceId: string, projectId?: string): { id: string; name: string; key: string; owner: string | null }[] => {
+    const members = store.members(workspaceId).filter((m) => m.status === "active");
+    const inProject = new Set(
+      members.filter((m) => !projectId || library.capsAt({ userId: m.id, workspaceId, role: m.role }, projectId).has("view")).map((m) => m.id),
+    );
+    return [
+      ...members.filter((m) => inProject.has(m.id)).map((m) => ({ id: m.id, name: m.name || m.email, key: m.email, owner: null })),
+      ...store
+        .agentsOf(workspaceId)
+        .filter((g) => g.status === "active" && inProject.has(g.owner_user_id))
+        .map((g) => ({ id: g.id, name: `${g.name} · pour ${g.owner_name}`, key: g.id, owner: g.owner_name })),
+    ];
+  };
+  const assigneeOf = (workspaceId: string, id: unknown, projectId?: string): { id: string; name: string } | null => {
+    if (typeof id !== "string" || !id) return null;
+    const found = assignables(workspaceId, projectId).find((x) => x.id === id);
+    if (!found) throw new WorkError(400, "Assign the task to a person or an agent of the project.");
+    return { id: found.id, name: found.name };
+  };
+  const assigneeOptions = (workspaceId: string, current: string | null, projectId?: string) => {
+    const list = assignables(workspaceId, projectId);
+    const opt = (x: { id: string; name: string }) => `<option value="${esc(x.id)}"${x.id === current ? " selected" : ""}>${esc(x.name)}</option>`;
+    const people = list.filter((x) => !x.owner);
+    const agents = list.filter((x) => x.owner);
+    return `<option value="">Tout le projet</option><optgroup label="Personnes">${people.map(opt).join("")}</optgroup>${agents.length ? `<optgroup label="Agents">${agents.map(opt).join("")}</optgroup>` : ""}`;
+  };
+  const whoAvatar = (id: string, name: string, size = 20): string => {
+    if (id.startsWith("agt_")) {
+      const [n, owner] = name.split(" · pour ");
+      return avatar({ key: id, name: n ?? name, owner: owner ?? "" }, size);
+    }
+    const u = store.userById(id);
+    return avatar({ key: u?.email ?? id, name, owner: null }, size);
+  };
+
+  const proposalJson = (p: Proposal) => {
+    const by = agentLabelOf(p.agent_id, p.person_id);
+    return {
+      id: p.id,
+      kind: p.kind,
+      ref: p.ref,
+      title: p.title,
+      summary: p.summary,
+      status: p.status,
+      status_label: proposalStatusLabel[p.status],
+      by: by.label,
+      task_id: p.task_id,
+      project_id: p.project_id,
+      decided_by: p.decided_by ? (store.userById(p.decided_by)?.name ?? null) : null,
+      // How the person reviewed it: changes kept, sent back with a note, refused.
+      review: (() => {
+        const r = reviewOfProposal(p);
+        return r ? { kept: r.kept, total: r.total, note: r.note ?? null, changes: r.changes.map((c) => ({ n: c.n, label: c.label, decision: { ok: "kept", fb: "sent back", no: "refused" }[c.pick], note: c.note ?? null })) } : null;
+      })(),
+      created_at: p.created_at,
+      link: `/id/proposals/${p.id}`,
+    };
+  };
+  const taskJson = (t: Task) => ({
+    id: t.id,
+    project_id: t.project_id,
+    title: t.title,
+    body: t.body,
+    status: t.status,
+    status_label: taskStatusLabel[t.status],
+    holder: t.holder ? { id: t.holder, name: t.holder_name } : null,
+    assignee: t.assignee ? { id: t.assignee, name: t.assignee_name } : null,
+    lease_until: t.lease_until,
+    waits_for: work.waitingOn(t).map((d) => ({ id: d.id, title: d.title })),
+    created_by: t.created_by_name,
+    link: `/id/tasks/${t.id}`,
+  });
+
+  /** JSON handler: the actor, errors as { error }. */
+  const api =
+    (fn: (a: Actor, req: Request, res: Response) => Promise<unknown> | unknown) =>
+    async (req: Request, res: Response) => {
+      try {
+        const a = await deps.actor(req);
+        if (!a) return res.status(401).json({ error: "Sign in first." });
+        const out = await fn(a, req, res);
+        if (!res.headersSent) res.json(out);
+      } catch (error) {
+        if (error instanceof WorkError || error instanceof SetupError) return res.status(error.status).json({ error: error.message });
+        if (error instanceof Error && /bad (path|team)/.test(error.message)) return res.status(400).json({ error: error.message });
+        console.error(error);
+        res.status(500).json({ error: "Something went wrong." });
+      }
+    };
+  /** HTML handler: sends to sign-in when needed, errors as a short page. */
+  const html =
+    (fn: (a: Actor, req: Request, res: Response) => Promise<string | void> | string | void) =>
+    async (req: Request, res: Response) => {
+      try {
+        const a = await deps.actor(req);
+        if (!a) return res.redirect(`/id/login?next=${encodeURIComponent(req.originalUrl)}`);
+        const out = await fn(a, req, res);
+        if (typeof out === "string" && !res.headersSent) res.send(out);
+      } catch (error) {
+        const status = error instanceof WorkError ? error.status : 500;
+        if (!(error instanceof WorkError)) console.error(error);
+        res.status(status).send(page({ title: "Oups", body: `<h1>Impossible</h1><p class="lead">${esc(error instanceof Error ? error.message : "")}</p>` }));
+      }
+    };
+
+  // ======================= JSON API =======================
+
+  app.get("/id/api/projects", api((a) => ({
+    projects: projectsOf(a).map((p) => {
+      const tasks = work.tasks(p.id);
+      return {
+        id: p.id,
+        name: p.name,
+        rules: work.rules(p.id),
+        open_tasks: tasks.filter((t) => t.status !== "done").length,
+        open_proposals: work.proposals(a.workspaceId, { projectId: p.id, status: ["open", "confirmed"] }).length,
+        link: `/id/projects/${p.id}`,
+      };
+    }),
+  })));
+
+  app.get("/id/api/projects/:id/tasks", api((a, req) => {
+    const p = project(a, String(req.params.id));
+    return {
+      project: { id: p.id, name: p.name },
+      you: who(a),
+      your_role: roleIn(a, p),
+      your_rights: [...capsIn(a, p)],
+      team: assignables(a.workspaceId, p.id).map((x) => ({ id: x.id, name: x.name, kind: x.owner ? "agent" : "person" })),
+      tasks: work.tasks(p.id).map(taskJson),
+    };
+  }));
+  app.post("/id/api/projects/:id/tasks", json, api((a, req, res) => {
+    const p = project(a, String(req.params.id));
+    mustBe(a, p, "assign");
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    const r = work.createTask({
+      workspaceId: a.workspaceId,
+      projectId: p.id,
+      title: String(b.title ?? ""),
+      body: typeof b.body === "string" ? b.body : "",
+      dependsOn: Array.isArray(b.depends_on) ? b.depends_on.map(String) : [],
+      key: typeof b.key === "string" ? b.key : null,
+      assignee: assigneeOf(a.workspaceId, b.assignee, p.id),
+      by: who(a),
+    });
+    if (!r.existed) told.created(r.task, a);
+    res.status(r.existed ? 200 : 201);
+    return { task: taskJson(r.task), existed: r.existed };
+  }));
+  app.get("/id/api/tasks/:id", api((a, req) => {
+    const t = taskIn(a, String(req.params.id));
+    return { task: taskJson(t), events: work.events(t.id) };
+  }));
+  app.post("/id/api/tasks/:id/:action", json, api((a, req) => {
+    const t = taskIn(a, String(req.params.id));
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    const me = who(a);
+    const proj = library.folder(t.project_id);
+    const action = String(req.params.action);
+    if (action === "note") mustBe(a, proj, "comment");
+    else if (action === "assign") mustBe(a, proj, "assign");
+    else if (proj && !mayWorkOn(a, t, proj)) throw new WorkError(403, NOT_ALLOWED("tasks"));
+    switch (action) {
+      case "claim":
+        return { task: taskJson(work.claim(t.id, me)) };
+      case "release":
+        return { task: taskJson(work.release(t.id, me, !a.agent && (a.role === "owner" || a.role === "admin"))) };
+      case "status": {
+        const after = work.setStatus(t.id, String(b.status ?? "") as TaskStatus, me, typeof b.note === "string" ? b.note : "");
+        told.status(t, after, a);
+        return { task: taskJson(after) };
+      }
+      case "note":
+        work.note(t.id, me, String(b.text ?? ""));
+        return { task: taskJson(work.task(t.id)!) };
+      case "assign": {
+        const after = work.assign(t.id, assigneeOf(a.workspaceId, b.assignee, t.project_id), me);
+        told.assigned(t, after, a);
+        return { task: taskJson(after) };
+      }
+      default:
+        throw new WorkError(404, "Unknown action.");
+    }
+  }));
+
+  /** Propose a change. An agent's change to an item that already has a published version always comes here. */
+  app.post("/id/api/proposals", json, api(async (a, req, res) => {
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    const kind = String(b.kind ?? "");
+    const ref = String(b.ref ?? "");
+    if (!ITEM_FILE[kind] || !ref || typeof b.content !== "string") throw new WorkError(400, "Send kind, ref and content.");
+    const file = String(b.file ?? ITEM_FILE[kind]);
+    const skillProject = kind === SKILL_KIND ? skills.projectFor(a, ref) : kind === ROLES_KIND ? (ref === TEAM_ROLES_SCOPE ? null : project(a, ref)) : undefined;
+    if (kind === ROLES_KIND) b.content = JSON.stringify(cleanRoles(b.content), null, 2);
+    const title =
+      String(b.title ?? "").trim() ||
+      (kind === SKILL_KIND
+        ? `Skill · ${skillProject ? skillProject.name : "équipe"}`
+        : kind === ROLES_KIND
+          ? `Rôles · ${skillProject ? skillProject.name : "équipe"}`
+          : (library.itemByRef(a.workspaceId, kind as never, ref)?.title ?? ref));
+    const summary = String(b.summary ?? "").slice(0, 1000);
+    const taskId = typeof b.task_id === "string" && b.task_id ? taskIn(a, b.task_id).id : null;
+    const proj = skillProject !== undefined ? skillProject : projectOfItem(a.workspaceId, kind, ref);
+    if (proj && !library.canSeeFolder(viewerOf(a), proj.id)) throw new WorkError(404, "No such item.");
+    mustBe(a, proj, "propose");
+    const existing = work.openProposalFor(a.workspaceId, kind, ref, { person: a.user.id, agent: a.agent?.id ?? null });
+    const id = existing?.id ?? work.newProposalId();
+    const branch = existing?.branch ?? `prop/${id}`;
+    await versions.propose({
+      workspaceId: a.workspaceId,
+      kind,
+      ref,
+      file,
+      title,
+      content: b.content as string,
+      person: a.user,
+      agent: a.agent,
+      branch,
+      extraTrailers: [`Proposal: ${id}`, ...(taskId ? [`Task: ${taskId}`] : [])],
+    });
+    let p: Proposal;
+    if (existing) {
+      work.touchProposal(existing.id, summary, taskId);
+      p = work.proposal(existing.id)!;
+    } else {
+      p = work.addProposal({
+        id,
+        workspace_id: a.workspaceId,
+        project_id: proj?.id ?? null,
+        kind,
+        ref,
+        file,
+        title,
+        summary,
+        branch,
+        base_sha: await versions.lastTouch(a.workspaceId, kind, ref),
+        task_id: taskId,
+        person_id: a.user.id,
+        agent_id: a.agent?.id ?? null,
+      });
+    }
+    if (taskId) {
+      const t = work.task(taskId)!;
+      if (t.status !== "review") told.status(t, work.setStatus(taskId, "review", who(a), `proposition ${p.id}`), a);
+    }
+    if (!existing && notifier) {
+      const rules = proj ? work.rules(proj.id) : null;
+      notifier.proposalOpened(p, whoOf(a), p.kind === SKILL_KIND ? skills.confirmers(a.workspaceId, p) : p.kind === ROLES_KIND ? roleConfirmers(a.workspaceId, p.ref) : notifier.confirmersOf(a.workspaceId, proj, rules?.confirm === "leads"));
+    }
+    res.status(existing ? 200 : 201);
+    return { proposal: proposalJson(p), revised: Boolean(existing) };
+  }));
+
+  app.get("/id/api/proposals", api((a, req) => {
+    const status = typeof req.query.status === "string" ? (req.query.status.split(",") as Proposal["status"][]) : undefined;
+    const list = work.proposals(a.workspaceId, {
+      kind: typeof req.query.kind === "string" ? req.query.kind : undefined,
+      ref: typeof req.query.ref === "string" ? req.query.ref : undefined,
+      projectId: typeof req.query.project === "string" ? req.query.project : undefined,
+      agentId: req.query.mine === "1" && a.agent ? a.agent.id : undefined,
+      status,
+    }).filter((p) => !p.project_id || library.canSeeFolder(viewerOf(a), p.project_id));
+    return { proposals: list.map(proposalJson) };
+  }));
+  // Who may publish a confirmed proposal: the agent that proposed it; for a person's own proposal, that person
+  // (or one of their agents); an admin of the team. Checked before anything is published.
+  const whyNotPush = (a: Actor, p: Proposal): string | null => {
+    const admin = a.role === "owner" || a.role === "admin";
+    if (a.agent) {
+      if (p.agent_id) return a.agent.id === p.agent_id ? null : "Only the agent that proposed it can push it.";
+      return a.user.id === p.person_id || admin ? null : "Not yours to push.";
+    }
+    return a.user.id === p.person_id || admin ? null : "Not yours to push.";
+  };
+  app.get("/id/api/proposals/:id", api(async (a, req) => {
+    const p = proposalIn(a, String(req.params.id));
+    const content = await versions.readAt(a.workspaceId, p.kind, p.ref, p.file, p.branch.startsWith("prop/") && p.status !== "pushed" ? p.branch : (p.pushed_sha ?? "main"));
+    const published = await versions.readAt(a.workspaceId, p.kind, p.ref, p.file, "main");
+    const moved = (await versions.lastTouch(a.workspaceId, p.kind, p.ref)) !== p.base_sha;
+    const noPush = whyNotPush(a, p);
+    return { proposal: proposalJson(p), content, published, published_changed_since: moved && p.status === "open", can_push: p.status === "confirmed" && !noPush, why_not_push: noPush };
+  }));
+  app.post("/id/api/proposals/:id/:action", json, api(async (a, req) => {
+    const p = proposalIn(a, String(req.params.id));
+    let action = String(req.params.action);
+    if (action === "confirm" || action === "refuse") {
+      const why = canConfirm(a, p);
+      if (why) throw new WorkError(403, why);
+      if (p.status !== "open") throw new WorkError(409, `This proposal is already ${proposalStatusLabel[p.status].toLowerCase()}.`);
+      // Optional, as on the page: { picks: { <change key>: "ok" | "fb" | "no" }, notes: { <key>: text }, note }.
+      action = await prepareDecision(a, p, action, decisionInput((req.body ?? {}) as Record<string, unknown>));
+      const d = work.decide(p.id, action === "confirm" ? "confirmed" : "refused", a.user.id);
+      if (d.task_id && action === "refuse") work.setStatus(d.task_id, "doing", who(a), "proposition refusée");
+      if (action === "refuse") await versions.dropBranch(a.workspaceId, p.branch);
+      // A skill has nothing else to publish: it changes as soon as it is confirmed.
+      if (d.kind === SKILL_KIND && action === "confirm") return { proposal: proposalJson(await skills.publish(a, d)) };
+      if (d.kind === ROLES_KIND && action === "confirm") return { proposal: proposalJson(await publishRoles(a, d)) };
+      told.decided(d, a);
+      return { proposal: proposalJson(d) };
+    }
+    if (action === "pushed") {
+      // The agent published the confirmed change; record it on main, signed by both.
+      if (p.status !== "confirmed") throw new WorkError(409, p.status === "open" ? "Waiting for a person to confirm." : `This proposal is ${proposalStatusLabel[p.status].toLowerCase()}.`);
+      const no = whyNotPush(a, p);
+      if (no) throw new WorkError(403, no);
+      const content = await versions.readAt(a.workspaceId, p.kind, p.ref, p.file, p.branch);
+      if (content === null) throw new WorkError(409, "The proposal's content is missing.");
+      const confirmer = p.decided_by ? store.userById(p.decided_by) : null;
+      const agent = p.agent_id ? store.agentById(p.agent_id) : null;
+      const person = store.userById(p.person_id)!;
+      const v = await versions.record({
+        workspaceId: a.workspaceId,
+        kind: p.kind,
+        ref: p.ref,
+        file: p.file,
+        title: p.title,
+        content,
+        person,
+        agent,
+        extraTrailers: [`Proposal: ${p.id}`, ...(confirmer ? [`Confirmed-by: ${confirmer.name} <${confirmer.email}>`] : [])],
+      });
+      await versions.dropBranch(a.workspaceId, p.branch);
+      const done = work.markPushed(p.id, v?.sha ?? null);
+      if (done.task_id) {
+        const t = work.task(done.task_id)!;
+        told.status(t, work.setStatus(done.task_id, "done", who(a), "proposition publiée"), a);
+      }
+      notifier?.proposalPushed(done, whoOf(a));
+      return { proposal: proposalJson(done) };
+    }
+    throw new WorkError(404, "Unknown action.");
+  }));
+
+  // ======================= pages =======================
+
+  app.get("/id/projects", html((a, req) => {
+    const list = projectsOf(a);
+    const cards = list
+      .map((p) => {
+        const tasks = work.tasks(p.id);
+        const open = tasks.filter((t) => t.status !== "done").length;
+        const props = work.proposals(a.workspaceId, { projectId: p.id, status: ["open"] }).length;
+        return `<a class="card" href="/id/projects/${esc(p.id)}${q(req)}"><b>${esc(p.name)}</b><span>${open} tâche${open > 1 ? "s" : ""} en cours${props ? ` · ${props} à confirmer` : ""}</span></a>`;
+      })
+      .join("");
+    return page({
+      title: "Projets",
+      user: a.user,
+      embed: embedded(req),
+      body: `<h1>Projets</h1><p class="lead">Un projet regroupe des dossiers, ses membres, ses tâches et ses règles de validation.</p>
+${list.length ? `<div class="cards">${cards}</div>` : `<p class="lead">Pas encore de projet. <a class="link" href="/id/library">Crée un dossier</a> à la racine de la bibliothèque : il devient un projet.</p>`}`,
+    });
+  }));
+
+  /** Everything filed under a project: its sub-folders (any depth) and their pages. */
+  const projectContent = (a: Actor, p: Folder) => {
+    const { folders, items } = library.tree(viewerOf(a));
+    const inside = new Set([p.id]);
+    let grew = true;
+    while (grew) {
+      grew = false;
+      for (const f of folders) if (f.parent_id && inside.has(f.parent_id) && !inside.has(f.id)) (inside.add(f.id), (grew = true));
+    }
+    return {
+      folders: folders.filter((f) => f.id !== p.id && inside.has(f.id)).sort((x, y) => x.name.localeCompare(y.name, "fr")),
+      items: items.filter((i) => i.folder_id && inside.has(i.folder_id)),
+    };
+  };
+  const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
+
+  const projectHeader = (a: Actor, p: Folder, tab: string, req: Request) => {
+    // Inside the app the project's own sidebar already says where you are (Accueil, Tâches,
+    // Propositions, Membres, its folders, Réglages): the page shows one thin line, not a second header.
+    if (embedded(req)) {
+      if (tab === "tasks") {
+        const open = work.tasks(p.id).filter((t) => t.status !== "done").length;
+        return `<div class="pbar"><span class="pcount">${plural(open, "tâche en cours", "tâches en cours")}</span></div>`;
+      }
+      if (tab === "proposals") {
+        const open = work.proposals(a.workspaceId, { projectId: p.id, status: ["open"] }).length;
+        return `<div class="pbar"><span class="pcount">${plural(open, "proposition ouverte", "propositions ouvertes")}</span></div>`;
+      }
+      if (tab === "members" || tab === "files") return "";
+      // Réglages du projet: its parts as tabs.
+      const settings = [
+        ["rules", "Règles", `/id/projects/${p.id}/rules`],
+        ["skills", "Skills", `/id/projects/${p.id}/skills`],
+        ...(deps.setup
+          ? [
+              ["storage", "Stockage", `/id/projects/${p.id}/storage`],
+              ["software", "Logiciels", `/id/projects/${p.id}/software`],
+            ]
+          : []),
+      ]
+        .map(([id, label, href]) => `<a class="${id === tab ? "on" : ""}" href="${esc(href)}${q(req)}">${esc(label)}</a>`)
+        .join("");
+      return `<nav class="tabs ptabs" data-swap>${settings}<a href="/id/export/${esc(p.id)}/zip" download title="Docs en Word, Sheets en Excel, Decks en PowerPoint, et Markdown">Exporter (.zip)</a></nav>`;
+    }
+    const tabs = [
+      ["tasks", "Tâches", `/id/projects/${p.id}`],
+      ["proposals", "Propositions", `/id/projects/${p.id}/proposals`],
+      ["skills", "Skills", `/id/projects/${p.id}/skills`],
+      ["members", "Membres", `/id/projects/${p.id}/members`],
+      ["rules", "Règles", `/id/projects/${p.id}/rules`],
+      ...(deps.setup
+        ? [
+            ["storage", "Stockage", `/id/projects/${p.id}/storage`],
+            ["software", "Logiciels", `/id/projects/${p.id}/software`],
+          ]
+        : []),
+    ]
+      .map(([id, label, href]) => `<a class="${id === tab ? "on" : ""}" href="${esc(href)}${q(req)}">${esc(label)}</a>`)
+      .join("");
+    const c = projectContent(a, p);
+    const files = `/id/projects/${esc(p.id)}/files${q(req)}`;
+    return `<p class="crumbs"><a href="/id/projects${q(req)}">Projets</a> /</p><h1>${esc(p.name)}</h1>
+<p class="lead"><a class="link" href="${files}" data-tab>${plural(c.folders.length, "dossier", "dossiers")} · ${plural(c.items.length, "page", "pages")}</a> · <a class="link" href="/id/export/${esc(p.id)}/zip" download title="Docs en Word, Sheets en Excel, Decks en PowerPoint, et Markdown">Exporter le projet (.zip)</a></p><nav class="tabs" data-swap>${tabs}</nav>`;
+  };
+
+  const KIND_ICON: Record<string, string> = { page: "◩", deck: "▭", write: "≡", sheet: "▦", board: "▧" };
+  const KIND_NAME: Record<string, string> = { page: "Web", deck: "Deck", write: "Doc", sheet: "Sheet", board: "Canvas" };
+  /** Inside the app a folder opens in the app's own library; alone, in core's. */
+  const folderHref = (req: Request, id: string) => (embedded(req) ? `/review?folder=${encodeURIComponent(id)}` : `/id/library/f/${encodeURIComponent(id)}`);
+  const itemHref = (i: { id: string; url: string | null }) => i.url ?? `/id/library/i/${i.id}`;
+
+  const taskCard = (t: Task, req: Request) => {
+    const waits = work.waitingOn(t);
+    const lock = t.holder && t.status === "doing" ? `<span class="tag lock" title="Pris : personne d'autre ne peut le prendre">En cours par ${esc((t.holder_name ?? "").split(" · pour ")[0] ?? "")}</span>` : "";
+    const wait = waits.length ? `<span class="tag wait">Attend ${esc(waits.map((w) => w.title).join(", "))}</span>` : "";
+    const props = work.proposals(t.workspace_id, { status: ["open", "confirmed"] }).filter((p) => p.task_id === t.id).length;
+    const prop = props ? `<span class="tag red">${props} proposition${props > 1 ? "s" : ""}</span>` : "";
+    const assignee = t.assignee ? `<span class="end" title="Pour ${esc(t.assignee_name ?? "")}">${whoAvatar(t.assignee, t.assignee_name ?? "", 20)}</span>` : "";
+    return `<a class="tcard" href="/id/tasks/${esc(t.id)}${q(req)}"><b>${esc(t.title)}</b><div class="meta">${lock}${wait}${prop}${assignee}</div></a>`;
+  };
+
+  app.get("/id/projects/:id", html((a, req) => {
+    const p = project(a, String(req.params.id));
+    const tasks = work.tasks(p.id);
+    const deps = tasks.filter((t) => t.status !== "done");
+    const add = !has(a, p, "assign") ? "" : `<details class="addtask"${tasks.length ? "" : " open"}><summary>+ Nouvelle tâche</summary><form method="post" action="/id/projects/${esc(p.id)}/tasks${q(req)}" class="addform">
+<input type="text" name="title" required maxlength="200" placeholder="Titre de la tâche" autofocus>
+<div class="row2"><select name="assignee" title="Pour qui">${assigneeOptions(a.workspaceId, null, p.id)}</select>${
+      deps.length ? `<select name="depends_on" title="Attend"><option value="">N'attend rien</option>${deps.map((t) => `<option value="${esc(t.id)}">Attend : ${esc(t.title)}</option>`).join("")}</select>` : ""
+    }<button class="btn primary sm">Ajouter</button></div></form></details>`;
+    const color: Record<string, string> = { todo: "#a6a5a1", doing: "#2f6fdf", review: "#e67700", done: "#2b8a3e" };
+    const lanes = TASK_STATUSES.map((st) => {
+      const inLane = tasks.filter((t) => t.status === st);
+      return `<section class="lane"><h3><i style="--c:${color[st]}"></i><span>${esc(taskStatusLabel[st])}</span><span class="n">${inLane.length}</span></h3>${inLane.map((t) => taskCard(t, req)).join("")}${st === "todo" ? add : ""}</section>`;
+    }).join("");
+    return page({
+      title: `${p.name} · Tâches`,
+      user: a.user,
+      full: true,
+      up: `/id/projects${q(req)}`,
+      embed: embedded(req),
+      body: `${projectHeader(a, p, "tasks", req)}<div class="board">${lanes}</div>
+${embedded(req) ? "" : `<p class="hint">Une tâche n'a qu'un responsable à la fois : qui la prend la bloque pour les autres. Sans nouvelles pendant 30 minutes, elle redevient libre.</p>`}`,
+    });
+  }));
+
+  app.post("/id/projects/:id/tasks", form, sameOrigin, html((a, req, res) => {
+    const p = project(a, String(req.params.id));
+    mustBe(a, p, "assign");
+    const dep = String(req.body.depends_on ?? "");
+    const r = work.createTask({ workspaceId: a.workspaceId, projectId: p.id, title: String(req.body.title ?? ""), dependsOn: dep ? [dep] : [], assignee: assigneeOf(a.workspaceId, req.body.assignee, p.id), by: who(a) });
+    if (!r.existed) told.created(r.task, a);
+    res.redirect(`/id/projects/${p.id}${q(req)}`);
+  }));
+
+  const proposalRow = (pr: Proposal, req: Request) => {
+    const by = agentLabelOf(pr.agent_id, pr.person_id);
+    const tag = pr.status === "open" ? "red" : pr.status === "pushed" ? "good" : "";
+    return `<tr><td><a class="link" href="/id/proposals/${esc(pr.id)}${q(req)}">${esc(pr.title)}</a><small>${esc(KIND_LABEL[pr.kind] ?? pr.kind)}${pr.summary ? ` · ${esc(pr.summary.slice(0, 90))}` : ""}</small></td>
+<td>${whoPill(by.label, by.agent, pr.agent_id)}</td><td><span class="tag ${tag}">${esc(proposalStatusLabel[pr.status])}</span></td><td><small>${esc(when(pr.created_at))}</small></td></tr>`;
+  };
+
+  app.get("/id/projects/:id/proposals", html((a, req) => {
+    const p = project(a, String(req.params.id));
+    const list = work.proposals(a.workspaceId, { projectId: p.id });
+    return page({
+      title: `${p.name} · Propositions`,
+      user: a.user,
+      up: `/id/projects/${p.id}${q(req)}`,
+      full: true,
+      embed: embedded(req),
+      body: `${projectHeader(a, p, "proposals", req)}${
+        list.length
+          ? `<table><tr><th>Proposition</th><th>Par</th><th>État</th><th>Date</th></tr>${list.map((x) => proposalRow(x, req)).join("")}</table>`
+          : `<p class="lead">Aucune proposition. Quand un agent modifie une page de ce projet, sa proposition arrive ici.</p>`
+      }`,
+    });
+  }));
+
+  app.get("/id/projects/:id/files", html((a, req) => {
+    const p = project(a, String(req.params.id));
+    const { folders, items } = projectContent(a, p);
+    const members = new Map(store.members(a.workspaceId).map((m) => [m.id, m.name] as const));
+    const row = (i: (typeof items)[number], depth: number) =>
+      `<a class="frow" style="--d:${depth}" href="${esc(itemHref(i))}"><span class="fic k-${esc(i.kind)}">${KIND_ICON[i.kind] ?? "◩"}</span><span class="ft">${esc(i.title)}</span><span class="fk">${esc(KIND_NAME[i.kind] ?? i.kind)}</span><span class="fm">${esc(members.get(i.created_by) ?? "")} · ${esc(when(i.updated_at))}</span></a>`;
+    const level = (parent: string, depth: number): string => {
+      const subs = folders.filter((f) => f.parent_id === parent);
+      const here = items.filter((i) => i.folder_id === parent).sort((x, y) => y.updated_at.localeCompare(x.updated_at));
+      return (
+        subs
+          .map((f) => {
+            const inner = level(f.id, depth + 1);
+            const n = items.filter((i) => i.folder_id === f.id).length;
+            return `<details class="fdir" open><summary style="--d:${depth}"><span class="chev">›</span><span class="fic">▤</span><span class="ft">${esc(f.name)}</span><span class="fk">${n ? plural(n, "page", "pages") : "Vide"}</span><a class="fm link" href="${esc(folderHref(req, f.id))}">Ouvrir</a></summary>${inner}</details>`;
+          })
+          .join("") + here.map((i) => row(i, depth)).join("")
+      );
+    };
+    const body = folders.length || items.length
+      ? `<div class="ftree">${level(p.id, 0)}</div>`
+      : `<p class="lead">Rien dans ce projet pour l'instant. Demande à ton agent de publier dans « ${esc(p.name)} », ou range une page ici depuis la bibliothèque.</p>`;
+    return page({
+      title: `${p.name} · Dossiers et pages`,
+      user: a.user,
+      up: `/id/projects/${p.id}${q(req)}`,
+      full: true,
+      embed: embedded(req),
+      body: `${projectHeader(a, p, "files", req)}${body}<p class="hint"><a class="link" href="${esc(folderHref(req, p.id))}">Ouvrir le projet dans la bibliothèque</a></p>`,
+    });
+  }));
+
+  app.get("/id/projects/:id/skills", html(async (a, req) => {
+    const p = project(a, String(req.params.id));
+    return page({
+      title: `${p.name} · Skills`,
+      user: a.user,
+      up: `/id/projects/${p.id}${q(req)}`,
+      full: true,
+      embed: embedded(req),
+      body: `${projectHeader(a, p, "skills", req)}${await skillsTab(a, req, p)}`,
+    });
+  }));
+
+  // ---------- Setup: the project's AIs, where its things live, what is reachable now ----------
+  if (deps.setup) {
+    const setup = deps.setup;
+    const setupOf = (a: Actor, p: Folder) => {
+      const now = new Date();
+      const tasks = work.tasks(p.id);
+      const open = tasks.filter((t) => t.status !== "done");
+      const ais = store
+        .agentsOf(a.workspaceId)
+        .filter((g) => g.status === "active")
+        .map((g) => {
+          const mine = open.filter((t) => t.assignee === g.id || t.holder === g.id);
+          return {
+            id: g.id,
+            name: g.name,
+            kind: g.kind,
+            for: g.owner_name,
+            last_seen_at: g.last_seen_at,
+            last_seen: g.last_seen_at ? `il y a ${ago(g.last_seen_at, now)}` : "jamais",
+            active: !!g.last_seen_at && now.getTime() - Date.parse(g.last_seen_at) < 15 * 60_000,
+            open_tasks: mine.map((t) => ({ id: t.id, title: t.title, status: t.status })),
+            in_project: mine.length > 0 || tasks.some((t) => t.created_by === g.id),
+          };
+        })
+        .sort((x, y) => Number(y.in_project) - Number(x.in_project) || x.name.localeCompare(y.name, "fr"));
+      const places = setup.places(a.workspaceId, p.id, now);
+      const used = new Set([...places, ...setup.software(a.workspaceId, p.id)].map((x) => x.machine_id).filter(Boolean));
+      const machines = setup.machines(a.workspaceId, now).filter((m) => used.has(m.id) || used.size === 0);
+      const blocked = [
+        ...places.filter((x) => !x.online).map((x) => ({ what: x.name, kind: "place" as const, why: x.why ?? "" })),
+        ...open
+          .map((t) => ({ t, waits: work.waitingOn(t) }))
+          .filter((x) => x.waits.length)
+          .map(({ t, waits }) => ({ what: t.title, kind: "task" as const, id: t.id, why: `Attend : ${waits.map((w) => w.title).join(", ")}.` })),
+      ];
+      const software = setup.software(a.workspaceId, p.id);
+      return { project: { id: p.id, name: p.name }, checked_at: now.toISOString(), ais, places, software, machines, blocked };
+    };
+
+    // Réglages du projet > Stockage and Logiciels. Same look as Règles: serif titles, quiet rows.
+    const ICON: Record<string, string> = {
+      disk: `<rect x="2.5" y="4" width="11" height="8" rx="1.5"/><path d="M5 9.5h.01"/>`,
+      folder: `<path d="M2.5 4.5a1 1 0 0 1 1-1h3l1.5 1.5h4.5a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z"/>`,
+      drive: `<path d="M4.5 12a3 3 0 0 1-.3-6A4 4 0 0 1 12 6.5a2.7 2.7 0 0 1 .3 5.5z"/>`,
+      server: `<rect x="2.5" y="3" width="11" height="4" rx="1"/><rect x="2.5" y="9" width="11" height="4" rx="1"/><path d="M5 5h.01M5 11h.01"/>`,
+      other: `<circle cx="8" cy="8" r="5"/>`,
+      machine: `<rect x="2.5" y="3.5" width="11" height="7.5" rx="1"/><path d="M1.5 13h13"/>`,
+      app: `<rect x="3" y="3" width="10" height="10" rx="2.5"/><path d="M6 8h4"/>`,
+    };
+    const KIND: Record<string, string> = { disk: "Disque", folder: "Dossier", drive: "Drive", server: "Serveur", other: "Lieu" };
+    const ic = (name: string, on: boolean | null) =>
+      `<span class="sic"><svg viewBox="0 0 16 16">${ICON[name] ?? ICON.other}</svg>${on === null ? "" : `<i class="${on ? "on" : ""}"></i>`}</span>`;
+    const SETUP_CSS = `<style>
+.sdesc{color:var(--d-ink-2);margin:0 0 18px;font-size:14px}
+.shead{display:flex;align-items:baseline;gap:8px;margin:26px 0 6px}.shead h2{margin:0}.shead .c{font-size:13px;color:var(--d-ink-3)}.shead .sp{flex:1}
+.scolh,.srow{display:grid;grid-template-columns:minmax(0,1fr) 150px 170px 30px;gap:12px;align-items:center}
+.scolh{font-size:12px;color:var(--d-ink-3);padding:0 4px 6px}
+.srow{padding:9px 4px;border-top:1px solid var(--d-line)}
+.srow.m{grid-template-columns:minmax(0,1fr) 170px 30px}
+.swho{display:flex;gap:10px;align-items:center;min-width:0}
+.swho b{font-weight:500;font-size:14px}.swho small{display:block;color:var(--d-ink-2);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.swho .t{min-width:0;flex:1;line-height:1.35}
+.sic{flex:none;width:30px;height:30px;border-radius:8px;background:var(--d-bg-soft);display:grid;place-items:center;position:relative;color:var(--d-ink-2)}
+.sic.mono{font:500 14px/1 var(--d-font);color:var(--d-ink)}
+.sic svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.3;stroke-linecap:round;stroke-linejoin:round}
+.sic i{position:absolute;right:-2px;bottom:-2px;width:9px;height:9px;border-radius:50%;background:var(--d-ink-3);box-shadow:0 0 0 2px var(--d-bg)}.sic i.on{background:#2b8a3e}
+.sst{font-size:13px;color:var(--d-ink-2);line-height:1.35}.sst small{display:block;font-size:12px;color:var(--d-ink-3)}.sst.bad{color:var(--d-accent)}
+.sx{opacity:0;border:0;background:none;color:var(--d-ink-3);width:26px;height:26px;border-radius:6px;cursor:pointer;display:grid;place-items:center}
+.srow:hover .sx,.sx:focus-visible{opacity:1}.sx:hover{background:var(--d-hover);color:var(--d-ink)}.sx svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.4}
+.srow form{margin:0}
+.salert{display:flex;gap:12px;align-items:center;padding:12px 14px;border-radius:10px;background:var(--d-accent-soft);margin:0 0 6px}
+.salert .t{flex:1;font-size:14px;line-height:1.4}.salert .t span{color:var(--d-ink-2)}
+.salert svg{flex:none;width:18px;height:18px;stroke:var(--d-accent);fill:none;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+.sempty{padding:16px 4px;border-top:1px solid var(--d-line);color:var(--d-ink-2);font-size:14px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}.sempty span{flex:1;min-width:220px}
+details.sadd>summary{list-style:none;cursor:pointer;font-size:13px;color:var(--d-ink-2);padding:4px 8px;border-radius:6px}
+details.sadd>summary::-webkit-details-marker{display:none}details.sadd>summary:hover{background:var(--d-hover);color:var(--d-ink)}
+details.sadd[open]>summary{color:var(--d-ink)}
+.sform{display:grid;grid-template-columns:1fr 1fr;gap:8px 10px;padding:12px;border:1px solid var(--d-line);border-radius:10px;margin:6px 0 10px}
+.sform label{font-size:12px;color:var(--d-ink-2);display:flex;flex-direction:column;gap:4px;margin:0}
+.sform input[type=text],.sform select{height:34px;font-size:14px}
+.sform .full{grid-column:1/-1}.sform .chk{flex-direction:row;align-items:center;gap:8px;font-size:13px;color:var(--d-ink)}
+.sform .actions{grid-column:1/-1;display:flex;justify-content:flex-end;gap:8px;margin:0}
+.sgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;margin-top:4px}
+.scard{border:1px solid var(--d-line);border-radius:10px;padding:12px 14px;position:relative;display:flex;gap:10px}
+.scard .t{flex:1;min-width:0;line-height:1.4}.scard b{font-weight:500;font-size:14px}.scard .v{font-size:12px;color:var(--d-ink-3);margin-left:6px}
+.scard p{margin:2px 0 0;font-size:13px;color:var(--d-ink-2)}.scard small{display:block;margin-top:6px;font-size:12px;color:var(--d-ink-3)}
+.scard form{position:absolute;top:8px;right:8px;margin:0}.scard:hover .sx{opacity:1}
+.sfoot{font-size:12px;color:var(--d-ink-3);margin:22px 0 0}
+@media(max-width:640px){.scolh{display:none}.srow{grid-template-columns:1fr 1fr 30px}.srow>.swho{grid-column:1/3}.srow>form,.srow>span:last-child{grid-column:3;grid-row:1}.srow>.sst{padding-left:40px}.srow>.sst+.sst{padding-left:0}.srow.m{grid-template-columns:minmax(0,1fr) auto}.srow.m>.sst{padding-left:0}.shead{flex-wrap:wrap}.shead .btn{flex-basis:100%;justify-content:flex-start;padding:0}.sform{grid-template-columns:1fr}}
+</style>`;
+    const xIcon = `<svg viewBox="0 0 16 16"><path d="m4.5 4.5 7 7M11.5 4.5l-7 7"/></svg>`;
+    const removeBtn = (p: Folder, req: Request, what: "storage" | "software", id: string, label: string) =>
+      `<form method="post" action="/id/projects/${esc(p.id)}/${what}/remove${q(req)}"><input type="hidden" name="id" value="${esc(id)}"><button class="sx" title="Retirer ${esc(label)}" aria-label="Retirer ${esc(label)}">${xIcon}</button></form>`;
+    const copyBtn = (text: string, label = "Copier la demande pour l\u2019agent", hint = "") =>
+      `<button type="button" class="btn sm quiet" data-ask="${esc(text)}" data-label="${esc(label)}"${hint ? ` title="${esc(hint)}"` : ""} onclick="navigator.clipboard.writeText(this.dataset.ask).then(()=>{this.textContent='Copié';setTimeout(()=>this.textContent=this.dataset.label,1600)})">${esc(label)}</button>`;
+    const refreshJs = (id: string) =>
+      `<script>(()=>{const u=new URL(location.href);u.searchParams.set("part","1");setInterval(async()=>{if(document.hidden||document.querySelector("details.sadd[open]"))return;const el=document.getElementById("${id}");if(!el)return;try{const r=await fetch(u,{credentials:"same-origin"});if(r.ok)el.outerHTML=await r.text();}catch{}},30000);})();</script>`;
+    const since = (iso: string, now: Date) => (now.getTime() - Date.parse(iso) < 60_000 ? "à l'instant" : `il y a ${ago(iso, now)}`);
+    const hhmm = (iso: string) => new Date(iso).toLocaleTimeString("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit" });
+
+    const storageBody = (a: Actor, p: Folder, req: Request) => {
+      const now = new Date();
+      const places = setup.places(a.workspaceId, p.id, now).sort((x, y) => Number(y.is_default) - Number(x.is_default));
+      const edit = has(a, p, "edit");
+      const single = places.filter((x) => !x.backup);
+      const away = places.filter((x) => !x.online);
+      const ask = setupAsk(p.name, deps.publicUrl ?? "");
+      const checkBtn = copyBtn(checkAsk(p.name), "Vérifier maintenant", "Copie une demande à coller à ton agent : il regarde tout de suite ce qui est branché et met la page à jour.");
+      const auto = setup.machines(a.workspaceId, now).some((m) => m.app === CHECK_APP && m.present);
+      let alert = "";
+      if (single.length || away.length) {
+        const first = single.length
+          ? `${single.length > 1 ? `${single.length} lieux n'existent` : `${esc(single[0].name)} n'existe`} qu'à un seul endroit.`
+          : `${away.length > 1 ? `${away.length} lieux ne sont pas joignables` : `${esc(away[0].name)} n'est pas joignable`}.`;
+        const more = single.length
+          ? single.length > 1 ? `Sans copie : ${single.map((x) => esc(x.name)).join(", ")}.` : "Aucune copie n'est déclarée."
+          : esc(away[0].why ?? "");
+        alert = `<div class="salert"><svg viewBox="0 0 16 16"><path d="M8 2.5 14 13H2z"/><path d="M8 6.5v3M8 11.3v.2"/></svg><div class="t"><b>${first}</b> <span>${more}</span></div></div>`;
+      }
+      const rows = places
+        .map((x) => {
+          const where = [x.is_default ? "" : KIND[x.kind] ?? "Lieu", x.path, x.machine_name ? `sur ${x.machine_name}` : "", x.holds].filter(Boolean).map((v) => esc(String(v))).join(" · ");
+          const state = x.online
+            ? `<span class="sst">Joignable${x.last_seen_at ? `<small>${esc(since(x.last_seen_at, now))}</small>` : ""}</span>`
+            : !x.last_seen_at
+              ? `<span class="sst" title="${esc(x.why ?? "")}">Pas encore vérifié</span>`
+              : x.stale
+                ? `<span class="sst" title="${esc(x.why ?? "")}">Pas vérifié récemment<small>joignable il y a ${esc(ago(x.last_seen_at, now))}</small></span>`
+              : `<span class="sst bad" title="${esc(x.why ?? "")}">${x.machine_name && x.why?.includes("ne répond plus") ? "Machine éteinte" : "Débranché"}${x.last_online_at ? `<small>vu il y a ${esc(ago(x.last_online_at, now))}</small>` : ""}</span>`;
+          const copy = x.backup
+            ? `<span class="sst">${esc(x.backup)}${x.backup_at ? `<small>il y a ${esc(ago(x.backup_at, now))}</small>` : ""}</span>`
+            : `<span class="sst bad">Aucune copie</span>`;
+          return `<div class="srow"><div class="swho">${ic(x.kind, x.online)}<div class="t"><b>${esc(x.name)}</b>${x.is_default ? ` <span class="tag">principal</span>` : ""}<small>${where || "&nbsp;"}</small></div></div>${state}${copy}${edit ? removeBtn(p, req, "storage", x.id, x.name) : "<span></span>"}</div>`;
+        })
+        .join("");
+      const add = edit
+        ? `<details class="sadd"><summary>+ Ajouter un lieu</summary><form class="sform" method="post" action="/id/projects/${esc(p.id)}/storage${q(req)}">
+<label>Nom<input type="text" name="name" required maxlength="120" placeholder="NAS de l'équipe"></label>
+<label>Type<select name="kind">${Object.entries(KIND).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label>
+<label>Chemin<input type="text" name="path" maxlength="400" placeholder="Aube/"></label>
+<label>Ce qu'il contient<input type="text" name="holds" maxlength="300" placeholder="Originaux, rushes…"></label>
+<label class="full">Copie<input type="text" name="backup" maxlength="200" placeholder="Où est sa copie (Backblaze, 2e disque…). Vide si aucune."></label>
+<label class="chk full"><input type="checkbox" name="default" value="1"> Lieu principal du projet : les nouveaux fichiers vont ici</label>
+<div class="actions"><button class="btn sm primary">Ajouter</button></div></form></details>`
+        : "";
+      const list = places.length
+        ? `<div class="scolh"><span>Lieu</span><span>État</span><span>Copie</span><span></span></div>${rows}`
+        : `<div class="sempty"><span>Aucun lieu pour l'instant. Demande à un agent de le remplir, ou ajoute-le à la main.</span>${copyBtn(ask)}</div>`;
+      return `<div id="storage">${alert}<div class="shead"><h2>Dossiers liés</h2><span class="c">${places.length || ""}</span><span class="sp"></span>${places.length ? `${checkBtn}${copyBtn(ask, "Mettre en place avec un agent", "Copie une demande à coller à ton agent : il déclare les lieux et installe une vérification automatique sur ta machine.")}` : ""}</div>${list}${add}
+<p class="sfoot">${auto ? "Une vérification automatique tourne sur une machine du projet" : "Aucune vérification automatique pour l'instant : l'état date du dernier passage d'un agent. « Mettre en place avec un agent » en installe une"}. Page vérifiée à ${esc(hhmm(now.toISOString()))}, elle se met à jour toute seule.</p></div>`;
+    };
+
+    const softwareBody = (a: Actor, p: Folder, req: Request) => {
+      const now = new Date();
+      const edit = has(a, p, "edit");
+      const soft = setup.software(a.workspaceId, p.id);
+      const places = setup.places(a.workspaceId, p.id, now);
+      const used = new Set([...places, ...soft].map((x) => x.machine_id).filter(Boolean));
+      const machines = setup.machines(a.workspaceId, now).filter((m) => used.has(m.id) || used.size === 0);
+      const ask = `Dans le projet « ${p.name} » sur Dada Page, déclare les logiciels qu'on y utilise avec l'outil report_setup (software : nom, version, à quoi il sert ici, qui s'en sert), et ta machine (machine).`;
+      const cards = soft
+        .map(
+          (x) => `<div class="scard"><span class="sic mono">${esc(x.name.trim().charAt(0).toUpperCase())}</span><div class="t"><b>${esc(x.name)}</b>${x.version ? `<span class="v">${esc(x.version)}</span>` : ""}${x.use ? `<p>${esc(x.use)}</p>` : ""}<small>${[x.who, x.machine_name].filter(Boolean).map((v) => esc(String(v))).join(" · ") || `ajouté par ${esc(x.reported_by_name ?? "quelqu'un")}`}</small></div>${edit ? removeBtn(p, req, "software", x.id, x.name) : ""}</div>`,
+        )
+        .join("");
+      const add = edit
+        ? `<details class="sadd"><summary>+ Ajouter un logiciel</summary><form class="sform" method="post" action="/id/projects/${esc(p.id)}/software${q(req)}">
+<label>Nom<input type="text" name="name" required maxlength="80" placeholder="Photoshop"></label>
+<label>Version<input type="text" name="version" maxlength="40" placeholder="2026"></label>
+<label>À quoi il sert ici<input type="text" name="use" maxlength="200" placeholder="Retouche des plans"></label>
+<label>Qui s'en sert<input type="text" name="who" maxlength="120" placeholder="Sam"></label>
+<div class="actions"><button class="btn sm primary">Ajouter</button></div></form></details>`
+        : "";
+      const mrows = machines
+        .map((m) => {
+          const on = places.filter((x) => x.machine_id === m.id);
+          const sw = soft.filter((x) => x.machine_id === m.id).map((x) => x.name);
+          const here = [m.app, on.length ? (on.length > 1 ? `${on.length} lieux` : on[0]!.name) : "", sw.join(", ")].filter(Boolean).map((v) => esc(String(v))).join(" · ");
+          return `<div class="srow m"><div class="swho">${ic("machine", m.present)}<div class="t"><b>${esc(m.name)}</b><small>${here || (m.reported_by_name ? `signal de ${esc(m.reported_by_name)}` : "&nbsp;")}</small></div></div>${
+            m.present ? `<span class="sst">Répond</span>` : `<span class="sst bad">Hors ligne<small>depuis ${esc(ago(m.last_seen_at, now))}</small></span>`
+          }<span></span></div>`;
+        })
+        .join("");
+      return `<div id="software"><div class="shead" style="margin-top:0"><h2>Logiciels</h2><span class="c">${soft.length || ""}</span><span class="sp"></span>${soft.length ? copyBtn(ask) : ""}</div>
+${soft.length ? `<div class="sgrid">${cards}</div>` : `<div class="sempty"><span>Aucun logiciel pour l'instant. Demande à un agent de le remplir, ou ajoute-le à la main.</span>${copyBtn(ask)}</div>`}${add}
+<div class="shead"><h2>Machines</h2><span class="c">${machines.length || ""}</span></div>
+${machines.length ? mrows : `<div class="sempty"><span>Aucune machine n'a encore donné de nouvelles. Un agent qui travaille sur un ordinateur la déclare avec report_setup.</span></div>`}
+<p class="sfoot">Les agents lisent cette fiche avant de travailler. Vérifié à ${esc(hhmm(now.toISOString()))}.</p></div>`;
+    };
+
+    const settingsPage = (a: Actor, p: Folder, req: Request, tab: "storage" | "software") => {
+      setup.requestCheck(a.workspaceId);
+      const body = tab === "storage" ? storageBody(a, p, req) : softwareBody(a, p, req);
+      if (req.query.part === "1") return body;
+      const desc = tab === "storage" ? "Où sont les fichiers du projet, et s'ils ont une copie." : "Avec quoi on travaille, qui s'en sert, et sur quelle machine.";
+      return page({
+        title: `${p.name} · ${tab === "storage" ? "Stockage" : "Logiciels"}`,
+        user: a.user,
+        up: `/id/projects/${p.id}${q(req)}`,
+        full: true,
+        embed: embedded(req),
+        body: `${projectHeader(a, p, tab, req)}${SETUP_CSS}<div style="max-width:820px"><p class="sdesc">${desc}</p>${body}</div>${refreshJs(tab)}`,
+      });
+    };
+    app.get("/id/projects/:id/storage", html((a, req) => settingsPage(a, project(a, String(req.params.id)), req, "storage")));
+    app.get("/id/projects/:id/software", html((a, req) => settingsPage(a, project(a, String(req.params.id)), req, "software")));
+    // The old Setup tab: its agents live in Membres, its blocked tasks in Tâches, the rest here.
+    app.get("/id/projects/:id/setup", (req, res) => {
+      res.redirect(`/id/projects/${encodeURIComponent(String(req.params.id))}/storage${req.query.embed === "1" ? "?embed=1" : ""}`);
+    });
+    const person = (a: Actor) => (a.agent ? { id: a.agent.id, name: `${a.agent.name} · pour ${a.user.name}` } : { id: a.user.id, name: a.user.name });
+    const mayEdit = (a: Actor, p: Folder) => {
+      if (!has(a, p, "edit")) throw new WorkError(403, "Il faut pouvoir modifier le projet pour changer ses réglages.");
+    };
+    const field = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+    app.post("/id/projects/:id/storage", form, sameOrigin, html((a, req, res) => {
+      const p = project(a, String(req.params.id));
+      mayEdit(a, p);
+      const name = field(req.body.name);
+      if (!name) throw new WorkError(400, "Donne un nom au lieu.");
+      setup.report(a.workspaceId, person(a), {
+        places: [{ project: p.id, id: name.toLowerCase(), name, kind: field(req.body.kind), path: field(req.body.path), holds: field(req.body.holds), backup: field(req.body.backup) ?? "", ...(req.body.default ? { default: true } : {}) }],
+      }, () => p);
+      res.redirect(`/id/projects/${p.id}/storage${q(req)}`);
+    }));
+    app.post("/id/projects/:id/storage/remove", form, sameOrigin, html((a, req, res) => {
+      const p = project(a, String(req.params.id));
+      mayEdit(a, p);
+      setup.removePlace(a.workspaceId, p.id, String(req.body.id ?? ""));
+      res.redirect(`/id/projects/${p.id}/storage${q(req)}`);
+    }));
+    app.post("/id/projects/:id/software", form, sameOrigin, html((a, req, res) => {
+      const p = project(a, String(req.params.id));
+      mayEdit(a, p);
+      const name = field(req.body.name);
+      if (!name) throw new WorkError(400, "Donne le nom du logiciel.");
+      setup.saveSoftware(a.workspaceId, p.id, person(a), { name, version: field(req.body.version), use: field(req.body.use), who: field(req.body.who) });
+      res.redirect(`/id/projects/${p.id}/software${q(req)}`);
+    }));
+    app.post("/id/projects/:id/software/remove", form, sameOrigin, html((a, req, res) => {
+      const p = project(a, String(req.params.id));
+      mayEdit(a, p);
+      setup.removeSoftware(a.workspaceId, p.id, String(req.body.id ?? ""));
+      res.redirect(`/id/projects/${p.id}/software${q(req)}`);
+    }));
+    app.get("/id/api/projects/:id/setup", api((a, req) => {
+      const p = project(a, String(req.params.id));
+      if (req.query.check === "1") setup.requestCheck(a.workspaceId);
+      return setupOf(a, p);
+    }));
+    // The check script itself: public, no secret inside.
+    app.get("/id/storage/check.sh", (_req, res) => {
+      res.type("text/x-shellscript").set("cache-control", "no-cache").send(CHECK_SCRIPT);
+    });
+    const report = (a: Actor, req: Request) => {
+      const who = a.agent ? { id: a.agent.id, name: `${a.agent.name} · pour ${a.user.name}` } : { id: a.user.id, name: a.user.name };
+      const projectRef = (ref: string) => {
+        const byId = library.folder(ref);
+        const found = byId && !byId.parent_id ? byId : projectsOf(a).find((f) => f.name.toLowerCase() === ref.toLowerCase());
+        if (!found) throw new WorkError(404, `No project "${ref}".`);
+        return project(a, found.id);
+      };
+      return setup.report(a.workspaceId, who, (req.body ?? {}) as Report, projectRef);
+    };
+    const reportBySignIn = api((a, req) => report(a, req));
+    // A check script has no sign-in: its agent's permanent key stands in, for this route only.
+    const keyed = (req: Request, res: Response) => {
+      const a = deps.keyActor?.(req);
+      if (!a) return res.status(401).json({ error: "Unknown or cut key." });
+      try {
+        res.json(report(a, req));
+      } catch (error) {
+        if (error instanceof WorkError || error instanceof SetupError) return res.status(error.status).json({ error: error.message });
+        console.error(error);
+        res.status(500).json({ error: "Something went wrong." });
+      }
+    };
+    app.post("/id/api/setup/report", json, (req, res) => (req.get("authorization")?.startsWith("Key ") ? keyed(req, res) : reportBySignIn(req, res)));
+    app.delete("/id/api/projects/:id/setup/places/:place", api((a, req) => {
+      const p = project(a, String(req.params.id));
+      return { removed: setup.removePlace(a.workspaceId, p.id, String(req.params.place)) };
+    }));
+  }
+
+
+  // ---------- Members: who is in the project, with which role; invitations ----------
+  /** Everyone who may see the project, with their role and why they have it. */
+  const membersOf = (a: Actor, p: Folder) => {
+    const named = new Map(library.access.members(p.id).map((m) => [m.user_id, m] as const));
+    const listed = new Set(library.accessOf(p.id));
+    const open = library.access.isOpen(p);
+    return store
+      .members(a.workspaceId)
+      .filter((m) => m.status === "active")
+      .map((m) => {
+        const role = library.access.roleOf({ userId: m.id, role: m.role }, p, listed.has(m.id));
+        const fixed = m.role === "owner" || m.role === "admin" || p.created_by === m.id;
+        const why =
+          m.role === "owner" ? "propriétaire de l'équipe" : m.role === "admin" ? "admin de l'équipe" : p.created_by === m.id ? "a créé le projet" : named.has(m.id) ? (m.role === "guest" ? "invité" : "") : open ? "toute l'équipe" : "";
+        return { id: m.id, name: m.name || m.email, email: m.email, teamRole: m.role, role, fixed, named: named.has(m.id), why };
+      })
+      .filter((m) => m.role !== null)
+      .sort((x, y) => {
+        const order = rolesOf(a, p).roles.map((r) => r.id);
+        return order.indexOf(x.role!) - order.indexOf(y.role!) || x.name.localeCompare(y.name, "fr");
+      });
+  };
+  const roleOptions = (roles: RoleDef[], current: string | null) =>
+    roles.map((r) => `<option value="${esc(r.id)}"${r.id === current ? " selected" : ""} title="${esc(r.description)}">${esc(r.label)}</option>`).join("");
+
+  const SH_TEAM = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><circle cx="6" cy="5.5" r="2.3"/><path d="M1.8 13c.5-2.3 2.2-3.6 4.2-3.6s3.7 1.3 4.2 3.6"/><circle cx="11.2" cy="6" r="1.8"/><path d="M11 9.5c1.7 0 2.9 1.1 3.3 3"/></svg>`;
+  const SH_LOCK = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7"/></svg>`;
+  const membersBody = (a: Actor, p: Folder, req: Request, notes: { results?: ProjectInviteResult[]; error?: string } = {}) => {
+    // Laid out like the share dialog of Google Docs or Figma: invite at the top, one list, general access at the bottom.
+    const lead = has(a, p, "members") && !a.agent;
+    const settings = has(a, p, "settings") && !a.agent;
+    const open = library.access.isOpen(p);
+    const list = membersOf(a, p);
+    const { roles, teamRole } = rolesOf(a, p);
+    const label = (id: string | null) => roles.find((r) => r.id === id)?.label ?? (id === LEAD ? "Responsable" : (id ?? ""));
+    const team = store.workspace(a.workspaceId)?.name ?? "l'équipe";
+    const base = `/id/projects/${esc(p.id)}/members`;
+    const post = (path: string, inner: string, cls = "") => `<form method="post" action="${base}/${path}${q(req)}"${cls ? ` class="${cls}"` : ""}>${inner}</form>`;
+    const sub = (txt: string) => (txt ? `<small>${esc(txt)}</small>` : "");
+    const why = (m: (typeof list)[number]) => (m.why ? m.why.charAt(0).toUpperCase() + m.why.slice(1) : "");
+    const rows = list
+      .map((m) => {
+        const subline = [m.email, why(m)].filter(Boolean).join(" · ");
+        let right: string;
+        if (lead && !m.fixed) {
+          const back = m.named ? (m.teamRole === "guest" || !open ? "Retirer du projet" : `Revenir au rôle de l'équipe (${label(teamRole)})`) : "";
+          right = post(
+            "role",
+            `<input type="hidden" name="user" value="${esc(m.id)}"><select name="role" class="sh-rsel" onchange="this.form.submit()" aria-label="Rôle de ${esc(m.name)}">${roleOptions(roles, m.role)}${back ? `<option disabled>──────────</option><option value="remove">${esc(back)}</option>` : ""}</select><noscript><button class="btn sm">OK</button></noscript>`,
+          );
+        } else right = `<span class="sh-rtxt">${esc(label(m.role))}</span>`;
+        return `<li>${avatar({ key: m.email, name: m.name, owner: null }, 28)}<div class="sh-who"><b>${esc(m.name)}${m.id === a.user.id ? ` <span class="sh-you">(toi)</span>` : ""}</b>${sub(subline)}</div>${right}</li>`;
+      })
+      .join("");
+    // Only leads see who was invited (their addresses stay private until they join).
+    const invites = lead ? store.projectInvites(p.id) : [];
+    const pendingRows = invites
+      .map((i) => {
+        const role = label(i.project_role ?? null);
+        const until = new Date(i.expires_at).toLocaleDateString("fr-FR", { day: "numeric", month: "long" });
+        return `<li class="sh-pending"><span class="sh-ghost" style="width:28px;height:28px">@</span><div class="sh-who"><b>${esc(i.email)}</b><small>Invitation envoyée · valable jusqu'au ${esc(until)}</small></div><span class="sh-rtxt">${esc(role)}</span>${post("revoke-invite", `<input type="hidden" name="id" value="${esc(i.id)}"><button class="sh-x" title="Annuler l'invitation" aria-label="Annuler l'invitation">×</button>`)}</li>`;
+      })
+      .join("");
+    const results = (notes.results ?? []).length
+      ? `<div class="sh-sent">${(notes.results ?? [])
+          .map((r) =>
+            r.kind === "added"
+              ? `<div class="sh-ok">${esc(r.name)} est ajouté au projet.</div>`
+              : r.kind === "invited"
+                ? `<div class="sh-ok"><span>${r.mailed ? "Invitation envoyée à" : "Invitation prête pour"} <b>${esc(r.email)}</b>${r.mailed ? "" : " : envoie-lui le lien"}</span><button type="button" class="btn sm" data-copy-text="${esc(r.link)}">Copier le lien</button></div>`
+                : `<div class="sh-bad">${esc(r.email)} : ${esc(r.error)}</div>`,
+          )
+          .join("")}</div>`
+      : "";
+    const inviteForm = lead
+      ? `${post(
+          "invite",
+          `<div class="sh-field"><input type="text" name="email" required placeholder="Ajouter des personnes par e-mail" autocomplete="off" aria-label="E-mails"><select name="role" class="sh-rsel" aria-label="Rôle">${roleOptions(roles.filter((r) => r.id !== LEAD || settings), teamRole)}</select></div><button class="btn primary">Inviter</button>`,
+          "sh-invite",
+        )}${notes.error ? `<div class="sh-bad">${esc(notes.error)}</div>` : ""}${results}`
+      : "";
+    const general = settings
+      ? post(
+          "open",
+          `<span class="sh-gic">${open ? SH_TEAM : SH_LOCK}</span><div class="sh-who"><label class="sh-pick"><b>${open ? `Toute l'équipe ${esc(team)}` : "Seulement les personnes ajoutées"}</b><select name="open" onchange="this.form.submit()" aria-label="Accès général"><option value="1"${open ? " selected" : ""}>Toute l'équipe ${esc(team)}</option><option value="0"${open ? "" : " selected"}>Seulement les personnes ajoutées</option></select></label><small>${open ? "Chaque membre de l'équipe peut ouvrir et modifier le projet." : "Privé : les autres membres de l'équipe ne le voient pas (sauf propriétaire et admins)."}</small></div>${open ? `<span class="sh-rtxt">${esc(label(teamRole))}</span>` : ""}<noscript><button class="btn sm">OK</button></noscript>`,
+          "sh-row",
+        )
+      : `<div class="sh-row"><span class="sh-gic">${open ? SH_TEAM : SH_LOCK}</span><div class="sh-who"><b>${open ? `Toute l'équipe ${esc(team)}` : "Seulement les personnes ajoutées"}</b><small>${open ? "Chaque membre de l'équipe peut ouvrir et modifier le projet." : "Privé."}</small></div>${open ? `<span class="sh-rtxt">${esc(label(teamRole))}</span>` : ""}</div>`;
+    const legend = `<details class="roles"><summary>Ce que chaque rôle peut faire</summary><dl>${roles.map((r) => `<dt>${esc(r.label)}</dt><dd>${esc(r.description || r.can.map((c) => capLabel[c]).join(", "))}</dd>`).join("")}</dl><p>Un agent a toujours le rôle de sa personne, jamais plus, et ne confirme jamais. <a class="link" href="/id/projects/${esc(p.id)}/roles${q(req)}">${settings ? "Modifier les rôles" : "Voir le détail des rôles"}</a></p></details>`;
+    const style = `<style>
+/* Compact, like the share dialog of Google Docs (owner, 18 Dec): one column, roles aligned on the right. */
+.share{max-width:600px;padding-top:4px}
+.share .sh-invite{display:flex;gap:8px;margin:0 0 4px;align-items:center}
+.share .sh-field{flex:1;display:flex;align-items:center;min-width:0;height:36px;border:1px solid var(--d-line-strong,#dcdbd7);border-radius:8px;background:var(--d-bg,#fff);padding:0 4px 0 12px;transition:border-color .12s,box-shadow .12s}
+.share .sh-field:focus-within{border-color:var(--d-accent,#2f6feb);box-shadow:0 0 0 3px color-mix(in srgb,var(--d-accent,#2f6feb) 18%,transparent)}
+.share .sh-field input{flex:1;min-width:0;margin:0;height:34px;border:0!important;background:none!important;box-shadow:none!important;padding:0;font-size:14px;outline:0}
+.share .sh-invite .btn{width:auto;margin:0;height:36px;padding:0 16px;font-size:14px;border-radius:8px}
+.share .sh-sent{margin:10px 0 0;display:grid;gap:6px}
+.share .sh-sent>div{display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:10px;font-size:13.5px;padding:8px 12px;border-radius:8px;background:var(--d-bg-soft,#f1f1ef)}
+.share .sh-sent .btn{width:auto;margin:0;flex:none}.share .sh-sent span{display:inline}
+.share .sh-bad{color:#c2255c;font-size:13.5px;margin-top:8px}
+.share h3{font:500 12px/1 var(--d-font);color:var(--d-ink-3,#a6a5a1);margin:24px 0 4px;text-transform:none;letter-spacing:0}
+.share ul{list-style:none;margin:0;padding:0}
+.share li,.share .sh-row{display:flex;align-items:center;gap:12px;min-height:44px;padding:4px 0;margin:0;border:0}
+.share li>img,.share li>span.av{flex:none}
+.share .sh-who{flex:1;min-width:0}
+.share .sh-who>b{display:block;margin:0;font-weight:500;font-size:14px;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.share .sh-who>small{display:block;margin:1px 0 0;font-size:12.5px;line-height:1.35;color:var(--d-ink-3,#a6a5a1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.share .sh-you{font-weight:400;color:var(--d-ink-3,#a6a5a1)}
+.share form{margin:0}.share li>form{margin-left:auto;flex:none}.share form.sh-row{display:flex}.share .sh-row>.sh-who{flex:1}
+/* One look for every role on the right: same size, same right edge, a small chevron when it can change. */
+.share .sh-rsel,.share .sh-gsel,.share .sh-rtxt{font:400 13.5px/1.2 var(--d-font);color:var(--d-ink-2,#73726e);flex:none}
+.share .sh-rsel,.share .sh-gsel{appearance:none;-webkit-appearance:none;width:auto!important;height:auto;min-height:0;margin:0;border:0;box-shadow:none;cursor:pointer;border-radius:6px;padding:6px 26px 6px 8px;background:transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10' fill='none' stroke='%23888' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4l2.5 2.5L7.5 4'/%3E%3C/svg%3E") no-repeat right 9px center;text-align:right;text-align-last:right}
+.share .sh-rsel:hover,.share .sh-gsel:hover{background-color:var(--d-hover,rgba(55,53,47,.06));color:var(--d-ink,#1f1e1c)}
+.share .sh-rtxt{padding:6px 26px 6px 8px;color:var(--d-ink-3,#a6a5a1)}
+.share .sh-field .sh-rsel{padding-top:4px;padding-bottom:4px}
+.share .sh-gsel{padding-left:0;font-weight:500;color:var(--d-ink,#1f1e1c);font-size:14px;text-align:left;text-align-last:left;max-width:100%}
+/* The general access reads as its words plus a chevron; the real select lies over it, invisible. */
+.share .sh-pick{position:relative;display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:2px 22px 2px 0;border-radius:6px;cursor:pointer;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10' fill='none' stroke='%23888' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4l2.5 2.5L7.5 4'/%3E%3C/svg%3E") no-repeat right 6px center}
+.share .sh-pick:hover{background-color:var(--d-hover,rgba(55,53,47,.06))}
+.share .sh-pick b{font-weight:500;font-size:14px;color:var(--d-ink,#1f1e1c);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.share .sh-pick select{position:absolute;inset:0;width:100%!important;height:100%;margin:0;opacity:0;cursor:pointer}
+.share .sh-ghost{display:inline-flex;flex:none;background:none;align-items:center;justify-content:center;border-radius:50%;border:1px dashed var(--d-line-strong,#dcdbd7);color:var(--d-ink-3,#a6a5a1);font-size:13px}
+.share li.sh-pending b{font-weight:400}
+.share .sh-x{border:0;background:none;font-size:16px;line-height:1;color:var(--d-ink-3,#a6a5a1);padding:4px 6px;width:auto;margin:0 0 0 -18px;border-radius:6px}
+.share .sh-x:hover{background:var(--d-hover,rgba(55,53,47,.06));color:var(--d-ink,#1f1e1c)}
+.share .sh-gic{width:28px;height:28px;flex:none;display:inline-flex;align-items:center;justify-content:center;border-radius:50%;background:var(--d-bg-soft,#f1f1ef);color:var(--d-ink-2,#73726e)}
+.share .sh-gic svg{width:15px;height:15px}
+.share details.roles{margin-top:20px;font-size:13px;color:var(--d-ink-2,#73726e);border-top:1px solid var(--d-line,#ebeae6);padding-top:12px}
+.share details.roles summary{cursor:pointer;list-style:none;display:inline-flex;align-items:center;gap:6px;padding:4px 6px 4px 0;border-radius:6px}
+.share details.roles summary::-webkit-details-marker{display:none}
+.share details.roles summary::before{content:"";width:10px;height:10px;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10' fill='none' stroke='%23888' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 2.5L6.5 5 4 7.5'/%3E%3C/svg%3E") no-repeat center;transition:transform .15s}
+.share details.roles[open] summary::before{transform:rotate(90deg)}
+.share details.roles summary:hover{color:var(--d-ink,#1f1e1c)}
+.share details.roles dl{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:10px 0 10px 16px}
+.share details.roles dt{color:var(--d-ink,#1f1e1c);font-weight:500}
+.share details.roles dd{margin:0}
+.share details.roles p{margin:0 0 0 16px}
+@media (max-width:560px){.share .sh-invite{flex-wrap:wrap}.share .sh-field{flex-basis:100%}}
+</style><script>document.addEventListener("click",(e)=>{const b=e.target.closest("[data-copy-text]");if(!b)return;navigator.clipboard.writeText(b.dataset.copyText).then(()=>{b.textContent="Copié";setTimeout(()=>b.textContent="Copier le lien",1500)})});</script>`;
+    return `${projectHeader(a, p, "members", req)}${style}<div class="share">${inviteForm}
+<h3>Personnes avec accès · ${list.length}</h3><ul>${rows}${pendingRows}</ul>
+<h3>Accès général</h3>${general}${legend}</div>`;
+  };
+  const copyLink = (id: string, value: string) =>
+    `<div class="copy"><input id="${esc(id)}" class="in" readonly value="${esc(value)}"><button type="button" class="btn" data-copy="${esc(id)}">Copier</button></div>`;
+
+  app.get("/id/projects/:id/members", html((a, req) => {
+    const p = project(a, String(req.params.id));
+    return page({ title: `${p.name} · Membres`, user: a.user, up: `/id/projects/${p.id}${q(req)}`, full: true, embed: embedded(req), body: membersBody(a, p, req) });
+  }));
+  /** People with the right do it; their agents too, except invitations (an e-mail goes out) which stay a person's act. */
+  const mayManage = (a: Actor, p: Folder, cap: "members" | "settings", personOnly = false) => {
+    if (personOnly && a.agent) throw new WorkError(403, "Only a person sends invitations.");
+    if (!has(a, p, cap)) throw new WorkError(403, cap === "members" ? "Ton rôle dans ce projet ne permet pas de gérer ses membres." : "Ton rôle dans ce projet ne permet pas de changer ses réglages.");
+  };
+  const knownRole = (a: Actor, p: Folder, id: unknown): string => {
+    const roles = rolesOf(a, p).roles;
+    const found = typeof id === "string" ? roles.find((r) => r.id === id) : undefined;
+    if (!found) throw new WorkError(400, `Unknown role. Roles here: ${roles.map((r) => r.id).join(", ")}.`);
+    // Nobody hands out more than they hold: giving "lead", or settings, needs the settings right.
+    if ((found.id === LEAD || found.can.includes("settings")) && !has(a, p, "settings")) throw new WorkError(403, "Only someone who can change the project's settings gives this role.");
+    return found.id;
+  };
+  /** Splits "a@x.com, b@y.com; c@z.com" into addresses. */
+  const emailsOf = (raw: unknown) =>
+    [...new Set(String(raw ?? "").split(/[\s,;]+/).map((e) => e.trim().toLowerCase()).filter(Boolean))].slice(0, 20);
+  const inviteAll = async (a: Actor, p: Folder, raw: unknown, roleRaw: unknown): Promise<ProjectInviteResult[]> => {
+    if (!deps.invite) throw new WorkError(501, "Invitations are off on this server.");
+    const role = roleRaw === undefined || roleRaw === "" ? rolesOf(a, p).teamRole : knownRole(a, p, roleRaw);
+    const emails = emailsOf(raw);
+    if (!emails.length) throw new WorkError(400, "Give at least one e-mail address.");
+    const out: ProjectInviteResult[] = [];
+    for (const email of emails) out.push(await deps.invite(a, p, email, role));
+    return out;
+  };
+  app.post("/id/projects/:id/members/invite", form, sameOrigin, html(async (a, req) => {
+    const p = project(a, String(req.params.id));
+    mayManage(a, p, "members", true);
+    const results = await inviteAll(a, p, req.body.email, req.body.role);
+    return page({ title: `${p.name} · Membres`, user: a.user, up: `/id/projects/${p.id}${q(req)}`, full: true, embed: embedded(req), body: membersBody(a, p, req, { results }) });
+  }));
+  app.post("/id/projects/:id/members/open", form, sameOrigin, html((a, req, res) => {
+    const p = project(a, String(req.params.id));
+    mayManage(a, p, "settings");
+    library.access.setOpen(p.id, String(req.body.open) === "1");
+    res.redirect(`/id/projects/${p.id}/members${q(req)}`);
+  }));
+  const memberTarget = (a: Actor, p: Folder, userId: unknown) => {
+    const target = typeof userId === "string" ? store.userById(userId) : null;
+    const m = target && store.membership(a.workspaceId, target.id);
+    if (!target || !m || m.status !== "active") throw new WorkError(404, "No such person in the team.");
+    if (m.role === "owner" || m.role === "admin" || p.created_by === target.id) throw new WorkError(400, "Owners, admins and the project's creator are always its leads.");
+    return target;
+  };
+  app.post("/id/projects/:id/members/role", form, sameOrigin, html((a, req, res) => {
+    const p = project(a, String(req.params.id));
+    mayManage(a, p, "members");
+    const target = memberTarget(a, p, req.body.user);
+    if (req.body.role === "remove") library.access.removeMember(p.id, target.id);
+    else library.access.setMember(p.id, target.id, knownRole(a, p, req.body.role), a.user.id);
+    res.redirect(`/id/projects/${p.id}/members${q(req)}`);
+  }));
+  app.post("/id/projects/:id/members/remove", form, sameOrigin, html((a, req, res) => {
+    const p = project(a, String(req.params.id));
+    mayManage(a, p, "members");
+    const target = memberTarget(a, p, req.body.user);
+    library.access.removeMember(p.id, target.id);
+    res.redirect(`/id/projects/${p.id}/members${q(req)}`);
+  }));
+  app.post("/id/projects/:id/members/revoke-invite", form, sameOrigin, html((a, req, res) => {
+    const p = project(a, String(req.params.id));
+    mayManage(a, p, "members");
+    const inv = store.projectInvites(p.id).find((i) => i.id === String(req.body.id ?? ""));
+    if (inv) store.revokeInvite(a.workspaceId, inv.id);
+    res.redirect(`/id/projects/${p.id}/members${q(req)}`);
+  }));
+
+  // JSON, for the app and the connector. Reading is open to the project; changes need the "members" or "settings" right.
+  app.get("/id/api/projects/:id/members", api((a, req) => {
+    const p = project(a, String(req.params.id));
+    const lead = has(a, p, "members");
+    const { roles, teamRole } = rolesOf(a, p);
+    return {
+      project: { id: p.id, name: p.name },
+      open: library.access.isOpen(p),
+      team_role: teamRole,
+      your_role: roleIn(a, p),
+      your_rights: [...capsIn(a, p)],
+      roles: roles.map((r) => ({ id: r.id, label: r.label, description: r.description, can: r.can, source: r.source })),
+      members: membersOf(a, p).map((m) => ({ id: m.id, name: m.name, email: m.email, role: m.role, role_label: roles.find((r) => r.id === m.role)?.label ?? m.role, fixed: m.fixed, guest: m.teamRole === "guest", why: m.why })),
+      invites: lead ? store.projectInvites(p.id).map((i) => ({ id: i.id, email: i.email, role: i.project_role, expires_at: i.expires_at })) : [],
+    };
+  }));
+  app.post("/id/api/projects/:id/members", json, api(async (a, req) => {
+    const p = project(a, String(req.params.id));
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    if (typeof b.open === "boolean") {
+      mayManage(a, p, "settings");
+      library.access.setOpen(p.id, b.open);
+    }
+    if (b.user !== undefined) {
+      mayManage(a, p, "members");
+      const target = memberTarget(a, p, b.user);
+      if (b.role === null || b.role === "") library.access.removeMember(p.id, target.id);
+      else library.access.setMember(p.id, target.id, knownRole(a, p, b.role), a.user.id);
+    }
+    if (b.email !== undefined) mayManage(a, p, "members", true);
+    const results = b.email !== undefined ? await inviteAll(a, p, b.email, b.role) : [];
+    return { ok: true, open: library.access.isOpen(p), results };
+  }));
+
+  // ---------- Roles: the team's and each project's, as data people and agents can change ----------
+  /** The project a role scope points at (null for the team's), checking the person sees it. */
+  const roleScope = (a: Actor, scope: string): Folder | null => {
+    if (scope === TEAM_ROLES_SCOPE) {
+      if (a.role === "guest") throw new WorkError(404, "No such project.");
+      return null;
+    }
+    return project(a, scope);
+  };
+  /** Who changes roles directly: team owners and admins for the team's, the "settings" right for a project's. */
+  const mayChangeRoles = (a: Actor, scope: string): boolean => {
+    if (scope === TEAM_ROLES_SCOPE) return a.role === "owner" || a.role === "admin";
+    const f = library.folder(scope);
+    return Boolean(f && f.workspace_id === a.workspaceId && has(a, f, "settings"));
+  };
+  const roleConfirmers = (workspaceId: string, scope: string): string[] =>
+    store
+      .members(workspaceId)
+      .filter((m) => m.status === "active")
+      .filter((m) =>
+        scope === TEAM_ROLES_SCOPE
+          ? m.role === "owner" || m.role === "admin"
+          : library.capsAt({ userId: m.id, workspaceId, role: m.role }, scope).has("settings"),
+      )
+      .map((m) => m.id);
+  /** A role set as sent in a proposal: checked, cleaned. */
+  const cleanRoles = (content: unknown): RoleSet => {
+    try {
+      return cleanRoleSet(content);
+    } catch (error) {
+      if (error instanceof RoleError || error instanceof SyntaxError) throw new WorkError(400, error.message);
+      throw error;
+    }
+  };
+  /** Refuses removing a role people still hold: change their role first. */
+  const checkRemovals = (a: Actor, scope: string, set: RoleSet) => {
+    const use = scope === TEAM_ROLES_SCOPE ? library.access.roleUseInTeam(a.workspaceId) : library.access.roleUse(scope);
+    const base = library.access.baseFor(a.workspaceId, scope);
+    const label = (id: string) => base.roles.find((r) => r.id === id)?.label ?? library.access.roleSet(a.workspaceId, scope)?.roles.find((r) => r.id === id)?.label ?? id;
+    const before = library.access.rolesFor(a.workspaceId, scope === TEAM_ROLES_SCOPE ? null : scope).roles.map((r) => r.id);
+    const after = mergeRoles(scope === TEAM_ROLES_SCOPE ? set : library.access.roleSet(a.workspaceId, TEAM_ROLES_SCOPE), scope === TEAM_ROLES_SCOPE ? null : set).roles.map((r) => r.id);
+    const gone = before.filter((id) => !after.includes(id) && (use.get(id) ?? 0) > 0);
+    if (gone.length)
+      throw new WorkError(
+        409,
+        gone.map((id) => `Le rôle « ${label(id)} » est donné à ${use.get(id)} personne${use.get(id)! > 1 ? "s" : ""} : change d'abord leur rôle dans Membres.`).join(" "),
+      );
+  };
+  /** Saves a role set now, with a version (who changed what, when). */
+  const saveRoles = async (a: Actor, scope: string, set: RoleSet, proj: Folder | null) => {
+    checkRemovals(a, scope, set);
+    const empty = !set.roles.length && !set.removed?.length && !set.team_role;
+    if (empty) library.access.clearRoleSet(a.workspaceId, scope);
+    else library.access.saveRoleSet(a.workspaceId, scope, set, a.user.id);
+    return versions.record({
+      workspaceId: a.workspaceId,
+      kind: ROLES_KIND,
+      ref: scope,
+      file: ITEM_FILE.roles!,
+      title: `Rôles · ${proj ? proj.name : "équipe"}`,
+      content: `${JSON.stringify(set, null, 2)}\n`,
+      person: a.user,
+      agent: null,
+    });
+  };
+  /** Confirmed: the roles change now, signed by who proposed and who confirmed. */
+  const publishRoles = async (a: Actor, p: Proposal): Promise<Proposal> => {
+    const content = await versions.readAt(p.workspace_id, p.kind, p.ref, p.file, p.branch);
+    if (content === null) throw new WorkError(409, "The proposal's content is missing.");
+    const set = cleanRoles(content);
+    checkRemovals(a, p.ref, set);
+    library.access.saveRoleSet(p.workspace_id, p.ref, set, a.user.id);
+    const v = await versions.record({
+      workspaceId: p.workspace_id,
+      kind: p.kind,
+      ref: p.ref,
+      file: p.file,
+      title: p.title,
+      content,
+      person: store.userById(p.person_id)!,
+      agent: p.agent_id ? store.agentById(p.agent_id) : null,
+      extraTrailers: [`Proposal: ${p.id}`, `Confirmed-by: ${a.user.name} <${a.user.email}>`],
+    });
+    await versions.dropBranch(p.workspace_id, p.branch);
+    const done = work.markPushed(p.id, v?.sha ?? null);
+    notifier?.skillPublished(done, whoOf(a), "les rôles sont à jour");
+    return done;
+  };
+  /** Change roles: directly for a person who may, as a proposal for everyone else (agents always). */
+  const changeRoles = async (a: Actor, scope: string, wanted: { roles: RoleDef[]; team_role?: string }, summary: string) => {
+    const proj = roleScope(a, scope);
+    let set: RoleSet;
+    try {
+      set = roleSetFrom(library.access.baseFor(a.workspaceId, scope), wanted);
+    } catch (error) {
+      if (error instanceof RoleError) throw new WorkError(400, error.message);
+      throw error;
+    }
+    if (!a.agent && mayChangeRoles(a, scope)) {
+      await saveRoles(a, scope, set, proj);
+      return { saved: true as const, proposal: null };
+    }
+    mustBe(a, proj, "propose");
+    checkRemovals(a, scope, set);
+    const ref = scope;
+    const existing = work.openProposalFor(a.workspaceId, ROLES_KIND, ref, { person: a.user.id, agent: a.agent?.id ?? null });
+    const id = existing?.id ?? work.newProposalId();
+    const branch = existing?.branch ?? `prop/${id}`;
+    const title = `Rôles · ${proj ? proj.name : "équipe"}`;
+    await versions.propose({
+      workspaceId: a.workspaceId,
+      kind: ROLES_KIND,
+      ref,
+      file: ITEM_FILE.roles!,
+      title,
+      content: `${JSON.stringify(set, null, 2)}\n`,
+      person: a.user,
+      agent: a.agent,
+      branch,
+      extraTrailers: [`Proposal: ${id}`],
+    });
+    let p: Proposal;
+    if (existing) {
+      work.touchProposal(existing.id, summary, null);
+      p = work.proposal(existing.id)!;
+    } else {
+      p = work.addProposal({
+        id,
+        workspace_id: a.workspaceId,
+        project_id: proj?.id ?? null,
+        kind: ROLES_KIND,
+        ref,
+        file: ITEM_FILE.roles!,
+        title,
+        summary,
+        branch,
+        base_sha: await versions.lastTouch(a.workspaceId, ROLES_KIND, ref),
+        task_id: null,
+        person_id: a.user.id,
+        agent_id: a.agent?.id ?? null,
+      });
+      notifier?.proposalOpened(p, whoOf(a), roleConfirmers(a.workspaceId, ref));
+    }
+    return { saved: false as const, proposal: p, revised: Boolean(existing) };
+  };
+  const rolesJson = (a: Actor, scope: string) => {
+    const proj = roleScope(a, scope);
+    const { roles, teamRole } = library.access.rolesFor(a.workspaceId, proj?.id ?? null);
+    const use = proj ? library.access.roleUse(proj.id) : library.access.roleUseInTeam(a.workspaceId);
+    return {
+      scope,
+      project: proj ? { id: proj.id, name: proj.name } : null,
+      rights: CAPS.map((c) => ({ id: c, label: capLabel[c] })),
+      templates: TEMPLATES.map((r) => ({ id: r.id, label: r.label, description: r.description, can: r.can })),
+      roles: roles.map((r) => ({ id: r.id, label: r.label, description: r.description, can: r.can, source: r.source, people: use.get(r.id) ?? 0 })),
+      team_role: teamRole,
+      you_change_directly: !a.agent && mayChangeRoles(a, scope),
+      open_proposals: work
+        .proposals(a.workspaceId, { kind: ROLES_KIND, ref: scope, status: ["open"] })
+        .map((p) => ({ id: p.id, summary: p.summary, by: agentLabelOf(p.agent_id, p.person_id).label, link: `/id/proposals/${p.id}` })),
+      history_link: `/id/versions/${ROLES_KIND}/${encodeURIComponent(scope)}`,
+    };
+  };
+  const wantedOf = (b: Record<string, unknown>): { roles: RoleDef[]; team_role?: string } => {
+    if (!Array.isArray(b.roles)) throw new WorkError(400, 'Send { "roles": [ { "id", "label", "description", "can": [...] } ], "team_role"?: "editor", "summary": "why" } with the whole list as it should read.');
+    return { roles: b.roles as RoleDef[], ...(typeof b.team_role === "string" && b.team_role ? { team_role: b.team_role } : {}) };
+  };
+  const rolesAnswer = (r: Awaited<ReturnType<typeof changeRoles>>) =>
+    r.saved ? { saved: true } : { saved: false, proposal: proposalJson(r.proposal!), revised: r.revised };
+  app.get("/id/api/roles", api((a) => rolesJson(a, TEAM_ROLES_SCOPE)));
+  app.post("/id/api/roles", json, api(async (a, req) => {
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    return rolesAnswer(await changeRoles(a, TEAM_ROLES_SCOPE, wantedOf(b), String(b.summary ?? "").slice(0, 1000)));
+  }));
+  app.get("/id/api/projects/:id/roles", api((a, req) => rolesJson(a, project(a, String(req.params.id)).id)));
+  app.post("/id/api/projects/:id/roles", json, api(async (a, req) => {
+    const p = project(a, String(req.params.id));
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    return rolesAnswer(await changeRoles(a, p.id, wantedOf(b), String(b.summary ?? "").slice(0, 1000)));
+  }));
+
+  const CAP_SHORT: Record<Cap, string> = {
+    view: "Voir",
+    comment: "Commenter",
+    propose: "Proposer",
+    edit: "Modifier",
+    tasks: "Tâches",
+    assign: "Confier",
+    confirm: "Confirmer",
+    members: "Membres",
+    settings: "Réglages",
+  };
+  const SOURCE_LABEL: Record<string, string> = { template: "Modèle", team: "Équipe", project: "Projet" };
+  /** What a role set reads as once merged with the level below it. */
+  const rolesAfter = (ws: string, scope: string, content: string): RoleDef[] => {
+    // No version yet: what is saved now is the "before".
+    if (!content.trim()) content = JSON.stringify(library.access.roleSet(ws, scope) ?? { roles: [] });
+    let set: RoleSet | null = null;
+    try {
+      set = content.trim() ? cleanRoleSet(content) : null;
+    } catch {
+      set = null;
+    }
+    return scope === TEAM_ROLES_SCOPE ? mergeRoles(set, null).roles : mergeRoles(library.access.roleSet(ws, TEAM_ROLES_SCOPE), set).roles;
+  };
+  /** A proposal on roles, read by a person: the grid after, with what is new or changed marked. */
+  const rolesPreview = (ws: string, scope: string, before: string, after: string): string => {
+    const was = rolesAfter(ws, scope, before);
+    const now = rolesAfter(ws, scope, after);
+    const mark = (r: RoleDef) => {
+      const b = was.find((x) => x.id === r.id);
+      return !b ? "new" : b.can.join() !== r.can.join() || b.label !== r.label || b.description !== r.description ? "chg" : "";
+    };
+    const gone = was.filter((r) => !now.some((x) => x.id === r.id));
+    const row = (r: RoleDef, m: string) =>
+      `<tr class="${m}"><td class="n"><b>${esc(r.label)}</b>${m === "new" ? " <em>nouveau</em>" : m === "chg" ? " <em>modifié</em>" : m === "del" ? " <em>supprimé</em>" : ""}<small>${esc(r.description)}</small></td>${CAPS.map((c) => `<td>${r.can.includes(c) ? "●" : ""}</td>`).join("")}</tr>`;
+    return `<style>.rp{width:100%;border-collapse:collapse;font-size:13.5px}.rp th,.rp td{padding:8px 6px;text-align:center;border-bottom:1px solid var(--d-line,#e9e9e7)}.rp th{font-weight:500;font-size:12px;color:var(--d-ink-2,#73726e)}.rp .n{text-align:left}.rp .n small{display:block;color:var(--d-ink-2,#73726e);font-size:12px}.rp td{color:var(--d-accent,#d9634c)}.rp .n{color:var(--d-ink,#1f1e1c)}.rp em{font-style:normal;font-size:11px;padding:1px 6px;border-radius:9px;background:#e6f4ea;color:#1e6b34}.rp tr.chg em{background:#fff4d6;color:#8a5a00}.rp tr.del{opacity:.55}.rp tr.del em{background:#fde8ec;color:#c2255c}.rp tr.new,.rp tr.chg{background:var(--d-bg-soft,#f7f7f5)}</style><div style="overflow-x:auto"><table class="rp"><thead><tr><th class="n">Rôle</th>${CAPS.map((c) => `<th title="${esc(capLabel[c])}">${esc(CAP_SHORT[c])}</th>`).join("")}</tr></thead><tbody>${now.map((r) => row(r, mark(r))).join("")}${gone.map((r) => row(r, "del")).join("")}</tbody></table></div>`;
+  };
+  /** The same as a short list of plain lines, for the side panel. */
+  const rolesChanges = (ws: string, scope: string, before: string, after: string): string => {
+    const was = rolesAfter(ws, scope, before);
+    const now = rolesAfter(ws, scope, after);
+    const caps = (r: RoleDef) => r.can.map((c) => CAP_SHORT[c]).join(", ");
+    const lines: string[] = [];
+    for (const r of now) {
+      const b = was.find((x) => x.id === r.id);
+      if (!b) lines.push(`<li class="add">Nouveau rôle <b>${esc(r.label)}</b> : ${esc(caps(r))}</li>`);
+      else {
+        const plus = r.can.filter((c) => !b.can.includes(c)).map((c) => CAP_SHORT[c]);
+        const minus = b.can.filter((c) => !r.can.includes(c)).map((c) => CAP_SHORT[c]);
+        if (b.label !== r.label) lines.push(`<li>« ${esc(b.label)} » devient <b>${esc(r.label)}</b></li>`);
+        if (plus.length) lines.push(`<li class="add"><b>${esc(r.label)}</b> peut aussi : ${esc(plus.join(", "))}</li>`);
+        if (minus.length) lines.push(`<li class="del"><b>${esc(r.label)}</b> ne peut plus : ${esc(minus.join(", "))}</li>`);
+        if (b.description !== r.description && b.label === r.label && !plus.length && !minus.length) lines.push(`<li><b>${esc(r.label)}</b> : nouvelle description</li>`);
+      }
+    }
+    for (const r of was) if (!now.some((x) => x.id === r.id)) lines.push(`<li class="del">Rôle <b>${esc(r.label)}</b> supprimé</li>`);
+    return lines.length
+      ? `<style>.rc{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:14px}.rc li{padding:7px 10px;border-radius:6px;background:var(--d-bg-soft,#f1f1ef)}.rc li.add{background:#e6f4ea}.rc li.del{background:#fde8ec}</style><ul class="rc">${lines.join("")}</ul>`
+      : `<p class="vw-muted">Aucun changement.</p>`;
+  };
+  /** The roles as a grid of rights, like the permission tables of Notion or Figma. */
+  const rolesBody = (a: Actor, proj: Folder | null, req: Request, notes: { ok?: string; error?: string; proposal?: Proposal } = {}) => {
+    const scope = proj?.id ?? TEAM_ROLES_SCOPE;
+    const data = rolesJson(a, scope);
+    const direct = data.you_change_directly;
+    const canPropose = !direct && has(a, proj, "propose") && !a.agent;
+    const edit = direct || canPropose;
+    const action = proj ? `/id/projects/${esc(proj.id)}/roles${q(req)}` : `/id/roles${q(req)}`;
+    const dis = edit ? "" : " disabled";
+    const head = `<tr><th class="rl-name">Rôle</th>${CAPS.map((c) => `<th title="${esc(capLabel[c])}"><span>${esc(CAP_SHORT[c])}</span></th>`).join("")}<th class="rl-n" title="Personnes qui ont ce rôle">Pers.</th>${edit ? "<th></th>" : ""}</tr>`;
+    const row = (r: (typeof data.roles)[number], i: number) => {
+      const lead = r.id === LEAD;
+      const boxes = CAPS.map(
+        (c) =>
+          `<td><input type="checkbox" name="can_${i}" value="${c}"${r.can.includes(c) ? " checked" : ""}${lead || c === "view" || !edit ? " disabled" : ""} aria-label="${esc(r.label)} : ${esc(capLabel[c])}"></td>`,
+      ).join("");
+      const drop = edit ? `<td>${lead || r.people ? `<span class="rl-lock" title="${lead ? "Toujours là" : "Donné à des personnes : change d'abord leur rôle"}">—</span>` : `<button class="rl-x" name="drop" value="${esc(r.id)}" title="Supprimer ce rôle" aria-label="Supprimer ${esc(r.label)}">×</button>`}</td>` : "";
+      return `<tr><td class="rl-name"><input type="hidden" name="id_${i}" value="${esc(r.id)}"><input class="rl-label" name="label_${i}" value="${esc(r.label)}" maxlength="40" aria-label="Nom du rôle"${dis}><input class="rl-desc" name="desc_${i}" value="${esc(r.description)}" maxlength="200" placeholder="À quoi sert ce rôle" aria-label="Description"${dis}><small>${esc(SOURCE_LABEL[r.source ?? "template"] ?? "")}${lead ? " · a tous les droits" : ""}</small></td>${boxes}<td class="rl-n">${r.people || ""}</td>${drop}</tr>`;
+    };
+    const n = data.roles.length;
+    const addRow = edit
+      ? `<tr class="rl-new"><td class="rl-name"><input class="rl-label" name="label_new" maxlength="40" placeholder="Nouveau rôle, ex. Monteur" aria-label="Nom du nouveau rôle"><input class="rl-desc" name="desc_new" maxlength="200" placeholder="À quoi il sert" aria-label="Description du nouveau rôle"></td>${CAPS.map((c) => `<td><input type="checkbox" name="can_new" value="${c}"${c === "view" ? " checked disabled" : ""} aria-label="Nouveau rôle : ${esc(capLabel[c])}"></td>`).join("")}<td></td><td></td></tr>`
+      : "";
+    const teamSel = `<label class="rl-team">${proj ? "Dans ce projet, quand il est ouvert à toute l'équipe, chaque membre est" : "Dans un projet ouvert à toute l'équipe, chaque membre est"} <select name="team_role"${dis}>${data.roles
+      .filter((r) => r.id !== LEAD)
+      .map((r) => `<option value="${esc(r.id)}"${r.id === data.team_role ? " selected" : ""}>${esc(r.label)}</option>`)
+      .join("")}</select></label>`;
+    const pending = data.open_proposals.length
+      ? `<h3>En attente de confirmation</h3><ul class="rl-props">${data.open_proposals.map((p) => `<li><a class="link" href="${esc(p.link)}${q(req)}">${esc(p.summary || "Changement des rôles")}</a> · ${esc(p.by)}</li>`).join("")}</ul>`
+      : "";
+    const say = notes.error
+      ? `<div class="rl-bad">${esc(notes.error)}</div>`
+      : notes.proposal
+        ? `<div class="rl-ok">Proposition envoyée. Un responsable la confirme : <a class="link" href="/id/proposals/${esc(notes.proposal.id)}${q(req)}">voir la proposition</a>.</div>`
+        : notes.ok
+          ? `<div class="rl-ok">${esc(notes.ok)}</div>`
+          : "";
+    const intro = proj
+      ? `Les rôles de ce projet. Ils partent des rôles de l'équipe : tu peux en changer, en supprimer ou en ajouter, ici seulement.`
+      : `Les rôles de l'équipe, que chaque projet reprend et peut changer. Cinq modèles sont fournis : change-les, supprime-les ou ajoute les tiens.`;
+    const who = direct
+      ? ""
+      : canPropose
+        ? `<p class="small rl-note">Tes changements partent en proposition : un responsable les confirme.</p>`
+        : `<p class="small rl-note">Seuls les responsables changent les rôles.</p>`;
+    const foot = edit
+      ? `<div class="rl-actions"><button class="btn primary inline">${direct ? "Enregistrer" : "Proposer"}</button>${direct && proj && library.access.roleSet(a.workspaceId, proj.id) ? `<button class="btn inline" name="reset" value="1">Reprendre les rôles de l'équipe</button>` : ""}<a class="link" href="${esc(data.history_link)}${q(req)}">Historique</a></div>`
+      : `<p><a class="link" href="${esc(data.history_link)}${q(req)}">Historique</a></p>`;
+    const style = `<style>
+.rl{max-width:980px}
+.rl .rl-wrap{overflow-x:auto;border:1px solid var(--d-line,#e9e9e7);border-radius:var(--d-radius,8px)}
+.rl table{border-collapse:collapse;width:100%;font-size:13.5px;margin:0}
+.rl th,.rl td{padding:8px 6px;text-align:center;border-bottom:1px solid var(--d-line,#e9e9e7);vertical-align:middle}
+.rl tr:last-child td{border-bottom:0}
+.rl th{font-weight:500;color:var(--d-ink-2,#73726e);font-size:12px;white-space:nowrap;background:var(--d-bg-soft,#f7f7f5)}
+.rl .rl-name{text-align:left;min-width:min(320px,46vw);position:sticky;left:0;background:var(--d-bg,#fff);z-index:1}
+.rl th.rl-name{background:var(--d-bg-soft,#f7f7f5)}
+.rl .rl-name input{display:block;width:100%;margin:0;border:1px solid transparent;background:transparent;box-shadow:none;padding:3px 6px;height:auto;min-height:0;border-radius:var(--d-radius-sm,4px)}
+.rl .rl-name input:hover:not(:disabled),.rl .rl-name input:focus{border-color:var(--d-line-strong,#dcdbd7);background:var(--d-bg,#fff)}
+.rl .rl-label{font-weight:500;font-size:14px;color:var(--d-ink,#1f1e1c)}
+.rl .rl-desc{font-size:12.5px;color:var(--d-ink-2,#73726e)}
+.rl .rl-name small{display:block;padding:2px 6px 0;font-size:11.5px;color:var(--d-ink-3,#a6a5a1)}
+.rl input[type=checkbox]{width:16px;height:16px;margin:0;accent-color:var(--d-accent,#d9634c);cursor:pointer}
+.rl input[type=checkbox]:disabled{cursor:default}
+.rl .rl-n{color:var(--d-ink-3,#a6a5a1);font-size:12.5px}
+.rl .rl-x{border:0;background:none;font-size:17px;line-height:1;color:var(--d-ink-3,#a6a5a1);padding:2px 6px;width:auto;margin:0;cursor:pointer;border-radius:var(--d-radius-sm,4px)}
+.rl .rl-x:hover{background:var(--d-hover,rgba(55,53,47,.06));color:#c2255c}
+.rl .rl-lock{color:var(--d-line-strong,#dcdbd7)}
+.rl tr.rl-new td{background:var(--d-bg-soft,#f7f7f5)}
+.rl tr.rl-new .rl-name{background:var(--d-bg-soft,#f7f7f5)}
+.rl .rl-team{display:block;margin:16px 0 0;font-size:14px;color:var(--d-ink-2,#73726e)}
+.rl .rl-team select{display:inline-block;width:auto;margin:0 0 0 6px;height:32px;padding:0 26px 0 8px}
+.rl .rl-actions{display:flex;align-items:center;gap:12px;margin:18px 0 0}
+.rl .rl-actions .btn{margin:0}
+.rl .rl-ok,.rl .rl-bad{font-size:14px;padding:8px 12px;border-radius:var(--d-radius,6px);background:var(--d-bg-soft,#f1f1ef);margin:0 0 14px}
+.rl .rl-bad{color:#c2255c}
+.rl .rl-note{text-align:left;margin:10px 0 0}
+.rl h3{font:500 13px/1 var(--d-font);color:var(--d-ink-2,#73726e);margin:26px 0 8px}
+.rl .rl-props{list-style:none;margin:0;padding:0;font-size:14px}.rl .rl-props li{padding:4px 0}
+.rl .rl-legend{font-size:12.5px;color:var(--d-ink-2,#73726e);margin:14px 0 0;display:grid;grid-template-columns:auto 1fr;gap:2px 12px}
+.rl .rl-legend dt{color:var(--d-ink,#1f1e1c)}.rl .rl-legend dd{margin:0}
+</style>`;
+    const legend = `<details><summary class="small" style="cursor:pointer;margin-top:18px;text-align:left">Ce que veut dire chaque colonne</summary><dl class="rl-legend">${CAPS.map((c) => `<dt>${esc(CAP_SHORT[c])}</dt><dd>${esc(capLabel[c])}</dd>`).join("")}</dl><p class="small" style="text-align:left">Un agent a toujours le rôle de sa personne. Il peut proposer de nouveaux rôles ; un responsable confirme.</p></details>`;
+    const top = proj ? projectHeader(a, proj, "members", req) : `<p class="crumbs"><a href="/id/team${q(req)}">Équipe</a> /</p><h1>Rôles de l'équipe</h1>`;
+    const sub = proj ? `<h2 style="margin:0 0 4px">Rôles</h2>` : "";
+    return `${top}${style}<form class="rl" method="post" action="${action}">${say}${sub}<p class="lead" style="margin-top:0">${esc(intro)}</p>
+<input type="hidden" name="n" value="${n}"><div class="rl-wrap"><table><thead>${head}</thead><tbody>${data.roles.map(row).join("")}${addRow}</tbody></table></div>
+${teamSel}${who}${foot}${legend}${pending}</form>`;
+  };
+  /** Reads the grid back: the whole list as it should read. */
+  const wantedFromForm = (a: Actor, scope: string, body: Record<string, unknown>): { roles: RoleDef[]; team_role?: string } => {
+    const list = (v: unknown) => (Array.isArray(v) ? v.map(String) : v === undefined ? [] : [String(v)]);
+    const current = library.access.rolesFor(a.workspaceId, scope === TEAM_ROLES_SCOPE ? null : scope).roles;
+    const n = Math.min(Number(body.n ?? 0) || 0, 60);
+    const drop = String(body.drop ?? "");
+    const roles: RoleDef[] = [];
+    for (let i = 0; i < n; i++) {
+      const id = String(body[`id_${i}`] ?? "");
+      if (!id || id === drop) continue;
+      const was = current.find((r) => r.id === id);
+      const can = id === LEAD ? [...CAPS] : (["view", ...list(body[`can_${i}`])] as Cap[]);
+      roles.push({ id, label: String(body[`label_${i}`] ?? was?.label ?? id), description: String(body[`desc_${i}`] ?? was?.description ?? ""), can });
+    }
+    const label = String(body.label_new ?? "").trim();
+    if (label) {
+      const id = roleIdFrom(label, new Set([...roles.map((r) => r.id), ...current.map((r) => r.id)]));
+      roles.push({ id, label, description: String(body.desc_new ?? ""), can: ["view", ...list(body.can_new)] as Cap[] });
+    }
+    const team_role = typeof body.team_role === "string" && body.team_role !== drop ? body.team_role : undefined;
+    return { roles, ...(team_role ? { team_role } : {}) };
+  };
+  const rolesPost = async (a: Actor, proj: Folder | null, req: Request) => {
+    const scope = proj?.id ?? TEAM_ROLES_SCOPE;
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    try {
+      if (body.reset === "1" && proj) {
+        if (!mayChangeRoles(a, scope)) throw new WorkError(403, "Seuls les responsables changent les rôles.");
+        await saveRoles(a, scope, { roles: [] }, proj);
+        return rolesBody(a, proj, req, { ok: "Le projet reprend les rôles de l'équipe." });
+      }
+      const r = await changeRoles(a, scope, wantedFromForm(a, scope, body), body.drop ? `Supprimer le rôle « ${String(body.drop)} »` : "Changement des rôles");
+      return r.saved ? rolesBody(a, proj, req, { ok: "Rôles enregistrés." }) : rolesBody(a, proj, req, { proposal: r.proposal! });
+    } catch (error) {
+      if (error instanceof WorkError && error.status < 500 && error.status !== 404) return rolesBody(a, proj, req, { error: error.message });
+      throw error;
+    }
+  };
+  app.get("/id/projects/:id/roles", html((a, req) => {
+    const p = project(a, String(req.params.id));
+    return page({ title: `${p.name} · Rôles`, user: a.user, up: `/id/projects/${p.id}/members${q(req)}`, full: true, embed: embedded(req), body: rolesBody(a, p, req) });
+  }));
+  app.post("/id/projects/:id/roles", form, sameOrigin, html(async (a, req) => {
+    const p = project(a, String(req.params.id));
+    return page({ title: `${p.name} · Rôles`, user: a.user, up: `/id/projects/${p.id}/members${q(req)}`, full: true, embed: embedded(req), body: await rolesPost(a, p, req) });
+  }));
+  app.get("/id/roles", html((a, req) => {
+    roleScope(a, TEAM_ROLES_SCOPE);
+    return page({ title: "Rôles de l'équipe", user: a.user, up: `/id/team${q(req)}`, full: true, embed: embedded(req), body: rolesBody(a, null, req) });
+  }));
+  app.post("/id/roles", form, sameOrigin, html(async (a, req) => {
+    roleScope(a, TEAM_ROLES_SCOPE);
+    return page({ title: "Rôles de l'équipe", user: a.user, up: `/id/team${q(req)}`, full: true, embed: embedded(req), body: await rolesPost(a, null, req) });
+  }));
+
+  app.get("/id/projects/:id/rules", html((a, req) => {
+    const p = project(a, String(req.params.id));
+    const r = work.rules(p.id);
+    const lead = isLead(a, p);
+    const opt = (name: string, value: string, label: string, help: string, on: boolean) =>
+      `<label class="row" style="margin:0;cursor:pointer"><input type="radio" name="${name}" value="${value}" ${on ? "checked" : ""} ${lead ? "" : "disabled"}><div>${esc(label)}<small>${esc(help)}</small></div></label>`;
+    return page({
+      title: `${p.name} · Règles`,
+      user: a.user,
+      up: `/id/projects/${p.id}${q(req)}`,
+      full: true,
+      embed: embedded(req),
+      body: `${projectHeader(a, p, "rules", req)}<form method="post" action="/id/projects/${esc(p.id)}/rules${q(req)}" style="max-width:620px">
+<h2 style="margin-top:0">Les personnes</h2>
+${opt("publish", "direct", "Publient directement", "Pour une petite équipe. Chaque changement reste dans l'historique.", r.publish === "direct")}
+${opt("publish", "proposal", "Passent aussi par une proposition", "Pour un projet client ou open source : rien ne change sans confirmation.", r.publish === "proposal")}
+<p class="small" style="text-align:left;margin:10px 0 0">Les agents, eux, passent toujours par une proposition. Une fois confirmée, l'agent la publie lui-même.</p>
+<h2>Qui confirme</h2>
+${opt("confirm", "members", "Les éditeurs et les responsables", "Toute personne qui peut modifier le projet. Jamais l'agent lui-même.", r.confirm === "members")}
+${opt("confirm", "leads", "Les responsables seulement", "Propriétaire, admins, la personne qui a créé le projet et les responsables nommés dans Membres.", r.confirm === "leads")}
+${lead ? `<div class="actions"><button class="btn primary inline">Enregistrer</button></div>` : `<p class="lead">Seuls les responsables du projet peuvent changer ces règles.</p>`}</form>`,
+    });
+  }));
+  app.post("/id/projects/:id/rules", form, sameOrigin, html((a, req, res) => {
+    const p = project(a, String(req.params.id));
+    if (!isLead(a, p)) throw new WorkError(403, "Seuls les responsables du projet peuvent changer ces règles.");
+    work.setRules(p.id, { publish: req.body.publish, confirm: req.body.confirm });
+    res.redirect(`/id/projects/${p.id}/rules${q(req)}`);
+  }));
+
+  app.get("/id/tasks/:id", html((a, req) => {
+    const t = taskIn(a, String(req.params.id));
+    const p = project(a, t.project_id);
+    const waits = work.waitingOn(t);
+    const mine = t.holder === a.user.id;
+    const post = (action: string, inner: string) => `<form method="post" action="/id/tasks/${esc(t.id)}/${action}${q(req)}">${inner}</form>`;
+    const works = mayWorkOn(a, t, p);
+    const editor = has(a, p, "assign");
+    const canTake = works && t.status !== "done" && !t.holder && !waits.length && (!t.assignee || t.assignee === a.user.id);
+    const status = `<div class="seg st">${TASK_STATUSES.map((st) =>
+      st === t.status ? `<span class="on">${esc(taskStatusLabel[st])}</span>` : !works ? `<span>${esc(taskStatusLabel[st])}</span>` : post("status", `<input type="hidden" name="status" value="${st}"><button>${esc(taskStatusLabel[st])}</button>`),
+    ).join("")}</div>`;
+    const assign = editor
+      ? post("assign", `<select name="assignee" onchange="this.form.submit()">${assigneeOptions(a.workspaceId, t.assignee, p.id)}</select><noscript><button class="btn sm">Changer</button></noscript>`)
+      : `<span>${esc(t.assignee_name ?? "Tout le projet")}</span>`;
+    const holder = t.holder
+      ? `${whoAvatar(t.holder, t.holder_name ?? "")}<span>${esc(t.holder_name ?? "")}</span>${mine || a.role === "owner" || a.role === "admin" ? post("release", `<button class="btn sm">Libérer</button>`) : ""}`
+      : `<span class="vw-muted" style="margin:0">Personne pour l'instant</span>${canTake ? post("claim", `<button class="btn sm">Prendre</button>`) : ""}`;
+    const props = work.proposals(a.workspaceId, {}).filter((x) => x.task_id === t.id);
+    const events = work
+      .events(t.id)
+      .reverse()
+      .map((e) => {
+        const text =
+          e.kind === "created" ? "a créé la tâche" : e.kind === "claimed" ? "a pris la tâche" : e.kind === "released" ? "a libéré la tâche" : e.kind === "assigned" ? `a confié la tâche ${e.detail}` : e.kind === "freed" ? "" : e.kind === "status" ? `a passé la tâche à ${e.detail}` : "";
+        return `<li><div class="sub">${e.who === "system" ? `<span class="who-pill"><b>Dada</b></span>` : whoPill(e.who_name, e.who.startsWith("agt_"), e.who)}<span>${esc(when(e.at))}</span></div><div>${esc(text || e.detail)}</div></li>`;
+      })
+      .join("");
+    const board = `/id/projects/${esc(p.id)}${q(req)}`;
+    return page({
+      title: t.title,
+      user: a.user,
+      up: board,
+      embed: embedded(req),
+      body: `<p class="crumbs"><a href="/id/projects${q(req)}">Projets</a> / <a href="${board}">${esc(p.name)}</a> /</p>
+<h1>${esc(t.title)}</h1>${t.body ? `<p>${esc(t.body)}</p>` : ""}
+<dl class="props"><dt>Statut</dt><dd>${status}</dd><dt>Pour</dt><dd>${t.assignee ? whoAvatar(t.assignee, t.assignee_name ?? "") : ""}${assign}</dd><dt>En cours par</dt><dd>${holder}</dd>${
+        waits.length ? `<dt>Attend</dt><dd>${waits.map((w) => `<a class="link" href="/id/tasks/${esc(w.id)}${q(req)}">${esc(w.title)}</a>`).join(", ")}</dd>` : ""
+      }<dt>Créée par</dt><dd>${esc(t.created_by_name)} · ${esc(when(t.created_at))}</dd></dl>
+${props.length ? `<h2>Propositions</h2><table>${props.map((x) => proposalRow(x, req)).join("")}</table>` : ""}
+<h2>Fil</h2>${has(a, p, "comment") ? `<form method="post" action="/id/tasks/${esc(t.id)}/note${q(req)}" class="inline-form"><div><input type="text" name="text" placeholder="Écrire une note pour l'équipe et les agents" required></div><div class="shrink"><button class="btn inline">Envoyer</button></div></form>` : ""}
+<ul class="tl" style="margin-top:18px">${events}</ul>`,
+    });
+  }));
+  app.post("/id/tasks/:id/:action", form, sameOrigin, html((a, req, res) => {
+    const t = taskIn(a, String(req.params.id));
+    const me = who(a);
+    const action = String(req.params.action);
+    const proj = project(a, t.project_id);
+    if (action === "note") mustBe(a, proj, "comment");
+    else if (action === "assign") mustBe(a, proj, "assign");
+    else if (!mayWorkOn(a, t, proj)) throw new WorkError(403, NOT_ALLOWED("tasks"));
+    if (action === "claim") work.claim(t.id, me);
+    else if (action === "release") work.release(t.id, me, a.role === "owner" || a.role === "admin");
+    else if (action === "status") told.status(t, work.setStatus(t.id, String(req.body.status ?? "") as TaskStatus, me), a);
+    else if (action === "note") work.note(t.id, me, String(req.body.text ?? ""));
+    else if (action === "assign") told.assigned(t, work.assign(t.id, assigneeOf(a.workspaceId, req.body.assignee, t.project_id), me), a);
+    else throw new WorkError(404, "Action inconnue.");
+    res.redirect(`/id/tasks/${t.id}${q(req)}`);
+  }));
+
+  /** What a proposal looks like for review: the published (or base) text, the proposed one, and the review of the two. */
+  const reviewFor = async (a: Actor, p: Proposal) => {
+    const proposed = (await versions.readAt(a.workspaceId, p.kind, p.ref, p.file, p.status === "pushed" && p.pushed_sha ? p.pushed_sha : p.branch)) ?? "";
+    const before = (await versions.readAt(a.workspaceId, p.kind, p.ref, p.file, "main")) ?? "";
+    const base = p.status === "pushed" && p.base_sha ? ((await versions.readAt(a.workspaceId, p.kind, p.ref, p.file, p.base_sha)) ?? "") : before;
+    const left = p.status === "pushed" ? base : before;
+    return { proposed, left, rv: p.kind === ROLES_KIND ? null : reviewOf(p.kind, left, proposed) };
+  };
+
+  /**
+   * A person's decision, change by change: keeps some changes and drops others (the proposal's branch then
+   * holds only what was kept, so the agent publishes exactly that), and records the notes for the agent.
+   * Returns the decision that stands: nothing kept means the proposal goes back to the agent (refused).
+   */
+  const prepareDecision = async (a: Actor, p: Proposal, action: "confirm" | "refuse", input: { picks: Record<string, string>; notes: Record<string, string>; note: string }): Promise<"confirm" | "refuse"> => {
+    const { rv } = await reviewFor(a, p);
+    const changes = rv?.changes ?? [];
+    const pickOf = (key: string): Pick => {
+      const v = input.picks[key];
+      return rv?.partial && (v === "fb" || v === "no") ? v : action === "refuse" ? "no" : "ok";
+    };
+    const rows = changes.map((c) => ({ key: c.key, n: c.n, label: c.label, pick: pickOf(c.key), ...(input.notes[c.key]?.trim() ? { note: input.notes[c.key]!.trim().slice(0, 1000) } : {}) }));
+    const kept = rows.filter((r) => r.pick === "ok").length;
+    const note = input.note.trim().slice(0, 2000);
+    if (rv?.partial && action === "confirm" && kept < rows.length) {
+      if (!kept) action = "refuse";
+      else {
+        // The branch now holds only the kept changes, signed by the person who chose them.
+        await versions.propose({
+          workspaceId: a.workspaceId,
+          kind: p.kind,
+          ref: p.ref,
+          file: p.file,
+          title: `${p.title} · ${kept} changement${kept > 1 ? "s" : ""} sur ${rows.length} gardé${kept > 1 ? "s" : ""}`,
+          content: rv.merge(new Set(rows.filter((r) => r.pick === "ok").map((r) => r.key))),
+          person: a.user,
+          agent: null,
+          branch: p.branch,
+          extraTrailers: [`Proposal: ${p.id}`, `Kept: ${kept}/${rows.length}`],
+        });
+      }
+    }
+    const touched = rows.some((r) => r.pick !== "ok" || r.note) || note;
+    if (touched || action === "refuse") work.setReview(p.id, { changes: rows.map((r) => (action === "refuse" && r.pick === "ok" ? { ...r, pick: "no" as const } : r)), ...(note ? { note } : {}), kept: action === "refuse" ? 0 : kept, total: rows.length });
+    return action;
+  };
+  const decisionInput = (b: Record<string, unknown>) => {
+    const picks: Record<string, string> = {};
+    const notes: Record<string, string> = {};
+    if (b.picks && typeof b.picks === "object") Object.assign(picks, b.picks);
+    if (b.notes && typeof b.notes === "object") for (const [k, v] of Object.entries(b.notes as Record<string, unknown>)) notes[k] = String(v ?? "");
+    for (const [k, v] of Object.entries(b)) {
+      if (k.startsWith("pick:")) picks[k.slice(5)] = String(v);
+      if (k.startsWith("note:")) notes[k.slice(5)] = String(v);
+    }
+    return { picks, notes, note: typeof b.note === "string" ? b.note : "" };
+  };
+
+  app.get("/id/proposals/:id", html(async (a, req) => {
+    const p = proposalIn(a, String(req.params.id));
+    const by = agentLabelOf(p.agent_id, p.person_id);
+    const person = store.userById(p.person_id);
+    const agent = p.agent_id ? store.agentById(p.agent_id) : null;
+    const author: Who = agent ? { key: agent.id, name: agent.name, owner: person?.name ?? "?" } : { key: person?.email ?? p.person_id, name: person?.name ?? "?", owner: null };
+    const { proposed, left, rv } = await reviewFor(a, p);
+    const moved = p.status === "open" && (await versions.lastTouch(a.workspaceId, p.kind, p.ref)) !== p.base_sha;
+    const why = canConfirm(a, p);
+    const decider = p.decided_by ? store.userById(p.decided_by) : null;
+    const item = library.itemByRef(a.workspaceId, p.kind as never, p.ref);
+    const proj = p.project_id ? library.folder(p.project_id) : null;
+    const rules = proj ? work.rules(proj.id) : null;
+    const isPage = p.kind === "page";
+    const views = ["changes", "before", "after", "both"];
+    const view = views.includes(String(req.query.view)) ? String(req.query.view) : "changes";
+    // embed goes last: the app strips "?embed=1" or "&embed=1" from the address, and must not glue the rest to the id.
+    const link = (v: string) => `/id/proposals/${esc(p.id)}?${new URLSearchParams({ view: v, ...(embedded(req) ? { embed: "1" } : {}) }).toString()}`;
+    const open = p.status === "open";
+    const deciding = open && !why;
+    const changes = rv?.changes ?? [];
+    const picking = Boolean(deciding && rv?.partial);
+    const record = reviewOfProposal(p);
+    const recorded = new Map((record?.changes ?? []).map((c) => [c.key, c]));
+    const isSkill = p.kind === SKILL_KIND;
+
+    // The work, with each change marked and numbered (or as it was, or as it would be).
+    const canvas =
+      p.kind === ROLES_KIND
+        ? `<div class="pane" style="padding:28px">${view === "before" ? rolesPreview(a.workspaceId, p.ref, left, left) : rolesPreview(a.workspaceId, p.ref, left, view === "after" ? proposed : proposed)}</div>`
+        : view === "both"
+          ? `<div class="pane"><span>Avant</span>${previewOf(p.kind, left, "Avant")}</div><div class="pane"><span>Proposition</span>${previewOf(p.kind, proposed, "Proposition")}</div>`
+          : view === "before"
+            ? `<div class="pane">${previewOf(p.kind, left, "Avant")}</div>`
+            : view === "after"
+              ? `<div class="pane">${previewOf(p.kind, proposed, "Proposition")}</div>`
+              : changes.length
+                ? `<div class="pane rv-pane${picking ? " picking" : ""}">${rv!.body}</div>`
+                : `<div class="pane">${previewOf(p.kind, proposed, "Proposition")}</div>`;
+
+    // Top bar: who, where we are, how to look, and the decision.
+    const seg = `<nav class="seg">${views.map((v) => `<a class="${view === v ? "on" : ""}" href="${link(v)}">${{ changes: "Changements", before: "Avant", after: "Après", both: "Côte à côte" }[v]}</a>`).join("")}</nav>`;
+    const confirmLabel = picking ? `Confirmer ${changes.length} sur ${changes.length}` : "Confirmer";
+    const buttons = deciding
+      ? `<button class="btn" form="rvf" formaction="/id/proposals/${esc(p.id)}/refuse${q(req)}">Refuser</button><button class="btn primary" form="rvf" data-confirm>${icons.check}<span>${confirmLabel}</span></button>`
+      : "";
+
+    // Side panel: what the agent did, the changes one per line, the decision.
+    const statusChip = open ? "" : `<span class="status${p.status === "refused" ? "" : " good"}">${esc(record && p.status !== "refused" && record.kept < record.total ? `${proposalStatusLabel[p.status]} · ${record.kept} sur ${record.total} gardés` : proposalStatusLabel[p.status])}</span>`;
+    // The picks live in hidden radios; the buttons on each change (or in the page) set them.
+    const radios = picking
+      ? `<div class="rv-picks" hidden>${changes
+          .map((c) => `<span class="rv-tri" data-n="${c.n}">${(["ok", "fb", "no"] as const).map((v) => `<input type="radio" form="rvf" name="pick:${esc(c.key)}" value="${v}" id="pk-${c.n}-${v}"${v === "ok" ? " checked" : ""}>`).join("")}</span>`)
+          .join("")}</div>`
+      : "";
+    // One text box: the general note, or the comment on the change being commented (hidden fields hold them all).
+    const noteFields = deciding
+      ? `<input type="hidden" form="rvf" name="note" data-note="0" data-label="">${picking ? changes.map((c) => `<input type="hidden" form="rvf" name="note:${esc(c.key)}" data-note="${c.n}" data-label="${esc(isPage ? c.label : c.group || c.label)}">`).join("") : ""}`
+      : "";
+    // After the decision: what was not kept, and what was said.
+    const decidedList = record
+      ? (() => {
+          const items = changes
+            .map((c) => ({ c, r: recorded.get(c.key) }))
+            .filter((x) => x.r && (x.r.pick !== "ok" || x.r.note))
+            .map(({ c, r }) => `<li><b>${r!.pick === "no" ? "Rejeté" : r!.pick === "fb" ? "Commentaire" : "Gardé"}</b> · ${c.html ? `<span>${c.html}</span>` : esc(c.label)}${r!.note ? ` <em class="rv-said">« ${esc(r!.note)} »</em>` : ""}</li>`);
+          return items.length ? `<ul class="rv-dec">${items.join("")}</ul>` : "";
+        })()
+      : "";
+    const send = deciding
+      ? `<div class="rv-send">${picking ? `<p class="rv-recap" data-total="${changes.length}"></p>` : ""}<textarea form="rvf" name="note" rows="1" placeholder="Note pour l'agent (facultatif)"></textarea></div>`
+      : record?.note
+        ? `<p class="rv-said">Note à l'agent : « ${esc(record.note)} »</p>`
+        : "";
+    // Who can confirm: anyone in the team, or only the leads, as the project's rules say.
+    const leadsOnly = isSkill || p.kind === ROLES_KIND || rules?.confirm === "leads";
+    const confirmers = store
+      .members(a.workspaceId)
+      .filter((m) => m.status === "active")
+      .filter((m) => {
+        if (!proj) return !leadsOnly || m.role === "owner" || m.role === "admin";
+        const caps = library.capsAt({ userId: m.id, workspaceId: a.workspaceId, role: m.role }, proj.id);
+        return leadsOnly ? caps.has("settings") : caps.has("confirm");
+      });
+    const people = open
+      ? `<div class="rv-who"><span>${(() => {
+          const me = confirmers.some((m) => m.id === a.user.id);
+          const n = confirmers.length;
+          const others = n - 1;
+          if (me) return n === 1 ? "Tu peux confirmer." : `Tu peux confirmer, comme ${others} autre${others > 1 ? "s" : ""} personne${others > 1 ? "s" : ""}. Une seule suffit.`;
+          return n === 1 ? `${esc(confirmers[0]!.name)} peut confirmer.` : `${n} personnes peuvent confirmer. Une seule suffit.`;
+        })()}</span></div>`
+      : decider
+        ? `<div class="rv-who">${avatar({ key: decider.email, name: decider.name, owner: null }, 20)}<span><b>${esc(decider.name)}</b> ${p.status === "refused" ? "a refusé" : "a confirmé"}${p.decided_at ? ` · ${esc(when(p.decided_at))}` : ""}</span></div>`
+        : "";
+    const events = [
+      `<li>${whoLine(author)} propose · ${esc(when(p.created_at))}</li>`,
+      p.updated_at !== p.created_at && open ? `<li>Mise à jour · ${esc(when(p.updated_at))}</li>` : "",
+      p.status === "pushed" ? `<li>Publiée par ${whoLine(author)}</li>` : "",
+    ].join("");
+    const upUrl =
+      p.kind === ROLES_KIND
+        ? p.ref === TEAM_ROLES_SCOPE
+          ? `/id/roles${q(req)}`
+          : `/id/projects/${p.ref}/roles${q(req)}`
+        : isSkill
+        ? p.ref === TEAM_SCOPE
+          ? `/id/settings/skills${q(req)}`
+          : `/id/projects/${p.ref}/skills${q(req)}`
+        : p.project_id
+          ? `/id/projects/${p.project_id}/proposals${q(req)}`
+          : `/id/versions/${p.kind}/${encodeURIComponent(p.ref)}${q(req)}`;
+    return page({
+      // The app cuts its own title at the first " · ": keep the whole name ("Skill — équipe").
+      title: p.title.replace(/ · /g, " — "),
+      user: a.user,
+      up: upUrl,
+      viewer: true,
+      embed: embedded(req),
+      // Inside the app, its top bar already has the back arrow and the title: no second one here.
+      // The summary gets its own line, in full, so it can be read.
+      body: `<section class="vw-stage rv"><div class="vw-bar rv-bar">${embedded(req) ? "" : `<a class="rv-back" href="${upUrl}" title="Retour">←</a><span class="ttl">${esc(p.title)}</span>`}<span class="rv-by">${avatar(author, 22)}<span>${esc(author.name)}</span></span>${statusChip}<span class="sp"></span>${seg}${p.summary ? `<p class="rv-sumtop">${esc(p.summary)}</p>` : ""}</div>
+<div class="vw-canvas rv-canvas">${radios}${moved ? `<p class="warn rv-warn">La version publiée a changé depuis cette proposition. Compare bien avant de confirmer.</p>` : ""}
+<div class="rv-panes">${canvas}</div>
+${p.kind === ROLES_KIND || decidedList || (!open && record?.note) ? `<div class="rv-end">${p.kind === ROLES_KIND ? rolesChanges(a.workspaceId, p.ref, left, proposed) : ""}${decidedList}${!open && record?.note ? `<p class="rv-said">Note à l'agent : « ${esc(record.note)} »</p>` : ""}</div>` : ""}</div>
+${deciding ? `<div class="rv-float">${noteFields}<p class="rv-recap"${picking ? ` data-total="${changes.length}"` : ""}></p><div class="rv-fl-for" hidden><span></span><button type="button" class="rv-fl-done">Terminé</button></div><div class="rv-fl-row"><textarea class="rv-input" rows="2" placeholder="Note pour l'agent…"></textarea><div class="rv-fl-btns">${buttons}</div></div></div>` : open && why ? `<div class="rv-float rv-fl-why"><p>${esc(why === "Only the project's leads can confirm here." ? "Seuls les responsables du projet confirment ici." : why === "Only a person can confirm a proposal." ? "Seule une personne peut confirmer." : why)}</p></div>` : ""}</section>
+<form id="rvf" method="post" action="/id/proposals/${esc(p.id)}/confirm${q(req)}" hidden></form>`,
+    });
+  }));
+  app.post("/id/proposals/:id/:action", form, sameOrigin, html(async (a, req, res) => {
+    const p = proposalIn(a, String(req.params.id));
+    const asked = String(req.params.action);
+    if (asked !== "confirm" && asked !== "refuse") throw new WorkError(404, "Action inconnue.");
+    const why = canConfirm(a, p);
+    if (why) throw new WorkError(403, why);
+    if (p.status !== "open") throw new WorkError(409, `Cette proposition est déjà ${proposalStatusLabel[p.status].toLowerCase()}.`);
+    const action = await prepareDecision(a, p, asked, decisionInput((req.body ?? {}) as Record<string, unknown>));
+    const d = work.decide(p.id, action === "confirm" ? "confirmed" : "refused", a.user.id);
+    if (d.task_id && action === "refuse") work.setStatus(d.task_id, "doing", who(a), "proposition refusée");
+    if (action === "refuse") await versions.dropBranch(a.workspaceId, p.branch);
+    if (d.kind === SKILL_KIND && action === "confirm") await skills.publish(a, d);
+    else if (d.kind === ROLES_KIND && action === "confirm") await publishRoles(a, d);
+    else told.decided(d, a);
+    res.redirect(`/id/proposals/${p.id}${q(req)}`);
+  }));
+
+  /** The versions history of one page, deck or document: a big preview, the list on the side (Google Docs / Figma style). */
+  app.get("/id/versions/:kind/:ref", html(async (a, req) => {
+    const kind = String(req.params.kind);
+    const ref = String(req.params.ref);
+    if (!ITEM_FILE[kind]) throw new WorkError(404, "Type inconnu.");
+    const item = library.itemByRef(a.workspaceId, kind as never, ref);
+    if (item && !library.canSeeItem(viewerOf(a), item)) throw new WorkError(404, "Introuvable.");
+    if (kind === SKILL_KIND && ref !== TEAM_SCOPE) project(a, ref);
+    const history = await versions.history(a.workspaceId, kind, ref, 200);
+    const open = work.proposals(a.workspaceId, { kind, ref, status: ["open", "confirmed"] });
+    const whoOf = (v: (typeof history)[number]): Who =>
+      v.agent ? { key: v.agent.id, name: v.agent.name, owner: v.person.name } : { key: v.person.email || v.person.name, name: v.person.name, owner: null };
+    const propWho = (p: Proposal): Who => {
+      const person = store.userById(p.person_id);
+      const agent = p.agent_id ? store.agentById(p.agent_id) : null;
+      return agent ? { key: agent.id, name: agent.name, owner: person?.name ?? "?" } : { key: person?.email ?? p.person_id, name: person?.name ?? "?", owner: null };
+    };
+    // Everyone who touched it, most active first.
+    const counts = new Map<string, { who: Who; n: number }>();
+    for (const v of history) {
+      const w = whoOf(v);
+      const c = counts.get(w.key) ?? { who: w, n: 0 };
+      c.n++;
+      counts.set(w.key, c);
+    }
+    const participants = [...counts.values()].sort((x, y) => y.n - x.n);
+    const filter = typeof req.query.who === "string" && counts.has(req.query.who) ? req.query.who : null;
+    const numbered = history.map((v, i) => ({ v, n: history.length - i, who: whoOf(v) }));
+    const shown = numbered.filter((x) => !filter || x.who.key === filter);
+    const selSha = typeof req.query.v === "string" && history.some((h) => h.sha === req.query.v) ? req.query.v : (history[0]?.sha ?? null);
+    const sel = numbered.find((x) => x.v.sha === selSha) ?? null;
+    const content = sel ? ((await versions.readAt(a.workspaceId, kind, ref, ITEM_FILE[kind]!, sel.v.sha)) ?? "") : "";
+    const link = (o: { v?: string | null; who?: string | null }) => {
+      const params = new URLSearchParams();
+      if (embedded(req)) params.set("embed", "1");
+      const w = o.who === undefined ? filter : o.who;
+      const v = o.v === undefined ? (selSha !== history[0]?.sha ? selSha : null) : o.v;
+      if (w) params.set("who", w);
+      if (v) params.set("v", v);
+      const qs = params.toString();
+      return `/id/versions/${esc(kind)}/${esc(ref)}${qs ? `?${esc(qs)}` : ""}`;
+    };
+    const row = (x: (typeof numbered)[number], extra = "") =>
+      `<a class="row${x.v.sha === selSha ? " sel" : ""}" href="${link({ v: x.n === history.length ? null : x.v.sha })}">${avatar(x.who)}<span class="bd"><span class="l1">Version ${x.n}${x.n === history.length ? ` <span class="now">Actuelle</span>` : ""}${extra}<span class="tm">${esc(timeOf(x.v.date))}</span></span><span class="l2">${whoLine(x.who)}</span></span></a>`;
+    // Group by day, then fold a run of versions by the same one within an hour into one session.
+    let list = "";
+    let day = "";
+    for (let i = 0; i < shown.length; ) {
+      const x = shown[i]!;
+      const d = dayLabel(x.v.date);
+      if (d !== day) {
+        list += `<div class="day">${esc(d)}</div>`;
+        day = d;
+      }
+      let e = i + 1;
+      while (e < shown.length && shown[e]!.who.key === x.who.key && dayLabel(shown[e]!.v.date) === d && new Date(shown[e - 1]!.v.date).getTime() - new Date(shown[e]!.v.date).getTime() < 3_600_000) e++;
+      const run = shown.slice(i, e);
+      if (run.length > 1) {
+        const isOpen = run.slice(1).some((r) => r.v.sha === selSha);
+        list += `<details class="sess"${isOpen ? " open" : ""}><summary>${row(x, ` <span class="more">+${run.length - 1}</span>`)}</summary><div class="inner">${run.slice(1).map((r) => row(r)).join("")}</div></details>`;
+      } else list += row(x);
+      i = e;
+    }
+    const pending = open
+      .map((p) => {
+        const w = propWho(p);
+        return `<a class="pend" href="/id/proposals/${esc(p.id)}${q(req)}"><span class="l1">${avatar(w, 20)}${whoLine(w)}<span class="st">${esc(proposalStatusLabel[p.status])}</span></span><div class="s">${esc(p.summary || p.title)}</div></a>`;
+      })
+      .join("");
+    const chips = participants.length > 1
+      ? `<div class="chips"><a class="chip all${filter ? "" : " on"}" href="${link({ who: null, v: null })}">Tout le monde</a>${participants
+          .map((c) => `<a class="chip${filter === c.who.key ? " on" : ""}" href="${link({ who: c.who.key, v: null })}">${avatar(c.who, 18)}${esc(c.who.name)}${c.who.owner ? ` · ${esc(c.who.owner)}` : ""}</a>`)
+          .join("")}</div>`
+      : "";
+    const title = kind === SKILL_KIND ? `Skill · ${ref === TEAM_SCOPE ? "équipe" : (library.folder(ref)?.name ?? ref)}` : (item?.title ?? ref);
+    const stage = sel
+      ? `<div class="vw-bar"><span class="ttl">Version ${sel.n}</span>${sel.n === history.length ? `<span class="now">Actuelle</span>` : ""}<span class="meta">${sel.who.owner ? `${esc(sel.who.name)} pour ${esc(sel.who.owner)}` : esc(sel.who.name)} · ${esc(dayLabel(sel.v.date).toLowerCase())} à ${esc(timeOf(sel.v.date))}</span><span class="sp"></span>${sel.n !== history.length ? `<a class="btn sm" href="${link({ v: null })}">Voir l'actuelle</a>` : ""}${item?.url ? `<a class="btn sm" href="${esc(item.url)}" target="_top">Ouvrir</a>` : ""}</div><div class="vw-canvas"><div class="pane">${previewOf(kind, content, `Version ${sel.n}`)}</div></div>`
+      : `<div class="vw-bar"><span class="ttl">${esc(title)}</span></div><div class="vw-canvas"><p class="vw-muted">Pas encore de version enregistrée.</p></div>`;
+    return page({
+      title: `Versions · ${title}`,
+      user: a.user,
+      up: kind === SKILL_KIND ? (ref === TEAM_SCOPE ? `/id/settings/skills${q(req)}` : `/id/projects/${ref}/skills${q(req)}`) : (item?.url ?? undefined),
+      viewer: true,
+      embed: embedded(req),
+      body: `<section class="vw-stage">${stage}</section>
+<aside class="vw-side">
+<div class="vw-sec"><h2>Historique</h2><div class="stack">${participants.slice(0, 8).map((c) => avatar(c.who, 26)).join("")}</div><p class="vw-muted">${history.length} version${history.length > 1 ? "s" : ""} par ${participants.length} participant${participants.length > 1 ? "s" : ""}. Rien ne s'efface.</p>${chips}</div>
+${pending ? `<div class="vw-sec"><h2>À confirmer</h2>${pending}</div>` : ""}
+<div class="vw-sec">${list || `<p class="vw-muted">Aucune version${filter ? " de cette personne" : ""}.</p>`}</div>
+</aside>`,
+    });
+  }));
+}

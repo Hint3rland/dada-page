@@ -1,0 +1,11 @@
+# Optional: a wildcard certificate for the page-content domain, through Cloudflare DNS.
+# Use it when the content domain's DNS is at Cloudflare. In .env:
+#   COMPOSE_FILE=compose.yaml:compose.cloudflare.yaml
+#   DADA_CONTENT_TLS=cloudflare
+#   CLOUDFLARE_API_TOKEN=...   (Cloudflare → My Profile → API Tokens → "Edit zone DNS", zone = the content domain only)
+services:
+  caddy:
+    build:
+      context: .
+      dockerfile: caddy.Dockerfile
+    image: ${DADA_IMAGE_PREFIX:-ghcr.io/hint3rland/dada-pages}-caddy-cloudflare:${DADA_VERSION:-dev}

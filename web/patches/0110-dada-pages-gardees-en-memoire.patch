@@ -1,0 +1,267 @@
+From b535a37e01abbb46f19d49fe601220dcbaeeb3d9 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 18 Dec 2026 11:31:41 +0000
+Subject: [PATCH] =?UTF-8?q?Dada:=20les=204=20derni=C3=A8res=20pages=20ouve?=
+ =?UTF-8?q?rtes=20restent=20charg=C3=A9es=20(retour=20instantan=C3=A9=20su?=
+ =?UTF-8?q?r=20un=20onglet),=20son=20et=20vid=C3=A9o=20coup=C3=A9s=20en=20?=
+ =?UTF-8?q?arri=C3=A8re-plan?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/web/src/dada/dada-shell.tsx           | 100 +++++++++++++++------
+ apps/web/src/dada/motion.css               |   4 +
+ apps/web/src/review-frame/dada-client.ts   |   5 ++
+ apps/web/src/review-frame/protocol.ts      |   4 +
+ apps/web/src/review-frame/review-frame.tsx |   4 +
+ tests/browser/dada-nav-capture.ts          |   2 +
+ 6 files changed, 91 insertions(+), 28 deletions(-)
+
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index 0962336..da704bb 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -1,4 +1,5 @@
+-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
++import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
++import { reviewProtocolVersion } from "../review-frame/protocol.ts";
+ import { createPortal } from "react-dom";
+ 
+ import {
+@@ -126,6 +127,26 @@ export function DadaShell({
+   readonly theme: "dawn" | "moon";
+ }) {
+   const [route, setRoute] = useState<Route>(readRoute);
++  // Pages kept alive while one moves between pages (tabs of a set): at most ALIVE_MAX, in a stable order (moving an
++  // iframe in the document would reload it); the one used longest ago leaves first. Back in the library, all go.
++  const aliveRef = useRef<{ list: AlivePage[]; used: Map<string, number>; tick: number }>({ list: [], used: new Map(), tick: 0 });
++  const alivePages = useMemo((): readonly AlivePage[] => {
++    const box = aliveRef.current;
++    if (route.artifactId === null || route.projectId === null) { box.list = []; box.used.clear(); return box.list; }
++    const here: AlivePage = { artifactId: route.artifactId, projectId: route.projectId, versionId: route.versionId };
++    let list = box.list.some((page) => page.artifactId === here.artifactId)
++      ? box.list.map((page) => (page.artifactId === here.artifactId ? here : page))
++      : [...box.list, here];
++    box.used.set(here.artifactId, ++box.tick);
++    while (list.length > ALIVE_MAX) {
++      const oldest = list.filter((page) => page.artifactId !== here.artifactId).sort((x, y) => (box.used.get(x.artifactId) ?? 0) - (box.used.get(y.artifactId) ?? 0))[0];
++      if (oldest === undefined) break;
++      list = list.filter((page) => page !== oldest);
++      box.used.delete(oldest.artifactId);
++    }
++    box.list = list;
++    return list;
++  }, [route.artifactId, route.projectId, route.versionId]);
+   const [settingsPath, setSettingsPath] = useState<string | null>(() => isSettingsPath(window.location.pathname) ? window.location.pathname : null);
+   const [corePath, setCorePath] = useState<string | null>(readCorePath);
+   const hasCore = useCore();
+@@ -433,27 +454,32 @@ export function DadaShell({
+             theme={theme}
+           />
+         ) : route.artifactId !== null && route.projectId !== null ? (
+-          <PageView
+-            artifactId={route.artifactId}
+-            hasCore={hasCore}
+-            openCore={openCore}
+-            key={route.artifactId}
+-            navigate={navigate}
+-            now={now}
+-            project={projects.find((project) => project.id === route.projectId) ?? null}
+-            projectId={route.projectId}
+-            onEdit={setEditing}
+-            projectName={projectName(route.projectId)}
+-            backFolder={(() => {
+-              // Back goes to the folder that holds the page, not to the whole library.
+-              const folderId = tree?.items.find((item) => item.ref === route.artifactId)?.folder_id ?? null;
+-              const found = folderId === null ? undefined : tree?.folders.find((entry) => entry.id === folderId);
+-              return found === undefined ? null : { id: found.id, title: found.title };
+-            })()}
+-            session={session}
+-            theme={theme}
+-            versionId={route.versionId}
+-          />
++          // The last pages opened stay alive (hidden), so coming back to a tab shows it at once (18 Dec).
++          alivePages.map((page) => (
++            <KeepAlive active={page.artifactId === route.artifactId} key={page.artifactId}>
++              <PageView
++                active={page.artifactId === route.artifactId}
++                artifactId={page.artifactId}
++                hasCore={hasCore}
++                openCore={openCore}
++                navigate={navigate}
++                now={now}
++                project={projects.find((project) => project.id === page.projectId) ?? null}
++                projectId={page.projectId}
++                onEdit={setEditing}
++                projectName={projectName(page.projectId)}
++                backFolder={(() => {
++                  // Back goes to the folder that holds the page, not to the whole library.
++                  const folderId = tree?.items.find((item) => item.ref === page.artifactId)?.folder_id ?? null;
++                  const found = folderId === null ? undefined : tree?.folders.find((entry) => entry.id === folderId);
++                  return found === undefined ? null : { id: found.id, title: found.title };
++                })()}
++                session={session}
++                theme={theme}
++                versionId={page.versionId}
++              />
++            </KeepAlive>
++          ))
+         ) : (
+           <Library
+             folder={route.folderId == null || tree === null ? null : { id: route.folderId, tree }}
+@@ -915,7 +941,23 @@ function Library({
+   );
+ }
+ 
++interface AlivePage { readonly artifactId: string; readonly projectId: string; readonly versionId: string | null }
++const ALIVE_MAX = 4;
++
++/** A page kept in the document while hidden: its frame stays loaded. Hidden, its sound and video stop. */
++function KeepAlive({ active, children }: { readonly active: boolean; readonly children: ReactNode }) {
++  const ref = useRef<HTMLDivElement | null>(null);
++  useEffect(() => {
++    if (active || ref.current === null) return;
++    for (const frame of ref.current.querySelectorAll("iframe")) {
++      try { frame.contentWindow?.postMessage({ type: "as-review-pause-media", v: reviewProtocolVersion }, window.location.origin); } catch { /* gone */ }
++    }
++  }, [active]);
++  return <div className="dada-alive" hidden={!active} ref={ref}>{children}</div>;
++}
++
+ function PageView({
++  active = true,
+   artifactId,
+   hasCore,
+   openCore,
+@@ -930,6 +972,8 @@ function PageView({
+   theme,
+   versionId,
+ }: {
++  /** False while kept alive in the background: no tab slot, no shortcuts. */
++  readonly active?: boolean;
+   readonly artifactId: string;
+   readonly hasCore: boolean;
+   readonly openCore: (path: string) => void;
+@@ -996,8 +1040,8 @@ function PageView({
+   }, [artifactId, details, projectId, shownVersionId]);
+ 
+   const followVersion = useCallback((next: string): void => {
+-    navigate({ artifactId, projectId, versionId: next });
+-  }, [artifactId, navigate, projectId]);
++    if (active) navigate({ artifactId, projectId, versionId: next });
++  }, [active, artifactId, navigate, projectId]);
+ 
+   const rawComments = useReviewComments({
+     artifactId,
+@@ -1083,7 +1127,7 @@ function PageView({
+   };
+ 
+   useEffect(() => {
+-    if (!(isHtml && canComment)) return undefined;
++    if (!(isHtml && canComment) || !active) return undefined;
+     const onKey = (event: KeyboardEvent): void => {
+       if (event.metaKey || event.ctrlKey || event.altKey || isTyping(event)) return;
+       if (event.key.toLowerCase() === "c") {
+@@ -1095,7 +1139,7 @@ function PageView({
+     };
+     window.addEventListener("keydown", onKey);
+     return () => window.removeEventListener("keydown", onKey);
+-  }, [isHtml, canComment, annotate]);
++  }, [isHtml, canComment, annotate, active]);
+ 
+   const download = selected === null ? null : selected.manifest.entries.length === 1 && selected.manifest.entries[0] !== undefined
+     ? api.versionFileUrl(projectId, artifactId, selected.version.id, selected.manifest.entries[0].path)
+@@ -1147,9 +1191,9 @@ function PageView({
+     <>
+       <header className="dada-top dada-top--page">
+         <button aria-label={t("Retour à {folder}", { folder })} className="dada-b dada-b--icon" onClick={goBack} title={t("Retour à {folder}", { folder })} type="button"><Icon name="back" /></button>
+-        <span className="dada-pagename" data-dada-nav-title="" title={name}>{name}</span>
++        <span className="dada-pagename" data-dada-nav-title={active ? "" : undefined} title={name}>{name}</span>
+         {/* The tabs of the set this page belongs to: core's /id/nav.js draws them here, in place of the name. */}
+-        <div className="dada-navslot" data-dada-nav-slot="" />
++        {active ? <div className="dada-navslot" data-dada-nav-slot="" /> : <div className="dada-navslot" />}
+         <span className="dada-sp" />
+         <DadaShare
+           details={details}
+diff --git a/apps/web/src/dada/motion.css b/apps/web/src/dada/motion.css
+index 1c9f84a..e5e9df7 100644
+--- a/apps/web/src/dada/motion.css
++++ b/apps/web/src/dada/motion.css
+@@ -536,3 +536,7 @@
+ /* One tab of a set to the next (another brick): cross-fade instead of a blank flash (18 Dec). */
+ @view-transition { navigation: auto; }
+ ::view-transition-group(root) { animation-duration: .18s; }
++
++/* Pages kept alive between tabs: only the shown one takes part in the layout (18 Dec). */
++.dada-alive { display: contents; }
++.dada-alive[hidden] { display: none; }
+diff --git a/apps/web/src/review-frame/dada-client.ts b/apps/web/src/review-frame/dada-client.ts
+index d12a89c..a2147cc 100644
+--- a/apps/web/src/review-frame/dada-client.ts
++++ b/apps/web/src/review-frame/dada-client.ts
+@@ -145,6 +145,11 @@ export const DADA_CLIENT_SCRIPT = String.raw`(function () {
+     window.addEventListener("scroll", onScroll, { passive: true });
+     window.addEventListener("message", function (event) {
+       var m = event.data;
++      // The viewer keeps this page open in the background while another tab is shown: sound and video stop.
++      if (event.source === window.parent && m && m.__dada === 1 && m.pauseMedia === 1) {
++        Array.prototype.forEach.call(document.querySelectorAll("video, audio"), function (el) { try { el.pause(); } catch (e) {} });
++        return;
++      }
+       if (event.source !== window.parent || !m || m.__dada !== 1 || typeof m.tocGo !== "number") return;
+       var el = heads[m.tocGo];
+       if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+diff --git a/apps/web/src/review-frame/protocol.ts b/apps/web/src/review-frame/protocol.ts
+index fdc915e..290fdcb 100644
+--- a/apps/web/src/review-frame/protocol.ts
++++ b/apps/web/src/review-frame/protocol.ts
+@@ -102,6 +102,10 @@ export const hostMessageSchema = z.discriminatedUnion("type", [
+     type: z.literal("as-review-heading-go"),
+     v: versionSchema,
+   }),
++  z.object({
++    type: z.literal("as-review-pause-media"),
++    v: versionSchema,
++  }),
+ ]);
+ 
+ export type HostMessage = z.infer<typeof hostMessageSchema>;
+diff --git a/apps/web/src/review-frame/review-frame.tsx b/apps/web/src/review-frame/review-frame.tsx
+index da9843d..4999bb0 100644
+--- a/apps/web/src/review-frame/review-frame.tsx
++++ b/apps/web/src/review-frame/review-frame.tsx
+@@ -168,6 +168,10 @@ export function ReviewFrame(): React.ReactNode {
+         );
+         return;
+       }
++      if (message.type === "as-review-pause-media") {
++        for (const frame of document.querySelectorAll("iframe")) frame.contentWindow?.postMessage({__dada: 1, pauseMedia: 1}, "*");
++        return;
++      }
+       if (message.type === "as-review-heading-go") {
+         // The page's own dada script scrolls to it (the page has no address of its own: a message is the only way in).
+         for (const frame of document.querySelectorAll("iframe")) frame.contentWindow?.postMessage({__dada: 1, tocGo: message.index}, "*");
+diff --git a/tests/browser/dada-nav-capture.ts b/tests/browser/dada-nav-capture.ts
+index 2c8229f..5942cc4 100644
+--- a/tests/browser/dada-nav-capture.ts
++++ b/tests/browser/dada-nav-capture.ts
+@@ -112,6 +112,7 @@ try {
+     await page.locator("dada-nav").waitFor({state: "attached", timeout: 15000});
+     await shot(page, `5-page-web-${n}`);
+     // From one Web tab to another only the content changes: no reload (a mark set on the window survives).
++    await page.evaluate(() => { (window as any).__frame = document.querySelector(".dada-alive:not([hidden]) .dada-frame iframe"); });
+     await page.evaluate(() => {
+       (window as any).__noReload = 1; (window as any).__barGone = 0; (window as any).__frames = 0;
+       setInterval(() => { const h = document.querySelector("dada-nav"); if (!h || !h.isConnected || !h.parentElement?.hasAttribute("data-dada-nav-slot") || !h.shadowRoot?.querySelector(".tab")) (window as any).__barGone++; }, 20);
+@@ -126,6 +127,7 @@ try {
+     await page.waitForURL((u) => u.search.includes(cut.body.artifact.id), {timeout: 10000});
+     await page.waitForTimeout(1500);
+     if (!(await page.evaluate(() => (window as any).__noReload === 1))) errors.push("tab switch back reloaded the page");
++    if (!(await page.evaluate(() => { const f = document.querySelector(".dada-alive:not([hidden]) .dada-frame iframe"); return f !== null && f === (window as any).__frame; }))) errors.push("coming back to a tab loaded its page again");
+     // To another brick (the Sheet) the page loads, cross-faded; the bar is drawn again there.
+     await page.locator("dada-nav .tab", {hasText: "Suivi"}).hover();
+     await page.waitForTimeout(300);
+-- 
+2.43.0
+

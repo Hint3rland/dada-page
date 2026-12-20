@@ -1,0 +1,56 @@
+From 7a8aa78aa7a8de9341b516185ad5f2a37e76ebf1 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 19 Dec 2026 10:57:10 +0000
+Subject: [PATCH] =?UTF-8?q?Dada:=20les=20boutons=20Avant,=20Apr=C3=A8s=20e?=
+ =?UTF-8?q?t=20C=C3=B4te=20=C3=A0=20c=C3=B4te=20d'une=20proposition=20ouvr?=
+ =?UTF-8?q?ent=20la=20bonne=20vue=20(le=20=3Fembed=3D1=20retir=C3=A9=20gar?=
+ =?UTF-8?q?de=20le=20reste=20de=20l'adresse)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/web/src/dada/core-pages.tsx | 13 +++++++++++--
+ 1 file changed, 11 insertions(+), 2 deletions(-)
+
+diff --git a/apps/web/src/dada/core-pages.tsx b/apps/web/src/dada/core-pages.tsx
+index b90806a..9f09ec5 100644
+--- a/apps/web/src/dada/core-pages.tsx
++++ b/apps/web/src/dada/core-pages.tsx
+@@ -24,6 +24,15 @@ export function coreHref(path: string): string {
+   return path === "/id/projects" ? CORE_ROUTE : `${CORE_ROUTE}?p=${encodeURIComponent(path)}`;
+ }
+ 
++/** The same address without the frame's ?embed=1, the rest of the query kept (…?embed=1&view=before → …?view=before). */
++export function withoutEmbed(path: string): string {
++  const [base = "", query = ""] = path.split("?", 2);
++  const params = new URLSearchParams(query);
++  params.delete("embed");
++  const rest = params.toString();
++  return rest === "" ? base : `${base}?${rest}`;
++}
++
+ function isCorePage(path: string): boolean {
+   return /^\/id\/(projects|tasks|proposals|versions|inbox|agents|roles|reports|updates|settings\/skills)(\/|$|\?)/.test(path);
+ }
+@@ -142,7 +151,7 @@ export function CoreView({
+     setUp(doc.querySelector('link[rel="up"]')?.getAttribute("href") ?? crumbs.at(-1)?.getAttribute("href") ?? null);
+     matchScheme();
+     // Keep the app's address in step with the page shown in the frame.
+-    const here = `${win.location.pathname}${win.location.search}`.replace(/[?&]embed=1/, "").replace(/\?$/, "");
++    const here = withoutEmbed(`${win.location.pathname}${win.location.search}`);
+     if (isCorePage(here) && here !== path) onPath(here);
+     doc.addEventListener("click", (event) => {
+       const link = (event.target as Element | null)?.closest?.("a[href]");
+@@ -155,7 +164,7 @@ export function CoreView({
+   };
+   const goBack = (): void => {
+     if (up === null) { onBack?.(); return; }
+-    const target = up.replace(/[?&]embed=1/, "").replace(/\?$/, "");
++    const target = withoutEmbed(up);
+     if (isCorePage(target)) onPath(target);
+     else window.location.assign(target);
+   };
+-- 
+2.43.0
+
