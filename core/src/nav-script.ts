@@ -25,6 +25,13 @@ export const NAV_SCRIPT = String.raw`(() => {
     try { return window.parent.location.origin === location.origin; } catch { return false; }
   })();
   if (window.dadaNav || inDadaFrame) return;
+  // Shown inside another site: that site may ask for annotations for its agent (/id/embed-annotate.js).
+  if (window.parent !== window && !window.dadaEmbed) {
+    const s = document.createElement("script");
+    s.src = "/id/embed-annotate.js";
+    s.defer = true;
+    document.head.appendChild(s);
+  }
   const me = document.currentScript;
   const HEIGHT = 40;
   let host = null, sheet = null, asked = 0, lastKey = "", lastSet = null, hidden = [];

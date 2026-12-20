@@ -67,6 +67,8 @@ services:
       <<: *trust-local-ca
       DADA_PUBLIC_URL: https://${DADA_DOMAIN}
       DADA_CONTENT_DOMAIN: ${DADA_CONTENT_DOMAIN}
+      # Sites that show Dada pages in a frame may ask for annotations for their agent (only with DADA_EMBED=on).
+      DADA_EMBED_ORIGINS: ${DADA_EMBED_ORIGINS:-}
       DADA_OWNER_EMAIL: ${DADA_OWNER_EMAIL}
       DADA_MODE: selfhost
       DADA_INTERNAL_SECRET: ${DADA_INTERNAL_SECRET:?Run ./setup.sh or set DADA_INTERNAL_SECRET}
