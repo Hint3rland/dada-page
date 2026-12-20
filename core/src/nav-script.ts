@@ -177,7 +177,7 @@ ${"`"};
     if (!lastSet.can_edit) return Promise.reject(new Error("Tu ne peux pas changer cet ensemble."));
     // A page alone becomes the set's first tab before the one added.
     const first = () => (lastSet.starting ? send("POST", setPath() + "/tabs", { item_id: lastSet.current }) : Promise.resolve());
-    if (spec && spec.item_id) return first().then(() => send("POST", setPath() + "/tabs", { item_id: String(spec.item_id) })).then((b) => b.set);
+    if (spec && spec.item_id) return first().then(() => send("POST", setPath() + "/tabs", { item_id: String(spec.item_id), move: spec.move === true })).then((b) => b.set);
     const kind = spec && spec.new;
     if (kind !== "write" && kind !== "sheet" && kind !== "board") return Promise.reject(new Error("Donne item_id, ou new: write, sheet ou board."));
     const folder = lastSet.folder.id;
@@ -229,8 +229,11 @@ ${"`"};
         .then((r) => r.json()).then((b) => {
           if (mine !== asking || !pop) return;
           const pages = ((b && b.pages) || []).filter((p) => !lastSet || p.item_id !== lastSet.current);
-          list.innerHTML = pages.length ? pages.map((p) => '<button class="row" type="button" data-pick="' + esc(p.item_id) + '">' + icon(p.kind) + "<b>" + esc(p.title) + "</b>" + (p.folder ? "<small>" + esc(p.folder) + "</small>" : "") + "</button>").join("")
-            : '<div class="none">' + (input.value ? "Aucune page de ce nom. Crée-la en dessous." : "Toutes les pages du projet sont déjà là.") + "</div>";
+          const link = /^(https?:\/\/|\/)/.test(input.value.trim());
+          // A pasted link: the page it points to. From another project (or no folder), it will be moved here.
+          const note = (p) => p.in_set ? "déjà un onglet" : p.move ? (p.folder ? "sera déplacée depuis « " + p.folder + " »" : "sera rangée dans ce dossier") : p.folder;
+          list.innerHTML = pages.length ? pages.map((p) => '<button class="row" type="button" data-pick="' + esc(p.item_id) + '"' + (p.move ? ' data-move="1"' : "") + (p.in_set ? " disabled" : "") + ">" + icon(p.kind) + "<b>" + esc(p.title) + "</b>" + (note(p) ? "<small>" + esc(note(p)) + "</small>" : "") + "</button>").join("")
+            : '<div class="none">' + (link ? "Ce lien ne mène à aucune page que tu peux voir." : input.value ? "Aucune page de ce nom. Crée-la en dessous." : "Toutes les pages du projet sont déjà là.") + "</div>";
         }).catch(() => undefined);
     };
     input.addEventListener("input", load);
@@ -240,7 +243,7 @@ ${"`"};
       // A page alone becomes the set's first tab before the one added.
       if (pick) {
         pick.setAttribute("disabled", "");
-        addTab({ item_id: pick.dataset.pick }).then((set) => openTab(set, pick.dataset.pick)).catch(fail);
+        addTab({ item_id: pick.dataset.pick, move: pick.dataset.move === "1" }).then((set) => openTab(set, pick.dataset.pick)).catch(fail);
       } else if (make) {
         pop.querySelectorAll("[data-new]").forEach((b) => b.setAttribute("disabled", ""));
         addTab({ new: make.dataset.new, title: input.value.trim() }).then((set) => { const t = set && set.tabs[set.tabs.length - 1]; if (t) location.assign(t.url); }).catch(fail);

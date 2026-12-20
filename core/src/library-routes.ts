@@ -294,7 +294,7 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
     handle((req, res) => {
       const b = (req.body ?? {}) as Record<string, unknown>;
       const str2 = (x: unknown) => (typeof x === "string" ? x : undefined);
-      return changed(String(req.params.id), { set: library.addToSet(v(res), String(req.params.id), { item_id: str2(b.item_id), kind: str2(b.kind), ref: str2(b.ref), title: str2(b.title), url: str2(b.url) ?? null }) });
+      return changed(String(req.params.id), { set: library.addToSet(v(res), String(req.params.id), { item_id: str2(b.item_id), kind: str2(b.kind), ref: str2(b.ref), title: str2(b.title), url: str2(b.url) ?? null, move: b.move === true }) });
     }),
   );
   api.delete(
