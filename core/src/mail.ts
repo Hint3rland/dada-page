@@ -125,6 +125,21 @@ ${button(link, "Ouvrir le projet")}
   };
 }
 
+/** The reminder before the first payment, sent about 3 days before a trial ends. */
+export function trialEndingMail(product: string, to: string, team: string, endsOn: string, link: string): Mail {
+  return {
+    to,
+    subject: `Votre essai ${product} se termine le ${endsOn}`,
+    text: `Votre essai de ${product} pour ${team} se termine le ${endsOn}. Le premier paiement aura lieu ce jour-là.\n\nPour changer de formule ou annuler, en un clic :\n${link}\n\nSi tout vous convient, vous n'avez rien à faire.`,
+    html: shell(
+      product,
+      `<div style="font-size:16px;font-weight:600;margin-bottom:6px">Votre essai se termine le ${esc(endsOn)}</div>
+<p style="margin:0 0 18px;color:#73726e;font-size:14px">Le premier paiement pour ${esc(team)} aura lieu ce jour-là. Si tout vous convient, vous n'avez rien à faire.</p>
+${button(link, "Changer de formule ou annuler")}`,
+    ),
+  };
+}
+
 export function inviteMail(product: string, to: string, inviter: string, team: string, link: string): Mail {
   return {
     to,

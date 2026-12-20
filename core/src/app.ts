@@ -10,7 +10,7 @@ import { normalizeEmail, type Agent, type Role, type Store, type User, type Work
 import { Billing, billingConfigFromEnv } from "./billing.ts";
 import { hostedRoutes, memberLimitMessage } from "./hosted.ts";
 import { ARTIFACT_SERVER_CLIENT_ID, createProvider, MCP_SCOPE } from "./oidc.ts";
-import { inviteMail, mailerFromEnv, projectInviteMail, type Mailer } from "./mail.ts";
+import { inviteMail, mailerFromEnv, projectInviteMail, trialEndingMail, type Mailer } from "./mail.ts";
 import { teamRank } from "./project-access.ts";
 import { signInRoutes } from "./signin.ts";
 import { socialFromEnv, type SocialProvider } from "./social.ts";
@@ -235,6 +235,13 @@ export async function createApp(
   // Hosted: one separate install per organisation. This site is then only sign-up, billing and the list.
   const cellsConfig = config.mode === "hosted" ? cellsConfigFromEnv(process.env) : null;
   const cells = opts.cells !== undefined ? opts.cells : cellsConfig ? new Cells(store, cellsConfig, config.publicUrl) : null;
+  if (billing && mailer)
+    billing.onTrialEnding = async (ws, endsAt) => {
+      const endsOn = endsAt.toLocaleDateString("fr-FR", { day: "numeric", month: "long", timeZone: "Europe/Paris" });
+      const link = cells ? `${config.publicUrl}/id/orgs/${ws.id}` : `${config.publicUrl}/id/billing`;
+      for (const m of store.members(ws.id).filter((x) => x.role === "owner" && x.status !== "disabled"))
+        await mailer.send(trialEndingMail(PRODUCT, m.email, ws.name, endsOn, link));
+    };
   if (cells && billing) billing.seatsOf = (ws) => cells.peopleOf(ws.id) ?? store.seatCount(ws.id);
   if (cells) app.use(cellRoutes(ctx, cells));
   const afterSpace = cells ? (ws: Workspace, user: User) => `/id/orgs/${encodeURIComponent(cells.create(ws, user).workspace_id)}?go=1` : undefined;

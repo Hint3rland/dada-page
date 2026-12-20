@@ -146,6 +146,8 @@ export class Billing {
   private cache: { at: number; prices: Map<string, PriceInfo> } | null = null;
   /** How many people a team pays for. The hosted site overrides it with what each organisation reports. */
   seatsOf: (ws: Workspace) => number;
+  /** Called when Stripe says a trial ends in about 3 days. The app sends the reminder e-mail. */
+  onTrialEnding: ((ws: Workspace, endsAt: Date) => Promise<void> | void) | null = null;
 
   constructor(
     private readonly config: BillingConfig,
@@ -361,6 +363,18 @@ export class Billing {
         });
         if (event.type === "customer.subscription.deleted") saveState(this.store, ws.id, { period: null, seats: 0, options: [] });
         else this.record(ws.id, sub);
+        break;
+      }
+      case "customer.subscription.trial_will_end": {
+        const sub = event.data.object as Stripe.Subscription;
+        const customerId = typeof sub.customer === "string" ? sub.customer : sub.customer.id;
+        const ws = (sub.metadata?.ws ? this.store.workspace(sub.metadata.ws) : null) ?? this.store.workspaceByBillingCustomer(customerId);
+        if (!ws || !sub.trial_end || !this.onTrialEnding) break;
+        try {
+          await this.onTrialEnding(ws, new Date(sub.trial_end * 1000));
+        } catch (err) {
+          console.error("trial reminder failed", err);
+        }
         break;
       }
       default:

@@ -81,7 +81,7 @@ export function planChooser(opts: {
   const steps = trial
     ? `<ol class="pv-steps">
 <li><b>Aujourd'hui</b><span>Votre espace est prêt. Tout est ouvert.</span></li>
-<li><b>${day(Math.max(0, trial - 2))}</b><span>Un e-mail vous rappelle la fin de l'essai.</span></li>
+<li><b>${day(Math.max(0, trial - 3))}</b><span>Un e-mail vous rappelle la fin de l'essai.</span></li>
 <li><b>${day(trial)}</b><span>Premier paiement. Annulable avant, en un clic.</span></li></ol>`
     : "";
 

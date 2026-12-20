@@ -191,6 +191,7 @@ describe("sign-up: a trial with the card given now, while the space is prepared"
   let cookie = "";
   let wsId = "";
   let cellId = "";
+  const mailer = new LogMailer();
 
   const get = (path: string) => fetch(`${base}${path}`, { redirect: "manual", headers: { cookie } });
 
@@ -199,7 +200,7 @@ describe("sign-up: a trial with the card given now, while the space is prepared"
     closers.push(fake.close);
     billing = new Billing({ secretKey: "sk_test_123", webhookSecret: "whsec_test_123", apiBase: fake.url }, store, config.publicUrl);
     cells = new Cells(store, { orgDomain: "dadapage.test", contentDomain: "dadashare.test", masterKey: randomBytes(32), provisionerSecret: "prov", opsAdmins: [] }, config.publicUrl);
-    const { app } = await createApp(config, store, { billing, cells, mailer: new LogMailer(), social: [] });
+    const { app } = await createApp(config, store, { billing, cells, mailer, social: [] });
     const core = await listen(app);
     closers.push(core.close);
     base = core.url;
@@ -245,5 +246,15 @@ describe("sign-up: a trial with the card given now, while the space is prepared"
     await fetch(`${base}/id/billing/webhook`, { method: "POST", headers: { "content-type": "application/json", "stripe-signature": billing.testSignature(payload) }, body: payload });
     expect(store.workspace(wsId)).toMatchObject({ plan: "pro", plan_status: "trialing" });
     expect((await get(`/id/orgs/${wsId}?go=1&checkout=done`)).headers.get("location")).toBe(`/id/orgs/${wsId}/open`);
+  });
+
+  it("reminds the owner by e-mail before the first payment", async () => {
+    const trialEnd = Math.floor(new Date("2027-01-10T12:00:00Z").getTime() / 1000);
+    const payload = JSON.stringify({ id: "evt_end", object: "event", type: "customer.subscription.trial_will_end", data: { object: { ...stripe.sub(), trial_end: trialEnd } } });
+    const res = await fetch(`${base}/id/billing/webhook`, { method: "POST", headers: { "content-type": "application/json", "stripe-signature": billing.testSignature(payload) }, body: payload });
+    expect(res.status).toBe(200);
+    const mail = mailer.sent.find((m) => m.subject.includes("se termine"));
+    expect(mail).toMatchObject({ to: "sam@example.com", subject: "Votre essai Dada Page se termine le 10 janvier" });
+    expect(mail!.text).toContain(`/id/orgs/${wsId}`);
   });
 });
