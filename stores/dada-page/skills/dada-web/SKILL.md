@@ -87,7 +87,7 @@ You can read and change a page's data yourself with `read_page_data` and `write_
 ## Publishing and versions
 
 1. First publish: `publish_page` with `title` and `html`. Give the link from the result.
-2. Changes: `publish_page` again with the same `page_id` and the whole new HTML. Same link, new version.
+2. Changes: `publish_page` again with the same `page_id` and the whole new HTML. Same link, new version. People see it live on the page as your draft until a person keeps it. Never publish a new page to change one.
 3. After people comment: `read_comments` with the `page_id`, change the page to answer each comment, publish the new version, then list what you changed.
 
 Before publishing, check: no `<script src="http`, no `<link href="http`, no `@import url(http`. If you find one, inline it or remove it.
