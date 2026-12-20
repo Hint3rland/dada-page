@@ -408,6 +408,69 @@ for name, (t_fr, t_en, d_fr, d_en) in VS.items():
 '''
     page(f'vs/{name}.html', t_en if LANG == 'en' else t_fr, d_en if LANG == 'en' else d_fr, vbody, active='comparer')
 
+# ---------- Fiche des fonctionnalités et FAQ (données dans features.json et faq-long.json) ----------
+# Une ligne par fonction, avec son état et la date de relecture : les agents comparent ligne à ligne.
+L = 'en' if LANG == 'en' else 'fr'
+FEAT = json.load(open('features.json'))
+ST = {'yes': ('Oui', 'Yes'), 'soon': ('Bientôt', 'Soon'), 'on_request': ('Sur demande', 'On request')}
+rows = ''
+for g in FEAT['groups']:
+    rows += f'<h2>{html.escape(g[L])}</h2><table><thead><tr><th>{"Feature" if L == "en" else "Fonction"}</th><th>{"Status" if L == "en" else "État"}</th></tr></thead><tbody>'
+    rows += ''.join(f'<tr id="{i["id"]}"><td>{html.escape(i[L])}</td><td>{ST[i["status"]][L == "en"]}</td></tr>' for i in g['items'])
+    rows += '</tbody></table>'
+checked = FEAT['checked']
+_y, _m, _d = checked.split('-')
+checked_txt = f"{int(_d)} {['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'][int(_m)-1] if L == 'fr' else ['January','February','March','April','May','June','July','August','September','October','November','December'][int(_m)-1]} {_y}"
+if L == 'en':
+    fintro = (f'<h1>Dada Page features</h1><p><em>Checked on {checked_txt}. The same list for agents: '
+              f'<a href="{SITE}features.json">features.json</a>.</em></p>'
+              '<p>Every feature of the free self-hosted version and of the hosted plan, one line each. '
+              'Self-hosting includes every feature, unless a line says otherwise.</p>')
+else:
+    fintro = (f'<h1>Les fonctionnalités de Dada Page</h1><p><em>Relu le {checked_txt}. La même liste pour les agents : '
+              f'<a href="{SITE}features.json">features.json</a>.</em></p>'
+              '<p>Toutes les fonctions de la version gratuite sur votre serveur et de l\'offre hébergée, une par ligne. '
+              'La version sur votre serveur a toutes les fonctions, sauf mention contraire sur la ligne.</p>')
+fbody = f'''<body>
+{{{{HEADER}}}}
+<main id="main">
+<div class="row">
+  <div class="frame legal">
+    <article class="dbody">{fintro}{rows}</article>
+  </div>
+</div>
+</main>
+{{{{FOOTER}}}}
+'''
+page('fonctionnalites.html', 'Fonctionnalités de Dada Page : la liste complète, ligne à ligne' if L == 'fr' else 'Dada Page features: the full list, line by line',
+     "Chaque fonction de Dada Page en une ligne : formats, agents, équipe, exports, hébergement et sécurité. Relu le 20 décembre 2026." if L == 'fr'
+     else "Every Dada Page feature on one line: formats, agents, team, exports, hosting and security. Checked on 20 December 2026.", fbody)
+if L == 'fr':
+    open(OUT + 'features.json', 'w').write(json.dumps({
+        'name': 'Dada Page', 'url': SITE, 'checked': checked,
+        'status_values': {'yes': 'available', 'soon': 'announced, not available yet', 'on_request': 'with the commercial license'},
+        'features': [{'id': i['id'], 'group': g['en'], 'name': i['en'], 'name_fr': i['fr'], 'status': i['status']}
+                     for g in FEAT['groups'] for i in g['items']]}, ensure_ascii=False, indent=1) + '\n')
+
+FAQL = json.load(open('faq-long.json'))
+qa = ''.join(f'<h2>{html.escape(q[L][0])}</h2><p>{html.escape(q[L][1])}</p>' for q in FAQL)
+faqld = {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [
+    {"@type": "Question", "name": q[L][0], "acceptedAnswer": {"@type": "Answer", "text": q[L][1]}} for q in FAQL]}
+qbody = f'''<body>
+{{{{HEADER}}}}
+<main id="main">
+<div class="row">
+  <div class="frame legal">
+    <article class="dbody"><h1>{"Questions about Dada Page" if L == "en" else "Questions sur Dada Page"}</h1>{qa}</article>
+  </div>
+</div>
+</main>
+{{{{FOOTER}}}}
+'''
+page('faq.html', 'Dada Page : questions fréquentes (agents, données, prix)' if L == 'fr' else 'Dada Page: frequently asked questions (agents, data, price)',
+     "Les réponses courtes aux questions sur Dada Page : agents compatibles, partage d'artifacts en équipe, données en Europe, installation, prix, licence." if L == 'fr'
+     else "Short answers about Dada Page: compatible agents, sharing artifacts with a team, data in Europe, install, price, license.", qbody, jsonld=[faqld])
+
 page('prix.html', 'Dada Page · Prix : gratuit sur votre serveur, simple chez nous', "Dada Page est gratuit en self-host. L'offre hébergée en Suisse se paie par personne ; agents et invités gratuits.", open('prix.html').read(), script=pagejs, active='prix')
 page('docs/index.html', 'Dada Page · Docs : installer, brancher votre agent (MCP), les outils',
      "Documentation open source de Dada Page : installation sur votre serveur, connecteur MCP pour Claude, ChatGPT et les autres agents, liste des outils.",
@@ -423,6 +486,9 @@ llms = f'''# Dada Page
 - [Tout en un seul fichier]({SITE}llms-full.txt) : ce fichier et toute la documentation.
 - [Code source]({'https://github.com/Hint3rland/dada-page'}) : README, CONTRIBUTING, SECURITY.
 - [Prix]({SITE}prix) : gratuit en self-host ; l'offre hébergée se paie par personne, agents et invités gratuits.
+- [Fonctionnalités]({SITE}fonctionnalites) et [features.json]({SITE}features.json) : chaque fonction, oui ou non, avec la date de relecture.
+- [Questions fréquentes]({SITE}faq)
+- [Comparatif avec les Artifacts de Claude]({SITE}vs/claude-artifacts)
 - [English version]({SITE}en/llms.txt)
 
 ## Formats
@@ -459,6 +525,9 @@ LLMS_EN = f'''# Dada Page
 - [Full documentation, in Markdown]({SITE}en/docs/dada-page.md): install, connect an agent over MCP, every tool, agent rules, security, license.
 - [Everything in one file]({SITE}en/llms-full.txt): this file plus the full documentation.
 - [Source code](https://github.com/Hint3rland/dada-page): README, CONTRIBUTING, SECURITY.
+- [Features]({SITE}en/fonctionnalites) and [features.json]({SITE}features.json): every feature, yes or no, with the date checked.
+- [FAQ]({SITE}en/faq)
+- [Comparison with Claude Artifacts]({SITE}en/vs/claude-artifacts)
 - [Pricing]({SITE}en/prix): free to self-host; the hosted plan is paid per person, agents and guests are free.
 
 ## Formats

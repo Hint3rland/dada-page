@@ -8,6 +8,9 @@
 - [Tout en un seul fichier](https://dadapage.com/llms-full.txt) : ce fichier et toute la documentation.
 - [Code source](https://github.com/Hint3rland/dada-page) : README, CONTRIBUTING, SECURITY.
 - [Prix](https://dadapage.com/prix) : gratuit en self-host ; l'offre hébergée se paie par personne, agents et invités gratuits.
+- [Fonctionnalités](https://dadapage.com/fonctionnalites) et [features.json](https://dadapage.com/features.json) : chaque fonction, oui ou non, avec la date de relecture.
+- [Questions fréquentes](https://dadapage.com/faq)
+- [Comparatif avec les Artifacts de Claude](https://dadapage.com/vs/claude-artifacts)
 - [English version](https://dadapage.com/en/llms.txt)
 
 ## Formats
