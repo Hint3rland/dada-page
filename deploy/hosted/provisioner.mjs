@@ -126,6 +126,15 @@ export class Provisioner {
       return false;
     }
   }
+  /** True for a path that exists but cannot be read: a mount whose FUSE process is gone (ENOTCONN). */
+  dead(dir) {
+    try {
+      readdirSync(dir);
+      return false;
+    } catch (error) {
+      return error?.code === "ENOTCONN";
+    }
+  }
   /** True when the folder can be listed (a dead FUSE mount throws ENOTCONN). */
   readable(dir) {
     try {
@@ -294,11 +303,18 @@ ${job.app_host}, *.${job.content_domain} {
         if (!this.s.encrypt) continue;
         // A mount left behind by a stopped gocryptfs answers "transport endpoint is not connected":
         // take it down, open the folder again, and restart the containers so they see the new mount.
-        const stale = (await this.mounted(p.data)) && !this.readable(p.data);
-        if (stale) await this.run("fusermount", ["-uz", p.data]).catch(() => this.run("umount", ["-l", p.data]));
+        // Docker keeps its own bind mount of each volume: it can be dead even when data/ looks fine.
+        const volumes = ["core-data", "library-data", "connector-data", "write-data"].map((v) => `/var/lib/docker/volumes/${p.project}_${v}/_data`);
+        const deadVolumes = volumes.filter((v) => this.dead(v));
+        const stale = ((await this.mounted(p.data)) && !this.readable(p.data)) || deadVolumes.length > 0;
+        if (stale) {
+          await this.compose(p, ["down"]).catch(() => {});
+          for (const v of deadVolumes) await this.run("umount", ["-l", v]).catch(() => {});
+          if (!this.readable(p.data)) await this.run("fusermount", ["-uz", p.data]).catch(() => this.run("umount", ["-l", p.data]));
+        }
         if (stale || !(await this.mounted(p.data))) {
-          await this.open(p, await this.key(c.id));
-          await this.compose(p, stale ? ["up", "-d", "--force-recreate"] : ["up", "-d"]);
+          if (!(await this.mounted(p.data))) await this.open(p, await this.key(c.id));
+          await this.compose(p, ["up", "-d"]);
           this.log(`${stale ? "reopened" : "unlocked"}: ${c.slug}`);
         }
       } catch (error) {
