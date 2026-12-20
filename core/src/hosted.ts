@@ -18,6 +18,7 @@ import {
 } from "./billing.ts";
 import type { Config } from "./config.ts";
 import type { Store, Workspace } from "./db.ts";
+import { planChooser } from "./plan-view.ts";
 import { errorBox, esc, navExtras, page } from "./views.ts";
 
 /**
@@ -99,7 +100,8 @@ export function hostedRoutes(ctx: PageContext): express.Router {
     if (!billing) return show(res, m.workspace, true, "", "Les paiements ne sont pas encore configurés sur ce serveur.", 503);
     const period: Period | undefined = req.body?.period === "month" ? "month" : req.body?.period === "6m" ? "6m" : undefined;
     try {
-      res.redirect(303, await billing.checkoutUrl(m.workspace, m.user.email, { period, options: cleanOptions(req.body?.option) }));
+      const trial = m.workspace.billing_subscription_id ? 0 : trialDays();
+      res.redirect(303, await billing.checkoutUrl(m.workspace, m.user.email, { period, options: cleanOptions(req.body?.option), trialDays: trial }));
     } catch (error) {
       console.error("billing checkout:", error);
       await show(res, m.workspace, true, "", "Le paiement n'a pas pu démarrer. Réessaie dans un instant.", 502);
@@ -162,6 +164,24 @@ function billingPage(store: Store, ws: Workspace, canManage: boolean, configured
   const paid = hasPaidFeatures(ws);
   const state = billingState(store, ws.id);
   const seats = paid && state.seats > 0 ? state.seats : store.seatCount(ws.id);
+  // Not subscribed yet: the same chooser as at sign-up (a trial only for a team that never had one).
+  if (canManage && configured && !paid) {
+    return page({
+      title: "Abonnement",
+      user: { name: "" },
+      wide: true,
+      body: planChooser({
+        action: "/id/billing/checkout",
+        orgName: ws.name,
+        prices,
+        trialDays: ws.billing_subscription_id ? 0 : trialDays(),
+        seats,
+        error,
+        note: status === "cancel" ? "Rien n'a été prélevé." : undefined,
+        launch: process.env["DADA_OFFRE"]?.trim() || undefined,
+      }),
+    });
+  }
   const banner =
     status === "success"
       ? `<div class="note">Merci ! Le paiement est confirmé par Stripe. Le statut se met à jour dans quelques secondes.</div>`

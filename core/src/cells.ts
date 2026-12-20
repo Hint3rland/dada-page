@@ -1,7 +1,8 @@
 import { createCipheriv, createDecipheriv, randomBytes, timingSafeEqual } from "node:crypto";
 import express, { type NextFunction, type Request, type Response } from "express";
 import type { PageContext } from "./app.ts";
-import { billingState, cleanOptions, FREE_PLAN, hasPaidFeatures, money, OPTION_LABELS, OPTIONS, optionKey, PAID_PLAN, PERIODS, seatKey, type Period, type PriceInfo } from "./billing.ts";
+import { billingState, cleanOptions, FREE_PLAN, hasPaidFeatures, PAID_PLAN, type Period, type PriceInfo } from "./billing.ts";
+import { planChooser } from "./plan-view.ts";
 import { hashToken, newToken, type Store, type User, type Workspace } from "./db.ts";
 import { freeMemberLimit, trialDays } from "./hosted.ts";
 import { emailHash, makeTicket } from "./hub.ts";
@@ -671,32 +672,12 @@ function orgsPage(user: User, rows: { ws: Workspace; role: string; cell: Cell | 
   });
 }
 
-function planPage(ws: Workspace, prices: Map<string, PriceInfo> | null, trial: number, error?: string): string {
-  const price = (key: string) => prices?.get(key);
-  const perMonth = (key: string) => {
-    const p = price(key);
-    return p ? money(Math.round(p.unit_amount / (p.interval_count || 1)), p.currency) : "";
-  };
-  const label: Record<Period, string> = { "6m": "Tous les 6 mois", month: "Au mois, sans engagement" };
-  const periods = PERIODS.filter((p) => price(seatKey(p)));
-  const choices = (periods.length ? periods : PERIODS)
-    .map(
-      (p, i) =>
-        `<label class="plan"><input type="radio" name="period" value="${p}"${i === 0 ? " checked" : ""}><span><b>${label[p]}</b><small>${esc(perMonth(seatKey(p)))}${perMonth(seatKey(p)) ? " par personne et par mois" : ""}</small></span></label>`,
-    )
-    .join("");
-  const options = OPTIONS.filter((o) => price(optionKey(o, "6m")))
-    .map((o) => `<label class="check"><input type="checkbox" name="option" value="${o}"> ${esc(OPTION_LABELS[o])} <span class="hint">${esc(perMonth(optionKey(o, "6m")))} par mois</span></label>`)
-    .join("");
-  const start = trial > 0 ? `Commencer l'essai de ${trial === 7 ? "7 jours" : `${trial} jours`}` : "S'abonner";
+function planPage(ws: Workspace, prices: Map<string, PriceInfo> | null, trial: number, error?: string, seats = 1): string {
   return page({
     title: "Abonnement",
     user: null,
-    body: `<style>.plan{display:flex;gap:12px;align-items:flex-start;border:1px solid var(--d-line,#e5e5e5);border-radius:12px;padding:14px 16px;margin:0 0 10px;cursor:pointer}.plan:has(input:checked){border-color:currentColor}.plan span{display:flex;flex-direction:column;gap:2px}.plan small{color:var(--d-muted,#777)}</style>
-${controlNav()}<h1>${esc(ws.name)}</h1><p class="lead">${trial > 0 ? `${trial} jours d'essai. Rien n'est prélevé avant la fin de l'essai, et vous pouvez annuler à tout moment.` : "Choisissez votre formule."}</p>${errorBox(error)}
-<form method="post" action="/id/orgs/${esc(ws.id)}/plan">${choices}${options ? `<details><summary class="hint">Options</summary><div class="stack">${options}</div></details>` : ""}
-<button class="btn primary inline">${start}</button></form>
-<p class="hint">Paiement sécurisé par Stripe. Votre espace se prépare pendant ce temps.</p>`,
+    wide: true,
+    body: `${controlNav()}${planChooser({ action: `/id/orgs/${ws.id}/plan`, orgName: ws.name, prices, trialDays: trial, seats, error, launch: process.env["DADA_OFFRE"]?.trim() || undefined })}`,
   });
 }
 
