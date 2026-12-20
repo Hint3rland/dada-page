@@ -4,7 +4,7 @@ import type { Role, Store, User } from "./db.ts";
 import { latestUrl, Library, LibraryError, type Entry, type Folder, type Item, type Viewer } from "./library.ts";
 import { libraryPage, type LibraryView } from "./library-views.ts";
 import { mentionsRouter, type MentionDeps } from "./mentions.ts";
-import { NAV_CSS, NAV_SCRIPT } from "./nav-script.ts";
+import { NAV_CSS, navScript } from "./nav-script.ts";
 import { Covers, coversRouter } from "./covers.ts";
 
 /**
@@ -313,8 +313,9 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
   app.use("/id/api/library", api);
 
   // The floating tab bar of sets, the same in every brick: <script src="/id/nav.js" data-ref="…" data-kind="…" defer>.
+  const navJs = navScript();
   app.get("/id/nav.js", (_req, res) => {
-    res.type("application/javascript").set("cache-control", "public, max-age=300").send(NAV_SCRIPT);
+    res.type("application/javascript").set("cache-control", "public, max-age=300").send(navJs);
   });
 
   // Pages that carry the tab bar ask the browser to cross-fade from one tab to the next instead of flashing a

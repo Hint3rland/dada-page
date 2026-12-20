@@ -17,6 +17,19 @@ export const NAV_CSS = `@view-transition { navigation: auto; }
 ::view-transition-group(root) { animation-duration: .18s; }
 `;
 
+/** The script, with the sites that may drive the tab bar from around a frame (DADA_EMBED=on, DADA_EMBED_ORIGINS). */
+export function navScript(env: Record<string, string | undefined> = process.env): string {
+  return NAV_SCRIPT.replace("__DADA_EMBED_ORIGINS__", JSON.stringify(embedOrigins(env)));
+}
+
+export function embedOrigins(env: Record<string, string | undefined>): string[] {
+  if ((env.DADA_EMBED ?? "off").trim().toLowerCase() !== "on") return [];
+  return (env.DADA_EMBED_ORIGINS ?? "")
+    .split(/[\s,]+/)
+    .map((o) => { try { const u = new URL(o); return u.protocol === "https:" || u.hostname === "localhost" ? u.origin : ""; } catch { return ""; } })
+    .filter((o) => o && o !== "null");
+}
+
 export const NAV_SCRIPT = String.raw`(() => {
   // Inside one of Dada's own frames, the page around it draws the bar. Inside another site (a portal that
   // shows Dada pages, DADA_EMBED), this page is the outermost Dada page: it draws the bar itself.
@@ -25,6 +38,8 @@ export const NAV_SCRIPT = String.raw`(() => {
     try { return window.parent.location.origin === location.origin; } catch { return false; }
   })();
   if (window.dadaNav || inDadaFrame) return;
+  // The sites allowed to show this page in a frame (DADA_EMBED_ORIGINS). Core writes the list in when it serves the script.
+  const EMBED = __DADA_EMBED_ORIGINS__;
   const me = document.currentScript;
   const HEIGHT = 40;
   let host = null, sheet = null, asked = 0, lastKey = "", lastSet = null, hidden = [];
@@ -156,6 +171,24 @@ ${"`"};
   const openTab = (set, itemId) => { const tab = set && set.tabs.find((t) => t.item_id === itemId); if (tab) location.assign(tab.url); };
   const refresh = () => { const k = lastKey; lastKey = ""; if (k) show(Object.fromEntries(new URLSearchParams(k))); };
 
+  // Add a tab to the set: a page of the project ({item_id}) or a new one in the set's folder ({new: "write" | "sheet"
+  // | "board", title?}). Used by « + » and by the site around the page (an agent). Resolves with the new set.
+  const addTab = (spec) => {
+    if (!lastSet) return Promise.reject(new Error("Cette page n'est dans aucun ensemble."));
+    if (!lastSet.can_edit) return Promise.reject(new Error("Tu ne peux pas changer cet ensemble."));
+    // A page alone becomes the set's first tab before the one added.
+    const first = () => (lastSet.starting ? send("POST", setPath() + "/tabs", { item_id: lastSet.current }) : Promise.resolve());
+    if (spec && spec.item_id) return first().then(() => send("POST", setPath() + "/tabs", { item_id: String(spec.item_id) })).then((b) => b.set);
+    const kind = spec && spec.new;
+    if (kind !== "write" && kind !== "sheet" && kind !== "board") return Promise.reject(new Error("Donne item_id, ou new: write, sheet ou board."));
+    const folder = lastSet.folder.id;
+    const title = (spec.title && String(spec.title).trim().slice(0, 200)) || (kind === "write" ? "Sans titre" : kind === "sheet" ? "Nouveau sheet" : "Nouveau canvas");
+    return first().then(() => kind === "write"
+      ? send("POST", "/id/write/api/docs", { title, folder_id: folder }).then((b) => send("POST", setPath() + "/tabs", { kind: "write", ref: b.id, title, url: "/id/write/d/" + b.id }))
+      : send("POST", kind === "sheet" ? "/id/api/sheet" : "/id/api/canvas", { title, folder_id: folder }).then((b) => send("POST", setPath() + "/tabs", { item_id: b.item_id })))
+      .then((b) => b.set);
+  };
+
   let pop = null;
   const closePop = () => {
     if (!pop) return;
@@ -206,18 +239,12 @@ ${"`"};
     pop.addEventListener("click", (e) => {
       const pick = e.target.closest("[data-pick]"), make = e.target.closest("[data-new]");
       // A page alone becomes the set's first tab before the one added.
-      const first = () => (lastSet && lastSet.starting ? send("POST", setPath() + "/tabs", { item_id: lastSet.current }) : Promise.resolve());
       if (pick) {
         pick.setAttribute("disabled", "");
-        first().then(() => send("POST", setPath() + "/tabs", { item_id: pick.dataset.pick })).then((b) => openTab(b.set, pick.dataset.pick)).catch(fail);
+        addTab({ item_id: pick.dataset.pick }).then((set) => openTab(set, pick.dataset.pick)).catch(fail);
       } else if (make) {
         pop.querySelectorAll("[data-new]").forEach((b) => b.setAttribute("disabled", ""));
-        const kind = make.dataset.new, folder = lastSet.folder.id;
-        const title = input.value.trim() || (kind === "write" ? "Sans titre" : kind === "sheet" ? "Nouveau sheet" : "Nouveau canvas");
-        const made = first().then(() => kind === "write"
-          ? send("POST", "/id/write/api/docs", { title, folder_id: folder }).then((b) => send("POST", setPath() + "/tabs", { kind: "write", ref: b.id, title, url: "/id/write/d/" + b.id }))
-          : send("POST", kind === "sheet" ? "/id/api/sheet" : "/id/api/canvas", { title, folder_id: folder }).then((b) => send("POST", setPath() + "/tabs", { item_id: b.item_id })));
-        made.then((b) => { const t = b.set && b.set.tabs[b.set.tabs.length - 1]; if (t) location.assign(t.url); }).catch(fail);
+        addTab({ new: make.dataset.new, title: input.value.trim() }).then((set) => { const t = set && set.tabs[set.tabs.length - 1]; if (t) location.assign(t.url); }).catch(fail);
       }
     });
     load();
@@ -240,14 +267,74 @@ ${"`"};
     const to = new URL(tab.getAttribute("href"), location.href);
     if (to.origin !== location.origin || to.pathname !== "/review" || location.pathname !== "/review") return;
     e.preventDefault();
-    if (tab.getAttribute("aria-current") === "page") return;
-    for (const t of host.shadowRoot.querySelectorAll("a.tab")) t.removeAttribute("aria-current");
-    tab.setAttribute("aria-current", "page");
     const picked = lastSet && lastSet.tabs.find((t) => t.url === tab.getAttribute("href"));
-    if (picked) lastSet = { ...lastSet, current: picked.item_id };
+    if (picked) goTo(picked);
+  }
+
+  // Open one tab of the set: in place between two Web pages, else a normal page load.
+  const goTo = (tab) => {
+    if (!lastSet || tab.item_id === lastSet.current) return;
+    const to = new URL(tab.url, location.href);
+    if (to.origin !== location.origin || to.pathname !== "/review" || location.pathname !== "/review") return location.assign(to.href);
+    if (host) for (const a of host.shadowRoot.querySelectorAll("a.tab")) {
+      if (a.getAttribute("href") === tab.url) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    }
+    lastSet = { ...lastSet, current: tab.item_id };
     history.pushState(null, "", to.pathname + to.search + to.hash);
     dispatchEvent(new PopStateEvent("popstate"));
-  }
+    tell("changed");
+  };
+
+  // ---- Driven by the site around the page (DADA_EMBED) ----
+  // A portal that shows this page in a frame, and its agent, can read and change the tabs with postMessage:
+  //   frame.contentWindow.postMessage({ type: "dada-tabs", action: "list" | "open" | "add" | "remove", id, ... }, dadaOrigin)
+  //   open:   {item_id} or {index} (from 0) or {label}
+  //   add:    {item_id} (a page of the project) or {new: "write" | "sheet" | "board", title?}; open: false to stay here
+  //   remove: {item_id} (the page stays in its folder)
+  // Each request gets one answer {type: "dada-tabs", reply_to: id, ok, set?, error?}. The page also sends
+  // {type: "dada-tabs", event: "changed", set} when the tabs or the open tab change (and on each page load).
+  // Only the sites in DADA_EMBED_ORIGINS are heard, and every change uses the rights of the person signed in.
+  const framedBy = window.parent !== window && EMBED.length ? EMBED : [];
+  const shape = (set) => set ? {
+    folder: { id: set.folder.id, title: set.folder.title },
+    current: set.current || null,
+    can_edit: !!set.can_edit,
+    tabs: (set.starting ? [] : set.tabs).map((t, i) => ({ index: i, item_id: t.item_id, label: t.label, kind: t.kind || "page", url: new URL(t.url, location.href).href })),
+  } : null;
+  const post = (msg) => { for (const o of framedBy) { try { window.parent.postMessage(msg, o); } catch {} } };
+  function tell(event) { if (framedBy.length) post({ type: "dada-tabs", event, set: shape(lastSet) }); }
+  if (framedBy.length) addEventListener("message", (e) => {
+    const m = e.data;
+    if (e.source !== window.parent || !framedBy.includes(e.origin) || !m || m.type !== "dada-tabs" || !m.action) return;
+    const answer = (body) => { try { e.source.postMessage({ type: "dada-tabs", reply_to: m.id === undefined ? null : m.id, ...body }, e.origin); } catch {} };
+    const fail = (err) => answer({ ok: false, error: (err && err.message) || String(err) });
+    const find = () => {
+      const tabs = lastSet && !lastSet.starting ? lastSet.tabs : [];
+      if (m.item_id !== undefined) return tabs.find((t) => t.item_id === String(m.item_id));
+      if (typeof m.index === "number") return tabs[m.index];
+      if (m.label !== undefined) { const l = String(m.label).toLowerCase(); return tabs.find((t) => t.label.toLowerCase() === l) || tabs.find((t) => t.label.toLowerCase().includes(l)); }
+      return undefined;
+    };
+    if (m.action === "list") return answer({ ok: true, set: shape(lastSet) });
+    if (m.action === "open") {
+      const tab = find();
+      if (!tab) return fail(new Error("Aucun onglet ne correspond."));
+      answer({ ok: true, set: shape({ ...lastSet, current: tab.item_id }) });
+      return goTo(tab);
+    }
+    if (m.action === "add") return addTab(m).then((set) => {
+      const added = m.item_id ? set.tabs.find((t) => t.item_id === String(m.item_id)) : set.tabs[set.tabs.length - 1];
+      answer({ ok: true, set: shape({ ...set, can_edit: lastSet.can_edit }) });
+      if (added && m.open !== false) location.assign(added.url); else refresh();
+    }).catch(fail);
+    if (m.action === "remove") {
+      const tab = find();
+      if (!tab) return fail(new Error("Aucun onglet ne correspond."));
+      if (!lastSet.can_edit) return fail(new Error("Tu ne peux pas changer cet ensemble."));
+      return send("DELETE", setPath() + "/tabs/" + encodeURIComponent(tab.item_id)).then((b) => { answer({ ok: true, set: shape(b && b.set ? { ...b.set, can_edit: lastSet.can_edit } : null) }); refresh(); }).catch(fail);
+    }
+    fail(new Error("Action inconnue : list, open, add ou remove."));
+  });
 
   const slotOf = () => document.querySelector("[data-dada-nav-slot]");
   const unband = () => {
@@ -270,7 +357,9 @@ ${"`"};
 
   const draw = (set) => {
     closePop();
+    const changed = !lastSet || lastSet.current !== set.current || JSON.stringify(lastSet.tabs) !== JSON.stringify(set.tabs);
     lastSet = set;
+    if (changed) setTimeout(() => tell("changed"), 0);
     const slot = slotOf();
     if (!host) {
       host = document.createElement("dada-nav");

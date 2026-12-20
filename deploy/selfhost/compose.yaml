@@ -71,6 +71,9 @@ services:
       DADA_MODE: selfhost
       DADA_INTERNAL_SECRET: ${DADA_INTERNAL_SECRET:?Run ./setup.sh or set DADA_INTERNAL_SECRET}
       DADA_PRODUCT_NAME: ${DADA_PRODUCT_NAME:-Dada Page}
+      # The same sites may drive the tab bar of a page they show (open, add, remove a tab). See core/src/nav-script.ts.
+      DADA_EMBED: ${DADA_EMBED:-off}
+      DADA_EMBED_ORIGINS: ${DADA_EMBED_ORIGINS:-}
       # New versions: core checks GitHub releases and shows admins a banner. "off" stops the check.
       DADA_UPDATE_CHECK: ${DADA_UPDATE_CHECK:-}
       DADA_UPDATE_REPO: ${DADA_UPDATE_REPO:-}
