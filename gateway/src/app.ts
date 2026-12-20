@@ -1,4 +1,5 @@
 import express, { type Request, type Response } from "express";
+import limiter from "express-rate-limit";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { Readable } from "node:stream";
 import { authorizeUrl, discover, exchangeCode, pkce, refresh, register, type OrgServer } from "./org.ts";
@@ -59,19 +60,7 @@ export function orgResolver(domain: string, extraOrigins: string[] = []): (input
 
 /** At most `max` requests a minute from one address, for the sign-in routes. */
 function rateLimit(max: number) {
-  const hits = new Map<string, { count: number; since: number }>();
-  return (req: Request, res: Response, next: () => void) => {
-    const now = Date.now();
-    if (hits.size > 10_000) hits.clear();
-    const key = req.ip ?? "?";
-    const h = hits.get(key);
-    if (!h || now - h.since > 60_000) hits.set(key, { count: 1, since: now });
-    else if (++h.count > max) {
-      res.set("retry-after", "60");
-      return void res.status(429).json({ error: "slow_down", error_description: "Too many tries. Wait a minute." });
-    }
-    next();
-  };
+  return limiter({ windowMs: 60_000, limit: max, standardHeaders: "draft-8", legacyHeaders: false, message: { error: "slow_down", error_description: "Too many tries. Wait a minute." } });
 }
 
 function okRedirect(uri: string): boolean {
