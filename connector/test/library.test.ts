@@ -45,6 +45,8 @@ function fakeLibrary() {
     i.path = f ? [...f.path, f.title] : [];
   };
   const covers: Record<string, unknown> = {};
+  const sets: Record<string, { item_id: string; label: string; kind: string }[]> = {};
+  const opened: string[] = [];
   const lib = {
     covers,
     setCover: async (ref: string, cover: Record<string, unknown>) => {
@@ -84,8 +86,26 @@ function fakeLibrary() {
     },
     saveSet: async (folderId: string, tabs: { item_id: string; label?: string }[]) => {
       const f = folders.find((x) => x.id === folderId)!;
-      if (!tabs.length) return { set: null };
-      return { set: { folder: { id: f.id, title: f.title }, tabs: tabs.map((t) => ({ item_id: t.item_id, label: t.label ?? items.find((i) => i.id === t.item_id)!.title, kind: "page" })) } };
+      if (!tabs.length) { delete sets[folderId]; return { set: null }; }
+      sets[folderId] = tabs.map((t) => ({ item_id: t.item_id, label: t.label ?? items.find((i) => i.id === t.item_id)!.title, kind: "page" }));
+      return { set: { folder: { id: f.id, title: f.title }, tabs: sets[folderId] } };
+    },
+    getSet: async (folderId: string) => {
+      const f = folders.find((x) => x.id === folderId)!;
+      return { set: sets[folderId] ? { folder: { id: f.id, title: f.title }, tabs: sets[folderId] } : null };
+    },
+    addTab: async (folderId: string, itemId: string) => {
+      (sets[folderId] ??= []).push({ item_id: itemId, label: items.find((i) => i.id === itemId)!.title, kind: "page" });
+      return lib.getSet(folderId);
+    },
+    removeTab: async (folderId: string, itemId: string) => {
+      sets[folderId] = (sets[folderId] ?? []).filter((t) => t.item_id !== itemId);
+      if (!sets[folderId].length) delete sets[folderId];
+      return lib.getSet(folderId);
+    },
+    openTab: async (folderId: string, itemId: string) => {
+      opened.push(`${folderId}:${itemId}`);
+      return { ok: true, screens: opened.length > 1 ? 2 : 0 };
     },
     moveFolder: async (id: string, parent: string | null) => {
       const f = folders.find((x) => x.id === id)!;
@@ -172,6 +192,21 @@ describe("projects and folders tools", () => {
     expect(text(r)).toBe('"Découpage" is now a set of 1 pages: Lecteur. Each of them shows this tab bar.');
     expect(text(await client.callTool({ name: "make_set", arguments: { folder: "Film Nord/Découpage", tabs: [] } }))).toContain("no longer a set");
     expect((await client.callTool({ name: "make_set", arguments: { folder: "Nope", tabs: [] } })).isError).toBe(true);
+  });
+
+  it("adds, opens and detaches one tab", async () => {
+    const { lib } = fakeLibrary();
+    const client = await connect(createServer({ client: fakeArtifacts, library: lib }));
+    await client.callTool({ name: "create_folder", arguments: { path: "Film Nord/Découpage" } });
+    await client.callTool({ name: "publish_page", arguments: { title: "Lecteur du film", html: "<p>x</p>", folder: "Film Nord/Découpage" } });
+    const budget = await lib.fileItem({ kind: "page", ref: "pg_budget", title: "Budget", folder: "Film Nord/Découpage" });
+    await client.callTool({ name: "make_set", arguments: { folder: "Film Nord/Découpage", tabs: [{ item_id: "itm_3", label: "Lecteur" }] } });
+    const added = await client.callTool({ name: "add_tab", arguments: { folder: "Film Nord/Découpage", item_id: budget.id } });
+    expect(text(added)).toBe('"Découpage" now has 2 tabs: Lecteur · Budget.');
+    expect(text(await client.callTool({ name: "open_tab", arguments: { folder: "Film Nord/Découpage", tab: "budget" } }))).toContain("no page of this set open");
+    expect(text(await client.callTool({ name: "open_tab", arguments: { folder: "Film Nord/Découpage", tab: "itm_3" } }))).toBe('Opening "Lecteur" in "Découpage". Shown on 2 open screens.');
+    expect((await client.callTool({ name: "open_tab", arguments: { folder: "Film Nord/Découpage", tab: "Montage" } })).isError).toBe(true);
+    expect(text(await client.callTool({ name: "remove_tab", arguments: { folder: "Film Nord/Découpage", tab: "Budget" } }))).toBe('"Budget" is no longer a tab. Tabs left: Lecteur.');
   });
 
   it("files a new deck too", async () => {

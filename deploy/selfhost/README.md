@@ -45,6 +45,10 @@ see `compose.cloudflare.yaml`.
 site do it (a client portal, for example), set `DADA_EMBED=on` and `DADA_EMBED_ORIGINS=https://portal.example.com`
 in `.env` (several addresses: separated by spaces), then `docker compose up -d caddy`. People still need to be
 signed in to Dada to see private pages. If that site shares your parent domain, the sign-in comes along by itself.
+That site (and its agent) can also drive the tab bar of a set shown in the frame: list the tabs, open one, add
+or remove one, with `postMessage` (`{type: "dada-tabs", action: "list" | "open" | "add" | "remove"}`). The
+messages are described at the top of the tab bar's code, in `core/src/nav-script.ts`. Restart core after a change:
+`docker compose up -d core caddy`.
 
 **Backups.** `./backup.sh` takes a consistent copy of accounts and library while running (keeps 14). Run it
 nightly with cron, and set `BACKUP_RCLONE_REMOTE` to copy it off the server (e.g. Cloudflare R2).

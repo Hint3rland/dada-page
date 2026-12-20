@@ -598,10 +598,15 @@ export class Library {
    * ({item_id}) or one a brick just made ({kind, ref, title, url}): it is filed in the set's folder first.
    * Starts the set if the folder was not one yet.
    */
-  addToSet(viewer: Viewer, folderId: string, page: { item_id?: string; kind?: string; ref?: string; title?: string; url?: string | null }): PageSet | null {
+  addToSet(viewer: Viewer, folderId: string, page: { item_id?: string; kind?: string; ref?: string; title?: string; url?: string | null; move?: boolean }): PageSet | null {
     this.mustSeeFolder(viewer, folderId);
     this.mustBeAllowed(viewer, folderId, "edit");
     let itemId = String(page.item_id ?? "");
+    // A page found by its pasted link that lives outside the project (or outside any folder) comes into the set's folder.
+    if (itemId && page.move) {
+      const item = this.item(itemId);
+      if (item && this.projectIdOf(item.folder_id) !== this.projectIdOf(folderId)) this.updateItem(viewer, itemId, { folderId });
+    }
     if (!itemId) {
       if (!page.kind || !(ITEM_KINDS as readonly string[]).includes(page.kind) || !page.ref) throw new LibraryError(400, "Give item_id, or kind and ref of the page to add.");
       itemId = this.upsertItem(viewer, { kind: page.kind, ref: String(page.ref), title: String(page.title ?? "") || "Sans titre", url: page.url ?? null, folderId }).id;
@@ -619,12 +624,19 @@ export class Library {
   }
 
   /** Pages of the set's project that could become a tab, best matches first (the « + » of the tab bar). */
-  setCandidates(viewer: Viewer, folderId: string, query: string, limit = 8): { item_id: string; title: string; kind: ItemKind; folder: string | null }[] {
+  setCandidates(viewer: Viewer, folderId: string, query: string, limit = 8): { item_id: string; title: string; kind: ItemKind; folder: string | null; move?: boolean; in_set?: boolean }[] {
     this.mustSeeFolder(viewer, folderId);
     const project = this.projectIdOf(folderId);
     const inSet = new Set((this.setRow(folderId) ?? []).map((e) => e.item_id));
     const { folders, items } = this.tree(viewer);
     const names = new Map(folders.map((f) => [f.id, f.name]));
+    // A pasted link or id: that page, wherever it is. Outside the project, adding it moves it into the set's folder.
+    const pasted = this.itemFromLink(viewer, query);
+    if (pasted) {
+      const elsewhere = this.projectIdOf(pasted.folder_id) !== project;
+      const where = pasted.folder_id ? names.get(pasted.folder_id) ?? null : null;
+      return [{ item_id: pasted.id, title: pasted.title, kind: pasted.kind, folder: where, ...(elsewhere ? { move: true } : {}), ...(inSet.has(pasted.id) ? { in_set: true } : {}) }];
+    }
     const q = fold(query.trim());
     const scored: { i: Item; s: number }[] = [];
     for (const i of items) {
@@ -637,6 +649,42 @@ export class Library {
       .sort((a, b) => b.s - a.s || a.i.title.localeCompare(b.i.title))
       .slice(0, limit)
       .map(({ i }) => ({ item_id: i.id, title: i.title, kind: i.kind, folder: i.folder_id ? names.get(i.folder_id) ?? null : null }));
+  }
+
+  /**
+   * The page a pasted link or id points to: …/artifacts/<id>, /review?artifact=<id>, /id/write/d/<id>,
+   * /id/sheet/<id>, /id/canvas/<id>, /id/deck/<id>, /id/library/go/<id> or /id/library/i/<id>, or a bare id.
+   */
+  itemFromLink(viewer: Viewer, text: string): Item | null {
+    const raw = text.trim();
+    if (!raw || /\s/.test(raw)) return null;
+    let path = raw, artifact: string | null = null;
+    try {
+      const u = new URL(raw);
+      path = u.pathname;
+      artifact = u.searchParams.get("artifact");
+    } catch {
+      // not an address: a bare id
+    }
+    const ids: { kind?: ItemKind; ref: string }[] = [];
+    const m = path.match(/\/(?:artifacts|id\/deck)\/([^/?#]+)/) ?? null;
+    if (artifact) ids.push({ ref: artifact });
+    if (m) ids.push({ ref: decodeURIComponent(m[1]!) });
+    let k: RegExpMatchArray | null;
+    if ((k = path.match(/\/id\/write\/d\/([^/?#]+)/))) ids.push({ kind: "write", ref: decodeURIComponent(k[1]!) });
+    if ((k = path.match(/\/id\/sheet\/([^/?#]+)/))) ids.push({ kind: "sheet", ref: decodeURIComponent(k[1]!) });
+    if ((k = path.match(/\/id\/canvas\/([^/?#]+)/))) ids.push({ kind: "board", ref: decodeURIComponent(k[1]!) });
+    if ((k = path.match(/\/id\/library\/(?:go|i)\/([^/?#]+)/))) ids.push({ ref: decodeURIComponent(k[1]!) });
+    if (!ids.length && /^[A-Za-z0-9_-]{6,}$/.test(raw)) ids.push({ ref: raw });
+    for (const { kind, ref } of ids) {
+      const byId = this.item(ref);
+      if (byId && this.canSeeItem(viewer, byId)) return byId;
+      for (const k2 of kind ? [kind] : [...ITEM_KINDS]) {
+        const found = this.itemByRef(viewer.workspaceId, k2, ref);
+        if (found && this.canSeeItem(viewer, found)) return found;
+      }
+    }
+    return null;
   }
 
   /**

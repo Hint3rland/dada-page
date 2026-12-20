@@ -67,7 +67,8 @@ services:
       <<: *trust-local-ca
       DADA_PUBLIC_URL: https://${DADA_DOMAIN}
       DADA_CONTENT_DOMAIN: ${DADA_CONTENT_DOMAIN}
-      # Sites that show Dada pages in a frame may ask for annotations for their agent (only with DADA_EMBED=on).
+      # Sites that show Dada pages in a frame may ask for annotations for their agent, and drive the tab bar
+      # of a set (open, add, remove a tab; see core/src/nav-script.ts). Only with DADA_EMBED=on.
       DADA_EMBED_ORIGINS: ${DADA_EMBED_ORIGINS:-}
       DADA_OWNER_EMAIL: ${DADA_OWNER_EMAIL}
       DADA_MODE: selfhost
