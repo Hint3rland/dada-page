@@ -1,5 +1,7 @@
 # French -> English for the English site (site/en/). Keys are the exact French text of the built pages.
 EN = {
+"Le comparatif détaillé avec les Artifacts de Claude →": "The detailed comparison with Claude Artifacts →",
+"Face aux Artifacts de Claude": "Compared with Claude Artifacts",
 "Confidentialité": "Privacy", "Conditions": "Terms",
 "Alternative open source aux Artifacts de Claude · Dada Page": "Open source Claude Artifacts alternative for teams · Dada Page",
 "Site de présentation de Dada Page, un espace open source où une équipe garde ce que ses agents créent. Accueil, une page par format (Web, Deck, Doc, Canvas, Sheet) et une documentation avec boutons pour copier le texte à envoyer à son agent. Style clair et sobre, fond pointillé, touches corail.": "Website of Dada Page, an open source space where a team keeps what its agents make. Home, one page per format (Web, Deck, Doc, Canvas, Sheet) and docs with buttons to copy text for your agent.",

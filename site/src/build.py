@@ -386,6 +386,28 @@ for name, (t_fr, t_en, d_fr, d_en) in LEGAL.items():
 '''
     page(f'{name}.html', t_en if LANG == 'en' else t_fr, d_en if LANG == 'en' else d_fr, lbody)
 
+# ---------- Comparatifs (textes dans vs/, une version par langue) ----------
+# Une page par recherche « alternative à … ». Que des faits datés et sourcés.
+VS = {
+    'claude-artifacts': ('Dada Page ou les Artifacts de Claude : comparatif', 'Dada Page vs Claude Artifacts: comparison',
+                         "Dada Page et les Artifacts de Claude comparés point par point : agents, données, partage en équipe, Europe, prix. Relu le 20 décembre 2026.",
+                         "Dada Page and Claude Artifacts compared point by point: agents, data, team sharing, Europe, price. Checked on 20 December 2026."),
+}
+for name, (t_fr, t_en, d_fr, d_en) in VS.items():
+    h = mdc.reset().convert(open(f'vs/{name}.{"en" if LANG == "en" else "fr"}.md').read())
+    vbody = f'''<body>
+{{{{HEADER}}}}
+<main id="main">
+<div class="row">
+  <div class="frame legal vs">
+    <article class="dbody">{h}</article>
+  </div>
+</div>
+</main>
+{{{{FOOTER}}}}
+'''
+    page(f'vs/{name}.html', t_en if LANG == 'en' else t_fr, d_en if LANG == 'en' else d_fr, vbody, active='comparer')
+
 page('prix.html', 'Dada Page · Prix : gratuit sur votre serveur, simple chez nous', "Dada Page est gratuit en self-host. L'offre hébergée en Suisse se paie par personne ; agents et invités gratuits.", open('prix.html').read(), script=pagejs, active='prix')
 page('docs/index.html', 'Dada Page · Docs : installer, brancher votre agent (MCP), les outils',
      "Documentation open source de Dada Page : installation sur votre serveur, connecteur MCP pour Claude, ChatGPT et les autres agents, liste des outils.",
