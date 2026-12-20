@@ -122,7 +122,7 @@ const libraryUrl = env("LIBRARY_URL") ?? issuer;
 /** Projects and folders: as the signed-in person, or with the internal secret when sign-in is off. */
 function libraryFor(personToken: string | undefined): LibraryClient | undefined {
   if (!libraryUrl) return undefined;
-  if (issuer && personToken) return new LibraryClient(libraryUrl, { personToken });
+  if (issuer && personToken) return new LibraryClient(libraryUrl, { personToken }, issuer);
   if (internalSecret && !issuer) return new LibraryClient(libraryUrl, { internalSecret, user: env("LIBRARY_USER") });
   return undefined;
 }

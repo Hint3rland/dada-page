@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sondage tournage</title>
+<style>
+  :root { --ink:#1f1e1c; --muted:#6b6a66; --line:#e9e9e7; --soft:#f7f7f5; --accent:#e8473a;
+          --serif:"Source Serif 4", Georgia, serif; --sans:Inter, system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; }
+  body { margin:0; background:#fff; color:var(--ink); font:16px/1.6 var(--sans); }
+  main { max-width:720px; margin:0 auto; padding:48px 24px; }
+  h1 { font:600 40px/1.15 var(--serif); margin:0 0 8px; }
+  .sub { color:var(--muted); margin:0 0 32px; }
+  .opt { display:flex; align-items:center; gap:12px; width:100%; padding:14px 16px; margin:0 0 8px; border:1px solid var(--line);
+         border-radius:8px; background:#fff; font:inherit; color:inherit; cursor:pointer; text-align:left; position:relative; overflow:hidden; }
+  .opt:hover { background:var(--soft); }
+  .opt.is-mine { border-color:var(--accent); }
+  .bar { position:absolute; inset:0 auto 0 0; background:#fdecea; z-index:0; transition:width .3s; }
+  .opt > span:not(.bar) { position:relative; z-index:1; }
+  .label { flex:1; font-weight:500; }
+  .who { color:var(--muted); font-size:13px; }
+  .count { font-variant-numeric:tabular-nums; font-weight:600; }
+  h2 { font:600 22px/1.3 var(--serif); margin:40px 0 8px; }
+  .ask { display:flex; gap:8px; }
+  input { flex:1; font:inherit; padding:10px 12px; border:1px solid var(--line); border-radius:8px; }
+  button.send { font:inherit; padding:10px 14px; border:0; border-radius:8px; background:var(--ink); color:#fff; cursor:pointer; }
+  .q { padding:10px 0; border-bottom:1px solid var(--line); }
+  .q small { color:var(--muted); display:block; }
+  .note { color:var(--muted); font-size:14px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Quel jour pour le tournage ?</h1>
+  <p class="sub">Cliquez sur un jour. Chacun a une voix, vous pouvez changer d'avis.</p>
+  <div id="options"></div>
+  <p class="note" id="status"></p>
+
+  <h2>Demander à l'agent</h2>
+  <div class="ask"><input id="question" placeholder="Ex. : ajoute samedi aux options" maxlength="500"><button class="send" id="send">Envoyer</button></div>
+  <div id="questions"></div>
+</main>
+<script>
+  // Default options; the agent can change them by writing the shared value "options".
+  var DEFAULT_OPTIONS = ["Jeudi 8 janvier", "Vendredi 9 janvier", "Lundi 12 janvier"];
+  var state = { options: DEFAULT_OPTIONS, votes: [], me: null };
+
+  function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+  function render() {
+    var box = document.getElementById("options");
+    box.textContent = "";
+    var total = state.votes.length || 1;
+    state.options.forEach(function (opt) {
+      var voters = state.votes.filter(function (v) { return v.value === opt; });
+      var mine = state.me && voters.some(function (v) { return v.owner && v.owner.id === state.me.id; });
+      var b = el("button", "opt" + (mine ? " is-mine" : ""));
+      var bar = el("span", "bar"); bar.style.width = (100 * voters.length / total) + "%";
+      b.append(bar, el("span", "label", opt), el("span", "who", voters.map(function (v) { return v.owner.name; }).join(", ")), el("span", "count", String(voters.length)));
+      b.onclick = function () { vote(opt); };
+      box.append(b);
+    });
+  }
+
+  function renderQuestions(list) {
+    var box = document.getElementById("questions");
+    box.textContent = "";
+    list.forEach(function (r) {
+      var d = el("div", "q", r.text);
+      d.append(el("small", "", r.status === "answered" ? "Agent : " + r.answer : "En attente de l'agent…"));
+      box.append(d);
+    });
+  }
+
+  function load() {
+    return Promise.all([dada.data.list("vote", { scope: "mine" }), dada.data.get("options")]).then(function (r) {
+      state.votes = r[0];
+      state.options = Array.isArray(r[1]) && r[1].length ? r[1] : DEFAULT_OPTIONS;
+      render();
+    });
+  }
+
+  function vote(opt) {
+    dada.data.set("vote", opt, { scope: "mine" }).then(load).catch(function (e) {
+      document.getElementById("status").textContent = "Impossible d'enregistrer : " + e.message;
+    });
+  }
+
+  // No <form> submit: pages run in a sandbox where form submission is blocked. Use clicks and Enter.
+  document.getElementById("question").onkeydown = function (e) { if (e.key === "Enter") send(); };
+  document.getElementById("send").onclick = send;
+  function send() {
+    var input = document.getElementById("question");
+    if (!input.value.trim()) return;
+    dada.agent.ask(input.value.trim(), { page: "sondage" }).then(function () {
+      input.value = "";
+      return dada.agent.requests();
+    }).then(renderQuestions);
+  }
+
+  render();
+  if (!window.dada || !dada.available) {
+    document.getElementById("status").textContent = "Ouvrez cette page dans Dada Page pour voter.";
+  } else {
+    dada.use(["data", "agent"]).then(function (r) {
+      state.me = r.me;
+      if (r.granted.indexOf("data") < 0) document.getElementById("status").textContent = "Vous voyez les votes. Autorisez la page pour voter.";
+      dada.data.watch(load);
+      dada.agent.onAnswer(function () { dada.agent.requests().then(renderQuestions); });
+      dada.agent.requests().then(renderQuestions);
+      return load();
+    }).catch(function (e) { document.getElementById("status").textContent = e.message; });
+  }
+</script>
+</body>
+</html>

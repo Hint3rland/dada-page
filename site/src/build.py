@@ -118,6 +118,43 @@ def localize(doc, path):
     return doc
 
 
+def clean_url(path):
+    """Adresse publique d'une page : sans « .html » ni « index.html », comme les sert Cloudflare Pages."""
+    return re.sub(r'(^|/)index\.html$', r'\1', path).removesuffix('.html')
+
+
+PAGES = []  # pages à mettre dans sitemap.xml (adresse française)
+
+
+def _clean_href(m):
+    href = m.group(2)
+    if re.match(r'^(?:[a-z]+:|#|//)', href):
+        return m.group(0)
+    base, hash_, frag = href.partition('#')
+    if not base.endswith('.html'):
+        return m.group(0)
+    base = re.sub(r'(^|/)index\.html$', r'\1', base).removesuffix('.html') or './'
+    return f'{m.group(1)}="{base}{hash_}{frag}"'
+
+
+def seo_finish(doc, path):
+    """Une seule adresse par page : canonical, versions FR/EN (hreflang) et liens internes sans « .html ».
+    Sans ça, Google voit deux adresses pour chaque page (avec et sans .html) et suit des redirections."""
+    fr, en = SITE + clean_url(path), SITE + 'en/' + clean_url(path)
+    head, sep, rest = doc.partition('</head>')
+    head = re.sub(r'<link rel="(?:canonical|alternate)" (?:hreflang="[\w-]+" )?href="[^"]*">\n', '', head)
+    links = (f'<link rel="canonical" href="{en if LANG == "en" else fr}">\n'
+             f'<link rel="alternate" hreflang="fr" href="{fr}">\n'
+             f'<link rel="alternate" hreflang="en" href="{en}">\n'
+             f'<link rel="alternate" hreflang="x-default" href="{fr}">\n')
+    head = head.replace('<link rel="icon"', links + '<link rel="icon"', 1)
+    head = head.replace('<meta property="og:type"', f'<meta property="og:url" content="{en if LANG == "en" else fr}">\n<meta property="og:type"', 1)
+    doc = head + sep + re.sub(r'\b(href)="([^"]*)"', _clean_href, rest)
+    if LANG != 'en' and path != '404.html':
+        PAGES.append(path)
+    return doc
+
+
 def page(path, title, desc, body, script='', jsonld=None, active=''):
     root = '../' * path.count('/')
     hdr = HEADER
@@ -164,6 +201,7 @@ def page(path, title, desc, body, script='', jsonld=None, active=''):
 '''
     doc = real_icons(doc)
     doc = localize(doc, path)
+    doc = seo_finish(doc, path)
     os.makedirs(os.path.dirname(OUT + path), exist_ok=True)
     open(OUT + path, 'w').write(doc)
     return doc
@@ -210,9 +248,11 @@ for f in FORMATS:
 SHOT = {'web': ('web-lampe', 'une fiche presse'), 'deck': ('deck', 'un bilan en slides'), 'doc': ('doc', 'un brief de campagne'), 'canvas': ('canvas', 'des pistes visuelles'), 'sheet': ('sheet', 'un planning de tournage')}
 for k, (img, alt) in SHOT.items():
     VIS[k] = f'<div class="win"><img src="../img/{img}.webp" width="1920" height="1440" alt="Dada Page : {alt}" loading="lazy" decoding="async"></div>'
-page('index.html', "Dada Page · L'alternative open source aux Artifacts de Claude, pour les équipes",
-     "L'alternative open source aux Artifacts de Claude, pour toute l'équipe : pages Web, présentations, documents, canvas et tableaux créés avec Claude, ChatGPT ou votre agent, sur votre domaine ou hébergés en Suisse.",
-     home, pagejs, [app, faq])
+page('index.html', "Alternative open source aux Artifacts de Claude · Dada Page",
+     "Pages, présentations, docs, canvas et tableaux créés par Claude, ChatGPT ou votre agent, partagés en équipe. Open source, chez vous ou hébergé en Suisse.",
+     home, pagejs, [app, faq, {"@context": "https://schema.org", "@type": "Organization", "name": "Hint3rland",
+                                "url": "https://hint3rland.com", "email": "contact@hint3rland.com",
+                                "sameAs": ["https://github.com/Hint3rland"]}])
 
 
 # ---------- Formats ----------
@@ -319,8 +359,155 @@ body = f'''<body>
 </main>
 {{{{FOOTER}}}}
 '''
+# ---------- Pages légales et support (textes dans legal/, une version par langue) ----------
+LEGAL = {
+    'confidentialite': ('Dada Page · Politique de confidentialité', 'Dada Page · Privacy policy',
+                        "Quelles données Dada Page traite, pourquoi, où et combien de temps, et vos droits.",
+                        "What data Dada Page processes, why, where and for how long, and your rights."),
+    'conditions': ("Dada Page · Conditions d'utilisation", 'Dada Page · Terms of service',
+                   "Les conditions de l'offre hébergée de Dada Page et de son connecteur pour les agents.",
+                   "The terms of Dada Page's hosted offer and of its connector for agents."),
+    'support': ('Dada Page · Support', 'Dada Page · Support',
+                "Une question, un problème, relier un agent : comment joindre l'équipe Dada Page.",
+                "A question, a problem, connecting an agent: how to reach the Dada Page team."),
+}
+for name, (t_fr, t_en, d_fr, d_en) in LEGAL.items():
+    h = mdc.reset().convert(open(f'legal/{name}.{"en" if LANG == "en" else "fr"}.md').read())
+    lbody = f'''<body>
+{{{{HEADER}}}}
+<main id="main">
+<div class="row">
+  <div class="frame legal">
+    <article class="dbody">{h}</article>
+  </div>
+</div>
+</main>
+{{{{FOOTER}}}}
+'''
+    page(f'{name}.html', t_en if LANG == 'en' else t_fr, d_en if LANG == 'en' else d_fr, lbody)
+
+# ---------- Comparatifs (textes dans vs/, une version par langue) ----------
+# Une page par recherche « alternative à … ». Que des faits datés et sourcés.
+VS = {
+    'claude-artifacts': ('Dada Page ou les Artifacts de Claude : comparatif', 'Dada Page vs Claude Artifacts: comparison',
+                         "Dada Page et les Artifacts de Claude comparés point par point : agents, données, partage en équipe, Europe, prix. Relu le 20 décembre 2026.",
+                         "Dada Page and Claude Artifacts compared point by point: agents, data, team sharing, Europe, price. Checked on 20 December 2026."),
+    'chatgpt': ('Dada Page ou ChatGPT (Canvas, Sites) : comparatif', 'Dada Page vs ChatGPT (Canvas, Sites): comparison',
+                "Canvas a quitté les nouveaux modèles de ChatGPT. Dada Page face à ChatGPT Sites et Pages : agents, données, partage, prix. Relu le 20 décembre 2026.",
+                "Canvas left ChatGPT's new models. Dada Page vs ChatGPT Sites and Pages: agents, data, sharing, price. Checked on 20 December 2026."),
+    'gamma': ('Dada Page ou Gamma : comparatif', 'Dada Page vs Gamma: comparison',
+              "Dada Page et Gamma comparés point par point : qui crée, formats, données, exports, crédits, prix. Relu le 20 décembre 2026.",
+              "Dada Page and Gamma compared point by point: who creates, formats, data, exports, credits, price. Checked on 20 December 2026."),
+}
+for name, (t_fr, t_en, d_fr, d_en) in VS.items():
+    h = mdc.reset().convert(open(f'vs/{name}.{"en" if LANG == "en" else "fr"}.md').read())
+    vbody = f'''<body>
+{{{{HEADER}}}}
+<main id="main">
+<div class="row">
+  <div class="frame legal vs">
+    <article class="dbody">{h}</article>
+  </div>
+</div>
+</main>
+{{{{FOOTER}}}}
+'''
+    page(f'vs/{name}.html', t_en if LANG == 'en' else t_fr, d_en if LANG == 'en' else d_fr, vbody, active='comparer')
+
+# ---------- Fiche des fonctionnalités et FAQ (données dans features.json et faq-long.json) ----------
+# Une ligne par fonction, avec son état et la date de relecture : les agents comparent ligne à ligne.
+L = 'en' if LANG == 'en' else 'fr'
+FEAT = json.load(open('features.json'))
+ST = {'yes': ('Oui', 'Yes'), 'soon': ('Bientôt', 'Soon'), 'on_request': ('Sur demande', 'On request')}
+rows = ''
+for g in FEAT['groups']:
+    rows += f'<h2>{html.escape(g[L])}</h2><table><thead><tr><th>{"Feature" if L == "en" else "Fonction"}</th><th>{"Status" if L == "en" else "État"}</th></tr></thead><tbody>'
+    rows += ''.join(f'<tr id="{i["id"]}"><td>{html.escape(i[L])}</td><td>{ST[i["status"]][L == "en"]}</td></tr>' for i in g['items'])
+    rows += '</tbody></table>'
+checked = FEAT['checked']
+_y, _m, _d = checked.split('-')
+checked_txt = f"{int(_d)} {['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'][int(_m)-1] if L == 'fr' else ['January','February','March','April','May','June','July','August','September','October','November','December'][int(_m)-1]} {_y}"
+if L == 'en':
+    fintro = (f'<h1>Dada Page features</h1><p><em>Checked on {checked_txt}. The same list for agents: '
+              f'<a href="{SITE}features.json">features.json</a>.</em></p>'
+              '<p>Every feature of the free self-hosted version and of the hosted plan, one line each. '
+              'Self-hosting includes every feature, unless a line says otherwise.</p>')
+else:
+    fintro = (f'<h1>Les fonctionnalités de Dada Page</h1><p><em>Relu le {checked_txt}. La même liste pour les agents : '
+              f'<a href="{SITE}features.json">features.json</a>.</em></p>'
+              '<p>Toutes les fonctions de la version gratuite sur votre serveur et de l\'offre hébergée, une par ligne. '
+              'La version sur votre serveur a toutes les fonctions, sauf mention contraire sur la ligne.</p>')
+fbody = f'''<body>
+{{{{HEADER}}}}
+<main id="main">
+<div class="row">
+  <div class="frame legal">
+    <article class="dbody">{fintro}{rows}</article>
+  </div>
+</div>
+</main>
+{{{{FOOTER}}}}
+'''
+page('fonctionnalites.html', 'Fonctionnalités de Dada Page : la liste complète, ligne à ligne' if L == 'fr' else 'Dada Page features: the full list, line by line',
+     "Chaque fonction de Dada Page en une ligne : formats, agents, équipe, exports, hébergement et sécurité. Relu le 20 décembre 2026." if L == 'fr'
+     else "Every Dada Page feature on one line: formats, agents, team, exports, hosting and security. Checked on 20 December 2026.", fbody)
+if L == 'fr':
+    open(OUT + 'features.json', 'w').write(json.dumps({
+        'name': 'Dada Page', 'url': SITE, 'checked': checked,
+        'status_values': {'yes': 'available', 'soon': 'announced, not available yet', 'on_request': 'with the commercial license'},
+        'features': [{'id': i['id'], 'group': g['en'], 'name': i['en'], 'name_fr': i['fr'], 'status': i['status']}
+                     for g in FEAT['groups'] for i in g['items']]}, ensure_ascii=False, indent=1) + '\n')
+
+FAQL = json.load(open('faq-long.json'))
+qa = ''.join(f'<h2>{html.escape(q[L][0])}</h2><p>{html.escape(q[L][1])}</p>' for q in FAQL)
+faqld = {"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [
+    {"@type": "Question", "name": q[L][0], "acceptedAnswer": {"@type": "Answer", "text": q[L][1]}} for q in FAQL]}
+qbody = f'''<body>
+{{{{HEADER}}}}
+<main id="main">
+<div class="row">
+  <div class="frame legal">
+    <article class="dbody"><h1>{"Questions about Dada Page" if L == "en" else "Questions sur Dada Page"}</h1>{qa}</article>
+  </div>
+</div>
+</main>
+{{{{FOOTER}}}}
+'''
+page('faq.html', 'Dada Page : questions fréquentes (agents, données, prix)' if L == 'fr' else 'Dada Page: frequently asked questions (agents, data, price)',
+     "Les réponses courtes aux questions sur Dada Page : agents compatibles, partage d'artifacts en équipe, données en Europe, installation, prix, licence." if L == 'fr'
+     else "Short answers about Dada Page: compatible agents, sharing artifacts with a team, data in Europe, install, price, license.", qbody, jsonld=[faqld])
+
+# ---------- Rubrique « Comparer » : l'index des comparatifs, de la fiche et de la FAQ ----------
+# Chaque nouveau comparatif ajouté dans VS apparaît ici tout seul.
+HUB = [(f'{n}.html', t_en if L == 'en' else t_fr, d_en if L == 'en' else d_fr) for n, (t_fr, t_en, d_fr, d_en) in VS.items()]
+HUB += [('../fonctionnalites.html', 'Dada Page features, line by line' if L == 'en' else 'Les fonctionnalités, ligne à ligne',
+         'Every feature, yes or no, with the date checked. Also as features.json for agents.' if L == 'en'
+         else 'Chaque fonction, oui ou non, avec la date de relecture. Aussi en features.json pour les agents.'),
+        ('../faq.html', 'Frequently asked questions' if L == 'en' else 'Questions fréquentes',
+         'Agents, data in Europe, install, price, license: 15 short answers.' if L == 'en'
+         else 'Agents, données en Europe, installation, prix, licence : 15 réponses courtes.')]
+items = ''.join(f'<li><a href="{u}"><b>{html.escape(t)}</b></a><br><span>{html.escape(d)}</span></li>' for u, t, d in HUB)
+hintro = ('<h1>Compare Dada Page</h1><p>Honest comparisons with the tools people already use, the full feature list and the common questions. '
+          'Each page gives its sources and the date it was checked.</p>') if L == 'en' else \
+         ('<h1>Comparer Dada Page</h1><p>Des comparatifs honnêtes avec les outils que vous utilisez déjà, la liste complète des fonctions et les questions fréquentes. '
+          'Chaque page donne ses sources et sa date de relecture.</p>')
+hbody = f'''<body>
+{{{{HEADER}}}}
+<main id="main">
+<div class="row">
+  <div class="frame legal">
+    <article class="dbody">{hintro}<ul class="vshub">{items}</ul></article>
+  </div>
+</div>
+</main>
+{{{{FOOTER}}}}
+'''
+page('vs/index.html', 'Comparer Dada Page : comparatifs, fonctionnalités, FAQ' if L == 'fr' else 'Compare Dada Page: comparisons, features, FAQ',
+     "Dada Page comparé aux Artifacts de Claude et aux autres outils, la liste complète des fonctions et les questions fréquentes." if L == 'fr'
+     else "Dada Page compared with Claude Artifacts and other tools, the full feature list and the common questions.", hbody, active='comparer')
+
 page('prix.html', 'Dada Page · Prix : gratuit sur votre serveur, simple chez nous', "Dada Page est gratuit en self-host. L'offre hébergée en Suisse se paie par personne ; agents et invités gratuits.", open('prix.html').read(), script=pagejs, active='prix')
-page('docs/index.html', 'Dada Page · Documentation : installer, brancher votre agent (MCP), les outils',
+page('docs/index.html', 'Dada Page · Docs : installer, brancher votre agent (MCP), les outils',
      "Documentation open source de Dada Page : installation sur votre serveur, connecteur MCP pour Claude, ChatGPT et les autres agents, liste des outils.",
      body, active='docs')
 open(OUT + 'docs/dada-page.md', 'w').write(full)
@@ -331,13 +518,93 @@ llms = f'''# Dada Page
 ## Documentation
 
 - [Documentation complète, en Markdown]({SITE}docs/dada-page.md) : installer, brancher un agent par MCP, tous les outils, règles des agents, sécurité, licence.
+- [Tout en un seul fichier]({SITE}llms-full.txt) : ce fichier et toute la documentation.
 - [Code source]({'https://github.com/Hint3rland/dada-page'}) : README, CONTRIBUTING, SECURITY.
+- [Prix]({SITE}prix) : gratuit en self-host ; l'offre hébergée se paie par personne, agents et invités gratuits.
+- [Fonctionnalités]({SITE}fonctionnalites) et [features.json]({SITE}features.json) : chaque fonction, oui ou non, avec la date de relecture.
+- [Questions fréquentes]({SITE}faq)
+- [Comparatif avec les Artifacts de Claude]({SITE}vs/claude-artifacts)
+- [Comparatif avec ChatGPT (Canvas, Sites)]({SITE}vs/chatgpt)
+- [Comparatif avec Gamma]({SITE}vs/gamma)
+- [English version]({SITE}en/llms.txt)
 
 ## Formats
 
-''' + ''.join(f"- [{f['name']}]({SITE}formats/{f['key']}.html) : {f['sub']}\n" for f in FORMATS)
-if LANG != 'en':
+''' + ''.join(f"- [{f['name']}]({SITE}formats/{f['key']}) : {f['sub']}\n" for f in FORMATS)
+# ---------- Page introuvable ----------
+# Sans 404.html, Cloudflare Pages renvoie l'accueil (code 200) pour toute adresse inconnue,
+# même /robots.txt : Google voit alors des centaines de copies de l'accueil.
+nf = page('404.html', 'Dada Page · Page introuvable', "Cette page n'existe pas ou a changé d'adresse. Retour à l'accueil de Dada Page.", f'''<body>
+{{{{HEADER}}}}
+<main id="main">
+<div class="row">
+  <div class="frame legal">
+    <article class="dbody"><h1>Page introuvable</h1><p>Cette page n'existe pas ou a changé d'adresse.</p><p><a class="btn dark" href="{SITE}{'en/' if LANG == 'en' else ''}">Retour à l'accueil</a> <a class="btn light" href="{SITE}{'en/' if LANG == 'en' else ''}docs/">Documentation</a></p></article>
+  </div>
+</div>
+</main>
+{{{{FOOTER}}}}
+''')
+nf = nf.replace('<meta charset="utf-8">', '<meta charset="utf-8">\n<meta name="robots" content="noindex">', 1)
+nf = re.sub(r'<link rel="(?:canonical|alternate)" hreflang[^>]*>\n|<link rel="canonical"[^>]*>\n', '', nf)
+nf = re.sub(r'\b(href|src)="(?:\.\./)*((?:index|formats|docs|prix|support|conditions|confidentialite|img|en/)[^"]*)"', lambda m: f'{m.group(1)}="/{"en/" if LANG == "en" and not m.group(2).startswith(("img", "en/")) else ""}{m.group(2)}"', nf)
+nf = re.sub(r'\b(href|src)="\./?((?:#[^"]*)?)"', lambda m: f'{m.group(1)}="/{"en/" if LANG == "en" else ""}{m.group(2)}"', nf)
+nf = re.sub(r'(class="langsw" href=")[^"]*"', lambda m: m.group(1) + ('/"' if LANG == 'en' else '/en/"'), nf)
+open(OUT + '404.html', 'w').write(nf)
+
+# ---------- Textes pour les agents ----------
+LLMS_EN = f'''# Dada Page
+
+> Dada Page is the open source space (AGPL-3.0) where a team keeps what its agents make: web pages, decks, docs, infinite boards (Canvas) and data tables (Sheet). Agents publish through an MCP connector at https://<app>/connect/mcp. Self-hosted with Docker, or hosted in Switzerland.
+
+## Documentation
+
+- [Full documentation, in Markdown]({SITE}en/docs/dada-page.md): install, connect an agent over MCP, every tool, agent rules, security, license.
+- [Everything in one file]({SITE}en/llms-full.txt): this file plus the full documentation.
+- [Source code](https://github.com/Hint3rland/dada-page): README, CONTRIBUTING, SECURITY.
+- [Features]({SITE}en/fonctionnalites) and [features.json]({SITE}features.json): every feature, yes or no, with the date checked.
+- [FAQ]({SITE}en/faq)
+- [Comparison with Claude Artifacts]({SITE}en/vs/claude-artifacts)
+- [Comparison with ChatGPT (Canvas, Sites)]({SITE}en/vs/chatgpt)
+- [Comparison with Gamma]({SITE}en/vs/gamma)
+- [Pricing]({SITE}en/prix): free to self-host; the hosted plan is paid per person, agents and guests are free.
+
+## Formats
+
+''' + ''.join(f"- [{f['name']}]({SITE}en/formats/{f['key']}): {EN.get(f['sub'], f['sub'])}\n" for f in FORMATS)
+if LANG == 'en':
+    open(OUT + 'llms.txt', 'w').write(LLMS_EN)
+    open(OUT + 'llms-full.txt', 'w').write(LLMS_EN + '\n---\n\n' + full)
+else:
     open(OUT + 'llms.txt', 'w').write(llms)
+    open(OUT + 'llms-full.txt', 'w').write(llms + '\n---\n\n' + full)
     import subprocess, sys
     subprocess.run([sys.executable, __file__], env=dict(os.environ, DADA_LANG='en'), check=True)
+
+    # ---------- robots.txt et sitemap.xml ----------
+    # Les robots des moteurs et des assistants IA sont les bienvenus (méthode de la « Bible SEO »).
+    bots = ['Googlebot', 'Bingbot', 'GPTBot', 'OAI-SearchBot', 'ChatGPT-User', 'ClaudeBot', 'Claude-User',
+            'Claude-SearchBot', 'PerplexityBot', 'Perplexity-User', 'Google-Extended', 'Applebot-Extended',
+            'DuckAssistBot', 'CCBot', 'MistralAI-User']
+    robots = ('# Hello crawlers and AI assistants. You are welcome here.\n'
+              '# Please: name your bot with a contact link, keep to about 1 request per second,\n'
+              f'# and prefer {SITE}llms.txt and {SITE}llms-full.txt (English: {SITE}en/llms.txt).\n\n'
+              + ''.join(f'User-agent: {b}\nAllow: /\nDisallow: /src/\n\n' for b in bots)
+              + 'User-agent: *\nAllow: /\nDisallow: /src/\n\n'
+              + (f'Sitemap: {SITE}sitemap.xml\n' if ROBOTS == '' else ''))
+    if ROBOTS:  # site pas encore public : on ne demande pas d'indexer
+        robots = 'User-agent: *\nDisallow: /\n'
+    open(OUT + 'robots.txt', 'w').write(robots)
+    import datetime
+    today = datetime.date.today().isoformat()
+    urls = ''
+    for pth in PAGES:
+        fr, en = SITE + clean_url(pth), SITE + 'en/' + clean_url(pth)
+        alts = (f'<xhtml:link rel="alternate" hreflang="fr" href="{fr}"/><xhtml:link rel="alternate" hreflang="en" href="{en}"/>'
+                f'<xhtml:link rel="alternate" hreflang="x-default" href="{fr}"/>')
+        for u in (fr, en):
+            urls += f'<url><loc>{u}</loc><lastmod>{today}</lastmod>{alts}</url>\n'
+    open(OUT + 'sitemap.xml', 'w').write('<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n'
+        + urls + '</urlset>\n')
 print('ok', LANG)

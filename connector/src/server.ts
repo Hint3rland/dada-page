@@ -26,6 +26,7 @@ import { registerSheetTools, SHEET_INSTRUCTIONS } from "./sheet-tools.js";
 import { MEDIATHEQUE_INSTRUCTIONS, registerMediathequeTools } from "./mediatheque-tools.js";
 import { MEDIA_INSTRUCTIONS, registerMediaTools, type MediaClient } from "./media-tools.js";
 import { registerSetupTools, SETUP_INSTRUCTIONS, type SetupClient } from "./setup-tools.js";
+import { withToolHints } from "./tool-hints.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const UI_FILE = path.join(HERE, "..", "dist", "ui", "page-card.html");
@@ -102,6 +103,8 @@ export function createServer(options: ConnectorOptions): McpServer {
     },
   );
   if (options.usage) meterTools(server, options.usage.meter, options.usage.client);
+  // Every tool gets its title and the read-only / destructive / open-world hints.
+  withToolHints(server);
 
   registerAppTool(
     server,

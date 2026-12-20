@@ -1,0 +1,23 @@
+# Dada Page
+
+> Dada Page is the open source space (AGPL-3.0) where a team keeps what its agents make: web pages, decks, docs, infinite boards (Canvas) and data tables (Sheet). Agents publish through an MCP connector at https://<app>/connect/mcp. Self-hosted with Docker, or hosted in Switzerland.
+
+## Documentation
+
+- [Full documentation, in Markdown](https://dadapage.com/en/docs/dada-page.md): install, connect an agent over MCP, every tool, agent rules, security, license.
+- [Everything in one file](https://dadapage.com/en/llms-full.txt): this file plus the full documentation.
+- [Source code](https://github.com/Hint3rland/dada-page): README, CONTRIBUTING, SECURITY.
+- [Features](https://dadapage.com/en/fonctionnalites) and [features.json](https://dadapage.com/features.json): every feature, yes or no, with the date checked.
+- [FAQ](https://dadapage.com/en/faq)
+- [Comparison with Claude Artifacts](https://dadapage.com/en/vs/claude-artifacts)
+- [Comparison with ChatGPT (Canvas, Sites)](https://dadapage.com/en/vs/chatgpt)
+- [Comparison with Gamma](https://dadapage.com/en/vs/gamma)
+- [Pricing](https://dadapage.com/en/prix): free to self-host; the hosted plan is paid per person, agents and guests are free.
+
+## Formats
+
+- [Web](https://dadapage.com/en/formats/web): Moodboards, one-pagers, small tools, live pages: anything your agent can code, published at your address, with a link that never changes.
+- [Deck](https://dadapage.com/en/formats/deck): Your agent writes the slides, you fix them right on the slide. Export to PDF or PowerPoint when it's ready.
+- [Doc](https://dadapage.com/en/formats/doc): Briefs, notes, scripts, minutes. The agent writes or suggests, the team accepts, rejects or comments, live.
+- [Canvas](https://dadapage.com/en/formats/canvas): Lay pages, notes and images side by side, like in Figma. Several agents work at once, each in its own area.
+- [Sheet](https://dadapage.com/en/formats/sheet): Schedules, castings, budgets, scouting. Typed columns and three views: Table, Kanban and Timeline.

@@ -5,12 +5,20 @@
 ## Documentation
 
 - [Documentation complète, en Markdown](https://dadapage.com/docs/dada-page.md) : installer, brancher un agent par MCP, tous les outils, règles des agents, sécurité, licence.
+- [Tout en un seul fichier](https://dadapage.com/llms-full.txt) : ce fichier et toute la documentation.
 - [Code source](https://github.com/Hint3rland/dada-page) : README, CONTRIBUTING, SECURITY.
+- [Prix](https://dadapage.com/prix) : gratuit en self-host ; l'offre hébergée se paie par personne, agents et invités gratuits.
+- [Fonctionnalités](https://dadapage.com/fonctionnalites) et [features.json](https://dadapage.com/features.json) : chaque fonction, oui ou non, avec la date de relecture.
+- [Questions fréquentes](https://dadapage.com/faq)
+- [Comparatif avec les Artifacts de Claude](https://dadapage.com/vs/claude-artifacts)
+- [Comparatif avec ChatGPT (Canvas, Sites)](https://dadapage.com/vs/chatgpt)
+- [Comparatif avec Gamma](https://dadapage.com/vs/gamma)
+- [English version](https://dadapage.com/en/llms.txt)
 
 ## Formats
 
-- [Web](https://dadapage.com/formats/web.html) : Moodboards, one-pagers, petits outils, pages vivantes : tout ce que votre agent sait coder, publié sous votre adresse, avec un lien qui ne change jamais.
-- [Deck](https://dadapage.com/formats/deck.html) : Votre agent écrit les slides, vous corrigez directement dans la slide. Exportez en PDF ou en PowerPoint quand c'est prêt.
-- [Doc](https://dadapage.com/formats/doc.html) : Briefs, notes, scénarios, comptes rendus. L'agent écrit ou suggère, l'équipe accepte, refuse ou commente, en direct.
-- [Canvas](https://dadapage.com/formats/canvas.html) : Posez pages, notes et images côte à côte, comme dans Figma. Plusieurs agents travaillent en même temps, chacun dans sa zone.
-- [Sheet](https://dadapage.com/formats/sheet.html) : Plannings, castings, budgets, repérages. Des colonnes typées et trois vues : Tableau, Kanban et Frise.
+- [Web](https://dadapage.com/formats/web) : Moodboards, one-pagers, petits outils, pages vivantes : tout ce que votre agent sait coder, publié sous votre adresse, avec un lien qui ne change jamais.
+- [Deck](https://dadapage.com/formats/deck) : Votre agent écrit les slides, vous corrigez directement dans la slide. Exportez en PDF ou en PowerPoint quand c'est prêt.
+- [Doc](https://dadapage.com/formats/doc) : Briefs, notes, scénarios, comptes rendus. L'agent écrit ou suggère, l'équipe accepte, refuse ou commente, en direct.
+- [Canvas](https://dadapage.com/formats/canvas) : Posez pages, notes et images côte à côte, comme dans Figma. Plusieurs agents travaillent en même temps, chacun dans sa zone.
+- [Sheet](https://dadapage.com/formats/sheet) : Plannings, castings, budgets, repérages. Des colonnes typées et trois vues : Tableau, Kanban et Frise.
