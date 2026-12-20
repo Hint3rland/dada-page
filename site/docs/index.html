@@ -1560,6 +1560,10 @@ a.prc.hot:hover{box-shadow:0 0 0 1.5px var(--ink),0 36px 70px -34px rgba(23,19,4
 @media (max-width:760px){.pr{grid-template-columns:minmax(0,1fr)}.prc,.pro-g>*{min-width:0}.prc{padding:24px 20px}.prc .prl{margin-bottom:0}}
 footer .brand{white-space:nowrap}
 .pro-soon{font-style:normal;font-size:11.5px;font-weight:500;color:var(--muted);background:#ece9e2;border-radius:999px;padding:2px 8px;margin-left:6px;vertical-align:2px}
+/* En-tête : « Se connecter » en simple lien, discret, pour les abonnés. */
+.hlogin{font-size:13.5px;font-weight:500;color:var(--muted);padding:6px 10px;border-radius:8px;text-decoration:none;display:inline-flex;align-items:center;white-space:nowrap}
+.hlogin:hover{color:var(--ink);background:#f2f1ee}
+@media (max-width:760px){.actions>.hlogin{display:none}}
 
 </style>
 </head>
@@ -1579,9 +1583,10 @@ footer .brand{white-space:nowrap}
     </nav>
     <div class="actions">
       <a class="langsw" href="../en/docs/index.html" hreflang="en" lang="en">EN</a>
-<details class="mnav"><summary aria-label="Menu"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 4.5h12M2 8h12M2 11.5h12"/></svg></summary><div class="mpanel"><a href="../index.html#agents">Comment ça marche</a><a href="../formats/web.html" data-nav="formats">Formats</a><a href="../index.html#comparer">Comparer</a><a href="../prix.html" data-nav="prix">Prix</a><a href="../docs/index.html" data-nav="docs" aria-current="page">Docs</a><hr><a href="https://github.com/Hint3rland/dada-page">GitHub</a><a class="langsw" href="../en/docs/index.html" hreflang="en" lang="en">EN</a></div></details>
-      <a class="btn light" href="https://github.com/Hint3rland/dada-page" data-key="g">GitHub <kbd>G</kbd></a>
-      <a class="btn dark" href="../docs/index.html#installer" data-key="i">Installer <kbd>I</kbd></a>
+<details class="mnav"><summary aria-label="Menu"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 4.5h12M2 8h12M2 11.5h12"/></svg></summary><div class="mpanel"><a href="../index.html#agents">Comment ça marche</a><a href="../formats/web.html" data-nav="formats">Formats</a><a href="../index.html#comparer">Comparer</a><a href="../prix.html" data-nav="prix">Prix</a><a href="../docs/index.html" data-nav="docs" aria-current="page">Docs</a><hr><a href="https://app.dadapage.com/id/login?next=%2Fid%2Forgs">Se connecter</a><a href="../docs/index.html#installer">Installer</a><a href="https://github.com/Hint3rland/dada-page">GitHub</a><a class="langsw" href="../en/docs/index.html" hreflang="en" lang="en">EN</a></div></details>
+      <a class="hlogin" href="https://app.dadapage.com/id/login?next=%2Fid%2Forgs">Se connecter</a>
+      <a class="btn light" href="../docs/index.html#installer" data-key="i">Installer <kbd>I</kbd></a>
+      <a class="btn dark" href="https://app.dadapage.com/id/login?next=%2Fid%2Forgs" data-key="e">Essayer <kbd>E</kbd></a>
     </div>
   </div>
 </header>

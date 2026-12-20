@@ -114,6 +114,7 @@ EN = {
 "Options additionnelles": "Add-on options",
 "Pour l'offre hébergée. Bientôt aussi pour les installations self-host.": "For the hosted plan. Soon for self-hosted installs too.",
 "Essayer 7 jours gratuitement": "Try free for 7 days",
+"Se connecter": "Log in", "Essayer": "Try it",
 "Comment marche l'essai ?": "How does the trial work?",
 "Vous essayez 7 jours avec toute votre équipe. La carte est demandée au départ, mais rien n'est prélevé avant la fin de l'essai. Vous pouvez arrêter avant, sans frais.": "You try it for 7 days with your whole team. We ask for a card at the start, but nothing is charged before the trial ends. You can stop before, at no cost.",
 "Stockage 500 Go ou 1 To": "Storage, 500 GB or 1 TB",
