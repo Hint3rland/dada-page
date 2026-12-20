@@ -48,6 +48,7 @@ import { Support, supportGuard, supportRoutes } from "./support.ts";
 import { Usage, usageRoutes } from "./usage.ts";
 import { cellRoutes, Cells, cellsConfigFromEnv } from "./cells.ts";
 import { hubButton, hubCellRoutes, hubFromEnv, type HubSide } from "./hub.ts";
+import { HubLink, hubLinkRoutes, linkHubUrl } from "./hub-link.ts";
 import { authPage, copyField, errorBox, esc, icons, logoSvg, navExtras, page, pageScope, PRODUCT, roleLabel } from "./views.ts";
 
 const SESSION_COOKIE = "dada_session";
@@ -113,7 +114,7 @@ export interface PageContext {
 export async function createApp(
   config: Config,
   store: Store,
-  opts: { bridge?: ArtifactServerBridge; billing?: Billing | null; mailer?: Mailer | null; social?: SocialProvider[]; versions?: VersionStore; ai?: AiComplete | null; reports?: Reports; updates?: Updates; support?: Support; usage?: Usage; cells?: Cells | null; hub?: HubSide | null } = {},
+  opts: { bridge?: ArtifactServerBridge; billing?: Billing | null; mailer?: Mailer | null; social?: SocialProvider[]; versions?: VersionStore; ai?: AiComplete | null; reports?: Reports; updates?: Updates; support?: Support; usage?: Usage; cells?: Cells | null; hub?: HubSide | null; linkHub?: string | null } = {},
 ): Promise<CoreApp> {
   const provider = await createProvider(config, store);
   const tickets = new Tickets();
@@ -255,9 +256,16 @@ export async function createApp(
     const href = "/review/settings/billing"; // Réglages > Abonnement, inside the app
     if (!navExtras.some((l) => l.href === href)) navExtras.push({ href, label: "Abonnement" });
   }
-  const signIn = signInRoutes({ ...ctx, bridge, mailer, social, afterSpace, extraButtons: hub ? hubButton : undefined, hubSignIn: hub ? { orgName: process.env["DADA_ORG_NAME"]?.trim() || "Mon équipe" } : undefined });
+  // A self-host its owner may link to a Dada Page account (the hub), while it runs. Hosted organisations already are.
+  const hubLink = config.mode === "selfhost" && !hub ? new HubLink(store, opts.linkHub !== undefined ? opts.linkHub : linkHubUrl(process.env)) : null;
+  const linkedButton = hubLink ? (next: string) => (hubLink.get() ? hubButton(next) : "") : undefined;
+  const signIn = signInRoutes({ ...ctx, bridge, mailer, social, afterSpace, extraButtons: hub ? hubButton : linkedButton, hubSignIn: hub ? { orgName: process.env["DADA_ORG_NAME"]?.trim() || "Mon équipe" } : undefined });
   app.use(signIn.router);
   if (hub) app.use(hubCellRoutes({ config, store, currentUser, finish: signIn.finish }, hub));
+  if (hubLink) {
+    app.use(hubCellRoutes({ config, store, currentUser, finish: signIn.finish }, () => hubLink.side()));
+    app.use(hubLinkRoutes({ config, store, form, sameOrigin, requireUser, pushNow: () => usage.push() }, hubLink));
+  }
   if (config.mode === "hosted") app.use(hostedRoutes(ctx));
   // New versions for self-hosted installs (banner, notes, one-click update through deploy/selfhost/update.sh).
   const updates = opts.updates ?? Updates.fromEnv(process.env, config.dataDir);
@@ -305,6 +313,8 @@ export async function createApp(
     role === "owner" || role === "admin" ? `\n  <a class="card" href="/id/reports"><b>Signalements</b><span>Les bugs que les agents ont rencontrés.</span></a>
   <a class="card" href="/id/usage"><b>Utilisation</b><span>Ce que font les agents, en chiffres. Jamais le contenu.</span></a>
   <a class="card" href="/id/support"><b>Accès support</b><span>Laisser entrer le support, pour un temps limité, avec un journal.</span></a>` : ""
+  }${
+    hubLink?.hubUrl && role === "owner" ? `\n  <a class="card" href="/id/hub/settings"><b>Compte ${PRODUCT}</b><span>${hubLink.get() ? "Reliée à votre compte. Ce qui part, et le réglage de partage." : "Retrouver cette Dada Page avec vos autres organisations."}</span></a>` : ""
   }${
     config.mode === "selfhost" && canManage(role) ? `\n  <a class="card" href="/id/updates"><b>Mises à jour</b><span>Version ${esc(updates.current)}. Nouveautés et mise à jour automatique.</span></a>` : ""
   }
@@ -1154,6 +1164,15 @@ export async function createApp(
 
   // ---------- usage counts (no content) and support access ----------
   const usage = opts.usage ?? new Usage(store, config, () => updates.current);
+  if (hubLink && !usage.upstream) {
+    usage.linked = {
+      current: () => {
+        const l = hubLink.get();
+        return l ? { url: l.url, cellId: l.cellId, cellToken: l.cellToken, share: hubLink.sharing() } : null;
+      },
+      revoked: () => hubLink.forget(),
+    };
+  }
   usage.start();
   app.use(usageRoutes({ store, requireUser, currentWorkspace, internalOk }, usage));
   app.use(
