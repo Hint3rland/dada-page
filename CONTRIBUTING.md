@@ -31,7 +31,6 @@ To run the whole product locally with Docker, see [deploy/selfhost](deploy/selfh
 | `web/` | The web interface, as patches on top of artifact-server |
 | `deploy/selfhost/` | Docker install for one server |
 | `design/` | Shared design tokens |
-| `site/` | The project website |
 
 ## Pull requests
 
