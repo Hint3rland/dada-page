@@ -11,8 +11,18 @@
 	{$DADA_CADDY_GLOBAL}
 }
 
+# Other sites that may show Dada pages inside a frame (DADA_EMBED).
+# off: none (default). on: only the addresses in DADA_EMBED_ORIGINS, separated by spaces,
+# for example "https://portal.example.com". The app domain itself can always frame its pages.
+(embed-off) {
+}
+(embed-on) {
+	header >Content-Security-Policy "frame-ancestors '(none|self)'" "frame-ancestors 'self' {$DADA_EMBED_ORIGINS}"
+}
+
 {$DADA_SITE_PREFIX}{$DADA_DOMAIN} {
 	encode zstd gzip
+	import embed-{$DADA_EMBED:off}
 
 	# Service-to-service routes answer only on the private network (they also need DADA_INTERNAL_SECRET).
 	@external_internal {
