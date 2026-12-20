@@ -39,7 +39,7 @@ button{cursor:pointer}
 .wrap{min-height:100vh;display:grid;grid-template-rows:auto 1fr}
 .top{display:flex;align-items:center;gap:8px;padding:14px 20px;font-weight:600;font-size:14.5px}
 .top .brand{display:flex;align-items:center;gap:8px;text-decoration:none}
-.logo{width:22px;height:22px;border-radius:6px;background:var(--d-accent);display:grid;place-items:center;color:#fff;font:400 15px/1 var(--d-display)}
+.logo{display:block;flex:none;width:22px;height:22px}
 .top nav{margin-left:auto;display:flex;gap:4px;flex-wrap:wrap}
 .top nav a{color:var(--d-ink-2);font-weight:400;font-size:14px;text-decoration:none;padding:4px 8px;border-radius:var(--d-radius-sm)}
 .top nav a:hover{background:var(--d-hover);color:var(--d-ink)}
@@ -564,7 +564,12 @@ function head(title: string): string {
 <title>${esc(title)} · ${esc(PRODUCT)}</title>${FONTS}<style>${STYLE}</style></head><body>`;
 }
 
-const brand = `<a class="brand" href="/id"><span class="logo">D</span>${esc(PRODUCT)}</a>`;
+/** The Dada Page logo, same drawing as dadapage.com. */
+export function logoSvg(style = ""): string {
+  return `<svg class="logo" viewBox="0 0 240 240" aria-hidden="true"${style ? ` style="${style}"` : ""}><rect width="240" height="240" rx="54" fill="#17132B"/><g transform="translate(-55 -56) scale(1.45)"><path fill="#D9634C" d="M88.895 66.523L102.353 62.664A60 60 0 0 1 135.429 178.016L121.972 181.874L117.415 165.983A30 30 0 0 0 102.663 114.539Z"/><path fill="#F4F3EF" d="M102.663 114.539A30 30 0 1 0 117.415 165.983Z"/></g></svg>`;
+}
+
+const brand = `<a class="brand" href="/id">${logoSvg()}${esc(PRODUCT)}</a>`;
 
 /** App pages (home, team, connect, billing). */
 export function page(opts: { title: string; body: string; user?: { name: string } | null; narrow?: boolean; wide?: boolean; embed?: boolean; viewer?: boolean; full?: boolean; up?: string }): string {

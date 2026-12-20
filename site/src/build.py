@@ -146,6 +146,10 @@ def page(path, title, desc, body, script='', jsonld=None, active=''):
 <meta property="og:site_name" content="Dada Page">
 <meta property="og:title" content="{html.escape(title)}">
 <meta property="og:description" content="{html.escape(desc)}">
+<meta property="og:image" content="https://dadapage.com/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta name="twitter:card" content="summary_large_image">
 {ld}<!-- Même système visuel que dadaland.ai (Hint3rland) : style commun, couche d'animation, puis les ajouts de Dada Page. -->
 {CSS}
 </head>

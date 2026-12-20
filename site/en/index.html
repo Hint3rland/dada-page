@@ -16,6 +16,10 @@
 <meta property="og:site_name" content="Dada Page">
 <meta property="og:title" content="Dada Page · The open source alternative to Claude Artifacts, for teams">
 <meta property="og:description" content="The open source alternative to Claude Artifacts, for the whole team: web pages, decks, docs, canvases and sheets made with Claude, ChatGPT or your own agent, on your domain or hosted in Switzerland.">
+<meta property="og:image" content="https://dadapage.com/img/og.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta name="twitter:card" content="summary_large_image">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "Dada Page", "applicationCategory": "BusinessApplication", "operatingSystem": "Linux, Docker", "license": "https://www.gnu.org/licenses/agpl-3.0.html", "isAccessibleForFree": true, "offers": {"@type": "Offer", "price": "0", "priceCurrency": "CHF"}, "description": "Alternative open source aux Artifacts de Claude pour les équipes : pages, présentations, documents, canvas et tableaux créés par vos agents.", "url": "https://dadapage.com/", "codeRepository": "https://github.com/Hint3rland/dada-page"}</script>
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Is it an alternative to Claude Artifacts?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Artifacts stay inside Claude. Dada Page takes what Claude makes, and ChatGPT and other agents too, and files it in your team's projects, at your own address."}}, {"@type": "Question", "name": "Do I need to code?", "acceptedAnswer": {"@type": "Answer", "text": "No. You talk to your agent as usual and work in the browser. Only installing on your own server needs a technical person, once."}}, {"@type": "Question", "name": "Which agents work?", "acceptedAnswer": {"@type": "Answer", "text": "Claude, ChatGPT, and any agent that speaks MCP, the open standard that links agents to tools. Each agent signs its work."}}, {"@type": "Question", "name": "Where is my data?", "acceptedAnswer": {"@type": "Answer", "text": "On your server if you install it yourself, or with us in Switzerland on the hosted plan. We never use it to train an AI."}}, {"@type": "Question", "name": "Is it really free?", "acceptedAnswer": {"@type": "Answer", "text": "Yes, companies included. The code is under the AGPL: if you change Dada Page and offer it to others online, you share your changes. Otherwise there is nothing to do."}}]}</script>
 <!-- Même système visuel que dadaland.ai (Hint3rland) : style commun, couche d'animation, puis les ajouts de Dada Page. -->
@@ -1358,7 +1362,13 @@ main .head{display:flex;flex-direction:column;align-items:center}
 .cmp3 tbody .us{box-shadow:-1px 0 0 0 #f0d6cf,1px 0 0 0 #f0d6cf}
 .cmp3 tbody tr:last-child .us{border-radius:0 0 18px 18px;box-shadow:-1px 0 0 0 #f0d6cf,1px 0 0 0 #f0d6cf,0 1px 0 0 #f0d6cf,0 30px 50px -30px rgba(217,99,76,.35)}
 .cmp3 tbody tr:hover th,.cmp3 tbody tr:hover td:not(.us){background:#faf9f7}
-@media (max-width:760px){.cmp3{overflow-x:auto;margin:0 -16px;padding:0 16px}.cmp3 table{min-width:700px}.cmp3 tbody th{position:sticky;left:0;background:#fff;z-index:1}}
+/* Sur téléphone : le tableau tient dans l'écran. Logos seuls en tête, coches seules dans les cases. */
+@media (max-width:760px){.cmp3 table{table-layout:fixed}.cmp3 thead th:first-child{width:34%}
+.cmp3 th,.cmp3 td{padding:12px 2px}.cmp3 tbody th{padding-left:0;padding-right:8px}
+.cmp3 tbody th b{font-size:14px;line-height:1.25}.cmp3 tbody th small{font-size:11.5px}
+.cmp3 .hd,.cmp3 .us .hd{font-size:0;gap:0}.cmp3 .hd>span{width:30px;height:30px;border-radius:9px}.cmp3 .hl0 svg{width:30px;height:30px}.cmp3 .hl1 svg{width:18px;height:18px}.cmp3 .hl2{font-size:15px}
+.cmp3 thead .us{padding-top:14px;border-radius:14px 14px 0 0}.cmp3 tbody tr:last-child .us{border-radius:0 0 14px 14px}
+.cmp3 td small{display:none}.cmp3 .ck{width:22px!important;height:22px!important}.cmp3 .ck svg{width:13px!important;height:13px!important}}
 .cmp3 .ck{width:24px!important;height:24px!important;flex:none}.cmp3 .ck svg{width:15px!important;height:15px!important}
 .cmp3 + .cmpnote,#comparer .cmpnote{text-align:center;max-width:none}
 #scene .np{width:600px;margin-left:-300px;height:650px}
@@ -1493,7 +1503,7 @@ main .head{display:flex;flex-direction:column;align-items:center}
 .prt+.prp{margin-top:14px}
 .prp b{font:500 52px/.9 var(--sans);letter-spacing:-2px;color:var(--ink)}
 .prc.hot .prp b{color:#fff}
-.prp span{font-size:13px;line-height:1.25;color:var(--muted);padding-bottom:4px}
+.prp span{font-size:14px;line-height:1.3;color:var(--muted);padding-bottom:4px}
 .prc.hot .prp span{color:rgba(244,243,239,.6)}
 .prs{margin-top:10px;font-size:14px;color:var(--muted)}
 .prc.hot .prs{color:rgba(244,243,239,.7)}
@@ -1549,6 +1559,15 @@ a.prc.hot:hover{box-shadow:0 0 0 1.5px var(--ink),0 36px 70px -34px rgba(23,19,4
 .mpanel .langsw{padding:10px 12px;font-size:15px}
 @media (max-width:760px){.actions>.langsw{display:none}}
 
+/* Téléphone : les cartes de prix et la commande d'installation restent dans l'écran. */
+@media (max-width:760px){.pr{grid-template-columns:minmax(0,1fr)}.prc,.pro-g>*{min-width:0}.prc{padding:24px 20px}.prc .prl{margin-bottom:0}}
+footer .brand{white-space:nowrap}
+.pro-soon{font-style:normal;font-size:11.5px;font-weight:500;color:var(--muted);background:#ece9e2;border-radius:999px;padding:2px 8px;margin-left:6px;vertical-align:2px}
+/* En-tête : « Se connecter » en simple lien, discret, pour les abonnés. */
+.hlogin{font-size:13.5px;font-weight:500;color:var(--muted);padding:6px 10px;border-radius:8px;text-decoration:none;display:inline-flex;align-items:center;white-space:nowrap}
+.hlogin:hover{color:var(--ink);background:#f2f1ee}
+@media (max-width:760px){.actions>.hlogin{display:none}}
+
 </style>
 </head>
 <body>
@@ -1568,9 +1587,10 @@ a.prc.hot:hover{box-shadow:0 0 0 1.5px var(--ink),0 36px 70px -34px rgba(23,19,4
     </nav>
     <div class="actions">
       <a class="langsw" href="../index.html" hreflang="fr" lang="fr">FR</a>
-<details class="mnav"><summary aria-label="Menu"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 4.5h12M2 8h12M2 11.5h12"/></svg></summary><div class="mpanel"><a href="index.html#agents">How it works</a><a href="formats/web.html" data-nav="formats">Formats</a><a href="index.html#comparer">Compare</a><a href="prix.html" data-nav="prix">Pricing</a><a href="docs/index.html" data-nav="docs">Docs</a><hr><a href="https://github.com/Hint3rland/dada-page">GitHub</a><a class="langsw" href="../index.html" hreflang="fr" lang="fr">FR</a></div></details>
-      <a class="btn light" href="https://github.com/Hint3rland/dada-page" data-key="g">GitHub <kbd>G</kbd></a>
-      <a class="btn dark" href="docs/index.html#installer" data-key="i">Install <kbd>I</kbd></a>
+<details class="mnav"><summary aria-label="Menu"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 4.5h12M2 8h12M2 11.5h12"/></svg></summary><div class="mpanel"><a href="index.html#agents">How it works</a><a href="formats/web.html" data-nav="formats">Formats</a><a href="index.html#comparer">Compare</a><a href="prix.html" data-nav="prix">Pricing</a><a href="docs/index.html" data-nav="docs">Docs</a><hr><a href="https://app.dadapage.com/id/login?next=%2Fid%2Forgs">Log in</a><a href="docs/index.html#installer">Install</a><a href="https://github.com/Hint3rland/dada-page">GitHub</a><a class="langsw" href="../index.html" hreflang="fr" lang="fr">FR</a></div></details>
+      <a class="hlogin" href="https://app.dadapage.com/id/login?next=%2Fid%2Forgs">Log in</a>
+      <a class="btn light" href="docs/index.html#installer" data-key="i">Install <kbd>I</kbd></a>
+      <a class="btn dark" href="https://app.dadapage.com/id/login?next=%2Fid%2Forgs" data-key="e">Try it <kbd>E</kbd></a>
     </div>
   </div>
 </header>
@@ -1649,7 +1669,7 @@ a.prc.hot:hover{box-shadow:0 0 0 1.5px var(--ink),0 36px 70px -34px rgba(23,19,4
     <div class="pr pr-s">
       <a class="prc" href="docs/index.html#installer" id="installer">
         <span class="prk">On your server</span>
-        <div class="prp"><b>Free</b><span>forever</span></div>
+        <div class="prp"><b>Free</b><span>forever<br>no limits</span></div>
         <p class="prs">The full code, on your machine.</p>
         <span class="btn light prb">Install</span>
       </a>
@@ -1999,7 +2019,7 @@ var src=[].slice.call(r.querySelectorAll(".rg-i"));
 src.forEach(function(e){var w=e.querySelector(".win");if(w){var a=e.dataset.a||"Agent",box=document.createElement("span");box.className="agc-box";box.setAttribute("aria-hidden","true");box.innerHTML='<span class="agc"><i></i><svg viewBox="0 0 18 22"><path d="M2 1.5v16.2l4.3-4.1 2.9 6.6 2.9-1.3-2.9-6.5h6.1z"/></svg><b></b></span>';var g=box.firstChild;g.dataset.a=a;g.lastChild.textContent=a;w.appendChild(box)}});
 src.forEach(function(e){var c=e.cloneNode(true);c.setAttribute("aria-hidden","true");c.tabIndex=-1;r.appendChild(c)});
 var it=[].slice.call(r.querySelectorAll(".rg-i")),n=it.length,still=window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches;
-var pos=0,v=still?0:0.0022,hover=false,drag=null,moved=0,born=still?1:0,seen=still;
+var pos=0,fl=0,snap=null,lt=0,v=still?0:0.0022,hover=false,drag=null,moved=0,born=still?1:0,seen=still;
 function ang(s){var a=Math.abs(s);return (s<0?-1:1)*62*(1-Math.exp(-a*0.6))}
 function geo(s,W){var steps=24,x=0,z=0,du=Math.abs(s)/steps;for(var k=0;k<steps;k++){var t=ang((k+.5)*du)*Math.PI/180;x+=W*1.06*Math.cos(t)*du;z-=W*1.06*Math.sin(t)*du}return [s<0?-x:x,z]}
 function ease(t){return 1-Math.pow(1-t,3)}
@@ -2013,13 +2033,17 @@ function draw(){var W=it[0].offsetWidth;it.forEach(function(e,i){
  e.classList.toggle("on",Math.abs(s)<.5)})}
 var last=performance.now();function tick(now){var dt=Math.min(64,now-last);last=now;
  if(seen&&born<1)born=Math.min(1,born+dt/1400);
- if(!hover&&drag===null&&born>=1)pos+=v*dt/16;draw();requestAnimationFrame(tick)}
+ if(drag===null&&fl){pos+=fl*dt;fl*=Math.pow(.94,dt/16);if(Math.abs(fl)<.0006){fl=0;snap=Math.round(pos)}}
+ else if(drag===null&&snap!==null){pos+=(snap-pos)*Math.min(1,dt/90);if(Math.abs(snap-pos)<.002){pos=snap;snap=null}}
+ else if(!hover&&drag===null&&born>=1)pos+=v*dt/16;draw();requestAnimationFrame(tick)}
 draw();requestAnimationFrame(tick);
 if(!seen){var io=new IntersectionObserver(function(es){if(es[0].isIntersecting){seen=true;io.disconnect()}},{threshold:.25});io.observe(r)}
-r.addEventListener("pointerenter",function(){hover=true});r.addEventListener("pointerleave",function(){hover=false;drag=null;r.classList.remove("drag")});
-r.addEventListener("pointerdown",function(e){drag=e.clientX;moved=0;r.classList.add("drag")});
-addEventListener("pointermove",function(e){if(drag===null)return;var d=e.clientX-drag;drag=e.clientX;moved+=Math.abs(d);pos-=d/(it[0].offsetWidth*1.1)});
-addEventListener("pointerup",function(){if(drag!==null){drag=null;r.classList.remove("drag")}});
+r.addEventListener("pointerenter",function(){hover=true});r.addEventListener("pointerleave",function(e){hover=false;if(e.pointerType==="mouse"){drag=null;r.classList.remove("drag")}});
+r.addEventListener("pointerdown",function(e){drag=e.clientX;moved=0;fl=0;snap=null;lt=performance.now();r.classList.add("drag")});
+/* au doigt, le glissé va plus vite et l'anneau continue sur son élan, puis se cale sur une carte */
+addEventListener("pointermove",function(e){if(drag===null)return;var d=e.clientX-drag,t=performance.now(),dt=Math.max(8,t-lt);drag=e.clientX;lt=t;moved+=Math.abs(d);var dp=d/(it[0].offsetWidth*1.1)*(e.pointerType==="mouse"?1:1.8);pos-=dp;fl=fl*.4+(-dp/dt)*.6});
+function up(){if(drag!==null){drag=null;r.classList.remove("drag");if(performance.now()-lt>120)fl=0;fl=Math.max(-.012,Math.min(.012,fl));if(!fl)snap=Math.round(pos)}}
+addEventListener("pointerup",up);addEventListener("pointercancel",up);
 var EN=document.documentElement.lang==="en";
 var NAME={web:"Web",deck:"Deck",doc:"Doc",canvas:"Canvas",sheet:"Sheet"};
 var LINE=EN?{web:"A free Web page: HTML, scripts, video. Shared with a link that never changes.",deck:"A slide deck, to edit by hand and export to PowerPoint or PDF.",doc:"A document written together. The agent suggests, the team accepts or rejects.",canvas:"An infinite board to lay every option side by side.",sheet:"A sheet with Table, Kanban and Timeline views. Agents fill it in."}:{web:"Une page Web libre : HTML, scripts, vidéo. Partagée par un lien qui ne change jamais.",deck:"Une présentation en slides, à retoucher à la main et à exporter en PowerPoint ou PDF.",doc:"Un document écrit à plusieurs. L'agent suggère, l'équipe accepte ou refuse.",canvas:"Un tableau infini pour poser toutes les pistes côte à côte.",sheet:"Un tableau avec vues Tableau, Kanban et Frise. Les agents le remplissent."};
