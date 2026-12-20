@@ -471,6 +471,35 @@ page('faq.html', 'Dada Page : questions fréquentes (agents, données, prix)' if
      "Les réponses courtes aux questions sur Dada Page : agents compatibles, partage d'artifacts en équipe, données en Europe, installation, prix, licence." if L == 'fr'
      else "Short answers about Dada Page: compatible agents, sharing artifacts with a team, data in Europe, install, price, license.", qbody, jsonld=[faqld])
 
+# ---------- Rubrique « Comparer » : l'index des comparatifs, de la fiche et de la FAQ ----------
+# Chaque nouveau comparatif ajouté dans VS apparaît ici tout seul.
+HUB = [(f'{n}.html', t_en if L == 'en' else t_fr, d_en if L == 'en' else d_fr) for n, (t_fr, t_en, d_fr, d_en) in VS.items()]
+HUB += [('../fonctionnalites.html', 'Dada Page features, line by line' if L == 'en' else 'Les fonctionnalités, ligne à ligne',
+         'Every feature, yes or no, with the date checked. Also as features.json for agents.' if L == 'en'
+         else 'Chaque fonction, oui ou non, avec la date de relecture. Aussi en features.json pour les agents.'),
+        ('../faq.html', 'Frequently asked questions' if L == 'en' else 'Questions fréquentes',
+         'Agents, data in Europe, install, price, license: 15 short answers.' if L == 'en'
+         else 'Agents, données en Europe, installation, prix, licence : 15 réponses courtes.')]
+items = ''.join(f'<li><a href="{u}"><b>{html.escape(t)}</b></a><br><span>{html.escape(d)}</span></li>' for u, t, d in HUB)
+hintro = ('<h1>Compare Dada Page</h1><p>Honest comparisons with the tools people already use, the full feature list and the common questions. '
+          'Each page gives its sources and the date it was checked.</p>') if L == 'en' else \
+         ('<h1>Comparer Dada Page</h1><p>Des comparatifs honnêtes avec les outils que vous utilisez déjà, la liste complète des fonctions et les questions fréquentes. '
+          'Chaque page donne ses sources et sa date de relecture.</p>')
+hbody = f'''<body>
+{{{{HEADER}}}}
+<main id="main">
+<div class="row">
+  <div class="frame legal">
+    <article class="dbody">{hintro}<ul class="vshub">{items}</ul></article>
+  </div>
+</div>
+</main>
+{{{{FOOTER}}}}
+'''
+page('vs/index.html', 'Comparer Dada Page : comparatifs, fonctionnalités, FAQ' if L == 'fr' else 'Compare Dada Page: comparisons, features, FAQ',
+     "Dada Page comparé aux Artifacts de Claude et aux autres outils, la liste complète des fonctions et les questions fréquentes." if L == 'fr'
+     else "Dada Page compared with Claude Artifacts and other tools, the full feature list and the common questions.", hbody, active='comparer')
+
 page('prix.html', 'Dada Page · Prix : gratuit sur votre serveur, simple chez nous', "Dada Page est gratuit en self-host. L'offre hébergée en Suisse se paie par personne ; agents et invités gratuits.", open('prix.html').read(), script=pagejs, active='prix')
 page('docs/index.html', 'Dada Page · Docs : installer, brancher votre agent (MCP), les outils',
      "Documentation open source de Dada Page : installation sur votre serveur, connecteur MCP pour Claude, ChatGPT et les autres agents, liste des outils.",
