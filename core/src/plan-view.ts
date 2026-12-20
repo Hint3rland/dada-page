@@ -51,7 +51,7 @@ export function planChooser(opts: {
   const tile = (value: string, name: string, hint: string, extra: string, checked = false) =>
     `<label class="pv-tile"><input type="radio" name="option" value="${value}"${checked ? " checked" : ""}><span><b>${name}</b>${extra}<small>${hint}</small></span></label>`;
   const chips = storage.length
-    ? `<fieldset class="pv-store"><legend>Ajoutez du stockage pour vos médias</legend>
+    ? `<fieldset class="pv-store"><legend>Stockage d'équipe</legend>
 <p class="pv-store-intro">Photos, vidéos, rushs et fichiers lourds rangés avec vos projets, que toute l'équipe et vos agents retrouvent.</p>
 <ul class="pv-perks">
 <li><svg viewBox="0 0 20 20"><rect x="2.5" y="3.5" width="15" height="13" rx="2"/><circle cx="7.5" cy="8" r="1.5"/><path d="M3 15l4.5-4.5 3 3 2.5-2.5L17 15"/></svg><span><b>Médiathèque</b>Aperçus rapides, étiquettes, recherche.</span></li>
@@ -68,7 +68,15 @@ export function planChooser(opts: {
     : "";
 
   const cta = trial ? `Essayer ${trial} jours gratuitement` : "S'abonner";
-  const fine = trial ? `0 $ aujourd'hui. Premier paiement le ${day(trial)}, sauf si vous annulez avant.` : "Paiement sécurisé par Stripe. Annulable à tout moment.";
+  // The honest total: what the card is charged on the first payment, for these seats and this storage.
+  const amt = (key: string) => price(key)?.unit_amount ?? 0;
+  const seats = Math.max(1, opts.seats ?? 1);
+  const totals = JSON.stringify({
+    "6m": { seat: amt(seatKey("6m")), opt: Object.fromEntries(storage.map((o) => [o, amt(optionKey(o, "6m"))])), every: "puis tous les 6 mois" },
+    month: { seat: amt(seatKey("month")), opt: Object.fromEntries(storage.map((o) => [o, amt(optionKey(o, "month"))])), every: "puis chaque mois" },
+  });
+  const when = trial ? `Le ${day(trial)}` : "Aujourd'hui";
+  const fine = trial ? `0 $ aujourd'hui. Annulable avant le ${day(trial)}, en un clic.` : "Paiement sécurisé par Stripe. Annulable à tout moment.";
 
   const steps = trial
     ? `<ol class="pv-steps">
@@ -79,19 +87,30 @@ export function planChooser(opts: {
 
   return `<style>${CSS}</style><div class="pv">
 <section class="pv-main">
-<p class="pv-kicker">${esc(opts.orgName)}</p>
-<h1>Toute votre équipe et ses agents, au même endroit.</h1>
 ${opts.note ? `<div class="note">${esc(opts.note)}</div>` : ""}${errorBox(opts.error)}
 <form method="post" action="${esc(opts.action)}">
+<div class="pv-step" data-step="1">
+<p class="pv-kicker">${esc(opts.orgName)}${chips ? ` · <span>Étape 1 sur 2</span>` : ""}</p>
+<h1>Toute votre équipe et ses agents, au même endroit.</h1>
 <div class="pv-price">${opts.launch ? `<span class="pv-launch">${esc(opts.launch)}</span>` : ""}
 <div class="pv-amount"><b data-amount>${esc(info[first].amount)}</b><span>par personne<br>et par mois</span></div>
 <p class="pv-billed" data-billed>${esc(info[first].billed)}</p>
 ${opts.launch ? `<p class="pv-keep">Ce prix reste le vôtre tant que votre abonnement continue.</p>` : ""}
 ${toggle}</div>
+${chips ? `<button type="button" class="pv-cta pv-next" data-go="2">Continuer</button><p class="pv-fine">Ensuite : le stockage pour vos médias, si vous en voulez.</p>` : ""}
+</div>
+${chips ? `<div class="pv-step" data-step="2">
+<p class="pv-kicker">${esc(opts.orgName)} · <span>Étape 2 sur 2</span></p>
+<h1>Ajoutez de la place pour vos médias.</h1>
+<p class="pv-recap"><span data-recap>${esc(info[first].amount)} par personne et par mois · ${first === "6m" ? "tous les 6 mois" : "au mois"}</span><button type="button" class="pv-back" data-go="1">Modifier</button></p>
 ${chips}
+</div>` : ""}
+<div class="pv-end">
 <button class="pv-cta">${cta}</button>
+<p class="pv-total" data-total data-totals="${esc(totals)}" data-seats="${seats}" data-when="${esc(when)}" data-cur="${esc(cur)}"></p>
 <p class="pv-fine">${esc(fine)}</p>
 <ul class="pv-trust"><li>Agents et invités gratuits</li><li>Chiffré, hébergé en Suisse</li><li>Factures avec TVA</li></ul>
+</div>
 </form></section>
 <aside class="pv-side" aria-hidden="true">
 <div class="pv-stage">
@@ -104,7 +123,7 @@ ${chips}
 </div>
 ${trial ? `<div class="pv-trial"><h2>Votre essai de ${trial} jours</h2>${steps}</div>` : ""}
 </aside></div>
-<script>(()=>{const f=document.querySelector('.pv form');if(!f)return;const a=f.querySelector('[data-amount]'),b=f.querySelector('[data-billed]');f.addEventListener('change',e=>{const i=e.target;if(i.name!=='period')return;a.textContent=i.dataset.amount;b.textContent=i.dataset.billed;});})();</script>`;
+<script>(()=>{const f=document.querySelector('.pv form');if(!f)return;const root=f.closest('.pv'),rc=f.querySelector('[data-recap]');if(f.querySelector('[data-step="2"]')){root.classList.add('pv-js');f.addEventListener('click',e=>{const g=e.target.closest('[data-go]');if(!g)return;root.dataset.on=g.dataset.go;window.scrollTo({top:0,behavior:'smooth'});});}const a=f.querySelector('[data-amount]'),b=f.querySelector('[data-billed]');const t=f.querySelector('[data-total]'),T=JSON.parse(t.dataset.totals),n=+t.dataset.seats,fm=new Intl.NumberFormat('fr-FR',{style:'currency',currency:t.dataset.cur.toUpperCase(),currencyDisplay:'narrowSymbol'});const tot=()=>{const p=(f.querySelector('[name=period]:checked')||{}).value||'month',o=(f.querySelector('[name=option]:checked')||{}).value||'',x=T[p];if(!x||!x.seat){t.textContent='';return;}const c=x.seat*n+(o?x.opt[o]||0:0);t.innerHTML='<b>'+t.dataset.when+', pour '+n+(n>1?' personnes':' personne')+(o?' + stockage':'')+' : '+fm.format(c/100)+'</b>, '+x.every+'.';};tot();f.addEventListener('change',e=>{const i=e.target;if(i.name==='period'){a.textContent=i.dataset.amount;b.textContent=i.dataset.billed;if(rc)rc.textContent=i.dataset.amount+' par personne et par mois · '+(i.value==='6m'?'tous les 6 mois':'au mois');}tot();});})();</script>`;
 }
 
 const CSS = `
@@ -128,7 +147,7 @@ const CSS = `
 .pv-switch input:checked+span{background:var(--d-bg,#fff);color:var(--d-ink,#111);box-shadow:0 1px 3px rgba(0,0,0,.12)}
 .pv-switch input:focus-visible+span{outline:2px solid var(--d-accent,#e0654a);outline-offset:2px}
 .pv-store{margin:18px 0 0;padding:22px 22px 18px;border-radius:20px;border:1px solid var(--d-line,#e6e6e6);background:linear-gradient(180deg,rgba(224,101,74,.06),transparent 70%),var(--d-bg,#fff)}
-.pv-store legend{float:left;width:100%;margin:0 0 6px;padding:0;font:400 26px/1.1 var(--d-display,Georgia,serif)}
+.pv-store legend{float:left;width:100%;margin:0 0 6px;padding:0;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--d-ink-2,#777)}
 .pv-store-intro{clear:both;margin:0 0 14px;color:var(--d-ink-2,#666);font-size:14px;line-height:1.45}
 .pv-perks{list-style:none;display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:0 0 16px;padding:0}
 .pv-perks li{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;line-height:1.35;color:var(--d-ink-2,#666)}
@@ -148,6 +167,19 @@ const CSS = `
 @media (max-width:560px){.pv-perks,.pv-tiles{grid-template-columns:1fr}}
 .pv-cta{display:block;width:100%;margin:24px 0 10px;padding:17px 20px;border:0;border-radius:14px;background:var(--d-accent,#e0654a);color:#fff;font:inherit;font-size:16px;font-weight:600;cursor:pointer;box-shadow:0 10px 24px -10px var(--d-accent,#e0654a);transition:transform .15s}
 .pv-cta:hover{transform:translateY(-1px)}
+.pv-kicker span{color:var(--d-accent,#c9533a);font-weight:600}
+.pv:not(.pv-js) .pv-next,.pv:not(.pv-js) .pv-next+.pv-fine,.pv:not(.pv-js) .pv-back{display:none}
+.pv-js .pv-step[data-step="2"],.pv-js .pv-end{display:none}
+.pv-js[data-on="2"] .pv-step[data-step="1"]{display:none}
+.pv-js[data-on="2"] .pv-step[data-step="2"],.pv-js[data-on="2"] .pv-end{display:block;animation:pv-in .25s ease-out}
+@keyframes pv-in{from{opacity:0;translate:12px 0}to{opacity:1;translate:0 0}}
+.pv-recap{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:-12px 0 4px;padding:12px 16px;border-radius:12px;background:var(--d-bg-soft,#f2f2f0);font-size:14px}
+.pv-back{border:0;background:none;color:var(--d-accent,#c9533a);font:inherit;font-weight:600;cursor:pointer;padding:0}
+.pv-js[data-on="2"] .pv-store{padding:26px;margin-top:16px}
+.pv-js[data-on="2"] .pv-tile span{padding:18px 16px}
+.pv-js[data-on="2"] .pv-tile b{font-size:20px}
+.pv-total{margin:0 0 4px;font-size:14px;text-align:center;color:var(--d-ink,#111)}
+.pv-total b{font-weight:600}
 .pv-fine{margin:0;color:var(--d-ink-2,#777);font-size:13px;text-align:center}
 .pv-trust{list-style:none;display:flex;justify-content:center;flex-wrap:wrap;gap:6px 18px;margin:18px 0 0;padding:0;color:var(--d-ink-2,#777);font-size:12px}
 .pv-trust li::before{content:"✓ ";color:var(--d-accent,#e0654a)}
