@@ -481,6 +481,8 @@ export function cellRoutes(ctx: PageContext, cells: Cells): express.Router {
     const m = store.membership(String(req.params.ws), user.id);
     const cell = m ? cells.byWorkspace(m.workspace_id) : null;
     if (!m || !cell) return res.redirect("/id/orgs");
+    // Just created and now ready: straight in, no extra click.
+    if (req.query.go && cell.status === "ready") return res.redirect(`/id/orgs/${encodeURIComponent(m.workspace_id)}/open`);
     res.send(orgStatusPage(user, store.workspace(m.workspace_id)!, cell, cells, m.role === "owner"));
   });
 
@@ -490,9 +492,8 @@ export function cellRoutes(ctx: PageContext, cells: Cells): express.Router {
     const m = store.membership(String(req.params.ws), user.id);
     const cell = m ? cells.byWorkspace(m.workspace_id) : null;
     if (!m || !cell || cell.status !== "ready") return res.redirect(`/id/orgs/${encodeURIComponent(String(req.params.ws))}`);
-    // The owner's first visit uses the one-time first access; afterwards everyone signs in there.
-    const first = m.role === "owner" && cell.owner_email === user.email ? cells.firstAccess(cell) : null;
-    res.redirect(first ?? `${cells.url(cell)}/id/hub/start`);
+    // Everyone, the owner's first visit included, comes in with this site's sign-in: no second code.
+    res.redirect(`${cells.url(cell)}/id/hub/start`);
   });
 
   // ---------- one sign-in for every organisation ----------
@@ -627,15 +628,17 @@ function orgStatusPage(user: User, ws: Workspace, cell: Cell, cells: Cells, owne
   const waiting = cell.status === "pending" || cell.status === "creating";
   const body =
     cell.status === "ready"
-      ? `<p class="lead">Votre espace est prêt à l'adresse <b>${esc(cell.app_host)}</b>.</p><a class="btn primary inline" href="/id/orgs/${esc(ws.id)}/open">Ouvrir ${esc(ws.name)}</a>${
-          owner && cells.firstAccess(cell) ? `<p class="hint">La première fois, vous créez votre compte dans l'organisation. Ensuite, vous vous connectez là-bas directement.</p>` : ""
-        }`
+      ? `<p class="lead">Votre espace est prêt à l'adresse <b>${esc(cell.app_host)}</b>.</p><a class="btn primary inline" href="/id/orgs/${esc(ws.id)}/open">Ouvrir ${esc(ws.name)}</a>`
       : waiting
-        ? `<p class="lead">Nous créons votre espace à part, avec sa propre base et sa propre clé. Ça prend une à deux minutes. Cette page se met à jour toute seule.</p>`
+        ? `<p class="lead">On prépare votre espace, avec sa propre base et sa propre clé. Vous y entrez tout seul dans une minute environ.</p>
+<div class="progress" role="progressbar" aria-label="Préparation"><span style="width:${cell.status === "creating" ? 70 : 25}%"></span></div>
+<p class="hint">${cell.status === "creating" ? "Démarrage de votre espace…" : "Réservation de votre adresse…"}</p>`
         : cell.status === "failed"
           ? `<div class="error">La création n'a pas abouti. L'équipe Dada Page est prévenue et va la relancer. Vos données ne sont pas perdues.</div>`
           : `<p class="lead">Cette organisation est ${cell.status === "deleting" ? "en cours de suppression" : "supprimée"}.</p>`;
-  const refresh = waiting ? `<script>setTimeout(()=>location.reload(),4000)</script>` : "";
+  const refresh = waiting
+    ? `<style>.progress{height:6px;border-radius:3px;background:#eee;overflow:hidden;margin:20px 0 8px}.progress span{display:block;height:100%;background:#111;transition:width 1s}</style><script>setTimeout(()=>location.replace(location.pathname+"?go=1"),3000)</script>`
+    : "";
   return page({
     title: ws.name,
     user: null,

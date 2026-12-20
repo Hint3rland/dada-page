@@ -233,10 +233,10 @@ export async function createApp(
   const cells = opts.cells !== undefined ? opts.cells : cellsConfig ? new Cells(store, cellsConfig, config.publicUrl) : null;
   if (cells && billing) billing.seatsOf = (ws) => cells.peopleOf(ws.id) ?? store.seatCount(ws.id);
   if (cells) app.use(cellRoutes(ctx, cells));
-  const afterSpace = cells ? (ws: Workspace, user: User) => `/id/orgs/${encodeURIComponent(cells.create(ws, user).workspace_id)}` : undefined;
+  const afterSpace = cells ? (ws: Workspace, user: User) => `/id/orgs/${encodeURIComponent(cells.create(ws, user).workspace_id)}?go=1` : undefined;
   // A hosted organisation: one sign-in for all organisations, through the hub (the hosted site).
   const hub = config.mode === "selfhost" ? (opts.hub !== undefined ? opts.hub : hubFromEnv(process.env)) : null;
-  const signIn = signInRoutes({ ...ctx, bridge, mailer, social, afterSpace, extraButtons: hub ? hubButton : undefined });
+  const signIn = signInRoutes({ ...ctx, bridge, mailer, social, afterSpace, extraButtons: hub ? hubButton : undefined, hubSignIn: hub ? { orgName: process.env["DADA_ORG_NAME"]?.trim() || "Mon équipe" } : undefined });
   app.use(signIn.router);
   if (hub) app.use(hubCellRoutes({ config, store, currentUser, finish: signIn.finish }, hub));
   if (config.mode === "hosted") app.use(hostedRoutes(ctx));

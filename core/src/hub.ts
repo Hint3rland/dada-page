@@ -74,7 +74,7 @@ export function hubCellRoutes(
     config: Config;
     store: Store;
     currentUser: (req: Request) => User | null;
-    finish: (req: Request, res: Response, email: string, next: string, name?: string) => Promise<void>;
+    finish: (req: Request, res: Response, email: string, next: string, name?: string, viaHub?: boolean) => Promise<void>;
     fetch?: typeof fetch;
   },
   hub: HubSide,
@@ -96,7 +96,7 @@ export function hubCellRoutes(
     res.clearCookie(STATE_COOKIE, { path: "/id/hub" });
     const ticket = state ? await readTicket(hub.cellToken, hub.cellId, String(req.query.ticket ?? ""), decodeURIComponent(state)) : null;
     if (!ticket) return res.redirect("/id/login?hub=failed");
-    await deps.finish(req, res, ticket.email, safeNext(ticket.next), ticket.name);
+    await deps.finish(req, res, ticket.email, safeNext(ticket.next), ticket.name, true);
   });
 
   // The person's other organisations, for the switcher at the top of the menu.
