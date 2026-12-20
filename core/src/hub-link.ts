@@ -156,7 +156,8 @@ export function hubLinkRoutes(
     const o = owner(req, res);
     if (!o) return;
     const code = String(req.query.code ?? "");
-    const from = String(req.query.hub ?? "").replace(/\/+$/, "");
+    let from = String(req.query.hub ?? "").slice(0, 300);
+    while (from.endsWith("/")) from = from.slice(0, -1);
     if (!link.hubUrl) return res.status(404).send(linkErrorPage(o.user, "Cette Dada Page n'a pas le droit d'être reliée à un compte (réglage du serveur)."));
     if (from && from !== link.hubUrl) {
       return res.status(400).send(linkErrorPage(o.user, `Cette Dada Page se relie à ${hubHost}, pas à ${from}. Recommencez depuis ${hubHost}.`));

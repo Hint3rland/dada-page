@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import express, { type Request, type Response } from "express";
+import { rateLimit } from "express-rate-limit";
 import type { ArtifactServerBridge } from "./artifact-server.ts";
 import type { PageContext } from "./app.ts";
 import { normalizeEmail, type User, type Workspace } from "./db.ts";
@@ -523,7 +524,9 @@ export function signInRoutes(deps: SignInDeps): SignIn {
     );
   });
 
-  router.get("/id/no-access", async (req, res) => {
+  // It may accept invitations: a few tries a minute from one address is plenty.
+  const noAccessLimit = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: "draft-8", legacyHeaders: false, validate: { trustProxy: false } });
+  router.get("/id/no-access", noAccessLimit, async (req, res) => {
     const user = currentUser(req);
     if (!user) return res.redirect("/id/login");
     // An invitation may have arrived since: take it now.
