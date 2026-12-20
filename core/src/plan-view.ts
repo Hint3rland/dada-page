@@ -45,11 +45,13 @@ export function planChooser(opts: {
   const storage = OPTIONS.filter((o) => price(optionKey(o, "6m")) || price(optionKey(o, "month")));
   // Storage is sold for the whole team. Say what it is for, with sizes people can picture.
   const storageInfo: Record<string, { name: string; hint: string }> = {
-    storage_500: { name: "500 Go", hint: "Environ 100 000 photos ou 80 heures de vidéo HD" },
-    storage_1000: { name: "1 To", hint: "Environ 200 000 photos ou 160 heures de vidéo HD" },
+    storage_500: { name: "500 Go", hint: "≈ 80 h de vidéo HD" },
+    storage_1000: { name: "1 To", hint: "≈ 160 h de vidéo HD" },
   };
-  const tile = (value: string, name: string, hint: string, extra: string, checked = false) =>
-    `<label class="pv-tile"><input type="radio" name="option" value="${value}"${checked ? " checked" : ""}><span><b>${name}</b>${extra}<small>${hint}</small></span></label>`;
+  // Whole amounts without cents: "14 $", not "14,00 $".
+  const short = (c: number) => money(c, cur).replace(/[,.]00(?=\D|$)/, "");
+  const tile = (value: string, name: string, amount: string, hint: string, checked = false) =>
+    `<label class="pv-tile"><input type="radio" name="option" value="${value}"${checked ? " checked" : ""}><span><b>${name}</b><strong>${amount}</strong><small>${hint}</small></span></label>`;
   const chips = storage.length
     ? `<fieldset class="pv-store"><legend>Stockage d'équipe</legend>
 <p class="pv-store-intro">Photos, vidéos, rushs et fichiers lourds rangés avec vos projets, que toute l'équipe et vos agents retrouvent.</p>
@@ -57,11 +59,11 @@ export function planChooser(opts: {
 <li><svg viewBox="0 0 20 20"><rect x="2.5" y="3.5" width="15" height="13" rx="2"/><circle cx="7.5" cy="8" r="1.5"/><path d="M3 15l4.5-4.5 3 3 2.5-2.5L17 15"/></svg><span><b>Médiathèque</b>Aperçus rapides, étiquettes, recherche.</span></li>
 <li><svg viewBox="0 0 20 20"><path d="M10 2.5l6 2.5v4.5c0 4-2.6 6.8-6 8-3.4-1.2-6-4-6-8V5z"/><path d="M7.5 10l2 2 3.5-3.5"/></svg><span><b>Sauvegarde</b>Une deuxième copie, en Suisse.</span></li>
 <li><svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.5"/><path d="M10 6v4l2.5 2"/></svg><span><b>Versions</b>Gardées 30 jours.</span></li></ul>
-<div class="pv-tiles">${tile("", "J'utilise mon propre stockage", "Vos fichiers lourds restent sur votre disque, Drive ou Dropbox.", "", true)}${storage
+<div class="pv-tiles">${tile("", "Mon stockage", "Inclus", "Vos fichiers restent sur votre Drive, Dropbox ou disque", true)}${storage
         .map((o) => {
           const m = monthly(optionKey(o, "6m")) ?? monthly(optionKey(o, "month"));
           const i = storageInfo[o] ?? { name: o, hint: "" };
-          return tile(o, i.name, i.hint, m ? `<em>+${esc(money(m, cur))}<i>/mois</i></em>` : "");
+          return tile(o, i.name, m ? `${esc(short(m))}<i>/mois</i>` : "", i.hint);
         })
         .join("")}</div>
 <p class="pv-store-note">Un prix pour toute l'équipe, pas par personne. Modifiable à tout moment.</p></fieldset>`
@@ -157,13 +159,12 @@ const CSS = `
 .pv-tile{position:relative;cursor:pointer}
 .pv-tile input{position:absolute;opacity:0;pointer-events:none}
 .pv-tile span{display:flex;flex-direction:column;gap:4px;height:100%;box-sizing:border-box;padding:14px;border-radius:14px;border:1.5px solid var(--d-line,#e3e3e3);transition:border-color .15s,box-shadow .15s}
-.pv-tile b{font-size:17px}
-.pv-tile em{font-style:normal;font-weight:600;font-size:14px;color:var(--d-accent,#c9533a)}
-.pv-tile em i{font-style:normal;font-weight:400;color:var(--d-ink-2,#777)}
+.pv-tile b{font-size:13px;font-weight:600;color:var(--d-ink-2,#666)}
+.pv-tile strong{font:400 34px/1 var(--d-display,Georgia,serif);color:var(--d-ink,#111);margin:6px 0 4px;font-variant-numeric:tabular-nums}
+.pv-tile strong i{font-family:var(--d-sans,Inter,system-ui,sans-serif);font-size:13px;font-weight:400;font-style:normal;color:var(--d-ink-2,#777);margin-left:3px}
 .pv-tile small{color:var(--d-ink-2,#777);font-size:12px;line-height:1.35}
-.pv-tile input:checked+span{border-color:var(--d-ink,#111);box-shadow:0 0 0 1px var(--d-ink,#111)}
+.pv-tile input:checked+span{border-color:var(--d-ink,#111);box-shadow:0 0 0 1px var(--d-ink,#111);background:var(--d-bg,#fff)}
 .pv-tile input:focus-visible+span{outline:2px solid var(--d-accent,#e0654a);outline-offset:2px}
-.pv-tiles .pv-tile:first-child b,.pv-js[data-on="2"] .pv-tiles .pv-tile:first-child b{font-size:15px;line-height:1.25}
 .pv-store-note{margin:12px 0 0;color:var(--d-ink-2,#777);font-size:12.5px}
 @media (max-width:560px){.pv-perks,.pv-tiles{grid-template-columns:1fr}}
 .pv-cta{display:block;width:100%;margin:24px 0 10px;padding:17px 20px;border:0;border-radius:14px;background:var(--d-accent,#e0654a);color:#fff;font:inherit;font-size:16px;font-weight:600;cursor:pointer;box-shadow:0 10px 24px -10px var(--d-accent,#e0654a);transition:transform .15s}
@@ -178,7 +179,7 @@ const CSS = `
 .pv-back{border:0;background:none;color:var(--d-accent,#c9533a);font:inherit;font-weight:600;cursor:pointer;padding:0}
 .pv-js[data-on="2"] .pv-store{padding:26px;margin-top:16px}
 .pv-js[data-on="2"] .pv-tile span{padding:18px 16px}
-.pv-js[data-on="2"] .pv-tile b{font-size:20px}
+.pv-tile input:checked+span b{color:var(--d-ink,#111)}
 .pv-total{margin:20px 0 0;padding:0}
 .pv-total:empty{display:none}
 .pv-total div{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:10px 4px;border-top:1px solid var(--d-line,#ececec)}
