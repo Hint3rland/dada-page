@@ -529,8 +529,8 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-copy]');if
 const i=document.getElementById(b.dataset.copy);const label=b.dataset.label||(b.dataset.label=b.textContent);
 const done=()=>{b.textContent='Copié';setTimeout(()=>b.textContent=label,1500)};
 navigator.clipboard.writeText(i.value).then(done,()=>{const t=document.createElement('textarea');t.value=i.value;document.body.appendChild(t);t.select();document.execCommand('copy');t.remove();done()})});
-(()=>{/* Side by side: a page is laid out at 1280 px wide, then shrunk to fit its half, so it keeps its desktop layout. */
-const fit=()=>document.querySelectorAll('.rv-fit').forEach(b=>{const f=b.querySelector('iframe');if(!f)return;const w=b.clientWidth,h=b.clientHeight,s=Math.min(1,w/1280);
+(()=>{/* Side by side: a page is laid out at least 1024 px wide, then shrunk to fit its half, so it keeps its desktop layout. */
+const fit=()=>document.querySelectorAll('.rv-fit').forEach(b=>{const f=b.querySelector('iframe');if(!f)return;const w=b.clientWidth,h=b.clientHeight,s=Math.min(1,w/1024);
 const W=Math.round(w/s)+'px',H=Math.round(h/s)+'px',T='scale('+s+')';if(f.style.width!==W)f.style.width=W;if(f.style.height!==H)f.style.height=H;if(f.style.transform!==T)f.style.transform=T});
 addEventListener('resize',fit);new MutationObserver(fit).observe(document.documentElement,{childList:true,subtree:true});fit();})();
 (()=>{/* Proposal review: buttons on each change set hidden picks; the Confirm button and the recap follow; J / K move between changes. */
