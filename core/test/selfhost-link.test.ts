@@ -216,4 +216,17 @@ describe("linking a self-hosted Dada Page to an account", () => {
     expect(await usage.push()).toBe(false);
     expect(selfStore.getSetting(LINK_SETTING)).toBe("");
   });
+
+  it("« Réglages > Compte Dada Page » in the app: owners only, JSON only", async () => {
+    const state = (await (await selfAna.get("/id/api/hub-link")).json()) as { linked: boolean; share: boolean; link_url: string };
+    expect(state.linked).toBe(false);
+    expect(state.link_url).toBe(`${control.url}/id/orgs/link?url=${encodeURIComponent(self.url)}`);
+    const selfNora = new Browser(() => self.url);
+    await signInWithCode(selfNora, mailer, "nora@example.com", "/id");
+    expect((await selfNora.get("/id/api/hub-link")).status).toBe(403);
+    // A form post (possible from another site) is refused: only JSON.
+    expect((await selfAna.post("/id/api/hub-link/share", { share: "true" })).status).toBe(415);
+    const on = await fetch(`${self.url}/id/api/hub-link/share`, { method: "POST", headers: { "content-type": "application/json", cookie: selfAna.cookie }, body: JSON.stringify({ share: true }) });
+    expect(((await on.json()) as { share: boolean }).share).toBe(true);
+  });
 });

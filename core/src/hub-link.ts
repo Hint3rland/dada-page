@@ -185,6 +185,49 @@ export function hubLinkRoutes(
     res.redirect(303, `${link.hubUrl}/id/orgs?linked=1`);
   });
 
+  // For « Réglages > Compte Dada Page » in the app. Owners only; 404 when linking is off.
+  const ownerJson = (req: Request, res: Response): User | null => {
+    if (!link.hubUrl) {
+      res.status(404).json({ error: "off" });
+      return null;
+    }
+    const user = deps.requireUser(req, res);
+    if (!user) return null;
+    const ws = deps.store.firstWorkspace();
+    if (!ws || deps.store.membership(ws.id, user.id)?.role !== "owner") {
+      res.status(403).json({ error: "owners only" });
+      return null;
+    }
+    return user;
+  };
+  const state = () => {
+    const l = link.get();
+    return {
+      linked: Boolean(l),
+      hub_host: new URL(l?.url ?? link.hubUrl!).host,
+      since: l?.at ?? null,
+      share: link.sharing(),
+      link_url: `${link.hubUrl}/id/orgs/link?url=${encodeURIComponent(deps.config.publicUrl)}`,
+      orgs_url: `${l?.url ?? link.hubUrl}/id/orgs`,
+    };
+  };
+  const jsonOnly = (req: Request, res: Response, next: express.NextFunction) => (req.is("application/json") ? next() : res.status(415).json({ error: "json only" }));
+  router.get("/id/api/hub-link", (req, res) => {
+    if (!ownerJson(req, res)) return;
+    res.json(state());
+  });
+  router.post("/id/api/hub-link/share", jsonOnly, deps.sameOrigin, express.json({ limit: "1kb" }), async (req, res) => {
+    if (!ownerJson(req, res)) return;
+    link.setSharing(req.body?.share === true);
+    await deps.pushNow().catch(() => undefined);
+    res.json(state());
+  });
+  router.post("/id/api/hub-link/unlink", jsonOnly, deps.sameOrigin, async (req, res) => {
+    if (!ownerJson(req, res)) return;
+    await link.unlink(deps.fetch);
+    res.json(state());
+  });
+
   // This install's side: linked or not, what leaves, the switch, and « Délier ».
   router.get("/id/hub/settings", (req, res) => {
     const o = owner(req, res);
