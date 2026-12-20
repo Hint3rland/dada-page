@@ -124,7 +124,7 @@ describe("offers: price per person, options, credits", () => {
   it("shows the periods and options with Stripe's prices", async () => {
     const html = await (await fetch(`${base}/id/billing`, { headers: { cookie } })).text();
     expect(html).toContain("Tous les 6 mois");
-    expect(html).toContain("Sans engagement");
+    expect(html).toContain("sans engagement");
     expect(html).toContain("1,00 $"); // 6,00 $ every 6 months = 1,00 $ a month
     expect(html).toContain("1 To");
   });
@@ -216,7 +216,7 @@ describe("sign-up: a trial with the card given now, while the space is prepared"
     expect((await get(`/id/orgs/${wsId}?go=1`)).headers.get("location")).toBe(`/id/orgs/${wsId}/plan`);
     const html = await (await get(`/id/orgs/${wsId}/plan`)).text();
     expect(html).toContain("Essayer 7 jours gratuitement");
-    expect(html).toContain("Sans engagement");
+    expect(html).toContain("sans engagement");
   });
 
   it("starts a checkout with 7 days of trial and the card asked now", async () => {
