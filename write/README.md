@@ -22,6 +22,17 @@ Type `@` in the text to link a project, a folder, a page, a deck or another docu
 
 Behind a path such as `/id/write/` (the full install puts it under `/id` so the sign-in cookie reaches it), set `PUBLIC_URL` to the full address (`https://example.com/id/write`). The server writes it into the page so links, assets and live editing follow.
 
+## Pictures
+
+Drop a picture anywhere on the document: in the text, on an empty image box, or in the margins. The
+"Importer" tab of an image box and a paste work too. Formats every browser shows (PNG, JPG, WebP, GIF,
+AVIF, SVG) are kept. Others are converted in the browser first: HEIC/HEIF from iPhones (with
+[heic-to](https://github.com/hoppergee/heic-to), LGPL-3.0, loaded only when needed), TIFF (with UTIF, MIT),
+BMP and ICO. Big converted pictures are made 4096 px on their longest side at most.
+
+In a full install the file goes to the team's media in core (`/id/api/media`). Alone, the editor keeps it in
+`DATA_DIR/uploads` and serves it at `/uploads/<name>`.
+
 ## Agent tools
 
 | Tool | What it does |

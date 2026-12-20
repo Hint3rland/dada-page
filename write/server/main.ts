@@ -3,6 +3,7 @@ import { createMcpExpressApp } from "@modelcontextprotocol/express";
 import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
 import cors from "cors";
 import express, { type Request, type Response } from "express";
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -138,6 +139,45 @@ app.post("/api/docs", async (req, res) => {
   const folderId = typeof req.body?.folder_id === "string" ? req.body.folder_id.slice(0, 80) : undefined;
   const id = await createDocument(title, folderId);
   res.json({ id, url: `${publicUrl}/d/${id}` });
+});
+
+// Pictures and files added to a document, when the editor runs without core.
+// In a full install they go to the team's media in core instead (see web/images.ts).
+const UPLOAD_TYPES: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/webp": "webp",
+  "image/gif": "gif",
+  "image/avif": "avif",
+  "video/mp4": "mp4",
+  "video/webm": "webm",
+  "video/quicktime": "mov",
+  "audio/mpeg": "mp3",
+  "audio/mp4": "m4a",
+  "audio/wav": "wav",
+  "application/pdf": "pdf",
+};
+const uploadsDir = path.join(dataDir, "uploads");
+app.post("/api/uploads", express.raw({ type: () => true, limit: "100mb" }), async (req, res) => {
+  const type = String(req.headers["content-type"] ?? "").split(";")[0]!.trim().toLowerCase();
+  const ext = UPLOAD_TYPES[type];
+  if (!ext) return res.status(415).json({ error: "Images (PNG, JPG, WebP, GIF, AVIF), vidéos (MP4, WebM, MOV), sons et PDF seulement." });
+  const body = req.body as Buffer;
+  if (!Buffer.isBuffer(body) || body.length === 0) return res.status(400).json({ error: "Le fichier est vide." });
+  const head = body.subarray(0, 512).toString("latin1").trimStart().toLowerCase();
+  if (head.startsWith("<!doctype") || head.startsWith("<html") || head.startsWith("<script")) return res.status(415).json({ error: "Ce fichier n'est pas une image." });
+  await fs.promises.mkdir(uploadsDir, { recursive: true });
+  const name = `${randomBytes(16).toString("hex")}.${ext}`;
+  await fs.promises.writeFile(path.join(uploadsDir, name), body);
+  res.status(201).json({ url: `${publicUrl}/uploads/${name}` });
+});
+app.get("/uploads/:name", (req, res) => {
+  const name = String(req.params.name);
+  if (!/^[a-f0-9]{32}\.[a-z0-9]{2,4}$/.test(name)) return res.status(404).end();
+  res.set({ "Cache-Control": "public, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox" });
+  res.sendFile(path.join(uploadsDir, name), (error) => {
+    if (error && !res.headersSent) res.status(404).end();
+  });
 });
 
 // Fonts: every Google Font, served from here (see server/fonts.ts).

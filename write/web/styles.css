@@ -1208,3 +1208,13 @@ button.status[data-tip]:hover::after { opacity: 1; transition-delay: 250ms; }
 .topbar:has([data-dada-nav-slot] dada-nav) { align-items: stretch; border-bottom: 1px solid var(--d-line); }
 .topbar:has([data-dada-nav-slot] dada-nav) > * { align-self: center; }
 .topbar:has([data-dada-nav-slot] dada-nav) > .crumbs { align-self: stretch; }
+
+/* Dropping a picture or a file on the document. */
+.editor-wrap.is-dropping .bn-editor {
+  outline: 2px dashed var(--accent);
+  outline-offset: 12px;
+  border-radius: 6px;
+}
+.editor-wrap.is-dropping .bn-file-block-content-wrapper .bn-add-file-button {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}

@@ -16,6 +16,7 @@ import { HocuspocusProvider } from "@hocuspocus/provider";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as Y from "yjs";
 import { url } from "./base.js";
+import { ImageError, isImageFile, uploadAny, uploadImage } from "./images.js";
 import { initials, navigate, type DocSummary } from "./App.js";
 import { me } from "./identity.js";
 import { currentPageId, type PageInfo } from "./pages.js";
@@ -30,6 +31,31 @@ const EXPORTS = [
 ] as const;
 
 /** Must match fragmentName() in server/doc-ops.ts. */
+// "Télécharger" reads as "download" to most people: say "Importer", and that a drop works too.
+const FILE_PANEL = {
+  ...fr.file_panel,
+  upload: {
+    title: "Importer",
+    file_placeholder: {
+      image: "Choisir une image (ou la glisser ici)",
+      video: "Choisir une vidéo (ou la glisser ici)",
+      audio: "Choisir un son (ou le glisser ici)",
+      file: "Choisir un fichier (ou le glisser ici)",
+    },
+    upload_error: "L'envoi n'a pas marché. Réessayez.",
+  },
+  embed: { ...fr.file_panel.embed, title: "Lien", url_placeholder: "Coller l'adresse de l'image" },
+};
+
+const FILE_BLOCKS = {
+  add_button_text: {
+    image: "Ajouter une image : cliquer ou glisser un fichier ici",
+    video: "Ajouter une vidéo : cliquer ou glisser un fichier ici",
+    audio: "Ajouter un son : cliquer ou glisser un fichier ici",
+    file: "Ajouter un fichier : cliquer ou glisser ici",
+  },
+};
+
 const FIRST_PAGE = "main";
 const fragmentName = (pageId: string) => (pageId === FIRST_PAGE ? "document-store" : `page-${pageId}`);
 
@@ -755,6 +781,32 @@ function PageEditor({
 }) {
   const self = me();
   const dark = usePrefersColorScheme() === "dark";
+  // A line at the bottom while a picture is sent, or why it failed.
+  const [uploadNote, setUploadNote] = useState<{ text: string; busy: boolean } | null>(null);
+  const uploadsRef = useRef(0);
+  const sendFile = async (file: File): Promise<string | Record<string, unknown>> => {
+    const image = isImageFile(file);
+    uploadsRef.current += 1;
+    setUploadNote({ text: image ? "Envoi de l'image…" : `Envoi de ${file.name}…`, busy: true });
+    try {
+      if (!image) return await uploadAny(file);
+      const address = await uploadImage(file);
+      // A HEIC or TIFF dropped in Chrome lands as a plain file block: show it as an image.
+      return { type: "image", props: { url: address, name: file.name } };
+    } catch (error) {
+      setUploadNote({ text: error instanceof ImageError ? error.message : "L'envoi n'a pas marché. Réessayez.", busy: false });
+      setTimeout(() => setUploadNote((n) => (n && !n.busy ? null : n)), 5000);
+      uploadsRef.current -= 1;
+      throw error;
+    } finally {
+      if (uploadsRef.current > 0) {
+        uploadsRef.current -= 1;
+        if (uploadsRef.current === 0) setUploadNote((n) => (n?.busy ? null : n));
+      }
+    }
+  };
+  const sendFileRef = useRef(sendFile);
+  sendFileRef.current = sendFile;
   const threadStore = useMemo(
     () => new YjsThreadStore(self.name, doc.getMap("threads"), new DefaultThreadStoreAuth(self.name, "editor")),
     [doc, self.name],
@@ -762,9 +814,11 @@ function PageEditor({
   const editor = useCreateBlockNote(
     withCollaboration({
       schema,
-      dictionary: { ...fr, placeholders: { ...fr.placeholders, new_comment: "Écrire un commentaire…", comment_reply: "Répondre…" }, comments: { ...fr.comments, save_button_text: "Envoyer" } },
+      dictionary: { ...fr, placeholders: { ...fr.placeholders, new_comment: "Écrire un commentaire…", comment_reply: "Répondre…" }, comments: { ...fr.comments, save_button_text: "Envoyer" }, file_panel: FILE_PANEL, file_blocks: FILE_BLOCKS },
       // Tables like Claude's documents: header row and column, merged cells, cell colours.
       tables: { splitCells: true, cellBackgroundColor: true, cellTextColor: true, headers: true },
+      // Pictures and files: the "Téléverser" tab, a drop or a paste (see images.ts).
+      uploadFile: (file: File) => sendFileRef.current(file),
       extensions: [
         CommentsExtension({
           threadStore,
@@ -837,6 +891,86 @@ function PageEditor({
     return () => types.forEach((t) => el.removeEventListener(t, block, true));
   }, [mode, editor]);
 
+  // Dropping files: on an empty image box it fills that box; in the margins of the
+  // page it lands next to the nearest block. Inside the text, BlockNote does it.
+  const [dragging, setDragging] = useState(false);
+  useEffect(() => {
+    if (mode === "comment") return;
+    const hasFiles = (e: DragEvent) => !!e.dataTransfer && Array.from(e.dataTransfer.types).includes("Files");
+    let leaveTimer: ReturnType<typeof setTimeout> | undefined;
+    const over = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault(); // or the browser opens the file in place of the document
+      clearTimeout(leaveTimer);
+      setDragging(true);
+      leaveTimer = setTimeout(() => setDragging(false), 150);
+    };
+    const fill = async (blockId: string, file: File) => {
+      try {
+        const out = await sendFileRef.current(file);
+        if (!editor.getBlock(blockId)) return;
+        editor.updateBlock(blockId, typeof out === "string" ? { props: { url: out, name: file.name } } : out);
+      } catch {
+        /* the note says why */
+      }
+    };
+    const drop = (e: DragEvent) => {
+      setDragging(false);
+      if (!hasFiles(e)) return;
+      const files = Array.from(e.dataTransfer?.files ?? []);
+      if (!files.length) return;
+      const target = e.target as HTMLElement | null;
+      const box = target?.closest<HTMLElement>(".bn-block-content[data-content-type]");
+      const holder = box?.closest<HTMLElement>("[data-id]");
+      const empty = box && holder && ["image", "video", "audio", "file"].includes(box.dataset.contentType ?? "") && !(editor.getBlock(holder.dataset.id!)?.props as { url?: string } | undefined)?.url;
+      if (empty) {
+        e.preventDefault();
+        e.stopPropagation();
+        const [first, ...rest] = files;
+        void fill(holder!.dataset.id!, first!);
+        let after = holder!.dataset.id!;
+        for (const f of rest) {
+          const [b] = editor.insertBlocks([{ type: isImageFile(f) ? "image" : "file", props: { name: f.name } }], after, "after");
+          after = b!.id;
+          void fill(b!.id, f);
+        }
+        return;
+      }
+      if (editor.domElement?.contains(target)) return; // in the text: BlockNote places it
+      e.preventDefault();
+      // Outside the text: next to the block nearest to the drop.
+      const blocks = Array.from(editor.domElement?.querySelectorAll<HTMLElement>(".bn-block-outer[data-id]") ?? []);
+      let anchor = editor.document[editor.document.length - 1]!.id;
+      let placement: "before" | "after" = "after";
+      for (const el of blocks) {
+        const r = el.getBoundingClientRect();
+        if (e.clientY < r.top) {
+          anchor = el.dataset.id!;
+          placement = "before";
+          break;
+        }
+        if (e.clientY <= r.bottom) {
+          anchor = el.dataset.id!;
+          placement = e.clientY < (r.top + r.bottom) / 2 ? "before" : "after";
+          break;
+        }
+      }
+      for (const f of files) {
+        const [b] = editor.insertBlocks([{ type: isImageFile(f) ? "image" : "file", props: { name: f.name } }], anchor, placement);
+        anchor = b!.id;
+        placement = "after";
+        void fill(b!.id, f);
+      }
+    };
+    window.addEventListener("dragover", over);
+    window.addEventListener("drop", drop, true);
+    return () => {
+      clearTimeout(leaveTimer);
+      window.removeEventListener("dragover", over);
+      window.removeEventListener("drop", drop, true);
+    };
+  }, [editor, mode]);
+
   // "@": link a project, a folder, a page or a document.
   const getMentionItems = async (query: string): Promise<DefaultReactSuggestionItem[]> => {
     const targets = await searchTargets(query);
@@ -851,13 +985,19 @@ function PageEditor({
   };
 
   return (
-    <div ref={wrapRef} className={`editor-wrap mode-${mode}`}>
+    <div ref={wrapRef} className={`editor-wrap mode-${mode}${dragging ? " is-dropping" : ""}`}>
       <BlockNoteView editor={editor} theme={dark ? "dark" : "light"} formattingToolbar={false} comments={false}>
         <SelectionBubble mode={mode} />
         <FloatingComposerController floatingComposer={Composer} />
         <FloatingThreadController />
         <SuggestionMenuController triggerCharacter="@" getItems={getMentionItems} />
       </BlockNoteView>
+      {uploadNote && (
+        <div className="toast" role="status">
+          {uploadNote.busy && <span className="toast-dot" />}
+          {uploadNote.text}
+        </div>
+      )}
       <Outline editor={editor} title={title} />
       <Footnotes editor={editor} wrapRef={wrapRef} readOnly={mode === "comment"} />
       <SuggestionCard editor={editor} doc={doc} wrapRef={wrapRef} avatar={(n) => avatarUrl(n, isAgentName(n) ? "#d9634c" : n === self.name ? self.color : undefined)} />
