@@ -11,18 +11,16 @@ submits each listing from the directory's own site.
 
 - `dada-page/`: the plugin itself, in the [Agent Plugins](https://agent-plugins.org/specification) format
   (listing, MCP server, skills, icons). ChatGPT and Hermes read the same folder.
-- `listings/`: the texts and answers for each directory's form, ready to paste.
 - `hermes/`: the catalog entry and the pull request text for Hermes.
 - `build.sh`: copies `skills/` into the plugin, checks the listing against the directories' limits, builds the ZIP.
   CI runs `build.sh --check`.
 
 ## Before any submission
 
-1. The front door (`gateway/`) runs at `https://mcp.dadapage.com`, and a hosted organisation answers through it.
+1. The front door runs at `https://mcp.dadapage.com` (part of the hosted offer), and a hosted organisation answers through it.
 2. The privacy policy, terms and support pages are online: `https://dadapage.com/confidentialite.html`,
    `/conditions.html`, `/support.html`.
-3. A demo organisation for reviewers, with a password sign-in (no e-mailed code, no 2FA) and sample content:
-   see `listings/demo-account.md`.
+3. A demo organisation for reviewers, with a password sign-in (no e-mailed code, no 2FA) and sample content.
 4. Every tool works through the door, tested from Claude and ChatGPT as a custom connector.
 
 The connector's tools all carry a title and the read-only, destructive and open-world hints

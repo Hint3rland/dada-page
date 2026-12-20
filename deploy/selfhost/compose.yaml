@@ -67,13 +67,13 @@ services:
       <<: *trust-local-ca
       DADA_PUBLIC_URL: https://${DADA_DOMAIN}
       DADA_CONTENT_DOMAIN: ${DADA_CONTENT_DOMAIN}
+      # Sites that show Dada pages in a frame may ask for annotations for their agent, and drive the tab bar
+      # of a set (open, add, remove a tab; see core/src/nav-script.ts). Only with DADA_EMBED=on.
+      DADA_EMBED_ORIGINS: ${DADA_EMBED_ORIGINS:-}
       DADA_OWNER_EMAIL: ${DADA_OWNER_EMAIL}
       DADA_MODE: selfhost
       DADA_INTERNAL_SECRET: ${DADA_INTERNAL_SECRET:?Run ./setup.sh or set DADA_INTERNAL_SECRET}
       DADA_PRODUCT_NAME: ${DADA_PRODUCT_NAME:-Dada Page}
-      # The same sites may drive the tab bar of a page they show (open, add, remove a tab). See core/src/nav-script.ts.
-      DADA_EMBED: ${DADA_EMBED:-off}
-      DADA_EMBED_ORIGINS: ${DADA_EMBED_ORIGINS:-}
       # New versions: core checks GitHub releases and shows admins a banner. "off" stops the check.
       DADA_UPDATE_CHECK: ${DADA_UPDATE_CHECK:-}
       DADA_UPDATE_REPO: ${DADA_UPDATE_REPO:-}
@@ -124,6 +124,9 @@ services:
       ARTIFACT_SERVER_OIDC_ISSUER: https://${DADA_DOMAIN}/id
       ARTIFACT_SERVER_OIDC_CLIENT_ID: artifact-server
       ARTIFACT_SERVER_SESSION_LIFETIME_HOURS: ${ARTIFACT_SERVER_SESSION_LIFETIME_HOURS:-168}
+      # Pages opened go into the journal of an open support access, and nowhere else (web patch 0118).
+      DADA_OPEN_LOG_URL: http://core:4000/id/internal/library/opened
+      DADA_INTERNAL_SECRET: ${DADA_INTERNAL_SECRET}
     volumes:
       - library-data:/var/lib/artifact-server
       - local-ca:/local-ca:ro

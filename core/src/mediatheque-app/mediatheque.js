@@ -39,7 +39,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 const COLORS = new Set(["gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red"]);
 const col = (c) => (COLORS.has(c) ? c : "gray");
 const pill = (t, extra = "") => `<span class="pill c-${col(t.color)} ${extra}" data-tag="${esc(t.id)}">${esc(t.name)}</span>`;
-const bytes = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1).replace(".", ",")} Go` : n >= 1e6 ? `${Math.round(n / 1e6)} Mo` : `${Math.max(1, Math.round(n / 1e3))} ko`);
+const bytes = (n) => (n >= 1e12 ? `${(n / 1e12).toFixed(1).replace(".0", "").replace(".", ",")} To` : n >= 1e9 ? `${(n / 1e9).toFixed(1).replace(".", ",")} Go` : n >= 1e6 ? `${Math.round(n / 1e6)} Mo` : `${Math.max(1, Math.round(n / 1e3))} ko`);
 const dur = (s) => { s = Math.round(s || 0); const m = Math.floor(s / 60); return `${m}:${String(s % 60).padStart(2, "0")}`; };
 const day = (iso) => (iso ? new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: new Date(iso).getFullYear() === new Date().getFullYear() ? undefined : "numeric" }) : "");
 const KIND = { image: "Photos", video: "Vidéos", audio: "Sons", pdf: "PDF", other: "Autres" };
@@ -311,6 +311,11 @@ async function renderCards(seq) {
   const kinds = Object.entries(o.kinds).filter(([, n]) => n);
   if (kinds.length > 1) secs.push(`<section class="sec"><div class="sh"><h2>Type</h2></div><div class="statuses">${kinds.map(([k, n]) => `<button class="stat" data-kind="${k}">${KIND[k] || k}<span>${n}</span></button>`).join("")}</div></section>`);
   ITEMS = o.recent;
+  // Room left, for a hosted organisation: a quiet line that turns coral past 80 %.
+  if (o.storage && o.storage.limit) {
+    const pct = Math.min(100, Math.round((o.storage.used / o.storage.limit) * 100));
+    secs.unshift(`<section class="sec quota${pct >= 80 ? " high" : ""}"><div class="qbar"><span style="width:${Math.max(1, pct)}%"></span></div><p>${esc(bytes(o.storage.used))} sur ${esc(bytes(o.storage.limit))}${pct >= 80 && o.storage.more ? ` · <a href="${esc(o.storage.more)}" target="_top">Ajouter de la place</a>` : ""}</p></section>`);
+  }
   secs.push(`<section class="sec"><div class="sh"><h2>Ajoutés récemment</h2><button class="lnk" data-all="1">Tout voir</button></div><div class="grid">${o.recent.map(tile).join("")}</div></section>`);
   $("view").innerHTML = secs.join("");
   paintIcons($("view"));

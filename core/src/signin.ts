@@ -1,10 +1,12 @@
 import { randomBytes } from "node:crypto";
 import express, { type Request, type Response } from "express";
+import { rateLimit } from "express-rate-limit";
 import type { ArtifactServerBridge } from "./artifact-server.ts";
 import type { PageContext } from "./app.ts";
-import { normalizeEmail, type User } from "./db.ts";
-import { memberLimitMessage } from "./hosted.ts";
+import { normalizeEmail, type User, type Workspace } from "./db.ts";
+import { memberLimitMessage } from "./plans.ts";
 import { signInMail, type Mailer } from "./mail.ts";
+import { teamRank } from "./project-access.ts";
 import { finishSocial, SocialError, startSocial, type SocialProvider } from "./social.ts";
 import { authPage, errorBox, esc, icons, PRODUCT } from "./views.ts";
 
@@ -54,6 +56,15 @@ function cookies(req: Request): Record<string, string> {
 }
 
 export interface SignInDeps extends PageContext {
+  /** Hosted organisations: called when a new team space is made; returns where to go next. */
+  afterSpace?: (ws: Workspace, user: User) => string | null;
+  /** More sign-in buttons above the e-mail form ("Continuer avec Dada Page" in a hosted organisation). */
+  extraButtons?: (next: string) => string;
+  /**
+   * A hosted organisation: its sign-in is the hub's. The login page sends people there, and the owner's
+   * first visit through the hub opens their account and the team space, named after the organisation.
+   */
+  hubSignIn?: { orgName: string };
   bridge: ArtifactServerBridge;
   mailer: Mailer | null;
   social: SocialProvider[];
@@ -66,6 +77,8 @@ export interface SignIn {
   /** Where to go once signed in: name, team space, or the page asked for. */
   afterSignIn: (user: User, next: string) => string;
   passwords: boolean;
+  /** A verified address: open (or create) the account, sign in, move on. */
+  finish: (req: Request, res: Response, email: string, next: string, name?: string, viaHub?: boolean) => Promise<void>;
 }
 
 export function signInRoutes(deps: SignInDeps): SignIn {
@@ -74,6 +87,21 @@ export function signInRoutes(deps: SignInDeps): SignIn {
   const secure = config.publicUrl.startsWith("https://");
   /** Passwords only where there is no e-mail to send codes with. */
   const passwords = !mailer;
+  /**
+   * A few accounts that may still sign in with a password, for reviewers who cannot receive a code
+   * (agent directories). DADA_PASSWORD_ACCOUNTS="address:password,…", set in the server's env only.
+   * The account is created if needed; it joins nothing by itself.
+   */
+  const passwordAccounts = new Set<string>();
+  for (const pair of (process.env["DADA_PASSWORD_ACCOUNTS"] ?? "").split(",")) {
+    const at = pair.indexOf(":");
+    const email = pair.slice(0, at).trim().toLowerCase();
+    const secret = pair.slice(at + 1).trim();
+    if (at < 1 || !validEmail(email) || secret.length < 12) continue;
+    const user = store.userByEmail(email) ?? store.createUser(email);
+    if (!store.checkPassword(email, secret)) store.setPassword(user.id, secret);
+    passwordAccounts.add(email);
+  }
   const shortCookie = { httpOnly: true, secure, sameSite: "lax" as const, path: "/id", maxAge: 15 * 60_000 };
 
   const setupOk = (req: Request) => {
@@ -96,8 +124,22 @@ export function signInRoutes(deps: SignInDeps): SignIn {
     return "Cette adresse n'a pas encore accès. Demande un lien d'invitation à ton équipe.";
   };
 
-  /** Teams open to this person's domain: join them as a member. */
+  /** Teams open to this person's domain, and team invitations sent to this very address: join them. */
   const autoJoin = async (user: User) => {
+    // The address was just verified (code, hub, Google…): an invitation sent to it needs no link.
+    // Project invitations keep their link, which also opens the project.
+    for (const invite of store.invitesForEmail(user.email)) {
+      if (invite.project_id) continue;
+      const already = store.membership(invite.workspace_id, user.id);
+      const role = already && already.status === "active" && teamRank(already.role) >= teamRank(invite.role) ? already.role : invite.role;
+      try {
+        await bridge.admit(invite.workspace_id, user.email, user.name || user.email, role);
+        store.addMember(invite.workspace_id, user.id, role);
+        store.markInviteAccepted(invite.id);
+      } catch (error) {
+        console.error("invite on sign-in:", error);
+      }
+    }
     const domain = emailDomain(user.email);
     if (!domain || isPublicDomain(domain)) return;
     for (const ws of store.workspacesForDomain(domain)) {
@@ -117,13 +159,28 @@ export function signInRoutes(deps: SignInDeps): SignIn {
     if (!user.name) return `/id/welcome?next=${encodeURIComponent(target)}`;
     if (store.membershipsOf(user.id).length) return target;
     if (target.startsWith("/id/invite/")) return target;
+    // The hub, on its way back to an organisation: no team space to make here.
+    if (config.mode === "hosted" && target.startsWith("/id/hub/sso")) return target;
     if (config.mode === "hosted" || store.workspaceCount() === 0) return target.startsWith("/id/space") ? target : `/id/space?next=${encodeURIComponent(target)}`;
     return "/id/no-access";
   };
 
   /** A verified address: open (or create) the account, sign in, move on. */
-  const finish = async (req: Request, res: Response, email: string, next: string, name = "") => {
+  const finish = async (req: Request, res: Response, email: string, next: string, name = "", viaHub = false) => {
     let user = store.userByEmail(email);
+    // A hosted organisation's owner, sent by the hub: the hub already checked the address.
+    const hubOwner = viaHub && deps.hubSignIn && firstRun() && config.ownerEmail !== null && normalizeEmail(email) === config.ownerEmail;
+    if (hubOwner) {
+      user = user ?? store.createUser(email, name || email.split("@")[0]!);
+      if (store.workspaceCount() === 0) {
+        // The team space is ready at once, named after the organisation, for invited people only.
+        const ws = store.createWorkspace(deps.hubSignIn!.orgName, "selfhost");
+        store.addMember(ws.id, user.id, "owner");
+      }
+      store.clearSetupToken();
+      setSession(res, user);
+      return res.redirect(303, safeNext(next));
+    }
     if (!user) {
       const why = refusal(req, email);
       if (why) return res.status(403).send(page(req, { next, error: why, email }));
@@ -145,8 +202,15 @@ export function signInRoutes(deps: SignInDeps): SignIn {
       .map((p) => `<a class="btn" href="/id/oauth/${p.id}?next=${encodeURIComponent(next)}">${icons[p.id]}Continuer avec ${esc(p.label)}</a>`)
       .join("");
 
-  const emailForm = (next: string, email = "", cta = "Recevoir un code par e-mail") =>
-    mailer
+  const passwordForm = (next: string, email = "") => `<form method="post" action="/id/login/password"><input type="hidden" name="next" value="${esc(next)}">
+<label for="email">Adresse e-mail</label><input class="in" id="email" name="email" type="email" autocomplete="username" required value="${esc(email)}">
+<label for="password">Mot de passe</label><input class="in" id="password" name="password" type="password" autocomplete="current-password" required>
+<button class="btn primary">Se connecter</button></form>`;
+
+  const emailForm = (next: string, email = "", cta = "Recevoir un code par e-mail", withPassword = false) =>
+    withPassword
+      ? passwordForm(next, email)
+      : mailer
       ? `<form method="post" action="/id/login/email"><input type="hidden" name="next" value="${esc(next)}">
 <label for="email">Adresse e-mail</label><input class="in" id="email" name="email" type="email" autocomplete="email" required placeholder="toi@entreprise.com" value="${esc(email)}">
 <button class="btn primary">${esc(cta)}</button></form>`
@@ -155,7 +219,7 @@ export function signInRoutes(deps: SignInDeps): SignIn {
 <label for="password">Mot de passe</label><input class="in" id="password" name="password" type="password" autocomplete="current-password" required>
 <button class="btn primary">Se connecter</button></form>`;
 
-  const page = (req: Request, opts: { next: string; clientName?: string; error?: string; email?: string }) => {
+  const page = (req: Request, opts: { next: string; clientName?: string; error?: string; email?: string; password?: boolean }) => {
     if (firstRun() && !setupOk(req)) return setupWaitPage();
     const owner = firstRun();
     const title = owner ? "Crée le compte propriétaire" : `Bienvenue sur ${PRODUCT}`;
@@ -164,21 +228,31 @@ export function signInRoutes(deps: SignInDeps): SignIn {
       : opts.clientName
         ? `Connecte-toi pour relier <b>${esc(opts.clientName)}</b>.`
         : "Les pages que tu fais avec Claude ou ChatGPT, au même endroit.";
-    const buttons = socialButtons(opts.next);
+    const buttons = (deps.extraButtons?.(opts.next) ?? "") + socialButtons(opts.next);
     const legal = mailer ? "Pas de mot de passe. Tu restes connecté 30 jours sur cet appareil." : "Tu restes connecté 30 jours sur cet appareil.";
     return authPage({
       title: "Connexion",
-      body: `<h1>${title}</h1><p class="lead">${lead}</p>${errorBox(opts.error)}${buttons}${buttons ? `<div class="or">ou</div>` : ""}${emailForm(opts.next, opts.email)}
-<p class="legal">${legal}</p>`,
+      body: `<h1>${title}</h1><p class="lead">${lead}</p>${errorBox(opts.error)}${buttons}${buttons ? `<div class="or">ou</div>` : ""}${emailForm(opts.next, opts.email, undefined, Boolean(opts.password) && passwordAccounts.size > 0)}
+<p class="legal">${legal}</p>${mailer && passwordAccounts.size > 0 && !opts.password ? `<p class="legal"><a class="link" href="/id/login?password=1&amp;next=${encodeURIComponent(opts.next)}">Se connecter avec un mot de passe</a></p>` : ""}`,
     });
   };
 
-  const setupWaitPage = () =>
-    authPage({
+  const setupWaitPage = () => {
+    // A hosted organisation: the owner's first access starts from the hub, not from the server logs.
+    const hub = process.env["DADA_HUB_URL"]?.trim().replace(/\/+$/, "");
+    if (hub && /^https?:\/\//.test(hub)) {
+      return authPage({
+        title: "Premier accès",
+        body: `<h1>Presque prêt</h1><p class="lead">La première entrée dans cette organisation se fait depuis votre compte ${PRODUCT}.</p>
+<a class="btn primary" href="${esc(hub)}/id/orgs">Ouvrir mes organisations</a>`,
+      });
+    }
+    return authPage({
       title: "Premier accès",
       body: `<h1>Presque prêt</h1><p class="lead">Pour créer le compte propriétaire, ouvre le <b>lien de premier accès</b> affiché dans les journaux du serveur.</p>
 <div class="note">Sur le serveur : <code>docker compose logs core | grep "Premier accès"</code></div>`,
     });
+  };
 
   const codePage = (flowId: string, email: string, error?: string) =>
     authPage({
@@ -204,7 +278,9 @@ export function signInRoutes(deps: SignInDeps): SignIn {
     const user = currentUser(req);
     const next = safeNext(req.query.next);
     if (user) return res.redirect(afterSignIn(user, next));
-    res.send(page(req, { next, email: String(req.query.email ?? "") }));
+    // A hosted organisation: one sign-in, the hub's. "?local=1" keeps this install's own form, as a way out.
+    if (deps.hubSignIn && !req.query.local && !req.query.hub && !req.query.password) return res.redirect(`/id/hub/start?next=${encodeURIComponent(next)}`);
+    res.send(page(req, { next, email: String(req.query.email ?? ""), password: req.query.password === "1" }));
   });
 
   router.post("/id/login/email", form, sameOrigin, async (req, res) => {
@@ -283,18 +359,20 @@ export function signInRoutes(deps: SignInDeps): SignIn {
   router.post("/id/login/password", form, sameOrigin, async (req, res) => {
     const next = safeNext(req.body.next);
     const email = String(req.body.email ?? "");
-    if (!passwords) return res.redirect(303, `/id/login?next=${encodeURIComponent(next)}`);
     const key = email.trim().toLowerCase();
+    if (!passwords && !passwordAccounts.has(key)) {
+      return res.status(401).send(page(req, { next, email, password: passwordAccounts.size > 0, error: "Adresse ou mot de passe incorrect." }));
+    }
     const now = Date.now();
     for (const [k, f] of passwordFails) if (now - f.since > PASSWORD_LOCK_MS) passwordFails.delete(k);
     const fails = passwordFails.get(key);
     if (fails && fails.count >= PASSWORD_MAX_FAILS) {
-      return res.status(429).send(page(req, { next, email, error: "Trop d'essais. Réessaie dans 15 minutes." }));
+      return res.status(429).send(page(req, { next, email, password: !passwords, error: "Trop d'essais. Réessaie dans 15 minutes." }));
     }
     const user = store.checkPassword(email, String(req.body.password ?? ""));
     if (!user) {
       passwordFails.set(key, { count: (fails?.count ?? 0) + 1, since: fails?.since ?? now });
-      return res.status(401).send(page(req, { next, email, error: "Adresse ou mot de passe incorrect." }));
+      return res.status(401).send(page(req, { next, email, password: !passwords, error: "Adresse ou mot de passe incorrect." }));
     }
     passwordFails.delete(key);
     setSession(res, user);
@@ -427,6 +505,8 @@ export function signInRoutes(deps: SignInDeps): SignIn {
     res.clearCookie(SETUP_COOKIE, { path: "/id" });
     // Several teams (hosted): look at the new one.
     res.cookie("dada_ws", ws.id, { httpOnly: true, secure, sameSite: "lax", path: "/id", maxAge: 365 * 86400_000 });
+    const elsewhere = deps.afterSpace?.(ws, user);
+    if (elsewhere) return res.redirect(303, elsewhere);
     // Straight on to where the person was going (an agent asking for access), else the "C'est prêt" screen.
     res.redirect(303, next === "/id" || next.startsWith("/id/space") ? "/id/ready" : next);
   });
@@ -444,9 +524,13 @@ export function signInRoutes(deps: SignInDeps): SignIn {
     );
   });
 
-  router.get("/id/no-access", (req, res) => {
+  // It may accept invitations: a few tries a minute from one address is plenty.
+  const noAccessLimit = rateLimit({ windowMs: 60_000, limit: 30, standardHeaders: "draft-8", legacyHeaders: false, validate: { trustProxy: false } });
+  router.get("/id/no-access", noAccessLimit, async (req, res) => {
     const user = currentUser(req);
     if (!user) return res.redirect("/id/login");
+    // An invitation may have arrived since: take it now.
+    if (!store.membershipsOf(user.id).length && store.invitesForEmail(user.email).length) await autoJoin(user);
     if (store.membershipsOf(user.id).length) return res.redirect("/id");
     res.send(
       authPage({
@@ -485,5 +569,5 @@ ${open}<button class="btn primary">Créer l'espace</button></form>
     });
   };
 
-  return { router, page, afterSignIn, passwords };
+  return { router, page, afterSignIn, passwords, finish: async (req, res, email, next, name, viaHub) => void (await finish(req, res, email, next, name, viaHub)) };
 }

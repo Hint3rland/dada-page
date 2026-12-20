@@ -17,17 +17,9 @@ export const NAV_CSS = `@view-transition { navigation: auto; }
 ::view-transition-group(root) { animation-duration: .18s; }
 `;
 
-/** The script, with the sites that may drive the tab bar from around a frame (DADA_EMBED=on, DADA_EMBED_ORIGINS). */
-export function navScript(env: Record<string, string | undefined> = process.env): string {
-  return NAV_SCRIPT.replace("__DADA_EMBED_ORIGINS__", JSON.stringify(embedOrigins(env)));
-}
-
-export function embedOrigins(env: Record<string, string | undefined>): string[] {
-  if ((env.DADA_EMBED ?? "off").trim().toLowerCase() !== "on") return [];
-  return (env.DADA_EMBED_ORIGINS ?? "")
-    .split(/[\s,]+/)
-    .map((o) => { try { const u = new URL(o); return u.protocol === "https:" || u.hostname === "localhost" ? u.origin : ""; } catch { return ""; } })
-    .filter((o) => o && o !== "null");
+/** The script, with the sites that may drive the tab bar from around a frame (DADA_EMBED_ORIGINS, see config.ts). */
+export function navScript(embedOrigins: readonly string[]): string {
+  return NAV_SCRIPT.replace("__DADA_EMBED_ORIGINS__", JSON.stringify(embedOrigins));
 }
 
 export const NAV_SCRIPT = String.raw`(() => {
@@ -40,6 +32,13 @@ export const NAV_SCRIPT = String.raw`(() => {
   if (window.dadaNav || inDadaFrame) return;
   // The sites allowed to show this page in a frame (DADA_EMBED_ORIGINS). Core writes the list in when it serves the script.
   const EMBED = __DADA_EMBED_ORIGINS__;
+  // Shown inside another site: that site may ask for annotations for its agent (/id/embed-annotate.js).
+  if (window.parent !== window && !window.dadaEmbed) {
+    const s = document.createElement("script");
+    s.src = "/id/embed-annotate.js";
+    s.defer = true;
+    document.head.appendChild(s);
+  }
   const me = document.currentScript;
   const HEIGHT = 40;
   let host = null, sheet = null, asked = 0, lastKey = "", lastSet = null, hidden = [];

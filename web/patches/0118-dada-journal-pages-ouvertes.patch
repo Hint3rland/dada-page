@@ -1,0 +1,76 @@
+From da29803458c3b037f3160ec726ce71b2cd3bdf3a Mon Sep 17 00:00:00 2001
+From: Dada Page <dev@dadapage.invalid>
+Date: Sat, 19 Dec 2026 15:05:25 +0000
+Subject: [PATCH 2/2] =?UTF-8?q?Dada:=20la=20biblioth=C3=A8que=20signale=20?=
+ =?UTF-8?q?=C3=A0=20core=20chaque=20page=20ouverte=20(journal=20d'un=20acc?=
+ =?UTF-8?q?=C3=A8s=20support),=20seulement=20si=20DADA=5FOPEN=5FLOG=5FURL?=
+ =?UTF-8?q?=20est=20r=C3=A9gl=C3=A9?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ src/application/content-access.ts |  4 ++++
+ src/application/dada-open-log.ts  | 28 ++++++++++++++++++++++++++++
+ 2 files changed, 32 insertions(+)
+ create mode 100644 src/application/dada-open-log.ts
+
+diff --git a/src/application/content-access.ts b/src/application/content-access.ts
+index 8a68ceb..e54129c 100644
+--- a/src/application/content-access.ts
++++ b/src/application/content-access.ts
+@@ -33,6 +33,7 @@ import {
+   AuthorizationService,
+ } from "./authorization.js";
+ import type { ApplicationClock } from "./application-clock.js";
++import { reportContentOpen } from "./dada-open-log.js";
+ import {
+   type ProjectManagementFailure,
+   ProjectManagementService,
+@@ -258,6 +259,9 @@ function makeContentAccessService(
+       command.principal,
+       current.artifact,
+     );
++    yield* Effect.sync(() =>
++      reportContentOpen(command.principal, current.artifact, project)
++    );
+     const target = command.target.kind === "current"
+       ? current.version
+       : (yield* dependencies.repository.findVersionRecord(
+diff --git a/src/application/dada-open-log.ts b/src/application/dada-open-log.ts
+new file mode 100644
+index 0000000..99d1848
+--- /dev/null
++++ b/src/application/dada-open-log.ts
+@@ -0,0 +1,28 @@
++import type {Principal} from "../core/identity.js";
++
++/**
++ * Dada Page: tells core, on the private network, that someone opened a page of the library.
++ * Core keeps it only while a support access is open, in that access's journal, which the organisation
++ * can read (who opened which page, when). Off unless DADA_OPEN_LOG_URL and DADA_INTERNAL_SECRET are set.
++ * Fire and forget: opening the page never waits for it.
++ */
++export function reportContentOpen(
++  principal: Principal,
++  artifact: {readonly id: string; readonly name: string},
++  project: {readonly id: string; readonly name: string},
++): void {
++  const url = process.env["DADA_OPEN_LOG_URL"]?.trim();
++  const secret = process.env["DADA_INTERNAL_SECRET"]?.trim();
++  if (!url || !secret) return;
++  void fetch(url, {
++    body: JSON.stringify({
++      artifact: artifact.id,
++      name: artifact.name,
++      principal: principal.id,
++      project: project.name,
++    }),
++    headers: {"content-type": "application/json", "x-dada-internal-secret": secret},
++    method: "POST",
++    signal: AbortSignal.timeout(3_000),
++  }).catch(() => undefined);
++}
+-- 
+2.43.0
+

@@ -1,4 +1,4 @@
-From a7f95ffabaf2678092488cc03322f7dcb1e9302b Mon Sep 17 00:00:00 2001
+From c2edcd1a40a33cea2309a19439761d154e286940 Mon Sep 17 00:00:00 2001
 From: christophedbr <88616489+christophedbr@users.noreply.github.com>
 Date: Sun, 20 Dec 2026 10:47:30 +0000
 Subject: [PATCH] =?UTF-8?q?Dada:=20le=20nouveau=20logo=20Dada=20Page=20(tu?=
@@ -10,35 +10,15 @@ Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
 
 ---
- apps/web/src/dada/dada-shell.tsx      |  3 ++-
  apps/web/src/dada/dada.css            |  2 +-
+ apps/web/src/dada/motion.css          |  2 +-
+ apps/web/src/dada/org-switcher.tsx    |  5 +++--
  apps/web/src/review/artifact-mark.tsx | 24 ++++++++++--------------
  apps/web/src/review/review-app.tsx    |  2 +-
  apps/web/src/review/review.css        | 17 +++--------------
  src/http/sign-in-denied-page.ts       |  4 ++--
- 6 files changed, 19 insertions(+), 33 deletions(-)
+ 7 files changed, 21 insertions(+), 35 deletions(-)
 
-diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
-index 852ef5f..d9a0900 100644
---- a/apps/web/src/dada/dada-shell.tsx
-+++ b/apps/web/src/dada/dada-shell.tsx
-@@ -17,6 +17,7 @@ import { isSettingsPath } from "../review/review-routes.ts";
- import { useReviewComments } from "../review/review-comments.tsx";
- import { DadaComments } from "./comments.tsx";
- import { ReviewPreview } from "../review/review-preview.tsx";
-+import { ArtifactMark } from "../review/artifact-mark.tsx";
- 
- import { CoreView, coreHref, readCorePath, useCore, useInboxCount, useOpenProposals } from "./core-pages.tsx";
- import { Icon, type IconName } from "./icons.tsx";
-@@ -369,7 +370,7 @@ export function DadaShell({
-   ) : (
-     <aside className="dada-side" aria-label="Navigation">
-       <div className="dada-ws">
--        <span className="dada-logo">D</span>
-+        <ArtifactMark className="dada-logo" />
-         <span>Dada Page</span>
-         <span className="dada-sp" />
-         <button aria-label={t("Replier la barre latérale")} className="dada-b dada-b--icon dada-desktop" onClick={toggleSide} title={t("Replier (Ctrl ou Cmd + \\)")} type="button">
 diff --git a/apps/web/src/dada/dada.css b/apps/web/src/dada/dada.css
 index f983fb1..8853293 100644
 --- a/apps/web/src/dada/dada.css
@@ -52,6 +32,46 @@ index f983fb1..8853293 100644
  .dada-sp { flex: 1; }
  .dada-gap { height: 10px; }
  .dada-si { align-items: center; background: none; border: 0; border-radius: var(--d-radius-sm); color: var(--d-ink-2); cursor: pointer; display: flex; font: 500 14px/1 var(--d-font); gap: 8px; height: 30px; padding: 0 8px; text-align: left; text-decoration: none; width: 100%; }
+diff --git a/apps/web/src/dada/motion.css b/apps/web/src/dada/motion.css
+index 835884b..4e76f6d 100644
+--- a/apps/web/src/dada/motion.css
++++ b/apps/web/src/dada/motion.css
+@@ -578,4 +578,4 @@
+ 
+ /* Organisation switcher at the top of the sidebar (hosted offer, 19 Dec). */
+ .dada-oswitch .dada-pswitch__btn { max-width: 196px; padding: 0 6px 0 2px; }
+-.dada-logo--org, .dada-pswitch__menu button > .dada-logo--org { background: var(--d-ink-3); flex: none; font-size: 12px; height: 18px; width: 18px; }
++.dada-logo--org, .dada-pswitch__menu button > .dada-logo--org { align-items: center; background: var(--d-ink-3); border-radius: 5px; color: #fff; display: grid; font-family: var(--d-display); place-items: center; flex: none; font-size: 12px; height: 18px; width: 18px; }
+diff --git a/apps/web/src/dada/org-switcher.tsx b/apps/web/src/dada/org-switcher.tsx
+index 7d9ada9..d1f7e51 100644
+--- a/apps/web/src/dada/org-switcher.tsx
++++ b/apps/web/src/dada/org-switcher.tsx
+@@ -1,6 +1,7 @@
+ import { useEffect, useRef, useState } from "react";
+ import { createPortal } from "react-dom";
+ import { t } from "./i18n.ts";
++import { ArtifactMark } from "../review/artifact-mark.tsx";
+ import { Icon } from "./icons.tsx";
+ 
+ interface OrgLink { readonly name: string; readonly url: string; readonly current: boolean }
+@@ -43,7 +44,7 @@ export function OrgSwitcher() {
+ 
+   const here = orgs?.find((org) => org.current);
+   if (orgs === null || here === undefined) {
+-    return <><span className="dada-logo">D</span><span>Dada Page</span></>;
++    return <><ArtifactMark className="dada-logo" /><span>Dada Page</span></>;
+   }
+   return (
+     <div className="dada-pswitch dada-oswitch" ref={ref}>
+@@ -52,7 +53,7 @@ export function OrgSwitcher() {
+         setAt({ left: Math.max(8, box.left - 2), top: box.bottom + 6 });
+         setOpen(!open);
+       }} title={t("Changer d'organisation")} type="button">
+-        <span className="dada-logo">{here.name.slice(0, 1).toUpperCase() || "D"}</span><span>{here.name}</span><Icon name="down" size={12} />
++        <span className="dada-logo dada-logo--org">{here.name.slice(0, 1).toUpperCase() || "D"}</span><span>{here.name}</span><Icon name="down" size={12} />
+       </button>
+       {open ? createPortal(
+         <div className="dada-pswitch__menu" ref={menuRef} role="menu" style={{ left: at.left, top: at.top }}>
 diff --git a/apps/web/src/review/artifact-mark.tsx b/apps/web/src/review/artifact-mark.tsx
 index 0f754a5..16476e1 100644
 --- a/apps/web/src/review/artifact-mark.tsx

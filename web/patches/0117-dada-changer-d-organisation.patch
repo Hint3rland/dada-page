@@ -1,0 +1,139 @@
+From 7ff7ceeda0646b48a79d68a6a12cff5a7b3f6a00 Mon Sep 17 00:00:00 2001
+From: Dada Page <dev@dadapage.invalid>
+Date: Sat, 19 Dec 2026 13:53:40 +0000
+Subject: [PATCH 1/2] =?UTF-8?q?Dada:=20s=C3=A9lecteur=20d'organisation=20e?=
+ =?UTF-8?q?n=20haut=20du=20menu=20(offre=20h=C3=A9berg=C3=A9e),=20sinon=20?=
+ =?UTF-8?q?=C2=AB=20Dada=20Page=20=C2=BB=20comme=20avant?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/web/src/dada/dada-shell.tsx   |  5 +-
+ apps/web/src/dada/motion.css       |  4 ++
+ apps/web/src/dada/org-switcher.tsx | 78 ++++++++++++++++++++++++++++++
+ 3 files changed, 85 insertions(+), 2 deletions(-)
+ create mode 100644 apps/web/src/dada/org-switcher.tsx
+
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index c88142d..59ca36e 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -28,6 +28,7 @@ import { CardMeta } from "./card-meta.tsx";
+ import { CoverButton, folderMosaic } from "./cover-picker.tsx";
+ import { type CoverTask, useCovers, wantCover } from "./covers.ts";
+ import { FolderTree } from "./folder-tree.tsx";
++import { OrgSwitcher } from "./org-switcher.tsx";
+ import { type EditTarget, NOTE_TAG, NoteEditor } from "./note-editor.tsx";
+ import { TextEditMode } from "./text-edit.tsx";
+ import { publishFiles } from "./publish.ts";
+@@ -369,8 +370,8 @@ export function DadaShell({
+   ) : (
+     <aside className="dada-side" aria-label="Navigation">
+       <div className="dada-ws">
+-        <span className="dada-logo">D</span>
+-        <span>Dada Page</span>
++        {/* Hosted: the organisation, and a menu to the person's other organisations. Self-hosted: « Dada Page ». */}
++        <OrgSwitcher />
+         <span className="dada-sp" />
+         <button aria-label={t("Replier la barre latérale")} className="dada-b dada-b--icon dada-desktop" onClick={toggleSide} title={t("Replier (Ctrl ou Cmd + \\)")} type="button">
+           <Icon name="side" />
+diff --git a/apps/web/src/dada/motion.css b/apps/web/src/dada/motion.css
+index 14735f1..835884b 100644
+--- a/apps/web/src/dada/motion.css
++++ b/apps/web/src/dada/motion.css
+@@ -575,3 +575,7 @@
+ .dada-hub__add:hover { background: var(--d-hover); color: var(--d-ink); }
+ .dada-hub__tree { border-left: 1px solid var(--d-line); margin: 2px 0 0 17px; padding-left: 4px; }
+ .dada-hist .dada-b--icon:disabled { cursor: default; opacity: .35; background: none; }
++
++/* Organisation switcher at the top of the sidebar (hosted offer, 19 Dec). */
++.dada-oswitch .dada-pswitch__btn { max-width: 196px; padding: 0 6px 0 2px; }
++.dada-logo--org, .dada-pswitch__menu button > .dada-logo--org { background: var(--d-ink-3); flex: none; font-size: 12px; height: 18px; width: 18px; }
+diff --git a/apps/web/src/dada/org-switcher.tsx b/apps/web/src/dada/org-switcher.tsx
+new file mode 100644
+index 0000000..7d9ada9
+--- /dev/null
++++ b/apps/web/src/dada/org-switcher.tsx
+@@ -0,0 +1,78 @@
++import { useEffect, useRef, useState } from "react";
++import { createPortal } from "react-dom";
++import { t } from "./i18n.ts";
++import { Icon } from "./icons.tsx";
++
++interface OrgLink { readonly name: string; readonly url: string; readonly current: boolean }
++
++/**
++ * Top of the sidebar. In a hosted organisation (core answers /id/api/orgs): the organisation's name, and a
++ * menu to go to the person's other organisations, like Slack or Figma. Each one is a separate install;
++ * the shared sign-in brings the person in without a new login. Self-hosted: just « Dada Page », as before.
++ */
++export function OrgSwitcher() {
++  const [orgs, setOrgs] = useState<readonly OrgLink[] | null>(null);
++  const [all, setAll] = useState<string | null>(null);
++  const [open, setOpen] = useState(false);
++  const [at, setAt] = useState({ left: 8, top: 44 });
++  const ref = useRef<HTMLDivElement>(null);
++  const menuRef = useRef<HTMLDivElement>(null);
++  useEffect(() => {
++    let live = true;
++    fetch("/id/api/orgs", { credentials: "same-origin" })
++      .then(async (response) => {
++        if (!response.ok || !live) return;
++        const body = (await response.json()) as { orgs: OrgLink[]; all: { url: string } };
++        setOrgs(body.orgs);
++        setAll(body.all.url);
++      })
++      .catch(() => undefined);
++    return () => { live = false; };
++  }, []);
++  useEffect(() => {
++    if (!open) return;
++    const onDown = (event: MouseEvent): void => {
++      const target = event.target as Node;
++      if (ref.current?.contains(target) !== true && menuRef.current?.contains(target) !== true) setOpen(false);
++    };
++    const onKey = (event: KeyboardEvent): void => { if (event.key === "Escape") setOpen(false); };
++    window.addEventListener("mousedown", onDown);
++    window.addEventListener("keydown", onKey);
++    return () => { window.removeEventListener("mousedown", onDown); window.removeEventListener("keydown", onKey); };
++  }, [open]);
++
++  const here = orgs?.find((org) => org.current);
++  if (orgs === null || here === undefined) {
++    return <><span className="dada-logo">D</span><span>Dada Page</span></>;
++  }
++  return (
++    <div className="dada-pswitch dada-oswitch" ref={ref}>
++      <button aria-expanded={open} aria-haspopup="menu" className={`dada-pswitch__btn ${open ? "is-open" : ""}`} onClick={(event) => {
++        const box = event.currentTarget.getBoundingClientRect();
++        setAt({ left: Math.max(8, box.left - 2), top: box.bottom + 6 });
++        setOpen(!open);
++      }} title={t("Changer d'organisation")} type="button">
++        <span className="dada-logo">{here.name.slice(0, 1).toUpperCase() || "D"}</span><span>{here.name}</span><Icon name="down" size={12} />
++      </button>
++      {open ? createPortal(
++        <div className="dada-pswitch__menu" ref={menuRef} role="menu" style={{ left: at.left, top: at.top }}>
++          <div className="dada-pswitch__label">{t("Vos organisations")}</div>
++          <div className="dada-pswitch__list">
++            {orgs.map((org) => (
++              <button key={org.url} onClick={() => { setOpen(false); if (!org.current) window.location.assign(org.url); }} role="menuitem" type="button">
++                <span className="dada-logo dada-logo--org">{org.name.slice(0, 1).toUpperCase()}</span><span>{org.name}</span>{org.current ? <Icon name="check" size={14} /> : null}
++              </button>
++            ))}
++          </div>
++          {all !== null ? (
++            <>
++              <div className="dada-pswitch__sep" />
++              <button onClick={() => window.location.assign(all)} role="menuitem" type="button"><Icon name="all" /><span>{t("Toutes les organisations")}</span></button>
++            </>
++          ) : null}
++        </div>,
++        document.body,
++      ) : null}
++    </div>
++  );
++}
+-- 
+2.43.0
+
