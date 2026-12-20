@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import express, { type Request, type Response } from "express";
 import type { ArtifactServerBridge } from "./artifact-server.ts";
 import type { PageContext } from "./app.ts";
-import { normalizeEmail, type User } from "./db.ts";
+import { normalizeEmail, type User, type Workspace } from "./db.ts";
 import { memberLimitMessage } from "./hosted.ts";
 import { signInMail, type Mailer } from "./mail.ts";
 import { finishSocial, SocialError, startSocial, type SocialProvider } from "./social.ts";
@@ -54,6 +54,10 @@ function cookies(req: Request): Record<string, string> {
 }
 
 export interface SignInDeps extends PageContext {
+  /** Hosted organisations: called when a new team space is made; returns where to go next. */
+  afterSpace?: (ws: Workspace, user: User) => string | null;
+  /** More sign-in buttons above the e-mail form ("Continuer avec Dada Page" in a hosted organisation). */
+  extraButtons?: (next: string) => string;
   bridge: ArtifactServerBridge;
   mailer: Mailer | null;
   social: SocialProvider[];
@@ -66,6 +70,8 @@ export interface SignIn {
   /** Where to go once signed in: name, team space, or the page asked for. */
   afterSignIn: (user: User, next: string) => string;
   passwords: boolean;
+  /** A verified address: open (or create) the account, sign in, move on. */
+  finish: (req: Request, res: Response, email: string, next: string, name?: string) => Promise<void>;
 }
 
 export function signInRoutes(deps: SignInDeps): SignIn {
@@ -164,7 +170,7 @@ export function signInRoutes(deps: SignInDeps): SignIn {
       : opts.clientName
         ? `Connecte-toi pour relier <b>${esc(opts.clientName)}</b>.`
         : "Les pages que tu fais avec Claude ou ChatGPT, au même endroit.";
-    const buttons = socialButtons(opts.next);
+    const buttons = (deps.extraButtons?.(opts.next) ?? "") + socialButtons(opts.next);
     const legal = mailer ? "Pas de mot de passe. Tu restes connecté 30 jours sur cet appareil." : "Tu restes connecté 30 jours sur cet appareil.";
     return authPage({
       title: "Connexion",
@@ -173,12 +179,22 @@ export function signInRoutes(deps: SignInDeps): SignIn {
     });
   };
 
-  const setupWaitPage = () =>
-    authPage({
+  const setupWaitPage = () => {
+    // A hosted organisation: the owner's first access starts from the hub, not from the server logs.
+    const hub = process.env["DADA_HUB_URL"]?.trim().replace(/\/+$/, "");
+    if (hub && /^https?:\/\//.test(hub)) {
+      return authPage({
+        title: "Premier accès",
+        body: `<h1>Presque prêt</h1><p class="lead">La première entrée dans cette organisation se fait depuis votre compte ${PRODUCT}.</p>
+<a class="btn primary" href="${esc(hub)}/id/orgs">Ouvrir mes organisations</a>`,
+      });
+    }
+    return authPage({
       title: "Premier accès",
       body: `<h1>Presque prêt</h1><p class="lead">Pour créer le compte propriétaire, ouvre le <b>lien de premier accès</b> affiché dans les journaux du serveur.</p>
 <div class="note">Sur le serveur : <code>docker compose logs core | grep "Premier accès"</code></div>`,
     });
+  };
 
   const codePage = (flowId: string, email: string, error?: string) =>
     authPage({
@@ -427,6 +443,8 @@ export function signInRoutes(deps: SignInDeps): SignIn {
     res.clearCookie(SETUP_COOKIE, { path: "/id" });
     // Several teams (hosted): look at the new one.
     res.cookie("dada_ws", ws.id, { httpOnly: true, secure, sameSite: "lax", path: "/id", maxAge: 365 * 86400_000 });
+    const elsewhere = deps.afterSpace?.(ws, user);
+    if (elsewhere) return res.redirect(303, elsewhere);
     // Straight on to where the person was going (an agent asking for access), else the "C'est prêt" screen.
     res.redirect(303, next === "/id" || next.startsWith("/id/space") ? "/id/ready" : next);
   });
@@ -485,5 +503,5 @@ ${open}<button class="btn primary">Créer l'espace</button></form>
     });
   };
 
-  return { router, page, afterSignIn, passwords };
+  return { router, page, afterSignIn, passwords, finish: async (req, res, email, next, name) => void (await finish(req, res, email, next, name)) };
 }

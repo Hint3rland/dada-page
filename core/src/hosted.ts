@@ -1,6 +1,21 @@
 import express, { type Request, type Response } from "express";
 import type { PageContext } from "./app.ts";
-import { hasPaidFeatures } from "./billing.ts";
+import {
+  type BillingOption,
+  billingState,
+  CREDIT_PACKS,
+  cleanOptions,
+  creditKey,
+  hasPaidFeatures,
+  money,
+  OPTION_LABELS,
+  OPTIONS,
+  optionKey,
+  type Period,
+  PERIODS,
+  type PriceInfo,
+  seatKey,
+} from "./billing.ts";
 import type { Config } from "./config.ts";
 import type { Store, Workspace } from "./db.ts";
 import { errorBox, esc, navExtras, page } from "./views.ts";
@@ -18,10 +33,13 @@ export function freeMemberLimit(env: NodeJS.ProcessEnv = process.env): number {
 
 /** A message when the team cannot invite anyone else on its plan, else null. */
 export function memberLimitMessage(config: Config, store: Store, ws: Workspace): string | null {
-  if (config.mode !== "hosted" || hasPaidFeatures(ws)) return null;
-  const limit = freeMemberLimit();
+  // A hosted organisation runs as its own install: its plan comes from the hosted site (see usage.ts).
+  if (hasPaidFeatures(ws) || (config.mode !== "hosted" && ws.plan === "selfhost")) return null;
+  const fromSite = parseInt(store.getSetting("cell.max_members") ?? "", 10);
+  const limit = Number.isFinite(fromSite) && fromSite > 0 ? fromSite : freeMemberLimit();
   if (store.seatCount(ws.id) < limit) return null;
-  return `Le plan gratuit permet ${limit} personnes (invitations en attente comprises). Passe à l’abonnement pour inviter plus de monde.`;
+  const where = config.mode === "hosted" ? "Passe à l’abonnement" : "Passe à l’abonnement depuis « Vos organisations »";
+  return `Le plan gratuit permet ${limit} personnes (invitations en attente comprises). ${where} pour inviter plus de monde.`;
 }
 
 const statusLabel: Record<string, string> = {
@@ -46,38 +64,76 @@ export function hostedRoutes(ctx: PageContext): express.Router {
   });
 
   // ---------- subscription ----------
-  router.get("/id/billing", (req, res) => {
+  const manager = (req: Request, res: Response) => {
+    const user = requireUser(req, res);
+    if (!user) return null;
+    const { workspace, role } = currentWorkspace(req, user)!;
+    if (role !== "owner" && role !== "admin") {
+      res.status(403).send("Réservé aux propriétaires et admins.");
+      return null;
+    }
+    return { user, workspace };
+  };
+  const show = async (res: Response, ws: Workspace, canManage: boolean, status = "", error?: string, code = 200) => {
+    const prices = billing ? await billing.prices().catch(() => null) : null;
+    res.status(code).send(billingPage(store, ws, canManage, Boolean(billing), status, prices, error));
+  };
+
+  router.get("/id/billing", async (req, res) => {
     const user = requireUser(req, res);
     if (!user) return;
     const { workspace, role } = currentWorkspace(req, user)!;
-    res.send(billingPage(store, workspace, role === "owner" || role === "admin", Boolean(billing), String(req.query.status ?? "")));
+    if (billing) await billing.syncSeats(workspace).catch((e) => console.error("billing seats:", e instanceof Error ? e.message : e));
+    await show(res, store.workspace(workspace.id) ?? workspace, role === "owner" || role === "admin", String(req.query.status ?? ""));
   });
 
   router.post("/id/billing/checkout", form, sameOrigin, async (req, res) => {
-    const user = requireUser(req, res);
-    if (!user) return;
-    const { workspace, role } = currentWorkspace(req, user)!;
-    if (role !== "owner" && role !== "admin") return res.status(403).send("Réservé aux propriétaires et admins.");
-    if (!billing) return res.status(503).send(billingPage(store, workspace, true, false, "", "Les paiements ne sont pas encore configurés sur ce serveur."));
+    const m = manager(req, res);
+    if (!m) return;
+    if (!billing) return show(res, m.workspace, true, "", "Les paiements ne sont pas encore configurés sur ce serveur.", 503);
+    const period: Period | undefined = req.body?.period === "month" ? "month" : req.body?.period === "6m" ? "6m" : undefined;
     try {
-      res.redirect(303, await billing.checkoutUrl(workspace, user.email));
+      res.redirect(303, await billing.checkoutUrl(m.workspace, m.user.email, { period, options: cleanOptions(req.body?.option) }));
     } catch (error) {
       console.error("billing checkout:", error);
-      res.status(502).send(billingPage(store, workspace, true, true, "", "Le paiement n'a pas pu démarrer. Réessaie dans un instant."));
+      await show(res, m.workspace, true, "", "Le paiement n'a pas pu démarrer. Réessaie dans un instant.", 502);
+    }
+  });
+
+  router.post("/id/billing/options", form, sameOrigin, async (req, res) => {
+    const m = manager(req, res);
+    if (!m) return;
+    if (!billing) return res.status(503).end();
+    try {
+      await billing.setOptions(m.workspace, cleanOptions(req.body?.option));
+      res.redirect(303, "/id/billing?status=options");
+    } catch (error) {
+      console.error("billing options:", error);
+      await show(res, m.workspace, true, "", "Les options n'ont pas pu être changées. Réessaie dans un instant.", 502);
+    }
+  });
+
+  router.post("/id/billing/credits", form, sameOrigin, async (req, res) => {
+    const m = manager(req, res);
+    if (!m) return;
+    if (!billing) return res.status(503).end();
+    try {
+      res.redirect(303, await billing.creditsUrl(m.workspace, m.user.email, String(req.body?.pack ?? "")));
+    } catch (error) {
+      console.error("billing credits:", error);
+      await show(res, m.workspace, true, "", "La recharge n'a pas pu démarrer. Réessaie dans un instant.", 502);
     }
   });
 
   router.post("/id/billing/portal", form, sameOrigin, async (req, res) => {
-    const user = requireUser(req, res);
-    if (!user) return;
-    const { workspace, role } = currentWorkspace(req, user)!;
-    if (role !== "owner" && role !== "admin") return res.status(403).send("Réservé aux propriétaires et admins.");
+    const m = manager(req, res);
+    if (!m) return;
     if (!billing) return res.status(503).end();
     try {
-      res.redirect(303, await billing.portalUrl(workspace));
+      res.redirect(303, await billing.portalUrl(m.workspace));
     } catch (error) {
       console.error("billing portal:", error);
-      res.status(502).send(billingPage(store, workspace, true, true, "", "Le portail de paiement n'a pas pu s'ouvrir."));
+      await show(res, m.workspace, true, "", "Le portail de paiement n'a pas pu s'ouvrir.", 502);
     }
   });
 
@@ -96,37 +152,85 @@ export function hostedRoutes(ctx: PageContext): express.Router {
   return router;
 }
 
-function billingPage(store: Store, ws: Workspace, canManage: boolean, configured: boolean, status: string, error?: string) {
+function billingPage(store: Store, ws: Workspace, canManage: boolean, configured: boolean, status: string, prices: Map<string, PriceInfo> | null, error?: string) {
   const paid = hasPaidFeatures(ws);
-  const seats = store.seatCount(ws.id);
+  const state = billingState(store, ws.id);
+  const seats = paid && state.seats > 0 ? state.seats : store.seatCount(ws.id);
   const banner =
     status === "success"
       ? `<div class="note">Merci ! Le paiement est confirmé par Stripe. Le statut se met à jour dans quelques secondes.</div>`
-      : status === "cancel"
-        ? `<div class="note">Paiement annulé. Rien n'a été facturé.</div>`
-        : "";
-  const state = ws.plan_status ? (statusLabel[ws.plan_status] ?? ws.plan_status) : paid ? "Actif" : "—";
-  const actions = !canManage
-    ? `<p class="lead">Seuls les propriétaires et les admins gèrent l'abonnement.</p>`
-    : !configured
-      ? `<div class="note">Les paiements ne sont pas encore configurés sur ce serveur.</div>`
-      : `<div class="actions">${
-          paid
-            ? ""
-            : `<form method="post" action="/id/billing/checkout"><button class="btn primary inline">S'abonner</button></form>`
-        }${
-          ws.billing_customer_id
-            ? `<form method="post" action="/id/billing/portal"><button class="btn inline${paid ? " primary" : ""}">Gérer le paiement et les factures</button></form>`
-            : ""
-        }</div>`;
+      : status === "credits"
+        ? `<div class="note">Merci ! Les crédits apparaissent ici dans quelques secondes.</div>`
+        : status === "options"
+          ? `<div class="note">Options mises à jour. La différence est calculée au prorata sur la prochaine facture.</div>`
+          : status === "cancel"
+            ? `<div class="note">Paiement annulé. Rien n'a été facturé.</div>`
+            : "";
+  const statusText = ws.plan_status ? (statusLabel[ws.plan_status] ?? ws.plan_status) : paid ? "Actif" : "—";
+  const price = (key: string) => prices?.get(key);
+  // Monthly amount of a price, for display ("par mois").
+  const perMonth = (key: string) => {
+    const p = price(key);
+    return p ? money(Math.round(p.unit_amount / (p.interval_count || 1)), p.currency) : null;
+  };
+  const optionRows = (period: Period, checked: readonly BillingOption[]) =>
+    OPTIONS.filter((o) => price(optionKey(o, period)))
+      .map(
+        (o) =>
+          `<label class="check"><input type="checkbox" name="option" value="${o}"${checked.includes(o) ? " checked" : ""}> ${esc(OPTION_LABELS[o])} <span class="hint">${esc(perMonth(optionKey(o, period)) ?? "")} par mois</span></label>`,
+      )
+      .join("");
+  const periods = PERIODS.filter((p) => price(seatKey(p)));
+  const periodLabel: Record<Period, string> = { "6m": "Tous les 6 mois", month: "Au mois, sans engagement" };
+
+  let actions = "";
+  if (!canManage) actions = `<p class="lead">Seuls les propriétaires et les admins gèrent l'abonnement.</p>`;
+  else if (!configured) actions = `<div class="note">Les paiements ne sont pas encore configurés sur ce serveur.</div>`;
+  else if (!paid) {
+    const choose = periods.length
+      ? `<fieldset class="stack"><legend>Paiement</legend>${periods
+          .map(
+            (p, i) =>
+              `<label class="check"><input type="radio" name="period" value="${p}"${i === 0 ? " checked" : ""}> ${periodLabel[p]} <span class="hint">${esc(perMonth(seatKey(p)) ?? "")} par personne et par mois</span></label>`,
+          )
+          .join("")}</fieldset>${
+          optionRows("6m", []) ? `<fieldset class="stack"><legend>Options pour l'organisation</legend>${optionRows("6m", [])}</fieldset>` : ""
+        }`
+      : "";
+    actions = `<form method="post" action="/id/billing/checkout">${choose}<p class="hint">${seats} ${seats > 1 ? "personnes" : "personne"} aujourd'hui. Le nombre suit l'équipe ; les agents et les invités ne comptent pas.</p><button class="btn primary inline">S'abonner</button></form>`;
+  } else {
+    const period = state.period ?? "6m";
+    const opts = optionRows(period, state.options);
+    const packs = CREDIT_PACKS.filter((k) => price(creditKey(k)));
+    actions = `${
+      opts
+        ? `<form method="post" action="/id/billing/options"><fieldset class="stack"><legend>Options pour l'organisation</legend>${opts}</fieldset><button class="btn inline">Mettre à jour les options</button></form>`
+        : ""
+    }${
+      packs.length
+        ? `<h2>Crédits ordinateur à distance</h2><p>Solde : <b>${esc(money(state.credits_cents, price(creditKey(packs[0]!))!.currency))}</b>. Facturé à la minute.</p><div class="actions">${packs
+            .map((k) => {
+              const p = price(creditKey(k))!;
+              return `<form method="post" action="/id/billing/credits"><input type="hidden" name="pack" value="${k}"><button class="btn inline">Recharger ${esc(money(p.unit_amount, p.currency))}</button></form>`;
+            })
+            .join("")}</div>`
+        : ""
+    }`;
+  }
+  const portal =
+    canManage && configured && ws.billing_customer_id
+      ? `<form method="post" action="/id/billing/portal"><button class="btn inline">Gérer le paiement et les factures</button></form>`
+      : "";
   return page({
     title: "Abonnement",
     user: { name: "" },
     body: `<h1>Abonnement</h1><p class="lead">${esc(ws.name)}</p>${banner}${errorBox(error)}
 <table>
 <tr><td>Plan</td><td><span class="tag ${paid ? "" : "red"}">${paid ? "Payant" : "Gratuit"}</span></td></tr>
-<tr><td>Statut</td><td>${esc(state)}</td></tr>
+<tr><td>Statut</td><td>${esc(statusText)}</td></tr>
+${paid && state.period ? `<tr><td>Paiement</td><td>${periodLabel[state.period]}</td></tr>` : ""}
 <tr><td>Personnes</td><td>${seats}${paid ? "" : ` sur ${freeMemberLimit()}`}</td></tr>
-</table>${actions}`,
+${paid && state.options.length ? `<tr><td>Options</td><td>${state.options.map((o) => esc(OPTION_LABELS[o])).join(", ")}</td></tr>` : ""}
+</table>${actions}${portal}`,
   });
 }

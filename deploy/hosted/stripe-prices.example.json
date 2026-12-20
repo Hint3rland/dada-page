@@ -1,0 +1,7 @@
+{
+  "_comment": "Example only, fictional amounts in cents per month. Copy outside the repo, put your prices, run stripe-setup.mjs.",
+  "currency": "usd",
+  "seat": { "6m": 100, "month": 150 },
+  "options": { "storage_500": 200, "storage_1000": 300 },
+  "credits": { "10": 1000, "25": 2500, "50": 5000 }
+}

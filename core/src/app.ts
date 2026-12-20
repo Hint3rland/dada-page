@@ -43,6 +43,10 @@ import { mountRuleChecks, RuleChecks } from "./rule-checks.ts";
 import { aiConfigFromEnv, anthropicComplete, mountLive, type AiComplete } from "./live-routes.ts";
 import { reportRoutes, Reports } from "./reports.ts";
 import { updateBanner, updateRoutes, Updates } from "./updates.ts";
+import { Support, supportGuard, supportRoutes } from "./support.ts";
+import { Usage, usageRoutes } from "./usage.ts";
+import { cellRoutes, Cells, cellsConfigFromEnv } from "./cells.ts";
+import { hubButton, hubCellRoutes, hubFromEnv, type HubSide } from "./hub.ts";
 import { authPage, copyField, errorBox, esc, icons, page, pageScope, PRODUCT, roleLabel } from "./views.ts";
 
 const SESSION_COOKIE = "dada_session";
@@ -108,7 +112,7 @@ export interface PageContext {
 export async function createApp(
   config: Config,
   store: Store,
-  opts: { bridge?: ArtifactServerBridge; billing?: Billing | null; mailer?: Mailer | null; social?: SocialProvider[]; versions?: VersionStore; ai?: AiComplete | null; reports?: Reports; updates?: Updates } = {},
+  opts: { bridge?: ArtifactServerBridge; billing?: Billing | null; mailer?: Mailer | null; social?: SocialProvider[]; versions?: VersionStore; ai?: AiComplete | null; reports?: Reports; updates?: Updates; support?: Support; usage?: Usage; cells?: Cells | null; hub?: HubSide | null } = {},
 ): Promise<CoreApp> {
   const provider = await createProvider(config, store);
   const tickets = new Tickets();
@@ -210,7 +214,7 @@ export async function createApp(
   app.use((req, _res, next) => pageScope.run({ embed: req.query.embed === "1" || req.get("sec-fetch-dest") === "iframe" }, next));
   // Opened on their own in a browser tab, the settings-like pages go to their place inside the app, so nobody
   // lands on an older-looking page without the app's sidebar. ?classic=1 keeps the page alone (a core without the app).
-  app.get(/^\/id\/(team|connect|roles|reports|updates|settings\/themes|settings\/skills|agents\/agt_[a-f0-9]+)$/, (req, res, next) => {
+  app.get(/^\/id\/(team|connect|roles|reports|updates|usage|support|settings\/themes|settings\/skills|agents\/agt_[a-f0-9]+)$/, (req, res, next) => {
     if (req.get("sec-fetch-dest") !== "document" || req.query.embed === "1" || req.query.classic === "1") return next();
     const query = new URLSearchParams(req.query as Record<string, string>).toString();
     const path = `${req.path}${query ? `?${query}` : ""}`;
@@ -220,8 +224,21 @@ export async function createApp(
   });
 
   const ctx: PageContext = { config, store, billing, form, sameOrigin, setSession, currentUser, currentWorkspace, requireUser };
-  const signIn = signInRoutes({ ...ctx, bridge, mailer, social });
+  // Support access: journal every request of a support session, and end it with its access.
+  const support = opts.support ?? new Support(store, config, bridge);
+  support.start();
+  app.use(supportGuard(support, currentUser));
+  // Hosted: one separate install per organisation. This site is then only sign-up, billing and the list.
+  const cellsConfig = config.mode === "hosted" ? cellsConfigFromEnv(process.env) : null;
+  const cells = opts.cells !== undefined ? opts.cells : cellsConfig ? new Cells(store, cellsConfig, config.publicUrl) : null;
+  if (cells && billing) billing.seatsOf = (ws) => cells.peopleOf(ws.id) ?? store.seatCount(ws.id);
+  if (cells) app.use(cellRoutes(ctx, cells));
+  const afterSpace = cells ? (ws: Workspace, user: User) => `/id/orgs/${encodeURIComponent(cells.create(ws, user).workspace_id)}` : undefined;
+  // A hosted organisation: one sign-in for all organisations, through the hub (the hosted site).
+  const hub = config.mode === "selfhost" ? (opts.hub !== undefined ? opts.hub : hubFromEnv(process.env)) : null;
+  const signIn = signInRoutes({ ...ctx, bridge, mailer, social, afterSpace, extraButtons: hub ? hubButton : undefined });
   app.use(signIn.router);
+  if (hub) app.use(hubCellRoutes({ config, store, currentUser, finish: signIn.finish }, hub));
   if (config.mode === "hosted") app.use(hostedRoutes(ctx));
   // New versions for self-hosted installs (banner, notes, one-click update through deploy/selfhost/update.sh).
   const updates = opts.updates ?? Updates.fromEnv(process.env, config.dataDir);
@@ -266,7 +283,9 @@ export async function createApp(
   <a class="card" href="/id/team"><b>Équipe</b><span>Inviter des personnes, gérer les accès.</span></a>
   <a class="card" href="/review/settings/agents"><b>Agents</b><span>Tes agents et ceux de l'équipe, chacun avec son identifiant.</span></a>
   <a class="card" href="/id/connect"><b>Relier Claude ou ChatGPT</b><span>L'adresse à ajouter comme connecteur.</span></a>${
-    role === "owner" || role === "admin" ? `\n  <a class="card" href="/id/reports"><b>Signalements</b><span>Les bugs que les agents ont rencontrés.</span></a>` : ""
+    role === "owner" || role === "admin" ? `\n  <a class="card" href="/id/reports"><b>Signalements</b><span>Les bugs que les agents ont rencontrés.</span></a>
+  <a class="card" href="/id/usage"><b>Utilisation</b><span>Ce que font les agents, en chiffres. Jamais le contenu.</span></a>
+  <a class="card" href="/id/support"><b>Accès support</b><span>Laisser entrer le support, pour un temps limité, avec un journal.</span></a>` : ""
   }${
     config.mode === "selfhost" && canManage(role) ? `\n  <a class="card" href="/id/updates"><b>Mises à jour</b><span>Version ${esc(updates.current)}. Nouveautés et mise à jour automatique.</span></a>` : ""
   }
@@ -1109,6 +1128,28 @@ export async function createApp(
     return !!config.internalSecret && !!secret && secretsEqual(secret, config.internalSecret);
   };
   app.use(reportRoutes({ config, store, form, sameOrigin, requireUser, currentWorkspace, internalOk }, reports));
+
+  // ---------- usage counts (no content) and support access ----------
+  const usage = opts.usage ?? new Usage(store, config, () => updates.current);
+  usage.start();
+  app.use(usageRoutes({ store, requireUser, currentWorkspace, internalOk }, usage));
+  app.use(
+    supportRoutes(
+      {
+        config,
+        store,
+        form,
+        sameOrigin,
+        currentUser,
+        requireUser,
+        currentWorkspace,
+        setSessionToken: (res, token, expires) =>
+          res.cookie(SESSION_COOKIE, token, { httpOnly: true, secure, sameSite: "lax", path: "/id", expires }),
+        internalOk,
+      },
+      support,
+    ),
+  );
 
   // Everything else under /id is the OpenID Connect provider (discovery, authorize, token, jwks, registration…).
   app.use("/id", provider.callback());

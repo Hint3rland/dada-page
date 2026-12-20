@@ -16,6 +16,7 @@ import { mountDeckEditor } from "./deck-editor.js";
 import { mountExportSource } from "./export-source.js";
 import { MediaClient } from "./media-tools.js";
 import { SetupClient } from "./setup-tools.js";
+import { UsageMeter } from "./usage.js";
 
 /**
  * Runs the Dada Page connector as a remote MCP server over HTTP.
@@ -39,6 +40,7 @@ import { SetupClient } from "./setup-tools.js";
  *   CONNECTOR_SECRET        optional, without sign-in: the endpoint becomes /mcp/<secret>
  *   DECK_EDITOR_BASE        optional: where people edit a deck's text (default <OAUTH_ISSUER>/deck/)
  *   FRAME_DOMAINS           optional, comma-separated origins the page card may frame
+ *   DADA_ORG_NAME           optional, hosted offer: the organisation's name, told to the agent
  *   PORT                    default 3001
  */
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -59,6 +61,10 @@ const bugs = new BugSink({
   // Reports go to core's "Signalements" page when core is reachable on the private network.
   core: (env("LIBRARY_URL") ?? env("OAUTH_ISSUER")) && env("DADA_INTERNAL_SECRET") ? { url: (env("LIBRARY_URL") ?? env("OAUTH_ISSUER"))!, secret: env("DADA_INTERNAL_SECRET")! } : undefined,
 });
+// Tool-call counts (no content) for core's "Utilisation" page.
+const usageCore = (env("LIBRARY_URL") ?? env("OAUTH_ISSUER")) && env("DADA_INTERNAL_SECRET") ? { url: (env("LIBRARY_URL") ?? env("OAUTH_ISSUER"))!, secret: env("DADA_INTERNAL_SECRET")! } : undefined;
+const meter = new UsageMeter(usageCore);
+meter.start();
 const writeUrl = env("WRITE_MCP_URL");
 const write = writeUrl ? new WriteBridge(new URL(writeUrl)) : undefined;
 
@@ -164,6 +170,9 @@ app.all(mcpPath, auth, async (req: Request, res: Response) => {
     media: mediaFor(req.auth?.token),
     setup: setupFor(req.auth?.token),
     caller,
+    // The agent app only ("Claude", "ChatGPT"), never the name a person gave their agent.
+    usage: { meter, client: agentName(userAgent) ?? "autre" },
+    organisation: env("DADA_ORG_NAME") ? { name: env("DADA_ORG_NAME")!, url: env("OAUTH_ISSUER")?.replace(/\/id\/?$/, "") } : undefined,
   });
   const transport = new NodeStreamableHTTPServerTransport({ sessionIdGenerator: undefined });
   res.on("close", () => {
