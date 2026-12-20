@@ -98,7 +98,7 @@ it.forEach(function(e){e.addEventListener("click",function(){if(moved>6)return;v
  q.querySelector(".qv-t .fic").innerHTML=e.querySelector(".rg-l .fic").innerHTML;
  q.querySelector(".qv-t b").textContent=e.dataset.t+" · "+NAME[k];
  q.querySelector(".qv-t p").textContent=(EN?"Made by ":"Créé par ")+e.dataset.a+". "+LINE[k];
- var l=q.querySelector(".qv-t .btn");l.textContent=(EN?"See the format ":"Voir le format ")+NAME[k]+" →";l.href=(document.querySelector('a[href$="formats/web.html"]')||{getAttribute:function(){return "formats/web.html"}}).getAttribute("href").replace("web.html",k+".html");
+ var l=q.querySelector(".qv-t .btn");l.textContent=(EN?"See the format ":"Voir le format ")+NAME[k]+" →";l.href=(document.querySelector('a[href$="formats/web"]')||{getAttribute:function(){return "formats/web"}}).getAttribute("href").replace(/web$/,k);
  q.dataset.k=k;q.showModal();build(e)})});
 q.addEventListener("close",function(){if(!q.open)clear()});
 q.addEventListener("click",function(e){if(e.target===q)q.close()});

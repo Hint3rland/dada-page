@@ -1,9 +1,9 @@
 # French -> English for the English site (site/en/). Keys are the exact French text of the built pages.
 EN = {
 "Confidentialité": "Privacy", "Conditions": "Terms",
-"Dada Page · L'alternative open source aux Artifacts de Claude, pour les équipes": "Dada Page · The open source alternative to Claude Artifacts, for teams",
+"Alternative open source aux Artifacts de Claude · Dada Page": "Open source Claude Artifacts alternative for teams · Dada Page",
 "Site de présentation de Dada Page, un espace open source où une équipe garde ce que ses agents créent. Accueil, une page par format (Web, Deck, Doc, Canvas, Sheet) et une documentation avec boutons pour copier le texte à envoyer à son agent. Style clair et sobre, fond pointillé, touches corail.": "Website of Dada Page, an open source space where a team keeps what its agents make. Home, one page per format (Web, Deck, Doc, Canvas, Sheet) and docs with buttons to copy text for your agent.",
-"L'alternative open source aux Artifacts de Claude, pour toute l'équipe : pages Web, présentations, documents, canvas et tableaux créés avec Claude, ChatGPT ou votre agent, sur votre domaine ou hébergés en Suisse.": "The open source alternative to Claude Artifacts, for the whole team: web pages, decks, docs, canvases and sheets made with Claude, ChatGPT or your own agent, on your domain or hosted in Switzerland.",
+"Pages, présentations, docs, canvas et tableaux créés par Claude, ChatGPT ou votre agent, partagés en équipe. Open source, chez vous ou hébergé en Suisse.": "Pages, decks, docs, canvases and sheets made by Claude, ChatGPT or your own agent, shared with your team. Open source, self-hosted or hosted in Switzerland.",
 "Documentation pour les agents": "Documentation for agents",
 "Comment ça marche": "How it works", "Formats": "Formats", "Comparer": "Compare", "Prix": "Pricing", "Docs": "Docs", "Menu": "Menu", "Installer": "Install",
 "Nouveau": "New", "L'alternative ouverte aux Artifacts de Claude ›": "The open alternative to Claude Artifacts ›",
@@ -181,7 +181,7 @@ EN = {
 "Montre-moi les plans en retard, dans la vue Kanban.": "Show me the late shots, in the Kanban view.",
 "Les outils MCP du format Sheet": "The MCP tools of the Sheet format",
 # Docs page chrome (the body comes from en/docs.md)
-"Dada Page · Documentation : installer, brancher votre agent (MCP), les outils": "Dada Page · Docs: install, connect your agent (MCP), the tools",
+"Dada Page · Docs : installer, brancher votre agent (MCP), les outils": "Dada Page · Docs: install, connect your agent (MCP), the tools",
 "Documentation open source de Dada Page : installation sur votre serveur, connecteur MCP pour Claude, ChatGPT et les autres agents, liste des outils.": "Dada Page open source docs: install on your server, MCP connector for Claude, ChatGPT and other agents, list of tools.",
 "Version texte (Markdown)": "Text version (Markdown)", "Code sur GitHub": "Code on GitHub",
 "Documentation open source": "Open source docs", "Tout Dada Page, en une page.": "All of Dada Page, on one page.",
