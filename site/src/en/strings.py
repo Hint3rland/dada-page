@@ -1,5 +1,6 @@
 # French -> English for the English site (site/en/). Keys are the exact French text of the built pages.
 EN = {
+"Les comparatifs détaillés →": "Detailed comparisons →", "Docs, slides, sheets": "Docs, slides, sheets", "Docs, sites": "Docs, sites",
 "Fonctionnalités": "Features",
 "Le comparatif détaillé avec les Artifacts de Claude →": "The detailed comparison with Claude Artifacts →",
 "Face aux Artifacts de Claude": "Compared with Claude Artifacts",

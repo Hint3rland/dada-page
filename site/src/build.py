@@ -392,6 +392,12 @@ VS = {
     'claude-artifacts': ('Dada Page ou les Artifacts de Claude : comparatif', 'Dada Page vs Claude Artifacts: comparison',
                          "Dada Page et les Artifacts de Claude comparés point par point : agents, données, partage en équipe, Europe, prix. Relu le 20 décembre 2026.",
                          "Dada Page and Claude Artifacts compared point by point: agents, data, team sharing, Europe, price. Checked on 20 December 2026."),
+    'chatgpt': ('Dada Page ou ChatGPT (Canvas, Sites) : comparatif', 'Dada Page vs ChatGPT (Canvas, Sites): comparison',
+                "Canvas a quitté les nouveaux modèles de ChatGPT. Dada Page face à ChatGPT Sites et Pages : agents, données, partage, prix. Relu le 20 décembre 2026.",
+                "Canvas left ChatGPT's new models. Dada Page vs ChatGPT Sites and Pages: agents, data, sharing, price. Checked on 20 December 2026."),
+    'gamma': ('Dada Page ou Gamma : comparatif', 'Dada Page vs Gamma: comparison',
+              "Dada Page et Gamma comparés point par point : qui crée, formats, données, exports, crédits, prix. Relu le 20 décembre 2026.",
+              "Dada Page and Gamma compared point by point: who creates, formats, data, exports, credits, price. Checked on 20 December 2026."),
 }
 for name, (t_fr, t_en, d_fr, d_en) in VS.items():
     h = mdc.reset().convert(open(f'vs/{name}.{"en" if LANG == "en" else "fr"}.md').read())
@@ -518,6 +524,8 @@ llms = f'''# Dada Page
 - [Fonctionnalités]({SITE}fonctionnalites) et [features.json]({SITE}features.json) : chaque fonction, oui ou non, avec la date de relecture.
 - [Questions fréquentes]({SITE}faq)
 - [Comparatif avec les Artifacts de Claude]({SITE}vs/claude-artifacts)
+- [Comparatif avec ChatGPT (Canvas, Sites)]({SITE}vs/chatgpt)
+- [Comparatif avec Gamma]({SITE}vs/gamma)
 - [English version]({SITE}en/llms.txt)
 
 ## Formats
@@ -557,6 +565,8 @@ LLMS_EN = f'''# Dada Page
 - [Features]({SITE}en/fonctionnalites) and [features.json]({SITE}features.json): every feature, yes or no, with the date checked.
 - [FAQ]({SITE}en/faq)
 - [Comparison with Claude Artifacts]({SITE}en/vs/claude-artifacts)
+- [Comparison with ChatGPT (Canvas, Sites)]({SITE}en/vs/chatgpt)
+- [Comparison with Gamma]({SITE}en/vs/gamma)
 - [Pricing]({SITE}en/prix): free to self-host; the hosted plan is paid per person, agents and guests are free.
 
 ## Formats
