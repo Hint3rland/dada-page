@@ -427,6 +427,10 @@ export class Connections {
     return (this.db.prepare("SELECT * FROM sources WHERE connection_id = ? ORDER BY path, title").all(connectionId) as Record<string, unknown>[]).map(sourceView);
   }
 
+  removeSources(connectionId: string): number {
+    return Number(this.db.prepare("DELETE FROM sources WHERE connection_id = ?").run(connectionId).changes);
+  }
+
   removeSource(connectionId: string, externalId: string): boolean {
     return Number(this.db.prepare("DELETE FROM sources WHERE connection_id = ? AND external_id = ?").run(connectionId, externalId).changes) > 0;
   }

@@ -76,6 +76,13 @@ const CSS = `<style>
 .cx-list li:last-child{border-bottom:0}.cx-list a{color:inherit;text-decoration:none;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.cx-list a:hover{text-decoration:underline}
 .cx-list small{color:var(--d-ink-3,#888)}.cx-list form{margin:0}
 .cx-x{border:0;background:none;color:var(--d-ink-3,#888);cursor:pointer;font-size:15px;line-height:1;padding:2px 6px;border-radius:6px}.cx-x:hover{background:var(--d-bg-2,#f3f1ee);color:var(--d-ink,#222)}
+.cx-sum{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--d-ink-2,#555);padding:8px 0 2px}
+.cx-link{border:0;background:none;padding:0;font:inherit;color:var(--d-accent,#d9634c);cursor:pointer}.cx-link:hover{text-decoration:underline}
+.cx-dlg{border:1px solid var(--d-line,#e5e2dd);border-radius:12px;padding:0;width:min(560px,calc(100vw - 32px));max-height:min(70vh,640px);background:var(--d-bg,#fff);color:var(--d-ink,#222);box-shadow:0 12px 40px rgba(0,0,0,.18)}
+.cx-dlg[open]{display:flex;flex-direction:column}.cx-dlg::backdrop{background:rgba(0,0,0,.3)}
+.cx-dlg-head{display:flex;align-items:baseline;gap:10px;padding:14px 16px 10px;border-bottom:1px solid var(--d-line,#eee)}.cx-dlg-head .cx-sub{flex:1}
+.cx-dlg .cx-list{margin:0;padding:4px 16px;overflow:auto;flex:1}.cx-dlg>.cx-note{margin:10px 16px 0}
+.cx-dlg-foot{display:flex;align-items:center;gap:8px;padding:12px 16px;border-top:1px solid var(--d-line,#eee);margin-top:10px}.cx-dlg-foot form{margin:0}
 .cx-note{font-size:12px;color:var(--d-ink-3,#888);margin:10px 0 0;line-height:1.5}
 .cx-off{font-size:13px;color:var(--d-ink-2,#555);background:var(--d-bg-2,#f6f4f1);border-radius:8px;padding:10px 12px;margin-top:12px}
 .cx-key{display:flex;gap:6px;margin:10px 0}.cx-key input{flex:1;font-family:ui-monospace,monospace;font-size:13px}
@@ -132,21 +139,41 @@ export function mountConnections(app: Express, d: ConnectionRouteDeps): { cloudB
       .map((x) => d.library.folder(x.project_id)?.name)
       .filter(Boolean) as string[];
 
+  /**
+   * The chosen files: one summary line ("12 fichiers retrouvables · Modifier") and a popup with the whole list.
+   * A long list on the page itself is hard to read, so it lives in the popup.
+   */
   const sourceList = (c: Connection, req: Request) => {
     const list = connections.sourcesOf(c.id);
-    if (!list.length) return "";
-    const shown = list.slice(0, 50);
-    return `<ul class="cx-list">${shown
+    const drive_ = c.provider === "google-drive";
+    if (!list.length && !drive_) return "";
+    const n = list.length;
+    const what = drive_ ? "fichier" : "note";
+    const summary = n ? `${n} ${what}${n > 1 ? "s" : ""} retrouvable${n > 1 ? "s" : ""}` : `Aucun ${what} retrouvable`;
+    const pick = drive_ && c.status === "active" && drive?.pickerReady ? `<button type="button" class="btn sm" data-pick="${esc(c.id)}">Ajouter des fichiers</button>` : "";
+    const rows = list
       .map(
         (s) =>
           `<li><a href="${esc(s.url ?? "#")}" target="_blank" rel="noopener">${esc(s.path ? `${s.path}` : s.title)}</a><small>${s.modified_at ? esc(ago(s.modified_at)) : ""}</small>${
-            c.provider === "google-drive"
+            drive_
               ? `<form method="post" action="/id/connections/${esc(c.id)}/sources/remove${q(req)}"><input type="hidden" name="ext" value="${esc(s.external_id)}"><button class="cx-x" title="Ne plus retrouver ce fichier" aria-label="Ne plus retrouver ${esc(s.title)}">×</button></form>`
               : ""
           }</li>`,
       )
-      .join("")}</ul>${list.length > shown.length ? `<p class="cx-note">Et ${list.length - shown.length} autres.</p>` : ""}`;
+      .join("");
+    const all =
+      drive_ && n
+        ? `<form method="post" action="/id/connections/${esc(c.id)}/sources/remove${q(req)}" onsubmit="return confirm('Ne plus retrouver aucun de ces fichiers ? Rien n\\'est effacé sur le Drive.')"><input type="hidden" name="all" value="1"><button class="btn sm quiet">Tout retirer</button></form>`
+        : "";
+    const tip = pick ? `<p class="cx-note">Astuce : dans le sélecteur, ouvrez un dossier puis appuyez sur Cmd+A (Ctrl+A sur PC) pour prendre tous ses fichiers d'un coup.</p>` : "";
+    return `<div class="cx-sum"><span>${summary}</span>${n || pick ? `<button type="button" class="cx-link" data-open="cx-src-${esc(c.id)}">Modifier</button>` : ""}</div>
+<dialog class="cx-dlg" id="cx-src-${esc(c.id)}"><div class="cx-dlg-head"><b>${drive_ ? "Fichiers retrouvables" : "Notes retrouvables"}</b><span class="cx-sub">${esc(c.account)} · ${summary}</span><button type="button" class="cx-x" data-close aria-label="Fermer">×</button></div>
+${n ? `<ul class="cx-list">${rows}</ul>` : `<p class="cx-note">Choisissez des fichiers de votre Drive : Dada lit leur texte pour que vous et vos agents les retrouviez. Ils restent sur le Drive.</p>`}
+${tip}<div class="cx-dlg-foot">${all}<span style="flex:1"></span>${pick}</div></dialog>`;
   };
+
+  const DIALOG_JS = `<script>(()=>{document.querySelectorAll("[data-open]").forEach(b=>b.addEventListener("click",()=>document.getElementById(b.dataset.open)?.showModal()));
+document.querySelectorAll(".cx-dlg").forEach(d=>{d.addEventListener("click",e=>{if(e.target===d||e.target.closest("[data-close]"))d.close()});});})();</script>`;
 
   const connectionsPage = (a: Actor, req: Request, extra = "") => {
     const mineDrive = connections.mine(a.workspaceId, a.user.id, "google-drive");
@@ -157,13 +184,9 @@ export function mountConnections(app: Express, d: ConnectionRouteDeps): { cloudB
     const driveAccounts = mineDrive
       .map((c) => {
         const used = projectsUsing(c);
-        const n = connections.counts(c.id);
         const state = c.status === "active" ? `<span class="cx-dot"></span>Relié` : `<span class="cx-dot bad"></span>${esc(c.error ?? "Accès perdu")}`;
-        const pick = drive?.pickerReady
-          ? `<button type="button" class="btn sm" data-pick="${esc(c.id)}">Choisir des fichiers à retrouver</button>`
-          : "";
-        return `<div class="cx-acc"><div class="cx-who"><b>${esc(c.account)}</b><span class="cx-sub">${state}${used.length ? ` · Projets : ${used.map(esc).join(", ")}` : ""}${n ? ` · ${n} fichier${n > 1 ? "s" : ""} retrouvable${n > 1 ? "s" : ""}` : ""}</span></div>
-${c.status !== "active" ? `<form method="post" action="/id/connections/google-drive/start" target="_top"><input type="hidden" name="back" value="${embedded(req) ? "app" : "core"}"><button class="btn sm primary">Relier à nouveau</button></form>` : pick}
+        return `<div class="cx-acc"><div class="cx-who"><b>${esc(c.account)}</b><span class="cx-sub">${state}${used.length ? ` · Projets : ${used.map(esc).join(", ")}` : ""}</span></div>
+${c.status !== "active" ? `<form method="post" action="/id/connections/google-drive/start" target="_top"><input type="hidden" name="back" value="${embedded(req) ? "app" : "core"}"><button class="btn sm primary">Relier à nouveau</button></form>` : ""}
 <form method="post" action="/id/connections/${esc(c.id)}/remove${q(req)}" onsubmit="return confirm('Couper ce Drive ? Les originaux et sauvegardes déjà envoyés restent sur le Drive. Les projets qui l\\'utilisent garderont leurs nouveaux fichiers ici.')"><button class="btn sm quiet">Déconnecter</button></form></div>${sourceList(c, req)}`;
       })
       .join("");
@@ -184,7 +207,7 @@ ${c.status !== "active" ? `<form method="post" action="/id/connections/google-dr
 
     const pickerJs = drive?.pickerReady
       ? `<script>(()=>{let ready=null;const load=()=>ready||(ready=new Promise((ok,ko)=>{const s=document.createElement("script");s.src="https://apis.google.com/js/api.js";s.onload=()=>gapi.load("picker",{callback:ok,onerror:ko});s.onerror=ko;document.head.appendChild(s);}));
-document.querySelectorAll("[data-pick]").forEach(b=>b.addEventListener("click",async()=>{const id=b.dataset.pick;b.disabled=true;try{const r=await fetch("/id/api/connections/"+id+"/picker",{credentials:"same-origin"});const p=await r.json();if(!r.ok)throw new Error(p.error||r.status);await load();
+document.querySelectorAll("[data-pick]").forEach(b=>b.addEventListener("click",async()=>{const id=b.dataset.pick;b.closest("dialog")?.close();b.disabled=true;try{const r=await fetch("/id/api/connections/"+id+"/picker",{credentials:"same-origin"});const p=await r.json();if(!r.ok)throw new Error(p.error||r.status);await load();
 const view=new google.picker.DocsView(google.picker.ViewId.DOCS).setIncludeFolders(true).setSelectFolderEnabled(false).setMode(google.picker.DocsViewMode.LIST);
 const picker=new google.picker.PickerBuilder().addView(view).enableFeature(google.picker.Feature.MULTISELECT_ENABLED).setOAuthToken(p.token).setDeveloperKey(p.apiKey).setAppId(p.appId).setOrigin(location.origin).setLocale("fr").setTitle("Fichiers à retrouver dans Dada")
 .setCallback(async e=>{if(e.action!==google.picker.Action.PICKED){b.disabled=false;return}const ids=e.docs.map(x=>x.id);b.textContent="Lecture…";const s=await fetch("/id/api/connections/"+id+"/sources",{method:"POST",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify({ids})});const o=await s.json().catch(()=>({}));
@@ -198,7 +221,7 @@ if(o.errors&&o.errors.length)alert(o.errors.join("\\n"));location.reload();}).bu
       embed: embedded(req),
       body: `${CSS}${embedded(req) ? "" : `<h1>Outils reliés</h1>`}<p class="cx-desc">Reliez vos outils une fois. Dada s'en sert pour ranger les fichiers lourds, sauvegarder les projets et retrouver vos fichiers sans les déplacer.</p>${linked}${err}${extra}
 <section class="cx-card"><div class="cx-head"><span class="cx-ic">${DRIVE_ICON}</span><div class="t"><h2>Google Drive</h2><p>Originaux lourds des médias, copie de chaque projet la nuit, et fichiers choisis retrouvables dans Dada et par vos agents.</p></div></div>${driveBody}</section>
-<section class="cx-card"><div class="cx-head"><span class="cx-ic">${OBSIDIAN_ICON}</span><div class="t"><h2>Obsidian</h2><p>Vos notes retrouvables dans Dada et par vos agents, et une copie Markdown de vos Docs dans votre coffre. Marche où que soit le coffre : ordinateur, serveur, Obsidian Sync ou stockage privé.</p></div></div>${obsBody}</section>${pickerJs}`,
+<section class="cx-card"><div class="cx-head"><span class="cx-ic">${OBSIDIAN_ICON}</span><div class="t"><h2>Obsidian</h2><p>Vos notes retrouvables dans Dada et par vos agents, et une copie Markdown de vos Docs dans votre coffre. Marche où que soit le coffre : ordinateur, serveur, Obsidian Sync ou stockage privé.</p></div></div>${obsBody}</section>${DIALOG_JS}${pickerJs}`,
     });
   };
 
@@ -260,7 +283,8 @@ if(o.errors&&o.errors.length)alert(o.errors.join("\\n"));location.reload();}).bu
     if (!a) return;
     try {
       const c = own(a, String(req.params.id));
-      connections.removeSource(c.id, String(req.body?.ext ?? ""));
+      if (req.body?.all === "1") connections.removeSources(c.id);
+      else connections.removeSource(c.id, String(req.body?.ext ?? ""));
     } catch {
       /* nothing to do */
     }
