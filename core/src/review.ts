@@ -653,7 +653,7 @@ export function pageText(html: string): string[] {
 export function scriptText(html: string): string[] {
   const out: string[] = [];
   const seen = new Set<string>();
-  for (const m of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) {
+  for (const m of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\b[^>]*>/gi)) {
     const code = m[1]!;
     for (const q of code.matchAll(/"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)'|`((?:[^`\\]|\\.)*)`/g)) {
       const raw = q[1] ?? q[2] ?? q[3] ?? "";
