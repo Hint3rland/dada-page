@@ -566,7 +566,8 @@ export function mountWork(app: Express, deps: WorkDeps): void {
     } catch (error) {
       // Plain text: an error message is never read as HTML.
       if (!(error instanceof WorkError)) console.error(error);
-      res.status(error instanceof WorkError ? error.status : 500).type("text/plain").send(error instanceof WorkError ? error.message : "Something went wrong.");
+      const status = error instanceof WorkError ? error.status : 500;
+      res.status(status).type("text/plain").send(status === 404 ? "No such proposal." : status === 403 ? "Not allowed." : "Something went wrong.");
     }
   });
   /** What to publish for a kept proposal, for the person who kept it (the page view publishes it with their session). */
