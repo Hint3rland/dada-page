@@ -313,6 +313,7 @@ details.sess .inner{margin-left:18px;padding-left:12px;border-left:2px solid var
 .rv-notes{margin:4px 0 10px 40px;font-size:12.5px;color:var(--d-ink-2)}
 .rv-notes b{font-weight:500;color:var(--d-ink-3);margin-right:4px}
 .rv-page{flex:1;min-height:520px}
+.rv-code{margin:0 0 14px;padding:10px 14px;border-radius:8px;background:var(--d-bg-soft);color:var(--d-ink-2);font-size:13px;line-height:1.5}
 .rv-side{font-size:13.5px}
 .rv-side .vw-sec{padding:14px 16px}
 .rv-side .status{margin-bottom:8px}

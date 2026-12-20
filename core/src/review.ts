@@ -645,6 +645,35 @@ export function pageText(html: string): string[] {
     .filter((l) => l && !/^#+$/.test(l));
 }
 
+/**
+ * The text a page keeps inside its scripts: many pages (a player, a storyboard with tabs) hold their
+ * words and image names as data and draw them in the browser. One line per string that reads as text
+ * (a few words) or names a picture or a video. Code-like strings are left out.
+ */
+export function scriptText(html: string): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const m of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)) {
+    const code = m[1]!;
+    for (const q of code.matchAll(/"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)'|`((?:[^`\\]|\\.)*)`/g)) {
+      const raw = q[1] ?? q[2] ?? q[3] ?? "";
+      let t = raw.replace(/\\u([0-9a-fA-F]{4})/g, (_x, h: string) => String.fromCharCode(parseInt(h, 16)))
+        .replace(/\\n/g, " ")
+        .replace(/\\(.)/g, "$1");
+      t = pageText(t).join(" ").replace(/\s+/g, " ").trim();
+      if (!t) continue;
+      const media = /^[\w.-]+\.(jpe?g|png|webp|gif|avif|svg|mp4|webm|mov)$/i.test(t);
+      const words = t.split(" ").length >= 3 && /\p{L}{2}/u.test(t) && !/[;{}]|=>|\bfunction\b|\bvar\b|\bconst\b|^[.#]?[\w-]+\s*[:=(]/.test(t);
+      if (!media && !words) continue;
+      const line = media ? `Image : ${t}` : t;
+      if (seen.has(line)) continue;
+      seen.add(line);
+      out.push(line.replace(/^#+\s*/, ""));
+    }
+  }
+  return out;
+}
+
 /** Words for a count: "1 phrase modifiée", "2 phrases retirées". */
 function zoneDetail(items: Change[]): string {
   const n = (t: ChangeType) => items.filter((c) => c.type === t).reduce((k, c) => k + Math.max(1, c.lines ? Math.max(c.lines.was.length, c.lines.now.length) : 1), 0);
@@ -718,6 +747,8 @@ function revertZone(html: string, before: string, items: Change[]): string | nul
  * (added in blue, removed in grey and struck through), grouped in zones under the page's headings.
  */
 export function pageReview(before: string, after: string): Review {
+  // The page's visible text is the same, but the page changed: its words may live in its scripts.
+  if (before !== after && pageText(before).join("\n") === pageText(after).join("\n")) return codeReview(before, after);
   const t = textReview(pageText(before).join("\n"), pageText(after).join("\n"), { unit: "texte", units: "textes", partial: false });
   // Zones: the changes under one heading make one zone; without headings, each change is its own zone.
   const zones: Change[][] = [];
@@ -804,6 +835,33 @@ addEventListener("message",function(e){var d=e.data;if(d&&d.type==="dada-pick"){
       });
       return out;
     },
+  };
+}
+
+/** The page, live: its scripts run in a sandbox with no access to Dada. */
+export function livePage(html: string, label: string): string {
+  return `<div class="paper rv-page"><iframe sandbox="allow-scripts" title="${esc(label)}" srcdoc="${esc(html)}"></iframe></div>`;
+}
+
+/**
+ * A page whose shown text does not change in its HTML: the changes are in its scripts (data drawn in the
+ * browser) or only in its code and style. The texts and images held by the scripts are compared line by
+ * line; above them, a note says where the changes are, and the page itself stays one click away.
+ */
+function codeReview(before: string, after: string): Review {
+  const t = textReview(scriptText(before).join("\n"), scriptText(after).join("\n"), { unit: "texte", units: "textes", partial: false });
+  if (t.changes.length) {
+    return {
+      ...t,
+      body: `<p class="rv-code">Ces changements sont dans les données de la page : le texte et les images que ses scripts affichent. Ils sont montrés ici ligne à ligne. Pour voir la page elle-même, choisissez Après ou Côte à côte.</p>${t.body}`,
+      merge: () => after,
+    };
+  }
+  return {
+    changes: [{ key: "code", n: 1, type: "mod", group: "", label: "Code de la page", detail: "Le texte ne change pas : seuls le code ou la mise en forme changent.", pos: 0 }],
+    partial: false,
+    body: `<p class="rv-code">Le texte ne change pas : seuls le code ou la mise en forme de la page changent. Comparez avec Côte à côte.</p>${livePage(after, "Proposition")}`,
+    merge: () => after,
   };
 }
 
