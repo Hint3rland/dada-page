@@ -62,16 +62,10 @@ button {
   font-weight: 700;
 }
 .brand-mark {
+  display: block;
+  flex: none;
   width: 26px;
   height: 26px;
-  border-radius: 7px;
-  background: var(--ink);
-  color: var(--paper);
-  display: grid;
-  place-items: center;
-  font-weight: 800;
-  font-size: 14px;
-  transform: rotate(-6deg);
 }
 .new-doc {
   display: flex;
@@ -511,8 +505,6 @@ button {
 .brand-mark.small {
   width: 20px;
   height: 20px;
-  border-radius: 5px;
-  font-size: 11px;
 }
 .muted-item {
   color: var(--muted);
