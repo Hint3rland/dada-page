@@ -6,7 +6,7 @@ directory listing takes a single address. The door gives it one, without becomin
 
 ## How it works
 
-1. The agent finds the door's sign-in (OAuth metadata) and registers (dynamic registration, or a client metadata document).
+1. The agent finds the door's sign-in (OAuth metadata) and registers itself (dynamic client registration).
 2. The person is asked which organisation: `studio` for `studio.dadapage.com`.
 3. The door registers in that organisation under the agent's own name ("Claude", "ChatGPT"…), like any agent.
    The person signs in and agrees **in the organisation**, under its own rules (members, roles, cut agents).

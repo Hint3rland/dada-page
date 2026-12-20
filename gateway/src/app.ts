@@ -57,6 +57,23 @@ export function orgResolver(domain: string, extraOrigins: string[] = []): (input
   };
 }
 
+/** At most `max` requests a minute from one address, for the sign-in routes. */
+function rateLimit(max: number) {
+  const hits = new Map<string, { count: number; since: number }>();
+  return (req: Request, res: Response, next: () => void) => {
+    const now = Date.now();
+    if (hits.size > 10_000) hits.clear();
+    const key = req.ip ?? "?";
+    const h = hits.get(key);
+    if (!h || now - h.since > 60_000) hits.set(key, { count: 1, since: now });
+    else if (++h.count > max) {
+      res.set("retry-after", "60");
+      return void res.status(429).json({ error: "slow_down", error_description: "Too many tries. Wait a minute." });
+    }
+    next();
+  };
+}
+
 function okRedirect(uri: string): boolean {
   try {
     const u = new URL(uri);
@@ -97,7 +114,6 @@ export function createGateway(store: Store, config: GatewayConfig) {
     code_challenge_methods_supported: ["S256"],
     token_endpoint_auth_methods_supported: ["none"],
     scopes_supported: ["mcp"],
-    client_id_metadata_document_supported: true,
     service_documentation: "https://dadapage.com/docs/",
   };
   const prMetadata = {
@@ -125,8 +141,8 @@ export function createGateway(store: Store, config: GatewayConfig) {
     res.type("html").send(page(lang(req), "home", { base }));
   });
 
-  // ── Registration (RFC 7591) and client metadata documents ───────────────
-  app.post("/register", express.json({ limit: "32kb" }), (req, res) => {
+  // ── Registration (RFC 7591) ──────────────────────────────────────────────
+  app.post("/register", rateLimit(30), express.json({ limit: "32kb" }), (req, res) => {
     const body = (req.body ?? {}) as { redirect_uris?: unknown; client_name?: unknown };
     const uris = Array.isArray(body.redirect_uris) ? body.redirect_uris.filter((u): u is string => typeof u === "string") : [];
     if (!uris.length || uris.length > 10 || !uris.every(okRedirect)) {
@@ -146,28 +162,13 @@ export function createGateway(store: Store, config: GatewayConfig) {
     });
   });
 
-  /** A registered client, or one described by its own metadata document (client_id is an https address). */
+  /** A registered client. (Client metadata documents are not supported: the door never fetches an address an agent gives.) */
   async function findClient(clientId: string): Promise<Client | null> {
-    const known = store.client(clientId);
-    if (known) return known;
-    if (!clientId.startsWith("https://")) return null;
-    try {
-      const res = await fetch(clientId, { headers: { accept: "application/json" }, redirect: "error", signal: AbortSignal.timeout(5000) });
-      if (!res.ok) return null;
-      const text = await res.text();
-      if (text.length > 64_000) return null;
-      const doc = JSON.parse(text) as { client_id?: string; client_name?: string; redirect_uris?: unknown };
-      const uris = Array.isArray(doc.redirect_uris) ? doc.redirect_uris.filter((u): u is string => typeof u === "string") : [];
-      if (doc.client_id !== clientId || !uris.length || !uris.every(okRedirect)) return null;
-      // Not stored: the document is read again at each sign-in, so its owner stays in charge of it.
-      return { client_id: clientId, client_name: (doc.client_name ?? new URL(clientId).hostname).slice(0, 80), redirect_uris: uris };
-    } catch {
-      return null;
-    }
+    return store.client(clientId);
   }
 
   // ── Sign-in: the agent sends the person here ────────────────────────────
-  app.get("/authorize", async (req, res) => {
+  app.get("/authorize", rateLimit(60), async (req, res) => {
     const q = req.query as Record<string, string | undefined>;
     const client = q.client_id ? await findClient(q.client_id) : null;
     if (!client || !q.redirect_uri || !client.redirect_uris.includes(q.redirect_uri)) {
@@ -198,7 +199,7 @@ export function createGateway(store: Store, config: GatewayConfig) {
   });
 
   // The person typed their organisation: off to its own sign-in.
-  app.post("/authorize/org", express.urlencoded({ extended: false, limit: "8kb" }), async (req, res) => {
+  app.post("/authorize/org", rateLimit(30), express.urlencoded({ extended: false, limit: "8kb" }), async (req, res) => {
     const id = String(req.body?.id ?? "");
     const pending = store.pending(id);
     const l = lang(req);
@@ -232,7 +233,7 @@ export function createGateway(store: Store, config: GatewayConfig) {
   });
 
   // Back from the organisation: keep its tokens (encrypted), give the agent a code.
-  app.get("/callback", async (req, res) => {
+  app.get("/callback", rateLimit(60), async (req, res) => {
     const q = req.query as Record<string, string | undefined>;
     const l = lang(req);
     const pending = q.state ? store.pending(q.state) : null;
@@ -286,7 +287,7 @@ export function createGateway(store: Store, config: GatewayConfig) {
     });
   }
 
-  app.post("/token", express.urlencoded({ extended: false, limit: "16kb" }), express.json({ limit: "16kb" }), async (req, res) => {
+  app.post("/token", rateLimit(120), express.urlencoded({ extended: false, limit: "16kb" }), express.json({ limit: "16kb" }), async (req, res) => {
     const b = (req.body ?? {}) as Record<string, string | undefined>;
     if (b.grant_type === "authorization_code") {
       const taken = b.code ? store.takeCode(b.code) : null;
@@ -314,7 +315,7 @@ export function createGateway(store: Store, config: GatewayConfig) {
     return oauthError(res, 400, "unsupported_grant_type", "Use authorization_code or refresh_token.");
   });
 
-  app.post("/revoke", express.urlencoded({ extended: false, limit: "8kb" }), (req, res) => {
+  app.post("/revoke", rateLimit(60), express.urlencoded({ extended: false, limit: "8kb" }), (req, res) => {
     const token = String(req.body?.token ?? "");
     const grantId = store.token(token, "access") ?? store.token(token, "refresh");
     if (grantId) store.dropGrant(grantId);
@@ -343,7 +344,8 @@ export function createGateway(store: Store, config: GatewayConfig) {
   const backHeaders = ["content-type", "mcp-session-id", "mcp-protocol-version", "cache-control"];
 
   app.all("/mcp", express.raw({ type: () => true, limit: "60mb" }), async (req, res) => {
-    const bearer = req.get("authorization")?.match(/^Bearer\s+(.+)$/i)?.[1];
+    const header = req.get("authorization") ?? "";
+    const bearer = header.slice(0, 7).toLowerCase() === "bearer " ? header.slice(7).trim() : null;
     const grantId = bearer ? store.token(bearer, "access") : null;
     const grant = grantId ? store.grant(grantId) : null;
     if (!grant) {
