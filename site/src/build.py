@@ -319,6 +319,33 @@ body = f'''<body>
 </main>
 {{{{FOOTER}}}}
 '''
+# ---------- Pages légales et support (textes dans legal/, une version par langue) ----------
+LEGAL = {
+    'confidentialite': ('Dada Page · Politique de confidentialité', 'Dada Page · Privacy policy',
+                        "Quelles données Dada Page traite, pourquoi, où et combien de temps, et vos droits.",
+                        "What data Dada Page processes, why, where and for how long, and your rights."),
+    'conditions': ("Dada Page · Conditions d'utilisation", 'Dada Page · Terms of service',
+                   "Les conditions de l'offre hébergée de Dada Page et de son connecteur pour les agents.",
+                   "The terms of Dada Page's hosted offer and of its connector for agents."),
+    'support': ('Dada Page · Support', 'Dada Page · Support',
+                "Une question, un problème, relier un agent : comment joindre l'équipe Dada Page.",
+                "A question, a problem, connecting an agent: how to reach the Dada Page team."),
+}
+for name, (t_fr, t_en, d_fr, d_en) in LEGAL.items():
+    h = mdc.reset().convert(open(f'legal/{name}.{"en" if LANG == "en" else "fr"}.md').read())
+    lbody = f'''<body>
+{{{{HEADER}}}}
+<main id="main">
+<div class="row">
+  <div class="frame legal">
+    <article class="dbody">{h}</article>
+  </div>
+</div>
+</main>
+{{{{FOOTER}}}}
+'''
+    page(f'{name}.html', t_en if LANG == 'en' else t_fr, d_en if LANG == 'en' else d_fr, lbody)
+
 page('prix.html', 'Dada Page · Prix : gratuit sur votre serveur, simple chez nous', "Dada Page est gratuit en self-host. L'offre hébergée en Suisse se paie par personne ; agents et invités gratuits.", open('prix.html').read(), script=pagejs, active='prix')
 page('docs/index.html', 'Dada Page · Documentation : installer, brancher votre agent (MCP), les outils',
      "Documentation open source de Dada Page : installation sur votre serveur, connecteur MCP pour Claude, ChatGPT et les autres agents, liste des outils.",
