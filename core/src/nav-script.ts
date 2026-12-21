@@ -402,6 +402,9 @@ ${"`"};
     if (changed) setTimeout(() => tell("changed"), 0);
     listen(set.starting ? null : set.folder.id);
     const slot = slotOf();
+    // A slot marked "tabs" is a line of its own under the brick's title: only the tabs and « + » go there,
+    // and the brick keeps its title and the folder's name (the app's shell, 21 Dec).
+    const tabsOnly = !!slot && slot.getAttribute("data-dada-nav-slot") === "tabs";
     if (!host) {
       host = document.createElement("dada-nav");
       host.attachShadow({ mode: "open" });
@@ -417,7 +420,7 @@ ${"`"};
       host.style.setProperty("--dn-tx", getComputedStyle(slot.parentElement || slot).color);
       host.style.setProperty("--dn-bg", backgroundOf(slot));
       unhideTitles();
-      for (const el of document.querySelectorAll("[data-dada-nav-title]")) {
+      if (!tabsOnly) for (const el of document.querySelectorAll("[data-dada-nav-title]")) {
         if (el.style.display !== "none") { el.style.setProperty("display", "none"); hidden.push(el); }
       }
       unband();
@@ -438,7 +441,7 @@ ${"`"};
     }
     if (sheet) host.shadowRoot.adoptedStyleSheets = [sheet];
     host.shadowRoot.innerHTML = (sheet ? "" : "<style>" + css + "</style>") +
-      '<nav class="bar' + (slot ? " docked" : "") + ((slot ? darkColor(backgroundOf(slot)) : isDark()) ? " dark" : "") + '" aria-label="' + esc(set.folder.title) + '">' +
+      '<nav class="bar' + (slot ? " docked" : "") + (tabsOnly ? " tabs-only" : "") + ((slot ? darkColor(backgroundOf(slot)) : isDark()) ? " dark" : "") + '" aria-label="' + esc(set.folder.title) + '">' +
       '<a class="set" href="' + folderLink + '" title="' + esc((set.project ? set.project.title + " · " : "") + set.folder.title) + '">' +
       '<svg width="15" height="15" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5.5a1.5 1.5 0 0 1 1.5-1.5h3l1.5 1.5H14a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 13Z"/></svg>' +
       "<span>" + esc(set.folder.title) + '</span></a><span class="sep" aria-hidden="true">/</span>' +

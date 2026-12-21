@@ -1,4 +1,4 @@
-From 3b2345a0cec25b6f06f14526a9da15d3e110e1df Mon Sep 17 00:00:00 2001
+From 8fb22771ad036e47974275caaa67c8201febe1f5 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 21 Dec 2026 11:26:26 +0000
 Subject: [PATCH] =?UTF-8?q?Dada:=20un=20seul=20menu=20(ouvert=20ou=20compa?=
@@ -16,12 +16,12 @@ Content-Transfer-Encoding: 8bit
 - Squelette affiché tout de suite, avant que le script de l'agent réponde.
 - Rechercher, Nouvelle page, la ligne Agent, Tâches et Médias quittent le menu (leurs pages restent ouvertes par lien).
 ---
- apps/web/src/dada/agent-panel.tsx | 117 +++++++++++++-----
+ apps/web/src/dada/agent-panel.tsx | 117 ++++++++++++-----
  apps/web/src/dada/core-pages.tsx  |   2 +
- apps/web/src/dada/dada-shell.tsx  | 189 +++++++++++++-----------------
- apps/web/src/dada/dada.css        |  66 ++++++++---
+ apps/web/src/dada/dada-shell.tsx  | 201 ++++++++++++++----------------
+ apps/web/src/dada/dada.css        |  76 ++++++++---
  apps/web/src/dada/settings.tsx    |   2 +
- 5 files changed, 223 insertions(+), 153 deletions(-)
+ 5 files changed, 242 insertions(+), 156 deletions(-)
 
 diff --git a/apps/web/src/dada/agent-panel.tsx b/apps/web/src/dada/agent-panel.tsx
 index d54afe8..32b0105 100644
@@ -214,7 +214,7 @@ index 06a69ae..9c0913f 100644
        <iframe className="dada-core-frame" key={path} onLoad={onLoad} ref={ref} src={src} title={title} />
      </>
 diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
-index 233673d..abe118f 100644
+index 233673d..f02348d 100644
 --- a/apps/web/src/dada/dada-shell.tsx
 +++ b/apps/web/src/dada/dada-shell.tsx
 @@ -43,7 +43,7 @@ import "./pond.css";
@@ -494,15 +494,36 @@ index 233673d..abe118f 100644
      </header>
    );
  }
-@@ -1318,6 +1264,7 @@ function PageView({
-         {active ? <div className="dada-navslot" data-dada-nav-slot="" /> : <div className="dada-navslot" />}
+@@ -1313,11 +1259,16 @@ function PageView({
+     <>
+       <header className="dada-top dada-top--page">
+         <button aria-label={t("Retour à {folder}", { folder })} className="dada-b dada-b--icon" onClick={goBack} title={t("Retour à {folder}", { folder })} type="button"><Icon name="back" /></button>
+-        <span className="dada-pagename" data-dada-nav-title={active ? "" : undefined} title={name}>{name}</span>
+-        {/* The tabs of the set this page belongs to: core's /id/nav.js draws them here, in place of the name. */}
+-        {active ? <div className="dada-navslot" data-dada-nav-slot="" /> : <div className="dada-navslot" />}
++        {/* Where the page is, then the page: « Magazine / article · v3 ». The folder name goes up one level (owner, 21 Dec). */}
++        <span className="dada-pagepath">
++          <button className="dada-pagepath__up" onClick={goBack} type="button">{folder}</button>
++          <span aria-hidden className="dada-pagepath__sep">/</span>
++          <span className="dada-pagename" title={name}>{name}</span>
++          {selected !== null ? <small className="dada-pagepath__ver">· v{selected.version.number}</small> : null}
++        </span>
          <AgentsHere agents={agentsHere} />
          <span className="dada-sp" />
 +        <ChatButton />
          <DadaShare
            details={details}
            download={download}
-@@ -1921,3 +1868,33 @@ function FeedList({ hereId, items, now, onOpen, tree, writeDocs }: {
+@@ -1326,6 +1277,8 @@ function PageView({
+         />
+         <button aria-label={t("Infos")} className={`dada-b dada-b--icon ${panel === "info" ? "is-on" : ""}`} onClick={() => togglePanel("info")} title={t("Infos, exporter, télécharger")} type="button"><Icon name="dots" /></button>
+       </header>
++      {/* The tabs of the set this page belongs to, on their own line under the title: core's /id/nav.js draws them here. */}
++      <div className="dada-pagetabs">{active ? <div className="dada-navslot" data-dada-nav-slot="tabs" /> : <div className="dada-navslot" />}</div>
+       {isOld && selected !== null ? (
+         <div className="dada-banner dada-banner--bar">
+           <Icon name="clock" />
+@@ -1921,3 +1874,33 @@ function FeedList({ hereId, items, now, onOpen, tree, writeDocs }: {
      </div>
    );
  }
@@ -537,10 +558,10 @@ index 233673d..abe118f 100644
 +  );
 +}
 diff --git a/apps/web/src/dada/dada.css b/apps/web/src/dada/dada.css
-index e5bd029..f31beb0 100644
+index e5bd029..ad2095f 100644
 --- a/apps/web/src/dada/dada.css
 +++ b/apps/web/src/dada/dada.css
-@@ -386,22 +386,50 @@
+@@ -386,22 +386,60 @@
  @keyframes d-here-pulse { 50% { opacity: 0.35; transform: scale(0.8); } }
  @media (max-width: 640px) { .d-here { max-width: 140px; } }
  
@@ -610,6 +631,16 @@ index e5bd029..f31beb0 100644
 +.dada-agent__field { border-radius: 10px; box-shadow: 0 0 0 1px var(--d-line-strong); color: var(--d-ink-3); margin-top: auto; padding: 12px; }
 +/* « Conversation », in the pages' bar, brings the chat back. */
 +.dada-chat-reopen { flex: none; gap: 6px; }
++/* An open page: « < Magazine / article · v3 … Partager », its set's tabs on the line under it (owner, 21 Dec). */
++.dada-pagepath { align-items: baseline; display: inline-flex; gap: 6px; min-width: 0; }
++.dada-pagepath__up { background: none; border: 0; border-radius: var(--d-radius-sm); color: var(--d-ink-3); cursor: pointer; flex: none; font: 500 14px/1.2 var(--d-font); max-width: 22vw; overflow: hidden; padding: 2px 4px; text-overflow: ellipsis; white-space: nowrap; }
++.dada-pagepath__up:hover { background: var(--d-hover); color: var(--d-ink); }
++.dada-pagepath__sep { color: var(--d-ink-3); }
++.dada-pagepath .dada-pagename { padding: 0; }
++.dada-pagepath__ver { color: var(--d-ink-3); flex: none; font-size: 12px; }
++.dada-pagetabs { border-bottom: 1px solid var(--d-line); display: flex; flex: none; height: 36px; padding: 0 12px; }
++.dada-pagetabs:has(> .dada-navslot:empty) { display: none; }
++.dada-top--page > .dada-sp { flex: 1 1 auto; }
 diff --git a/apps/web/src/dada/settings.tsx b/apps/web/src/dada/settings.tsx
 index 7baace1..7443135 100644
 --- a/apps/web/src/dada/settings.tsx
