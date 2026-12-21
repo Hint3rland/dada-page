@@ -49,6 +49,7 @@ import { Support, supportGuard, supportRoutes } from "./support.ts";
 import { Usage, usageRoutes } from "./usage.ts";
 import { hubButton, hubCellRoutes, hubFromEnv, type HubSide } from "./hub.ts";
 import { HubLink, hubLinkRoutes, linkHubUrl } from "./hub-link.ts";
+import { finishOnDadaPage } from "./agent-done.ts";
 import { authPage, copyField, errorBox, esc, icons, logoSvg, navExtras, page, pageScope, PRODUCT, roleLabel } from "./views.ts";
 
 const SESSION_COOKIE = "dada_session";
@@ -115,6 +116,8 @@ export async function createApp(
   opts: { bridge?: ArtifactServerBridge; extensions?: CoreExtension[]; mailer?: Mailer | null; social?: SocialProvider[]; versions?: VersionStore; ai?: AiComplete | null; reports?: Reports; updates?: Updates; support?: Support; usage?: Usage; hub?: HubSide | null; linkHub?: string | null; agentPanel?: AgentPanelConfig | null } = {},
 ): Promise<CoreApp> {
   const provider = await createProvider(config, store);
+  // Agents on the person's computer: end their sign-in on a Dada Page screen, not on a bare local page.
+  finishOnDadaPage(provider, store);
   const tickets = new Tickets();
   const bridge = opts.bridge ?? new ArtifactServerBridge(config, store, tickets);
   const secure = config.publicUrl.startsWith("https://");
