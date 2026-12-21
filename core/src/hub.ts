@@ -50,6 +50,47 @@ export async function readTicket(cellToken: string, cellId: string, ticket: stri
   }
 }
 
+/**
+ * One connection for all of a person's organisations (the front door, mcp.dadapage.com).
+ * The person signs in once on the hub and picks their organisations there. For each one, the hub signs a
+ * short ticket (2 min, one use, signed with that organisation's own token, like the sign-in ticket) that
+ * names the person and the agent. The door gives it to the organisation, which makes a permanent key for
+ * that person's agent, under its own rules: only a member gets one, and the agent shows in Réglages > Agents,
+ * where it can be cut like any other.
+ */
+const AGENT_TICKET_SECONDS = 120;
+
+export interface AgentTicket {
+  email: string;
+  name: string;
+  /** The agent's app name, e.g. "Claude". */
+  agent: string;
+  /** The agent's sign-in at the door: one agent per person and door client. */
+  client: string;
+  jti: string;
+}
+
+export async function makeAgentTicket(cellToken: string, cellId: string, t: Omit<AgentTicket, "jti">): Promise<string> {
+  return new SignJWT({ purpose: "agent", email: t.email, name: t.name, agent: t.agent, client: t.client })
+    .setProtectedHeader({ alg: "HS256" })
+    .setAudience(cellId)
+    .setJti(randomBytes(12).toString("base64url"))
+    .setIssuedAt()
+    .setExpirationTime(`${AGENT_TICKET_SECONDS}s`)
+    .sign(new TextEncoder().encode(cellToken));
+}
+
+export async function readAgentTicket(cellToken: string, cellId: string, ticket: string): Promise<AgentTicket | null> {
+  try {
+    const { payload: p } = await jwtVerify(ticket, new TextEncoder().encode(cellToken), { audience: cellId, algorithms: ["HS256"], maxTokenAge: `${AGENT_TICKET_SECONDS}s` });
+    if (p.purpose !== "agent" || typeof p.email !== "string" || typeof p.client !== "string" || typeof p.jti !== "string") return null;
+    const agent = typeof p.agent === "string" && p.agent.trim() ? p.agent.trim().slice(0, 60) : "Agent";
+    return { email: p.email, name: typeof p.name === "string" ? p.name : "", agent, client: p.client.slice(0, 120), jti: p.jti };
+  } catch {
+    return null;
+  }
+}
+
 export interface HubSide {
   url: string;
   cellId: string;
@@ -150,6 +191,33 @@ export function hubCellRoutes(
     } catch {
       res.status(502).json({ error: "hub unreachable", manage_url: `${hub.url}/id/orgs/cell/${encodeURIComponent(hub.cellId)}/plan` });
     }
+  });
+
+  // The front door brings a ticket from the hub: the person's agent gets a permanent key for this organisation.
+  const usedTickets = new Map<string, number>();
+  router.post("/id/hub/agent-key", express.json({ limit: "8kb" }), async (req, res) => {
+    const hub = current();
+    if (!hub) return res.status(404).json({ error: "not linked" });
+    const ticket = await readAgentTicket(hub.cellToken, hub.cellId, String(req.body?.ticket ?? ""));
+    if (!ticket) return res.status(401).json({ error: "invalid_ticket" });
+    const now = Date.now();
+    for (const [jti, until] of usedTickets) if (until < now) usedTickets.delete(jti);
+    if (usedTickets.has(ticket.jti)) return res.status(401).json({ error: "invalid_ticket" });
+    usedTickets.set(ticket.jti, now + 2 * AGENT_TICKET_SECONDS * 1000);
+    const ws = deps.store.firstWorkspace();
+    const user = deps.store.userByEmail(ticket.email);
+    const member = ws && user ? deps.store.membership(ws.id, user.id) : null;
+    // Only someone already in this organisation, and not turned off: the organisation's own rules.
+    if (!ws || !user || !member || member.status !== "active") return res.status(403).json({ error: "no_access" });
+    const agent = deps.store.ensureAgent(ws.id, user.id, `door:${ticket.client}`, ticket.agent);
+    const made = deps.store.createAgentKey(agent);
+    res.set("cache-control", "no-store").json({
+      key: made.key,
+      key_id: made.id,
+      agent: { id: agent.id, name: agent.name },
+      org: { name: ws.name },
+      role: member.role,
+    });
   });
 
   return router;

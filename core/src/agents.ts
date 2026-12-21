@@ -42,7 +42,7 @@ export function agentKeySection(store: Store, agent: Agent, embed: boolean, fres
     )
     .join("");
   return `<style>.agk{border:1px solid var(--d-line);border-radius:12px;padding:16px 18px;margin:18px 0}.agk h2{margin:0 0 4px;font-size:20px}.agk .keyrow{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--d-ink-2);margin-top:6px}.newkey{border:1px solid var(--d-line);border-radius:12px;padding:18px 20px;margin:10px 0 0;background:var(--d-accent-soft)}</style>
-<section class="agk"><h2>Clé permanente</h2><p class="lead" style="margin:0 0 8px">Avec une clé, ${esc(agent.name)} reste connecté : plus de demande de connexion.</p>
+<section class="agk"><h2>Clé permanente</h2><p class="lead" style="margin:0 0 8px">Avec une clé, ${esc(agent.name)} reste connecté à cette organisation seulement. C'est fait pour un robot ou un script. Ton propre agent peut se connecter une seule fois à toutes tes organisations par <b>mcp.dadapage.com</b>.</p>
 ${fresh ? newKeyBox({ agent, key: fresh, connectorUrl: connectorAddress }) : ""}${list}
 <form method="post" action="/id/agents/${esc(agent.id)}" style="margin-top:10px">${hidden}<button class="btn" name="action" value="key">${keys.length ? "Nouvelle clé" : "Créer une clé permanente"}</button></form></section>`;
 }
