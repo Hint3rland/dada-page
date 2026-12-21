@@ -33,9 +33,11 @@ import { registerSetupTools, SETUP_INSTRUCTIONS, type SetupClient } from "./setu
 import { withToolHints } from "./tool-hints.js";
 import { icons, withToolIcons } from "./icons.js";
 import { withOutputSchemas } from "./output-schemas.js";
+import { withWorkCards, WORK_CARD_URI } from "./cards.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const UI_FILE = path.join(HERE, "..", "dist", "ui", "page-card.html");
+const WORK_UI_FILE = path.join(HERE, "..", "dist", "ui", "work-card.html");
 export const PAGE_CARD_URI = "ui://open-base/page-card.html";
 
 export interface ConnectorOptions {
@@ -126,6 +128,8 @@ export function createServer(options: ConnectorOptions): McpServer {
   withToolIcons(server, options.publicBase);
   // Every tool says what it answers as data (output schema), and answers it.
   withOutputSchemas(server);
+  // Sheets, canvases, documents and tasks show a card in the chat, like pages and decks.
+  withWorkCards(server);
 
   registerAppTool(
     server,
@@ -319,6 +323,23 @@ export function createServer(options: ConnectorOptions): McpServer {
               prefersBorder: true,
             },
           },
+        },
+      ],
+    }),
+  );
+
+  registerAppResource(
+    server,
+    "Dada Page work card",
+    WORK_CARD_URI,
+    { description: "Shows a sheet, a canvas, a document or a project's tasks in the conversation, with a button to open it." },
+    async () => ({
+      contents: [
+        {
+          uri: WORK_CARD_URI,
+          mimeType: RESOURCE_MIME_TYPE,
+          text: await fs.readFile(WORK_UI_FILE, "utf-8"),
+          _meta: { ui: { prefersBorder: true } },
         },
       ],
     }),

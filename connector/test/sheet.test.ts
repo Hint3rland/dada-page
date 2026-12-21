@@ -76,6 +76,13 @@ describe.skipIf(!withCore)("sheet tools, against core", () => {
     expect(text).toMatch(/\| Repérages \| En cours \| Léa \| Quai de Seine, Toit Pigalle \| 2026-12-09 \| 2026-12-18 \| Notes du 9 déc\. \|/);
     expect(text).toContain('"Lieu" [c4] tags from list "Lieux" (project)');
     sheetId = r.structuredContent.sheet_id;
+    // The chat card gets the first rows, outside what the model reads.
+    const card = (r as any)._meta["dada/card"];
+    expect(card.kind).toBe("sheet");
+    expect(card.columns.map((c: any) => c.name).slice(0, 3)).toEqual(["Tâche", "Statut", "Qui"]);
+    expect(card.rows[0].cells.slice(0, 3)).toEqual(["Repérages", "En cours", "Léa"]);
+    expect(card.rows[0].colors[1]).toMatch(/^[a-z]+$/);
+    expect(card.total).toBe(2);
     // a person sees it in the library, in the project
     const tree = await (await fetch(`${base}/id/api/library/tree`, { headers: { cookie } })).json();
     const item = tree.items.find((i: any) => i.kind === "sheet" && i.title === "Planning tournage");
