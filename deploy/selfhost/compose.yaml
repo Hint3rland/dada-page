@@ -29,6 +29,9 @@ services:
       # "cloudflare": one wildcard certificate for the content domain. See compose.cloudflare.yaml.
       DADA_CONTENT_TLS: ${DADA_CONTENT_TLS:-ondemand}
       CLOUDFLARE_API_TOKEN: ${CLOUDFLARE_API_TOKEN:-}
+      # "on": the sites in DADA_EMBED_ORIGINS may show Dada pages in a frame (e.g. a client portal).
+      DADA_EMBED: ${DADA_EMBED:-off}
+      DADA_EMBED_ORIGINS: ${DADA_EMBED_ORIGINS:-}
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
@@ -64,6 +67,8 @@ services:
       <<: *trust-local-ca
       DADA_PUBLIC_URL: https://${DADA_DOMAIN}
       DADA_CONTENT_DOMAIN: ${DADA_CONTENT_DOMAIN}
+      # Sites that show Dada pages in a frame may ask for annotations for their agent (only with DADA_EMBED=on).
+      DADA_EMBED_ORIGINS: ${DADA_EMBED_ORIGINS:-}
       DADA_OWNER_EMAIL: ${DADA_OWNER_EMAIL}
       DADA_MODE: selfhost
       DADA_INTERNAL_SECRET: ${DADA_INTERNAL_SECRET:?Run ./setup.sh or set DADA_INTERNAL_SECRET}

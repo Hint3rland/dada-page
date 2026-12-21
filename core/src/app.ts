@@ -960,6 +960,7 @@ export async function createApp(
     sameOrigin,
     bearerUser,
     mentions: { mailer, product: PRODUCT, publicUrl: config.publicUrl, notifier },
+    embedOrigins: config.embedOrigins,
   });
   // Living pages: shared data and questions to the agent, for published pages.
   const aiConfig = aiConfigFromEnv(process.env);

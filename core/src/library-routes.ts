@@ -5,6 +5,7 @@ import { latestUrl, Library, LibraryError, type Entry, type Folder, type Item, t
 import { libraryPage, type LibraryView } from "./library-views.ts";
 import { mentionsRouter, type MentionDeps } from "./mentions.ts";
 import { NAV_CSS, NAV_SCRIPT } from "./nav-script.ts";
+import { embedAnnotateScript } from "./embed-annotate.ts";
 import { Covers, coversRouter } from "./covers.ts";
 
 /**
@@ -54,6 +55,8 @@ export interface LibraryDeps {
   sameOrigin: (req: Request, res: Response, next: NextFunction) => void;
   /** @mentions in comments: who to suggest, and the e-mails. */
   mentions?: Omit<MentionDeps, "store">;
+  /** Sites that show Dada pages in a frame and may ask for annotations (DADA_EMBED_ORIGINS). */
+  embedOrigins?: readonly string[];
 }
 
 export function mountLibrary(app: Express, deps: LibraryDeps): void {
@@ -315,6 +318,13 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
   // The floating tab bar of sets, the same in every brick: <script src="/id/nav.js" data-ref="…" data-kind="…" defer>.
   app.get("/id/nav.js", (_req, res) => {
     res.type("application/javascript").set("cache-control", "public, max-age=300").send(NAV_SCRIPT);
+  });
+
+  // « Annoter pour l'agent » inside another site: nav.js loads it when the page's parent is not Dada.
+  // Without DADA_EMBED_ORIGINS the script does nothing.
+  const embedScript = embedAnnotateScript(deps.embedOrigins ?? []);
+  app.get("/id/embed-annotate.js", (_req, res) => {
+    res.type("application/javascript").set("cache-control", "public, max-age=300").send(embedScript);
   });
 
   // Pages that carry the tab bar ask the browser to cross-fade from one tab to the next instead of flashing a

@@ -18,7 +18,20 @@ export const NAV_CSS = `@view-transition { navigation: auto; }
 `;
 
 export const NAV_SCRIPT = String.raw`(() => {
-  if (window.dadaNav || window.top !== window) return;
+  // Inside one of Dada's own frames, the page around it draws the bar. Inside another site (a portal that
+  // shows Dada pages, DADA_EMBED), this page is the outermost Dada page: it draws the bar itself.
+  const inDadaFrame = (() => {
+    if (window.parent === window) return false;
+    try { return window.parent.location.origin === location.origin; } catch { return false; }
+  })();
+  if (window.dadaNav || inDadaFrame) return;
+  // Shown inside another site: that site may ask for annotations for its agent (/id/embed-annotate.js).
+  if (window.parent !== window && !window.dadaEmbed) {
+    const s = document.createElement("script");
+    s.src = "/id/embed-annotate.js";
+    s.defer = true;
+    document.head.appendChild(s);
+  }
   const me = document.currentScript;
   const HEIGHT = 40;
   let host = null, sheet = null, asked = 0, lastKey = "", lastSet = null, hidden = [];
