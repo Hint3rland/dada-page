@@ -150,6 +150,29 @@ describe("sets", () => {
     expect(lib.removeFromSet(lea, set.id, b.id)?.tabs.map((t) => t.label)).toEqual(["Lecteur", "Le parti pris"]);
     expect(lib.item(b.id)?.folder_id).toBe(notes.id);
   });
+
+  it("finds a page by its pasted link, and brings a page from elsewhere into the set's folder", () => {
+    const { lib, lea } = setup();
+    const set = lib.ensurePath(lea, "Film Nord/Découpage");
+    const other = lib.ensurePath(lea, "Autre projet");
+    const a = lib.upsertItem(lea, { kind: "page", ref: "art_aaaa1111", title: "Lecteur", folderId: set.id });
+    const loose = lib.upsertItem(lea, { kind: "page", ref: "art_2476459b", title: "Fenêtre à Easton" });
+    const far = lib.upsertItem(lea, { kind: "sheet", ref: "sht_far", title: "Budget", folderId: other.id });
+    const doc = lib.upsertItem(lea, { kind: "write", ref: "doc_9", title: "Parti pris", folderId: set.id });
+    lib.saveSet(lea, set.id, [{ item_id: a.id }]);
+    const find = (q: string) => lib.setCandidates(lea, set.id, q);
+    expect(find("https://dada.example/artifacts/art_2476459b")).toEqual([{ item_id: loose.id, title: "Fenêtre à Easton", kind: "page", folder: null, move: true }]);
+    expect(find("https://dada.example/review?project=p&artifact=art_2476459b&view=focus")[0]?.item_id).toBe(loose.id);
+    expect(find("https://dada.example/id/write/d/doc_9")[0]).toMatchObject({ item_id: doc.id, folder: "Découpage" });
+    expect(find(`https://dada.example/id/library/go/${far.id}`)[0]).toMatchObject({ item_id: far.id, move: true, folder: "Autre projet" });
+    expect(find("https://dada.example/artifacts/art_aaaa1111")[0]).toMatchObject({ in_set: true });
+    expect(find("art_2476459b")[0]?.item_id).toBe(loose.id);
+    expect(find("https://dada.example/artifacts/art_nope")).toEqual([]);
+    // Without « move », a page of another project is still refused; with it, the page comes into the set's folder.
+    expect(() => lib.addToSet(lea, set.id, { item_id: far.id })).toThrow(/another project/);
+    expect(lib.addToSet(lea, set.id, { item_id: loose.id, move: true })?.tabs.map((t) => t.label)).toEqual(["Lecteur", "Fenêtre à Easton"]);
+    expect(lib.item(loose.id)?.folder_id).toBe(set.id);
+  });
 });
 
 describe("library http", () => {
@@ -227,6 +250,27 @@ describe("library http", () => {
     const script = await fetch(`${base}/id/nav.js`);
     expect(script.headers.get("content-type")).toMatch(/javascript/);
     expect(await script.text()).toContain("set-for");
+  });
+
+  it("tells open tab bars when the tabs change, and opens a tab for its person", async () => {
+    const folder = (await call("GET", "/tree")).body.folders.find((f: any) => f.title === "Découpage");
+    const three = await call("POST", "/items", { kind: "page", ref: "art_set_3", title: "Budget", folder: "Film Nord/Découpage" });
+    const stream = await fetch(`${base}/id/api/library/folders/${folder.id}/set/events`, { headers: { "x-dada-internal-secret": "s3cret", accept: "text/event-stream" } });
+    expect(stream.headers.get("content-type")).toMatch(/event-stream/);
+    const reader = stream.body!.getReader();
+    let got = "";
+    const until = async (word: string) => {
+      while (!got.includes(word)) got += new TextDecoder().decode((await reader.read()).value);
+    };
+    await until("connected");
+    await call("POST", `/folders/${folder.id}/set/tabs`, { item_id: three.body.id });
+    await until("event: changed");
+    const opened = await call("POST", `/folders/${folder.id}/set/open`, { item_id: three.body.id });
+    expect(opened.body).toMatchObject({ ok: true, screens: 1, tab: { label: "Budget" } });
+    await until("event: open");
+    expect(got).toContain(`"item_id":"${three.body.id}"`);
+    expect((await call("POST", `/folders/${folder.id}/set/open`, { item_id: "itm_nope" })).status).toBe(404);
+    await reader.cancel();
   });
 
   it("asks the browser to sign in for the library pages", async () => {
