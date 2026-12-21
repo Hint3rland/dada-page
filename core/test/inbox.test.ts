@@ -207,6 +207,49 @@ describe("people and agents get their lines", () => {
     expect(html).toContain("Neuf minutes");
   });
 
+  it("answers from the panel: confirm, send notes back to the agent, or archive without a word", async () => {
+    const propose = async (text: string) => ((await (await call("/id/api/proposals", { kind: "page", ref: "art_note", content: `<h1>Note</h1><p>${text}</p>`, summary: text })).json()) as { proposal: { id: string } }).proposal.id;
+    const lineOf = async (b: Browser, id: string, view = "all") => (await inboxOf(b, view)).items.find((l) => (l as Line & { subject: { id: string } }).subject.id === id)!;
+    const open = async (path: string) => (await owner.get(path)).text();
+
+    // Sent back with notes: nothing is published, and the agent has something to do.
+    const a = await propose("Trop long");
+    const la = await lineOf(owner, a);
+    const html = await open(`/id/inbox?embed=1&n=${la.id}`);
+    expect(html).toContain("Faire un retour");
+    expect(html).toContain("Archiver sans répondre");
+    expect(html).not.toContain('data-key="e"');
+    const back = `/id/inbox?after=${la.id}&embed=1`;
+    const sent = await owner.post(`/id/proposals/${a}/refuse`, { note: "Coupe la fin", back });
+    expect(sent.headers.get("location")).toBe(back);
+    expect(await open(back)).toContain("Retour envoyé à Juliette.");
+    expect(await lineOf(null as never, a, "todo")).toMatchObject({ summary: "Camille te demande de revoir ta proposition", excerpt: "Retours : Coupe la fin" });
+
+    // A plain refusal asks nothing more of the agent.
+    const b = await propose("Hors sujet");
+    await owner.post(`/id/proposals/${b}/refuse`, { note: "", back: "https://ailleurs.test/" }).then((r) => expect(r.headers.get("location")).toBe(`/id/proposals/${b}`));
+    expect(await lineOf(null as never, b, "todo")).toBeUndefined();
+
+    // Archived: only this person's list changes, the proposal still waits.
+    const c = await propose("Plus tard");
+    const lc = await lineOf(owner, c);
+    await owner.post(`/id/inbox/${lc.id}`, { action: "done", back: "/id/inbox" });
+    expect(await open(`/id/inbox?after=${lc.id}&did=archive&embed=1`)).toContain("Rien n&#39;a été envoyé");
+    expect(((await (await call(`/id/api/proposals/${c}`)).json()) as { proposal: { status: string } }).proposal.status).toBe("open");
+    expect((await lineOf(nora, c, "todo")).reason).toBe("confirm");
+
+    await owner.post(`/id/proposals/${c}/confirm`, { note: "", back });
+    expect(await open(`/id/inbox?after=${lc.id}&embed=1`)).toContain("Juliette peut maintenant publier.");
+  });
+
+  it("validating a task closes the line of the person who asked for it", async () => {
+    const made = (await (await asPerson(owner, `/id/api/projects/${projectId}/tasks`, { title: "Relire", assignee: agentId })).json()) as { task: { id: string } };
+    await call(`/id/api/tasks/${made.task.id}/status`, { status: "review" });
+    expect((await inboxOf(owner)).items.some((l) => l.title === "Relire")).toBe(true);
+    await asPerson(owner, `/id/api/tasks/${made.task.id}/status`, { status: "done" });
+    expect((await inboxOf(owner)).items.some((l) => l.title === "Relire")).toBe(false);
+  });
+
   it("an agent's inbox keeps what it found in comments, once", async () => {
     const items = [{ thread_id: "th_other", page_id: "art_note", page_name: "Note d'intention", author: "Léa", comment: "@Claude traduis", asked_at: new Date().toISOString() }];
     expect(((await (await call("/id/api/inbox/requests", { items })).json()) as { added: number }).added).toBe(1);

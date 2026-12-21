@@ -130,6 +130,10 @@ const refused = await call("/id/api/proposals", { kind: "page", ref: "art_layout
 await owner.post(`/id/proposals/${refused.proposal.id}/refuse`, {});
 const camillesTask = await fetch(`${base}/id/api/projects/${bix.id}/tasks`, { method: "POST", headers: { cookie: owner.cookie, "content-type": "application/json" }, body: JSON.stringify({ title: "Choisir les six vitrines", body: "Garder celles qui marchent aussi de nuit.", assignee: store.agentsOf(ws.id)[0]!.id }) }).then((r) => r.json()) as { task: { id: string } };
 await call(`/id/api/tasks/${camillesTask.task.id}/status`, { status: "review" });
+// A rule the agent cannot follow: a question for the owner.
+await owner.post(`/id/skills/team`, { content: "---\nname: equipe\ndescription: Façon de travailler.\n---\n\n# Façon de travailler\n\n## Avant de publier\n- Une mise en ligne est ajoutée à l'Index.\n" });
+const list = (await call(`/id/api/rule-checks?moment=publish&project=${bix.id}`)) as { rules: { id: string }[] };
+await call("/id/api/rule-checks", { moment: "publish", folder: "Aube", title: "Plan du lancement, ordre et stratégie", checks: list.rules.map((r) => ({ rule: r.id, status: "blocked", note: "Le lien n'existe qu'après la création : je l'ajoute à l'Index juste après." })) });
 await fetch(`${base}/id/api/mentions`, { method: "POST", headers: { cookie: member.cookie, "content-type": "application/json" }, body: JSON.stringify({ url: `${base}/review/art_layout`, page_title: "Vitrines d'hiver", page_id: "art_layout", thread_id: "thr_layout", excerpt: "@Camille on garde le ruban ?", people: [a.id] }) });
 mkdirSync("/tmp/devui", { recursive: true });
 writeFileSync("/tmp/devui/info.json", JSON.stringify({ port: PORT, owner: owner.cookie, member: member.cookie, project: bix.id, sub: rep.id, tasks, proposal: prop?.proposal?.id, canvas: canvas?.canvas?.id, hermes: !!hermes, guest: guest.cookie, pendingInvite: pending.token, freshInvite: fresh.token, rolesProposal: rolesProp?.proposal?.id, bigProposal: bigProp?.proposal?.id, deckProposal: deckProp?.proposal?.id, skillProposal: skillProp?.proposal?.id }));

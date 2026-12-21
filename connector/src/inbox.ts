@@ -181,7 +181,7 @@ export function otherLines(lines: readonly InboxLine[]): InboxLine[] {
 
 function lineText(l: InboxLine): string {
   const what = l.subject.kind === "task" ? `task_id ${l.subject.id}` : l.subject.kind === "proposal" ? `proposal_id ${l.subject.id}` : `thread ${l.subject.id}`;
-  return `- [${l.reason_label}] "${l.title}"${l.place ? ` (${l.place})` : ""}: ${l.summary} (${what}, inbox id ${l.id})${l.excerpt ? `\n  ${l.excerpt.replace(/\s+/g, " ").slice(0, 300)}` : ""}`;
+  return `- [${l.reason_label}] "${l.title}"${l.place ? ` (${l.place})` : ""}: ${l.summary} (${what}, inbox id ${l.id})${l.excerpt ? `\n  ${l.excerpt.replace(/\s+/g, " ").slice(0, 600)}` : ""}`;
 }
 
 export function registerInboxTools(server: McpServer, client: ArtifactServerClient, agentName: string, core?: CommentCore): void {
@@ -277,7 +277,7 @@ export function registerInboxTools(server: McpServer, client: ArtifactServerClie
           : "No open comment asks the agent.";
         const more = others.length
           ? `\n\nAlso waiting for you (tasks and proposals):\n${others.map(lineText).join("\n")}\n` +
-            "A task: take_task, do it, then update_task. A confirmed proposal: push_proposal. When a line needs nothing more from you, mark_inbox_done with its inbox id."
+            "A task: take_task, do it, then update_task. A confirmed proposal: push_proposal. A proposal to rework: make the changes asked for, propose again, then mark_inbox_done. When a line needs nothing more from you, mark_inbox_done with its inbox id."
           : "";
         return { content: [{ type: "text", text: text + more }], structuredContent: { items, others } };
       } catch (error) {

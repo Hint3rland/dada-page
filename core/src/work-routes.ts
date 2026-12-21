@@ -2288,6 +2288,9 @@ ${deciding ? `<div class="rv-float">${noteFields}<p class="rv-recap"${picking ? 
     if (d.kind === SKILL_KIND && action === "confirm") await skills.publish(a, d);
     else if (d.kind === ROLES_KIND && action === "confirm") await publishRoles(a, d);
     else told.decided(d, a);
+    // Decided from the inbox: back to it, on the next line.
+    const back = String(req.body?.back ?? "");
+    if (back.startsWith("/id/inbox?")) return res.redirect(back);
     res.redirect(`/id/proposals/${p.id}${q(req)}`);
   }));
 
