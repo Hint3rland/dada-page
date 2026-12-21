@@ -39,6 +39,9 @@ const FFPROBE = process.env.DADA_FFPROBE ?? "ffprobe";
 /** Reads iPhone photos (HEIC). Most ffmpeg builds cannot. From the libheif-examples package. */
 const HEIF_CONVERT = process.env.DADA_HEIF_CONVERT ?? "heif-convert";
 const HEIF = new Set(["image/heic", "image/heif"]);
+/** Rewrites TIFF files in strips. ffmpeg reads tiled TIFF (macOS writes them) as a black picture,
+ * with no error. From the libtiff-tools package. */
+const TIFFCP = process.env.DADA_TIFFCP ?? "tiffcp";
 
 let available: boolean | null = null;
 /** Whether ffmpeg runs here. Checked once. */
@@ -78,6 +81,13 @@ export async function makePreviews(input: string, mime: string, bytes: number, w
         const p = await probeFile(jpg);
         out.probe = { ...p, taken_at: probe.taken_at ?? p.taken_at };
       }
+    }
+    // TIFF: first page, in strips. Used only when tiffcp succeeds; it refuses some files ffmpeg reads well.
+    if (mime === "image/tiff") {
+      const strips = join(work, "strips.tif");
+      const ok = await run(TIFFCP, ["-s", "-c", "none", `${input},0`, strips], 300_000).then(() => existsSync(strips), () => false);
+      if (ok) input = strips;
+      else rmSync(strips, { force: true });
     }
     const thumb = join(work, "thumb.jpg");
     await run(FFMPEG, ["-v", "error", "-y", "-i", input, "-frames:v", "1", "-vf", scale(PREVIEW.thumbPx), "-q:v", "4", thumb]);
