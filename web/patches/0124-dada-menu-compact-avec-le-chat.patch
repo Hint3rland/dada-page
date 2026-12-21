@@ -1,0 +1,71 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 21 Dec 2026 09:57:28 +0000
+Subject: [PATCH] Dada: with the agent's chat open, the menu turns compact,
+ then the chat, then the pages
+
+The menu keeps its icons (names as tooltips), the chat sits between the menu and the pages.
+The chat closes from its own button or the Agent entry.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ apps/web/src/dada/dada-shell.tsx | 13 +++++++++++--
+ apps/web/src/dada/dada.css       | 16 ++++++++++++++++
+ 2 files changed, 27 insertions(+), 2 deletions(-)
+
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index 6bc9ec3..2907460 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -131,6 +131,14 @@ export function DadaShell({
+   readonly theme: "dawn" | "moon";
+ }) {
+   const agent = useAgentPanel();
++  const agentShown = agent.enabled && agent.open;
++  // The compact menu shows icons only: each entry keeps its name as a tooltip.
++  useEffect(() => {
++    if (!agentShown) return;
++    document.querySelectorAll<HTMLElement>(".dada-side .dada-si").forEach((entry) => {
++      if (entry.title === "") entry.title = entry.querySelector("span")?.textContent ?? "";
++    });
++  });
+   const [route, setRoute] = useState<Route>(readRoute);
+   // Pages kept alive while one moves between pages (tabs of a set): at most ALIVE_MAX, in a stable order (moving an
+   // iframe in the document would reload it); the one used longest ago leaves first. Back in the library, all go.
+@@ -440,9 +448,10 @@ export function DadaShell({
+ 
+   return (
+     <div className="dada-split">
+-    {agent.enabled ? <AgentPanel name={agent.name} open={agent.open} toggle={agent.toggle} /> : null}
+-    <div className={`dada-app ${sideOpen ? "" : "is-closed"} ${mobileSide ? "is-mobile-open" : ""} ${editing !== null || (settingsPath === null && corePath === null && route.artifactId !== null) ? "is-page" : ""}`}>
++    <div className={`dada-app ${agentShown ? "has-agent" : ""} ${sideOpen ? "" : "is-closed"} ${mobileSide ? "is-mobile-open" : ""} ${editing !== null || (settingsPath === null && corePath === null && route.artifactId !== null) ? "is-page" : ""}`}>
+       {editing !== null || (settingsPath === null && corePath === null && route.artifactId !== null) ? null : sidebar}
++      {/* The agent's chat sits between the menu (compact while the chat is open) and the pages (owner, 21 Dec). */}
++      {agentShown ? <AgentPanel name={agent.name} open toggle={agent.toggle} /> : null}
+       {mobileSide ? <button aria-label={t("Fermer le menu")} className="dada-scrim" onClick={() => setMobileSide(false)} type="button" /> : null}
+       <div className="dada-main">
+         {editing !== null ? (
+diff --git a/apps/web/src/dada/dada.css b/apps/web/src/dada/dada.css
+index 19de978..3cb754a 100644
+--- a/apps/web/src/dada/dada.css
++++ b/apps/web/src/dada/dada.css
+@@ -385,3 +385,19 @@
+ :root:not([data-motion="reduce"]) .d-here.is-writing .d-here__dot { animation: d-here-pulse 1.4s ease-in-out infinite; }
+ @keyframes d-here-pulse { 50% { opacity: 0.35; transform: scale(0.8); } }
+ @media (max-width: 640px) { .d-here { max-width: 140px; } }
++
++/* Agent chat open: the menu turns compact (icons only), then the chat, then the pages (owner, 21 Dec). */
++.dada-app.has-agent { grid-template-columns: 52px auto minmax(0, 1fr); }
++.dada-app.has-agent.is-closed { grid-template-columns: 0 auto minmax(0, 1fr); }
++.dada-app.has-agent.is-page { grid-template-columns: auto minmax(0, 1fr) !important; }
++.dada-app.has-agent .dada-side { align-items: center; padding: 10px 6px 12px; }
++.dada-app.has-agent .dada-side > :not(.dada-si):not(.dada-side__foot) { display: none; }
++.dada-app.has-agent .dada-side__foot { align-items: center; width: 100%; }
++.dada-app.has-agent .dada-si { justify-content: center; padding: 0; position: relative; width: 36px; }
++.dada-app.has-agent .dada-si > :not(svg):not(.dada-count--badge) { display: none; }
++.dada-app.has-agent .dada-si > .dada-count--badge { position: absolute; right: -2px; top: 0; transform: scale(0.8); }
++.dada-app.has-agent { grid-template-rows: minmax(0, 1fr); }
++.dada-app.has-agent > .dada-agent { height: 100%; min-height: 0; overflow: hidden; }
++/* The Agent entry of the menu opens and closes the chat: no second close button over the chat's header. */
++.dada-app.has-agent .dada-agent__close, .dada-app.has-agent .dada-who { display: none; }
++@media (max-width: 760px) { .dada-app.has-agent, .dada-app.has-agent.is-closed { grid-template-columns: 0 0 minmax(0, 1fr); } }
