@@ -83,6 +83,15 @@ export const OUTPUT_SCHEMAS: Record<string, z.ZodType> = {
   remove_tab: shape({ set: any("The set with its tabs.") }),
   open_tab: shape({ tab: any("The tab shown."), screens: num("How many screens show it.") }),
   set_cover: shape({ ref: str("What the cover is for.") }),
+  export_file: shape({
+    title: str("What was exported."),
+    kind: str("Its kind: write, sheet, deck, board, canvas or folder."),
+    format: str("The file type."),
+    file_name: str("The file's name."),
+    bytes: num("Its size in bytes."),
+    download_link: str("Where the person downloads it (signed in)."),
+    print_page: bool("pdf: true, the link opens a page the browser prints as a PDF."),
+  }),
   // Living pages
   read_page_data: shape({ items: list("The page's shared data: key, value, scope."), requests: list("Questions the page sent to the agent.") }),
   write_page_data: shape({ item: any("The value saved.") }),
@@ -165,7 +174,9 @@ export function withOutputSchemas(server: McpServer): McpServer {
     const schema = c.outputSchema ?? OUTPUT_SCHEMAS[String(name)] ?? FALLBACK;
     const wrapped: Handler = async (...args) => {
       const r = await (handler as Handler)(...args);
-      if (!r || r.isError || (r as { resultType?: string }).resultType === "input_required" || "task" in r) return r;
+      // A question to the person (input_required) or a task handle (task) is not the tool's answer yet.
+      const kind = (r as { resultType?: string } | undefined)?.resultType;
+      if (!r || r.isError || kind === "input_required" || kind === "task") return r;
       if (r.structuredContent === undefined) return { ...r, structuredContent: { message: textOf(r) } };
       if (schema.safeParse(r.structuredContent).success) return r;
       console.warn(`[output] ${String(name)}: data does not fit its schema, sent under "data".`, JSON.stringify(schema.safeParse(r.structuredContent).error?.issues).slice(0, 300));

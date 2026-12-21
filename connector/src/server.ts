@@ -34,6 +34,8 @@ import { withToolHints } from "./tool-hints.js";
 import { icons, withToolIcons } from "./icons.js";
 import { withOutputSchemas } from "./output-schemas.js";
 import { withWorkCards, WORK_CARD_URI } from "./cards.js";
+import { EXPORT_INSTRUCTIONS, registerExportTools } from "./export-tools.js";
+import { tasksExtension } from "./long-work.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const UI_FILE = path.join(HERE, "..", "dist", "ui", "page-card.html");
@@ -86,6 +88,7 @@ People ask you things in comments by writing @Claude, @ChatGPT, @Agent or @IA. W
 
 export function createServer(options: ConnectorOptions): McpServer {
   const { client } = options;
+  const tasks = tasksExtension(() => options.caller?.user);
   const server = new McpServer(
     {
       name: options.organisation ? `Dada Page · ${options.organisation.name}` : "Dada Page",
@@ -114,11 +117,15 @@ export function createServer(options: ConnectorOptions): McpServer {
         options.library ? CANVAS_INSTRUCTIONS : "",
         options.library ? SHEET_INSTRUCTIONS : "",
         options.library ? MEDIATHEQUE_INSTRUCTIONS : "",
+        options.library ? EXPORT_INSTRUCTIONS : "",
         options.write?.tools.length ? WRITE_INSTRUCTIONS : "",
         options.bugs ? BUG_INSTRUCTIONS : "",
       ]
         .filter(Boolean)
         .join("\n\n"),
+      // Long work (exports) can run as a task the app follows (MCP tasks extension).
+      // Each task belongs to the person who started it.
+      extensions: [tasks],
     },
   );
   if (options.usage) meterTools(server, options.usage.meter, options.usage.client);
@@ -287,6 +294,7 @@ export function createServer(options: ConnectorOptions): McpServer {
     registerCanvasTools(server, options.library);
     registerSheetTools(server, options.library);
     registerMediathequeTools(server, options.library);
+    registerExportTools(server, options.library, tasks);
   }
   if (options.themes) registerThemeTools(server, options.themes);
   if (options.media) registerMediaTools(server, options.media);
