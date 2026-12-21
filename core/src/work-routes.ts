@@ -1857,10 +1857,7 @@ ${props.length ? `<h2>Propositions</h2><table>${props.map((x) => proposalRow(x, 
       p.kind === ROLES_KIND
         ? `<div class="pane" style="padding:28px">${view === "before" ? rolesPreview(a.workspaceId, p.ref, left, left) : rolesPreview(a.workspaceId, p.ref, left, view === "after" ? proposed : proposed)}</div>`
         : view === "both"
-          ? isPage
-            ? // Each page is laid out at least 1024 px wide (a laptop screen), then shrunk to fit its half: it keeps its real layout.
-              `<div class="pane"><span>Avant</span>${previewOf(p.kind, left, "Avant").replace('class="paper"', 'class="paper rv-fit"')}</div><div class="pane"><span>Proposition</span>${previewOf(p.kind, proposed, "Proposition").replace('class="paper"', 'class="paper rv-fit"')}</div>`
-            : `<div class="pane"><span>Avant</span>${previewOf(p.kind, left, "Avant")}</div><div class="pane"><span>Proposition</span>${previewOf(p.kind, proposed, "Proposition")}</div>`
+          ? `<div class="pane"><span>Avant</span>${previewOf(p.kind, left, "Avant")}</div><div class="pane"><span>Proposition</span>${previewOf(p.kind, proposed, "Proposition")}</div>`
           : view === "before"
             ? `<div class="pane">${previewOf(p.kind, left, "Avant")}</div>`
             : view === "after"
