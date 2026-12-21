@@ -1,4 +1,4 @@
-From 8398f7286e129fb0df62957895dc8db9f8f832de Mon Sep 17 00:00:00 2001
+From 3b2345a0cec25b6f06f14526a9da15d3e110e1df Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 21 Dec 2026 11:26:26 +0000
 Subject: [PATCH] =?UTF-8?q?Dada:=20un=20seul=20menu=20(ouvert=20ou=20compa?=
@@ -16,12 +16,12 @@ Content-Transfer-Encoding: 8bit
 - Squelette affiché tout de suite, avant que le script de l'agent réponde.
 - Rechercher, Nouvelle page, la ligne Agent, Tâches et Médias quittent le menu (leurs pages restent ouvertes par lien).
 ---
- apps/web/src/dada/agent-panel.tsx | 117 ++++++++++++++-----
+ apps/web/src/dada/agent-panel.tsx | 117 +++++++++++++-----
  apps/web/src/dada/core-pages.tsx  |   2 +
- apps/web/src/dada/dada-shell.tsx  | 185 +++++++++++++-----------------
+ apps/web/src/dada/dada-shell.tsx  | 189 +++++++++++++-----------------
  apps/web/src/dada/dada.css        |  66 ++++++++---
  apps/web/src/dada/settings.tsx    |   2 +
- 5 files changed, 220 insertions(+), 152 deletions(-)
+ 5 files changed, 223 insertions(+), 153 deletions(-)
 
 diff --git a/apps/web/src/dada/agent-panel.tsx b/apps/web/src/dada/agent-panel.tsx
 index d54afe8..32b0105 100644
@@ -214,7 +214,7 @@ index 06a69ae..9c0913f 100644
        <iframe className="dada-core-frame" key={path} onLoad={onLoad} ref={ref} src={src} title={title} />
      </>
 diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
-index 233673d..491c3cb 100644
+index 233673d..abe118f 100644
 --- a/apps/web/src/dada/dada-shell.tsx
 +++ b/apps/web/src/dada/dada-shell.tsx
 @@ -43,7 +43,7 @@ import "./pond.css";
@@ -237,7 +237,12 @@ index 233673d..491c3cb 100644
  const LAYOUT_KEY = "dada-library-layout";
  
  function readRoute(): Route {
-@@ -138,7 +137,7 @@ export function DadaShell({
+@@ -133,12 +132,11 @@ export function DadaShell({
+   readonly theme: "dawn" | "moon";
+ }) {
+   const agent = useAgentPanel();
+-  const agentShown = agent.enabled && agent.open;
+   const toggleSideRef = useRef<() => void>(() => undefined);
    // The compact menu shows icons only: each entry keeps its name as a tooltip, read again after each render
    // (React reuses the buttons, so a name set once would stay on the wrong entry).
    useEffect(() => {
@@ -246,7 +251,7 @@ index 233673d..491c3cb 100644
        const name = entry.querySelector("span")?.textContent ?? "";
        if (entry.title !== name) entry.title = name;
      });
-@@ -184,7 +183,6 @@ export function DadaShell({
+@@ -184,7 +182,6 @@ export function DadaShell({
      setMobileSide(false);
    }, []);
    const [sideOpen, setSideOpen] = useState(() => readStored(SIDE_KEY, "1") === "1");
@@ -254,7 +259,7 @@ index 233673d..491c3cb 100644
    const [mobileSide, setMobileSide] = useState(false);
    const [newOpen, setNewOpen] = useState<NewAnchor | null>(null);
    const openNew = (event: React.MouseEvent<HTMLElement>, align: "left" | "right" = "left"): void => {
-@@ -249,7 +247,8 @@ export function DadaShell({
+@@ -249,7 +246,8 @@ export function DadaShell({
          }
          return;
        }
@@ -264,7 +269,7 @@ index 233673d..491c3cb 100644
          event.preventDefault();
          toggleSideRef.current();
        }
-@@ -295,13 +294,6 @@ export function DadaShell({
+@@ -295,13 +293,6 @@ export function DadaShell({
    }, [activeProjects]);
  
    const toggleSide = (): void => {
@@ -278,7 +283,7 @@ index 233673d..491c3cb 100644
      setSideOpen((open) => {
        store(SIDE_KEY, open ? "0" : "1");
        return !open;
-@@ -345,88 +337,50 @@ export function DadaShell({
+@@ -345,88 +336,53 @@ export function DadaShell({
    const projectBase = sideProject === null ? null : `/id/projects/${encodeURIComponent(sideProject.id)}`;
    const coreTab = projectBase === null || corePath === null || !(corePath.startsWith(`${projectBase}/`) || corePath.replace(/[?#].*$/, "") === projectBase) ? null : corePath.replace(/[?#].*$/, "").slice(projectBase.length);
  
@@ -346,6 +351,9 @@ index 233673d..491c3cb 100644
 +    : corePath?.startsWith("/id/inbox") === true ? { id: "inbox", title: t("Boîte de réception") }
 +      : route.folderId === UNFILED || (route.artifactId !== null && settingsPath === null && corePath === null) ? { id: "unfiled", title: t("À ranger") }
 +        : { id: "home", title: t("Accueil") };
++  // The chat is for the work in a project or in À ranger: Accueil, the inbox, the members and the settings show none (owner, 21 Dec).
++  const chatHere = (hereProject !== null || place.id === "unfiled") && settingsPath === null && corePath?.startsWith("/id/inbox") !== true && coreTab !== "/members";
++  const agentShown = agent.enabled && agent.open && chatHere;
 +  const onHome = settingsPath === null && corePath === null && route.artifactId === null && route.projectId === null && (route.folderId ?? null) === null && editing === null;
 +  const whoName = session.principal.displayName === "Local administrator" ? t("Administrateur") : (session.principal.displayName ?? t("Connecté"));
 +
@@ -399,7 +407,7 @@ index 233673d..491c3cb 100644
        {tree !== null ? (
          <FolderTree
            onChanged={refreshTree}
-@@ -434,36 +388,24 @@ export function DadaShell({
+@@ -434,36 +390,24 @@ export function DadaShell({
            onOpenItem={(item) => window.location.assign(`/id/library/go/${encodeURIComponent(item.id)}`)}
            onToast={setToast}
            projectId={null}
@@ -435,7 +443,7 @@ index 233673d..491c3cb 100644
 -      {editing !== null || (settingsPath === null && corePath === null && route.artifactId !== null) ? null : sidebar}
 -      {/* The agent's chat sits between the menu (compact while the chat is open) and the pages (owner, 21 Dec). */}
 -      {agentShown ? <AgentPanel name={agent.name} open toggle={agent.toggle} /> : null}
-+    <ChatReopen.Provider value={agent.enabled && !agent.open ? agent.toggle : null}>
++    <ChatReopen.Provider value={agent.enabled && !agent.open && chatHere ? agent.toggle : null}>
 +    <div className={`dada-app dada-app--3col ${sideOpen ? "" : "is-compact"} ${agentShown ? "has-agent" : ""} ${mobileSide ? "is-mobile-open" : ""} ${editing !== null || (settingsPath === null && corePath === null && route.artifactId !== null) ? "is-page" : ""}`}>
 +      {sidebar}
 +      {/* The agent's chat sits between the menu and the pages; its conversation is the place's (owner, 21 Dec). */}
@@ -443,7 +451,7 @@ index 233673d..491c3cb 100644
        {mobileSide ? <button aria-label={t("Fermer le menu")} className="dada-scrim" onClick={() => setMobileSide(false)} type="button" /> : null}
        <div className="dada-main">
          {editing !== null ? (
-@@ -480,7 +422,7 @@ export function DadaShell({
+@@ -480,7 +424,7 @@ export function DadaShell({
              onSearch={() => focusSearchRef.current()}
              project={sideProject}
              onMenu={() => setMobileSide(true)}
@@ -452,7 +460,7 @@ index 233673d..491c3cb 100644
              onPath={(next) => { window.history.replaceState(null, "", coreHref(next)); setCorePath(next); }}
              path={corePath}
              theme={theme}
-@@ -489,7 +431,7 @@ export function DadaShell({
+@@ -489,7 +433,7 @@ export function DadaShell({
            <DadaSettings
              navigateHome={() => navigate({ artifactId: null, projectId: null, versionId: null })}
              onMenu={() => setMobileSide(true)}
@@ -461,7 +469,7 @@ index 233673d..491c3cb 100644
              onProjectsChanged={onProjectsChanged}
              onThemeChange={onThemeChange}
              open={openSettings}
-@@ -534,7 +476,7 @@ export function DadaShell({
+@@ -534,7 +478,7 @@ export function DadaShell({
              now={now}
              onMenu={() => setMobileSide(true)}
              onNew={(event) => openNew(event, "right")}
@@ -470,7 +478,7 @@ index 233673d..491c3cb 100644
              onTreeChanged={refreshTree}
              projectName={route.folderId === UNFILED ? t("À ranger") : route.folderId != null ? (tree?.folders.find((folder) => folder.id === route.folderId)?.title ?? t("Dossier")) : route.projectId === null ? null : projectName(route.projectId)}
              projects={route.projectId === null ? activeProjects : activeProjects.filter((project) => project.id === route.projectId)}
-@@ -557,6 +499,7 @@ export function DadaShell({
+@@ -557,6 +501,7 @@ export function DadaShell({
        <JumpChip jumps={jumps} waiting={jumpWaiting} />
        {keySheet ? <KeySheet jumps={jumps} onClose={() => setKeySheet(false)} /> : null}
      </div>
@@ -478,7 +486,7 @@ index 233673d..491c3cb 100644
      </div>
    );
  }
-@@ -620,6 +563,7 @@ function TopBar({
+@@ -620,6 +565,7 @@ function TopBar({
        ) : null}
        <nav className="dada-crumb" aria-label={t("Fil d'Ariane")}>{children}</nav>
        {right}
@@ -486,7 +494,7 @@ index 233673d..491c3cb 100644
      </header>
    );
  }
-@@ -1318,6 +1262,7 @@ function PageView({
+@@ -1318,6 +1264,7 @@ function PageView({
          {active ? <div className="dada-navslot" data-dada-nav-slot="" /> : <div className="dada-navslot" />}
          <AgentsHere agents={agentsHere} />
          <span className="dada-sp" />
@@ -494,7 +502,7 @@ index 233673d..491c3cb 100644
          <DadaShare
            details={details}
            download={download}
-@@ -1921,3 +1866,33 @@ function FeedList({ hereId, items, now, onOpen, tree, writeDocs }: {
+@@ -1921,3 +1868,33 @@ function FeedList({ hereId, items, now, onOpen, tree, writeDocs }: {
      </div>
    );
  }
