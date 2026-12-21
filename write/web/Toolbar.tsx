@@ -276,34 +276,38 @@ export function BottomBar({
 }
 
 /** The bubble over selected text: style, bold, italic, underline, strike, code, link. */
-export function SelectionBubble({ mode }: { mode: Mode }) {
+// Defined once, outside any render: BlockNote mounts the toolbar as a component, so a new function on
+// every render would remount it and close the link box the moment it opens.
+function EditBubble() {
   return (
-    <FormattingToolbarController
-      formattingToolbar={() =>
-        mode === "comment" ? (
-          <FormattingToolbar>
-            <CommentButton key="comment" label />
-          </FormattingToolbar>
-        ) : (
-          <FormattingToolbar>
-            <TypeSelect key="type" />
-            <TableCellMergeButton key="merge" />
-            <BasicTextStyleButton key="bold" basicTextStyle="bold" />
-            <BasicTextStyleButton key="italic" basicTextStyle="italic" />
-            <BasicTextStyleButton key="underline" basicTextStyle="underline" />
-            <BasicTextStyleButton key="strike" basicTextStyle="strike" />
-            <BasicTextStyleButton key="code" basicTextStyle="code" />
-            <ColorStyleButton key="color" />
-            <TextAlignButton key="left" textAlignment="left" />
-            <TextAlignButton key="center" textAlignment="center" />
-            <TextAlignButton key="right" textAlignment="right" />
-            <CreateLinkButton key="link" />
-            <CommentButton key="comment" />
-          </FormattingToolbar>
-        )
-      }
-    />
+    <FormattingToolbar>
+      <TypeSelect key="type" />
+      <TableCellMergeButton key="merge" />
+      <BasicTextStyleButton key="bold" basicTextStyle="bold" />
+      <BasicTextStyleButton key="italic" basicTextStyle="italic" />
+      <BasicTextStyleButton key="underline" basicTextStyle="underline" />
+      <BasicTextStyleButton key="strike" basicTextStyle="strike" />
+      <BasicTextStyleButton key="code" basicTextStyle="code" />
+      <ColorStyleButton key="color" />
+      <TextAlignButton key="left" textAlignment="left" />
+      <TextAlignButton key="center" textAlignment="center" />
+      <TextAlignButton key="right" textAlignment="right" />
+      <CreateLinkButton key="link" />
+      <CommentButton key="comment" />
+    </FormattingToolbar>
   );
+}
+
+function CommentBubble() {
+  return (
+    <FormattingToolbar>
+      <CommentButton key="comment" label />
+    </FormattingToolbar>
+  );
+}
+
+export function SelectionBubble({ mode }: { mode: Mode }) {
+  return <FormattingToolbarController formattingToolbar={mode === "comment" ? CommentBubble : EditBubble} />;
 }
 
 /** Opens the comment box on the selected text. */
