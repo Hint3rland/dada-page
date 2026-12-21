@@ -32,6 +32,7 @@ import { MEDIA_INSTRUCTIONS, registerMediaTools, type MediaClient } from "./medi
 import { registerSetupTools, SETUP_INSTRUCTIONS, type SetupClient } from "./setup-tools.js";
 import { withToolHints } from "./tool-hints.js";
 import { icons, withToolIcons } from "./icons.js";
+import { withOutputSchemas } from "./output-schemas.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const UI_FILE = path.join(HERE, "..", "dist", "ui", "page-card.html");
@@ -123,6 +124,8 @@ export function createServer(options: ConnectorOptions): McpServer {
   withToolHints(server);
   // Every tool shows the icon of its format (Web, Deck, Doc, Sheet, Canvas) in the agent's list.
   withToolIcons(server, options.publicBase);
+  // Every tool says what it answers as data (output schema), and answers it.
+  withOutputSchemas(server);
 
   registerAppTool(
     server,

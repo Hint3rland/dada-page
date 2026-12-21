@@ -51,6 +51,8 @@ describe("tool hints", () => {
       // Each tool shows the icon of its format: a PNG at a public address and the SVG inline.
       expect(tool.icons?.length, `${tool.name}.icons`).toBe(2);
       expect(tool.icons?.[0]?.src, tool.name).toMatch(/^https:\/\/pages\.example\.com\/connect\/icons\/[a-z]+\.png$/);
+      // Each tool says what it answers as data.
+      expect(tool.outputSchema?.type, `${tool.name}.outputSchema`).toBe("object");
       // A tool cannot be both read-only and destructive.
       expect(tool.annotations?.readOnlyHint && tool.annotations?.destructiveHint, tool.name).toBe(false);
       // Claude's directory asks for a type on every parameter.

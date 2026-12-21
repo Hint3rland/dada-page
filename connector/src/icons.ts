@@ -3,8 +3,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 /**
  * Icons shown by Claude, ChatGPT and other agents: the Dada Page logo next to the connector, and on
  * each tool the icon of its format (Web, Deck, Doc, Sheet, Canvas), in the same colours and drawing
- * as in the app. Each icon comes twice: a PNG at a public address (most apps show PNG only) and the
- * SVG as a data: address (works with no network, for self-hosted installs without a public address).
+ * as in the app. Each icon comes as a PNG (most apps show PNG only) and as an SVG.
  */
 export interface Icon {
   src: string;
@@ -38,11 +37,17 @@ export function iconSvg(name: IconName): string {
 
 export const ICON_NAMES: IconName[] = ["logo", "web", "deck", "doc", "sheet", "canvas", "task", "folder"];
 
-/** The PNG files (made from the SVGs by scripts/make-icons.ts) are served at <public base>/icons/<name>.png. */
+/**
+ * The icons of one name. With a public address: the PNG (made by scripts/make-icons.ts) and the SVG,
+ * served at <public base>/icons/<name>.png and .svg. Without one: the SVG inline, as a data: address.
+ */
 export function icons(name: IconName, publicBase?: string): Icon[] {
-  const svg: Icon = { src: `data:image/svg+xml;base64,${Buffer.from(iconSvg(name)).toString("base64")}`, mimeType: "image/svg+xml", sizes: ["any"] };
-  if (!publicBase) return [svg];
-  return [{ src: `${publicBase.replace(/\/+$/, "")}/icons/${name}.png`, mimeType: "image/png", sizes: ["256x256"] }, svg];
+  if (!publicBase) return [{ src: `data:image/svg+xml;base64,${Buffer.from(iconSvg(name)).toString("base64")}`, mimeType: "image/svg+xml", sizes: ["any"] }];
+  const base = `${publicBase.replace(/\/+$/, "")}/icons/${name}`;
+  return [
+    { src: `${base}.png`, mimeType: "image/png", sizes: ["256x256"] },
+    { src: `${base}.svg`, mimeType: "image/svg+xml", sizes: ["any"] },
+  ];
 }
 
 /** Which icon a tool shows: its format, or the logo for tools that serve the whole space. */

@@ -18,6 +18,7 @@ import { mountExportSource } from "./export-source.js";
 import { MediaClient } from "./media-tools.js";
 import { SetupClient } from "./setup-tools.js";
 import { UsageMeter } from "./usage.js";
+import { ICON_NAMES, iconSvg, type IconName } from "./icons.js";
 
 /**
  * Runs the Dada Page connector as a remote MCP server over HTTP.
@@ -78,8 +79,13 @@ app.use(cors({ exposedHeaders: ["WWW-Authenticate", "Mcp-Session-Id"] }));
 app.get("/healthz", (_req: Request, res: Response) => {
   res.json({ ok: true });
 });
-// The PNG icons the agents' lists show (the SVGs also travel inline, as data: addresses).
-app.use("/icons", express.static(path.join(HERE, "..", "assets", "icons"), { maxAge: "7d", immutable: false }));
+// The icons the agents' lists show: PNG files, and the SVGs they are made from.
+app.get("/icons/:name.svg", (req: Request, res: Response) => {
+  const name = String(req.params.name) as IconName;
+  if (!ICON_NAMES.includes(name)) return res.status(404).end();
+  res.type("image/svg+xml").set("Cache-Control", "public, max-age=604800").send(iconSvg(name));
+});
+app.use("/icons", express.static(path.join(HERE, "..", "assets", "icons"), { maxAge: "7d" }));
 
 const issuer = env("OAUTH_ISSUER");
 const secret = env("CONNECTOR_SECRET");
