@@ -1,10 +1,10 @@
-From 2a8ae40e12cf80018b4b5f7014a5d8bf784b6290 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: christophedbr <88616489+christophedbr@users.noreply.github.com>
 Date: Sun, 20 Dec 2026 16:34:08 +0000
-Subject: [PATCH] =?UTF-8?q?Dada:=20le=20brouillon=20de=20l'agent=20en=20di?=
- =?UTF-8?q?rect=20sur=20la=20page,=20Garder=20le=20publie=20tout=20de=20su?=
- =?UTF-8?q?ite,=20pastille=20=C2=AB=20Claude=20modifie=20cette=20page=20?=
- =?UTF-8?q?=C2=BB?=
+Subject: [PATCH 2/2] =?UTF-8?q?Dada:=20le=20brouillon=20de=20l'agent=20en?=
+ =?UTF-8?q?=20direct=20sur=20la=20page,=20Garder=20le=20publie=20tout=20de?=
+ =?UTF-8?q?=20suite,=20pastille=20=C2=AB=20Claude=20modifie=20cette=20page?=
+ =?UTF-8?q?=20=C2=BB?=
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -12,17 +12,17 @@ Content-Transfer-Encoding: 8bit
 ---
  apps/web/src/dada/core-pages.tsx | 70 +++++++++++++++++++----
  apps/web/src/dada/dada-shell.tsx | 38 ++++++++++++-
- apps/web/src/dada/dada.css       |  9 +++
+ apps/web/src/dada/dada.css       |  8 +++
  apps/web/src/dada/i18n.ts        | 15 +++++
  apps/web/src/dada/live-draft.tsx | 82 +++++++++++++++++++++++++++
  apps/web/src/dada/pond2.tsx      | 22 +++++---
  tests/browser/dada-live-draft.ts | 95 ++++++++++++++++++++++++++++++++
- 7 files changed, 311 insertions(+), 20 deletions(-)
+ 7 files changed, 310 insertions(+), 20 deletions(-)
  create mode 100644 apps/web/src/dada/live-draft.tsx
  create mode 100644 tests/browser/dada-live-draft.ts
 
 diff --git a/apps/web/src/dada/core-pages.tsx b/apps/web/src/dada/core-pages.tsx
-index 04042e0..65e2bd9 100644
+index f00ae50..06a69ae 100644
 --- a/apps/web/src/dada/core-pages.tsx
 +++ b/apps/web/src/dada/core-pages.tsx
 @@ -82,22 +82,72 @@ export interface OpenProposal {
@@ -109,11 +109,11 @@ index 04042e0..65e2bd9 100644
  }
  
 diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
-index 18cd6bf..8c85eba 100644
+index 6790c9c..e901e1d 100644
 --- a/apps/web/src/dada/dada-shell.tsx
 +++ b/apps/web/src/dada/dada-shell.tsx
-@@ -20,7 +20,8 @@ import { ReviewPreview } from "../review/review-preview.tsx";
- import { ArtifactMark } from "../review/artifact-mark.tsx";
+@@ -19,7 +19,8 @@ import { DadaComments } from "./comments.tsx";
+ import { ReviewPreview } from "../review/review-preview.tsx";
  import { setTabIcon } from "./favicon.ts";
  
 -import { CoreView, coreHref, readCorePath, useCore, useInboxCount, useOpenProposals } from "./core-pages.tsx";
@@ -122,7 +122,7 @@ index 18cd6bf..8c85eba 100644
  import { Icon, type IconName } from "./icons.tsx";
  import { notifyMentions } from "./mentions.ts";
  import { DadaSettings } from "./settings.tsx";
-@@ -1053,7 +1054,11 @@ function PageView({
+@@ -1058,7 +1059,11 @@ function PageView({
    const [panel, setPanel] = useState<Panel | null>(null);
    const [annotate, setAnnotate] = useState(false);
    const coreKind = details?.artifact.tags.includes("deck") ? "deck" : "page";
@@ -135,7 +135,7 @@ index 18cd6bf..8c85eba 100644
    const setNotice = useCallback((text: string): void => { toast(text); }, []);
    const [textEditing, setTextEditing] = useState(false);
  
-@@ -1135,6 +1140,28 @@ function PageView({
+@@ -1140,6 +1145,28 @@ function PageView({
    const togglePanel = (next: Panel): void => setPanel((current) => current === next ? null : next);
    // Decks open in the deck editor itself (same origin, signed-in members); visitors and old versions keep the review frame.
    const deckLive = details !== null && details.artifact.tags.includes("deck") && canManage && !isOld;
@@ -164,7 +164,7 @@ index 18cd6bf..8c85eba 100644
    const deckRef = useRef<HTMLIFrameElement>(null);
    const tellDeck = (type: string, extra: Record<string, unknown> = {}): void => {
      deckRef.current?.contentWindow?.postMessage({ type, ...extra }, window.location.origin);
-@@ -1251,6 +1278,7 @@ function PageView({
+@@ -1256,6 +1283,7 @@ function PageView({
          <span className="dada-pagename" data-dada-nav-title={active ? "" : undefined} title={name}>{name}</span>
          {/* The tabs of the set this page belongs to: core's /id/nav.js draws them here, in place of the name. */}
          {active ? <div className="dada-navslot" data-dada-nav-slot="" /> : <div className="dada-navslot" />}
@@ -172,7 +172,7 @@ index 18cd6bf..8c85eba 100644
          <span className="dada-sp" />
          <DadaShare
            details={details}
-@@ -1305,6 +1333,8 @@ function PageView({
+@@ -1310,6 +1338,8 @@ function PageView({
            {error !== null ? <div className="dada-empty"><strong>{t("Oups")}</strong>{error}</div> : null}
            {proposals.length > 0 && !textEditing ? (
              <ProposalCard
@@ -181,7 +181,7 @@ index 18cd6bf..8c85eba 100644
                onOpen={(proposal) => openCore(proposal === null ? `/id/versions/${coreKind}/${artifactId}` : `/id/proposals/${proposal.id}`)}
                proposals={proposals}
              />
-@@ -1320,7 +1350,9 @@ function PageView({
+@@ -1325,7 +1355,9 @@ function PageView({
                version={selected}
              />
            ) : null}
@@ -193,14 +193,13 @@ index 18cd6bf..8c85eba 100644
                <iframe className="dada-deck-frame" ref={deckRef} src={`/id/deck/${encodeURIComponent(artifactId)}`} title={name} />
              </div>
 diff --git a/apps/web/src/dada/dada.css b/apps/web/src/dada/dada.css
-index 8853293..2406566 100644
+index 1b5d145..19de978 100644
 --- a/apps/web/src/dada/dada.css
 +++ b/apps/web/src/dada/dada.css
-@@ -362,3 +362,12 @@
- .dada-find--top { margin-right: 6px; }
- .dada-find--top input { width: 120px; }
- @media (max-width: 760px) { .dada-find--top input { width: 90px; } .dada-find--top .dada-kbd, .dada-find--top kbd { display: none; } }
-+
+@@ -377,3 +377,11 @@
+ .dada-agent-tab { align-items: center; background: var(--d-bg-side); border: 0; border-right: 1px solid var(--d-line); color: var(--d-ink-2); cursor: pointer; display: flex; flex: none; justify-content: center; padding: 14px 0 0; align-self: stretch; width: 40px; }
+ .dada-agent-tab:hover { color: var(--d-ink); background: var(--d-hover); }
+ @media (max-width: 760px) { .dada-agent, .dada-agent-tab { display: none; } }
 +/* The agent's draft, live on the page, and who works on it (20 Dec 2026). */
 +.dada-frame--draft { box-shadow: 0 0 0 1px var(--d-accent), 0 0 0 4px var(--d-accent-soft); }
 +.dada-frame--draft iframe { background: #fff; border: 0; display: block; height: 100%; width: 100%; }
@@ -210,10 +209,10 @@ index 8853293..2406566 100644
 +@keyframes d-here-pulse { 50% { opacity: 0.35; transform: scale(0.8); } }
 +@media (max-width: 640px) { .d-here { max-width: 140px; } }
 diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
-index 423c50d..b01347c 100644
+index 3808390..b304525 100644
 --- a/apps/web/src/dada/i18n.ts
 +++ b/apps/web/src/dada/i18n.ts
-@@ -101,6 +101,21 @@ const EN: Readonly<Record<string, string>> = {
+@@ -161,6 +161,21 @@ const EN: Readonly<Record<string, string>> = {
    "Projets et tâches": "Projects and tasks",
    "Projets": "Projects",
    "{who} propose un changement": "{who} suggests a change",
@@ -492,6 +491,3 @@ index 0000000..dbd2a89
 +} finally {
 +  await browser.close(); await server.stop?.(); await removeTestInstallation(installation);
 +}
--- 
-2.43.0
-

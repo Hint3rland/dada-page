@@ -1,9 +1,9 @@
-From 91462171f70d22941e2f326281d1a77655fbaef7 Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: christophedbr <88616489+christophedbr@users.noreply.github.com>
 Date: Sun, 20 Dec 2026 13:05:23 +0000
-Subject: [PATCH] =?UTF-8?q?Dada:=20les=20questions=20de=20r=C3=A8gle=20s'o?=
- =?UTF-8?q?uvrent=20dans=20l'app=20(liens=20donn=C3=A9s=20par=20les=20agen?=
- =?UTF-8?q?ts)?=
+Subject: [PATCH 1/2] =?UTF-8?q?Dada:=20les=20questions=20de=20r=C3=A8gle?=
+ =?UTF-8?q?=20s'ouvrent=20dans=20l'app=20(liens=20donn=C3=A9s=20par=20les?=
+ =?UTF-8?q?=20agents)?=
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -25,6 +25,3 @@ index 04042e0..f00ae50 100644
  }
  
  /** Unread notifications in the inbox, refreshed every minute and when the window comes back. */
--- 
-2.43.0
-
