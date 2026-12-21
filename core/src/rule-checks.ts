@@ -42,7 +42,31 @@ export interface Rule {
   /** Short and stable: the same text gives the same id. */
   id: string;
   text: string;
-  source: "team" | "project";
+  /** "dada": a presentation check Dada Page makes itself on a Web page (menu of tabs, theme). */
+  source: "team" | "project" | "dada";
+}
+
+/**
+ * What Dada Page checks itself on a Web page, whatever the agent answers. The connector finds them and
+ * sends them as "found"; each one holds the action like a "blocked" line, and the team's admins decide:
+ * update the rule or the project's theme, go on this once, or stop.
+ */
+export const DADA_RULES: Record<string, string> = {
+  "d-tabs": "Pas de menu d'onglets codé dans une page : les pages qui vont ensemble forment un ensemble, et Dada Page dessine la même barre d'onglets sur chacune.",
+  "d-theme": "La page suit le thème de l'équipe ou du projet (couleurs et polices du thème).",
+};
+
+/** Reads the presentation problems the connector found on a page: known ids only, with their detail. */
+export function readFound(raw: unknown): (Rule & { note: string })[] {
+  if (!Array.isArray(raw)) return [];
+  const out: (Rule & { note: string })[] = [];
+  for (const x of raw) {
+    const o = (x ?? {}) as Record<string, unknown>;
+    const id = String(o.rule ?? "");
+    if (!DADA_RULES[id] || out.some((r) => r.id === id)) continue;
+    out.push({ id, text: DADA_RULES[id]!, source: "dada", note: String(o.note ?? "").slice(0, 600) });
+  }
+  return out;
 }
 
 export interface Checklists {
@@ -363,7 +387,8 @@ export function mountRuleChecks(app: Express, deps: RuleCheckDeps): void {
     if (a.agent) return false;
     const project = q.project_id ? library.folder(q.project_id) : null;
     const { team, proj } = await listsFor(a, project);
-    return decidersIn(a.workspaceId, project, decidersOf(team, proj)).includes(a.user.id);
+    const dada = (JSON.parse(q.blocked) as Rule[]).some((r) => r.source === "dada");
+    return decidersIn(a.workspaceId, project, dada ? "admins" : decidersOf(team, proj)).includes(a.user.id);
   };
 
   const questionJson = (q: RuleQuestion) => ({
@@ -426,7 +451,9 @@ export function mountRuleChecks(app: Express, deps: RuleCheckDeps): void {
       res.status(422);
       return { ...base, result: "missing", missing, unknown };
     }
-    const blocked = rules.filter((r) => byId.get(r.id)!.status === "blocked").map((r) => ({ ...r, note: byId.get(r.id)!.note }));
+    // What Dada Page found on the page itself counts as blocked: an admin decides.
+    const found = moment === "publish" ? readFound(b.found) : [];
+    const blocked = [...rules.filter((r) => byId.get(r.id)!.status === "blocked").map((r) => ({ ...r, note: byId.get(r.id)!.note })), ...found];
     const logIt = (questionId: string | null) =>
       checks.log({ workspace_id: a.workspaceId, project_id: project?.id ?? null, moment, target_title: title, target_ref: ref, task_id: taskId, agent_id: a.agent!.id, answers, question_id: questionId });
     if (!blocked.length) {
@@ -464,7 +491,8 @@ export function mountRuleChecks(app: Express, deps: RuleCheckDeps): void {
       agent_name: a.agent.name,
       blocked: JSON.stringify(blocked),
     });
-    const deciders = decidersIn(a.workspaceId, project, decidersOf(team, proj));
+    // Dada Page's own checks are for the team's admins: they may go on, or change the theme or the rule.
+    const deciders = decidersIn(a.workspaceId, project, found.length ? "admins" : decidersOf(team, proj));
     notifier?.ruleAsked(q, whoOf(a), deciders, project?.name ?? "");
     res.status(409);
     return { ...base, result: "held", question: questionJson(q) };
@@ -516,7 +544,7 @@ export function mountRuleChecks(app: Express, deps: RuleCheckDeps): void {
     const project = q.project_id ? library.folder(q.project_id) : null;
     const can = q.status === "open" && (await mayDecide(a, q));
     const rules = blocked
-      .map((r) => `<li><div class="src">${r.source === "team" ? "Règle de l'équipe" : `Règle du projet ${esc(project?.name ?? "")}`}</div><div>${esc(r.text)}</div><div class="why">${esc(q.agent_name)} : ${esc(r.note)}</div></li>`)
+      .map((r) => `<li><div class="src">${r.source === "team" ? "Règle de l'équipe" : r.source === "dada" ? "Vérifié par Dada Page" : `Règle du projet ${esc(project?.name ?? "")}`}</div><div>${esc(r.text)}</div><div class="why">${r.source === "dada" ? "Trouvé" : esc(q.agent_name)} : ${esc(r.note)}</div></li>`)
       .join("");
     const embed = req.query.embed === "1" ? "?embed=1" : "";
     const choice = (action: string, title: string, text: string, primary = false) =>
@@ -524,7 +552,7 @@ export function mountRuleChecks(app: Express, deps: RuleCheckDeps): void {
     const state =
       q.status === "open"
         ? can
-          ? `<div class="choices">${choice("rule", "Mettre à jour la règle", `${q.agent_name} propose le changement de règle ; tu le confirmes, puis il reprend en suivant la nouvelle règle.`, true)}${choice("allow", "Continuer quand même, cette fois", "L'action se fait une fois, marquée « hors règle » avec la raison. La règle ne change pas.")}${choice("refuse", "Ne pas continuer", `${q.agent_name} ne publie pas et reprend son travail.`)}</div>`
+          ? `<div class="choices">${blocked.some((r) => r.id === "d-theme") ? choice("rule", "Mettre à jour le thème du projet", `${q.agent_name} fait un thème à partir du style de la page ; tu l'appliques au projet dans Réglages > Thèmes, puis il republie la page avec ce thème.`, true) : blocked.every((r) => r.id === "d-tabs") ? choice("rule", "Faire de vrais onglets", `${q.agent_name} publie chaque onglet comme une page du dossier et en fait un ensemble : Dada Page dessine la barre d'onglets.`, true) : choice("rule", "Mettre à jour la règle", `${q.agent_name} propose le changement de règle ; tu le confirmes, puis il reprend en suivant la nouvelle règle.`, true)}${choice("allow", "Continuer quand même, cette fois", "L'action se fait une fois, marquée « hors règle » avec la raison. La règle ne change pas.")}${choice("refuse", "Ne pas continuer", `${q.agent_name} ne publie pas et reprend son travail.`)}</div>`
           : `<div class="state">En attente d'une réponse. Les règles de l'équipe ou du projet ne te laissent pas répondre ici.</div>`
         : `<div class="state"><b>${esc(questionStatusLabel[q.status])}</b>${q.decided_by_name ? ` · par ${esc(q.decided_by_name)}` : ""}${q.decided_note ? `<br>${esc(q.decided_note)}` : ""}</div>`;
     return page({

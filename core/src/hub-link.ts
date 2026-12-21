@@ -146,6 +146,11 @@ export function hubLinkRoutes(
     return { user, name: ws.name };
   };
 
+  // Before sending its owner here, the hub asks which account this install may link to (null: linking is off).
+  router.get("/id/hub/link/info", (_req, res) => {
+    res.json({ hub: link.hubUrl });
+  });
+
   // The hub checks that a claim really comes from this address.
   router.get("/id/hub/link/check", (req, res) => {
     res.status(link.isClaiming(String(req.query.code ?? "")) ? 200 : 404).end();

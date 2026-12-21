@@ -1,4 +1,6 @@
 import { randomBytes } from "node:crypto";
+import { parse as parseForm } from "node:querystring";
+import type Koa from "koa";
 import { exportJWK, generateKeyPair, type JWK } from "jose";
 import Provider, { errors, type Adapter, type AdapterPayload, type Configuration } from "oidc-provider";
 import type { Config } from "./config.ts";
@@ -233,6 +235,7 @@ export async function createProvider(config: Config, store: Store): Promise<Prov
 
   const provider = new Provider(config.issuer, configuration);
   provider.proxy = true;
+  provider.use(keepRefreshWithOfflineAccess);
   // A failed token request is why an agent asks to sign in again: keep a trace in the server log.
   provider.on("grant.error", (ctx, error) => {
     const e = error as { error?: string; error_description?: string; message?: string };
@@ -240,6 +243,38 @@ export async function createProvider(config: Config, store: Store): Promise<Prov
   });
   provider.on("grant.revoked", (ctx, grantId) => console.warn(`[oidc] connection cut for ${ctx.oidc?.client?.clientName ?? "?"} (grant ${grantId})`));
   return provider;
+}
+
+/**
+ * Codex asks for "offline_access" when it signs in, without prompt=consent. oidc-provider then drops that
+ * scope, so the refresh token does not carry it. But Codex asks for it again when it renews, and the server
+ * refused ("refresh token missing requested scope"): Codex opened a new sign-in in the browser every hour.
+ * A renewal never needs to ask for offline_access (the person is already signed in for good), so we take it
+ * out of the request before oidc-provider reads it.
+ */
+async function keepRefreshWithOfflineAccess(ctx: Koa.Context, next: Koa.Next) {
+  if (ctx.method !== "POST" || !ctx.path.endsWith("/token") || !ctx.is("application/x-www-form-urlencoded") || !ctx.req.readable) return next();
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of ctx.req) {
+    size += (chunk as Buffer).length;
+    if (size > 56 * 1024) {
+      ctx.status = 413;
+      ctx.body = { error: "invalid_request", error_description: "request entity too large" };
+      return;
+    }
+    chunks.push(chunk as Buffer);
+  }
+  const params = parseForm(Buffer.concat(chunks).toString("utf8"));
+  const scope = params.scope;
+  if (params.grant_type === "refresh_token" && typeof scope === "string" && scope.split(" ").includes("offline_access")) {
+    const rest = scope.split(" ").filter((s) => s && s !== "offline_access");
+    if (rest.length) params.scope = rest.join(" ");
+    else delete params.scope;
+  }
+  // The body is read now: oidc-provider takes it from req.body instead.
+  (ctx.req as unknown as { body: typeof params }).body = params;
+  return next();
 }
 
 /**

@@ -1,10 +1,12 @@
+import { EventEmitter } from "node:events";
 import { CAPS } from "./project-access.ts";
 import express, { type Express, type NextFunction, type Request, type Response } from "express";
 import type { Role, Store, User } from "./db.ts";
 import { latestUrl, Library, LibraryError, type Entry, type Folder, type Item, type Viewer } from "./library.ts";
 import { libraryPage, type LibraryView } from "./library-views.ts";
 import { mentionsRouter, type MentionDeps } from "./mentions.ts";
-import { NAV_CSS, NAV_SCRIPT } from "./nav-script.ts";
+import { NAV_CSS, navScript } from "./nav-script.ts";
+import { embedAnnotateScript } from "./embed-annotate.ts";
 import { Covers, coversRouter } from "./covers.ts";
 
 /**
@@ -28,6 +30,8 @@ import { Covers, coversRouter } from "./covers.ts";
  *   POST   /folders/:id/set/tabs  {item_id} or {kind, ref, title, url}: adds a tab (« + »)
  *   DELETE /folders/:id/set/tabs/:item  detaches a tab (the page stays)
  *   GET    /folders/:id/set/candidates?q=  pages of the project that could become a tab
+ *   POST   /folders/:id/set/open  {item_id}  opens that tab on the screens of the caller (their agent shows them a page)
+ *   GET    /folders/:id/set/events  a live stream (text/event-stream): "changed" when the tabs change, "open" for the caller
  *   GET    /covers                       every card cover the caller may see, by ref (covers.ts)
  *   GET    /covers/:ref/image            the small copy of a cover
  *   PUT    /covers/:ref                  {kind, source: auto|chosen, version?, image (data: URL) | url | text}
@@ -54,6 +58,8 @@ export interface LibraryDeps {
   sameOrigin: (req: Request, res: Response, next: NextFunction) => void;
   /** @mentions in comments: who to suggest, and the e-mails. */
   mentions?: Omit<MentionDeps, "store">;
+  /** Sites that show Dada pages in a frame and may ask for annotations (DADA_EMBED_ORIGINS). */
+  embedOrigins?: readonly string[];
 }
 
 export function mountLibrary(app: Express, deps: LibraryDeps): void {
@@ -103,6 +109,12 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
       console.error(error);
       res.status(500).json({ error: "Something went wrong." });
     }
+  };
+  const setNews = new EventEmitter();
+  setNews.setMaxListeners(0);
+  const changed = <T,>(folder: string, out: T): T => {
+    setNews.emit(folder, { type: "changed" });
+    return out;
   };
   const folderParam = (viewer: Viewer, body: Record<string, unknown>): string | null | undefined => {
     if (body.folder_id !== undefined) return body.folder_id ? String(body.folder_id) : null;
@@ -273,7 +285,7 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
       const body = (req.body ?? {}) as { tabs?: { item_id?: string; label?: string }[] };
       if (!Array.isArray(body.tabs)) throw new LibraryError(400, "Give tabs: [{item_id, label?}], in order. An empty list turns the set off.");
       const tabs = body.tabs.map((tab) => ({ item_id: String(tab?.item_id ?? ""), label: tab?.label === undefined ? undefined : String(tab.label) }));
-      return { set: library.saveSet(v(res), String(req.params.id), tabs) };
+      return changed(String(req.params.id), { set: library.saveSet(v(res), String(req.params.id), tabs) });
     }),
   );
   api.post(
@@ -282,13 +294,47 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
     handle((req, res) => {
       const b = (req.body ?? {}) as Record<string, unknown>;
       const str2 = (x: unknown) => (typeof x === "string" ? x : undefined);
-      return { set: library.addToSet(v(res), String(req.params.id), { item_id: str2(b.item_id), kind: str2(b.kind), ref: str2(b.ref), title: str2(b.title), url: str2(b.url) ?? null }) };
+      return changed(String(req.params.id), { set: library.addToSet(v(res), String(req.params.id), { item_id: str2(b.item_id), kind: str2(b.kind), ref: str2(b.ref), title: str2(b.title), url: str2(b.url) ?? null, move: b.move === true }) });
     }),
   );
   api.delete(
     "/folders/:id/set/tabs/:item",
-    handle((req, res) => ({ set: library.removeFromSet(v(res), String(req.params.id), String(req.params.item)) })),
+    handle((req, res) => changed(String(req.params.id), { set: library.removeFromSet(v(res), String(req.params.id), String(req.params.item)) })),
   );
+  // Live news of a set, for the tab bars open on its pages: the tabs changed (anyone), or a tab to open (only on
+  // the screens of the person it is for: an agent shows its own person a page, never someone else).
+  api.post(
+    "/folders/:id/set/open",
+    json,
+    handle((req, res) => {
+      const viewer = v(res);
+      const folder = String(req.params.id);
+      const set = library.canSeeFolder(viewer, folder) ? library.setOf(viewer, folder) : null;
+      if (!set) throw new LibraryError(404, "This folder is not a set.");
+      const itemId = String(((req.body ?? {}) as Record<string, unknown>).item_id ?? "");
+      const tab = set.tabs.find((t) => t.item_id === itemId);
+      if (!tab) throw new LibraryError(404, "No such tab in this set.");
+      const screens = setNews.listenerCount(`${folder}:${viewer.userId}`);
+      setNews.emit(`${folder}:${viewer.userId}`, { type: "open", item_id: tab.item_id, url: tab.url });
+      return { ok: true, tab, screens };
+    }),
+  );
+  api.get("/folders/:id/set/events", (req, res) => {
+    const viewer = v(res);
+    const folder = String(req.params.id);
+    if (!library.canSeeFolder(viewer, folder)) return res.status(404).json({ error: "Folder not found." });
+    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive", "x-accel-buffering": "no" });
+    res.flushHeaders();
+    res.write(": connected\n\n");
+    const send = (e: { type: string }) => res.write(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`);
+    const keys = [folder, `${folder}:${viewer.userId}`];
+    for (const k of keys) setNews.on(k, send);
+    const ping = setInterval(() => res.write(": ping\n\n"), 25_000);
+    req.on("close", () => {
+      clearInterval(ping);
+      for (const k of keys) setNews.off(k, send);
+    });
+  });
   api.get(
     "/folders/:id/set/candidates",
     handle((req, res) => {
@@ -313,8 +359,16 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
   app.use("/id/api/library", api);
 
   // The floating tab bar of sets, the same in every brick: <script src="/id/nav.js" data-ref="…" data-kind="…" defer>.
+  const navJs = navScript(deps.embedOrigins ?? []);
   app.get("/id/nav.js", (_req, res) => {
-    res.type("application/javascript").set("cache-control", "public, max-age=300").send(NAV_SCRIPT);
+    res.type("application/javascript").set("cache-control", "public, max-age=300").send(navJs);
+  });
+
+  // « Annoter pour l'agent » inside another site: nav.js loads it when the page's parent is not Dada.
+  // Without DADA_EMBED_ORIGINS the script does nothing.
+  const embedScript = embedAnnotateScript(deps.embedOrigins ?? []);
+  app.get("/id/embed-annotate.js", (_req, res) => {
+    res.type("application/javascript").set("cache-control", "public, max-age=300").send(embedScript);
   });
 
   // Pages that carry the tab bar ask the browser to cross-fade from one tab to the next instead of flashing a

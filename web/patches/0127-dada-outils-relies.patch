@@ -1,4 +1,4 @@
-From 5ad81b154f002d77e6c136368884fbcb7b9abcab Mon Sep 17 00:00:00 2001
+From 9c9f378aead8d71340e98e1f0ec775066cb7f0ec Mon Sep 17 00:00:00 2001
 From: christophedbr <88616489+christophedbr@users.noreply.github.com>
 Date: Sun, 20 Dec 2026 17:36:16 +0000
 Subject: [PATCH] =?UTF-8?q?Dada:=20rubrique=20=C2=AB=20Outils=20reli=C3=A9?=
@@ -16,13 +16,13 @@ Content-Transfer-Encoding: 8bit
  2 files changed, 12 insertions(+), 3 deletions(-)
 
 diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
-index 5b8f5e8..b68537c 100644
+index adc4c6f..73f488f 100644
 --- a/apps/web/src/dada/i18n.ts
 +++ b/apps/web/src/dada/i18n.ts
-@@ -29,6 +29,9 @@ export function t(fr: string, vars?: Readonly<Record<string, string | number>>):
- }
- 
- const EN: Readonly<Record<string, string>> = {
+@@ -68,6 +68,9 @@ const EN: Readonly<Record<string, string>> = {
+   "Ouvrir {name}": "Open {name}",
+   "Fermer {name}": "Close {name}",
+   "{name} ne répond pas pour le moment.": "{name} is not answering right now.",
 +  // Réglages > Outils reliés
 +  "Google Drive et Obsidian : ranger les fichiers lourds, sauvegarder les projets, retrouver vos fichiers et vos notes.": "Google Drive and Obsidian: keep heavy files, back up projects, find your files and notes.",
 +  "Outils reliés": "Linked tools",
@@ -30,10 +30,10 @@ index 5b8f5e8..b68537c 100644
    "Compte Dada Page": "Dada Page account",
    "Retrouver cette Dada Page avec vos autres organisations, et choisir ce qui part.": "Find this Dada Page with your other organisations, and choose what is sent.",
 diff --git a/apps/web/src/dada/settings.tsx b/apps/web/src/dada/settings.tsx
-index 7baace1..76b0c30 100644
+index b9d0b99..52f3d1b 100644
 --- a/apps/web/src/dada/settings.tsx
 +++ b/apps/web/src/dada/settings.tsx
-@@ -14,7 +14,7 @@ import { AgentsScreen } from "./settings-agents.tsx";
+@@ -16,7 +16,7 @@ import { AgentsScreen } from "./settings-agents.tsx";
  import { agentContext, CopyForAgent } from "./agent-copy.tsx";
  import { setThemeMode, themeMode, type ThemeMode } from "./theme-mode.ts";
  
@@ -42,7 +42,7 @@ index 7baace1..76b0c30 100644
  interface Section {
    readonly id: SectionId;
    readonly href: string;
-@@ -34,6 +34,7 @@ const SECTIONS: readonly Section[] = [
+@@ -36,6 +36,7 @@ const SECTIONS: readonly Section[] = [
    { description: t("Couleurs, polices et logos partagés par l'équipe."), group: t("Espace"), href: "/review/settings/themes", icon: "image", id: "themes", label: t("Thèmes") },
    { description: t("Les dossiers de l'espace."), group: t("Espace"), href: "/review/settings/projects", icon: "folder", id: "projects", label: t("Dossiers") },
    { description: t("Relier un agent pour qu'il publie et lise les commentaires ici."), group: t("Connexions"), href: "/review/settings/mcp", icon: "link", id: "mcp", label: t("Relier un agent") },
@@ -50,7 +50,7 @@ index 7baace1..76b0c30 100644
    { description: t("Pour les scripts et les outils. Une clé ne s'affiche qu'une fois."), group: t("Connexions"), href: "/review/settings/api-keys", icon: "key", id: "apiKeys", label: t("Clés d'accès") },
    { description: t("Retrouver cette Dada Page avec vos autres organisations, et choisir ce qui part."), group: t("Connexions"), href: "/review/settings/account", icon: "globe", id: "account", label: t("Compte Dada Page") },
  ];
-@@ -42,6 +43,7 @@ function sectionOf(path: string): SectionId {
+@@ -44,6 +45,7 @@ function sectionOf(path: string): SectionId {
    if (path.endsWith("/profile")) return "profile";
    if (path.endsWith("/billing")) return "billing";
    if (path.endsWith("/account")) return "account";
@@ -58,16 +58,16 @@ index 7baace1..76b0c30 100644
    if (path.endsWith("/team")) return "team";
    if (path.endsWith("/agents")) return "agents";
    if (path.endsWith("/members")) return "members";
-@@ -92,7 +94,7 @@ export function DadaSettings({
+@@ -96,7 +98,7 @@ export function DadaSettings({
    const visible = SECTIONS.filter((section) => {
-     if (section.id === "billing") return plan !== null;
+     if (section.id === "billing") return plan !== null || agentBilling !== null;
      if (section.id === "account") return hubLink !== null;
 -    if (section.id === "team" || section.id === "themes" || section.id === "agents") return hasCore;
 +    if (section.id === "team" || section.id === "themes" || section.id === "agents" || section.id === "connections") return hasCore;
      if (section.id === "members") return !hasCore && administrator;
      if (section.id === "projects") return !hasCore && canManageProjects;
      if (section.id === "apiKeys" || section.id === "public") return administrator || section.id === "public";
-@@ -177,6 +179,8 @@ export function DadaSettings({
+@@ -184,6 +186,8 @@ export function DadaSettings({
                <AgentsScreen openSection={open} />
              ) : current.id === "themes" ? (
                <CoreFrame open={open} src="/id/settings/themes" title={t("Thèmes")} />
@@ -76,7 +76,7 @@ index 7baace1..76b0c30 100644
              ) : current.id === "mcp" ? (
                <ConnectorScreen hasCore={hasCore} open={open} />
              ) : current.id === "apiKeys" ? (
-@@ -485,7 +489,9 @@ function CoreFrame({ open, src, title }: { readonly open: (path: string) => void
+@@ -492,7 +496,9 @@ function CoreFrame({ open, src, title }: { readonly open: (path: string) => void
        const link = (event.target as Element | null)?.closest?.("a[href]");
        if (link === null || link === undefined) return;
        const href = link.getAttribute("href") ?? "";

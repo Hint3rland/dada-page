@@ -5,6 +5,8 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
+import { findTwin, newPageField, twinMessage } from "./duplicates.js";
+import { workingOn } from "./presence.js";
 import { ArtifactServerClient } from "./artifact-server.js";
 import { BugSink, registerBugTool, type ReportContext } from "./bug-reports.js";
 import { DECK_INSTRUCTIONS, registerDeckTools } from "./deck-tools.js";
@@ -12,6 +14,7 @@ import { mentionsIn, registerInboxTools } from "./inbox.js";
 import { guidesInstructions, registerGuides, type Guides } from "./skills.js";
 import type { WriteBridge, WriteCaller } from "./write-bridge.js";
 import type { LibraryClient } from "./library.js";
+import { pageIssues } from "./page-checks.js";
 import { pageTheme, withPageTheme, type ThemeClient } from "./themes.js";
 import { registerThemeTools, THEME_INSTRUCTIONS } from "./theme-tools.js";
 import { KEEPER_INSTRUCTIONS } from "./reminders.js";
@@ -71,7 +74,7 @@ A person can belong to several organisations: each one has its own Dada Page con
 
 const INSTRUCTIONS = `Dada Page keeps what you make with people: pages (Web), slide decks (Deck) and documents (Doc). People open them by link, comment, and you publish new versions behind the same link.
 Use publish_page to publish a finished HTML page. Send one self-contained HTML document: inline all CSS and JavaScript, use data: URLs or https images. Scripts and stylesheets from other websites (CDNs) are blocked on the published page, so do not rely on them.
-To change a page you published before, call publish_page again with its page_id: this adds a new version and keeps the same stable link.
+To change a page that exists, call publish_page again with its page_id: this adds a new version and keeps the same stable link. Never publish a new page to change an old one; find its page_id with list_pages (query) or search_library. A second page with the same name in the same folder is refused unless the person asked for a copy (new_page: true).
 Use read_comments to see what people asked for on a page, then publish a new version that addresses it.
 People ask you things in comments by writing @Claude, @ChatGPT, @Agent or @IA. When the person mentions comments or asks what is waiting, call check_inbox (comments, tasks given to you, proposals decided), do each request, then answer_comment on its thread. inbox_history shows what you were asked before.`;
 
@@ -116,7 +119,7 @@ export function createServer(options: ConnectorOptions): McpServer {
     {
       title: "Publish a page",
       description:
-        "Publish a self-contained HTML page to Dada Page (Web) and get a link to share. With page_id (a page already published), this sends a proposal: a person confirms it, then push_proposal publishes it.",
+        "Publish a self-contained HTML page to Dada Page (Web) and get a link to share. With page_id (a page already published), this sends a draft people see live on the page; when a person keeps it, it becomes the new version behind the same link.",
       inputSchema: z.object({
         title: z.string().min(1).max(200).describe("The page's name, as people will see it."),
         html: z.string().min(1).describe("One complete, self-contained HTML document (inline CSS and JS)."),
@@ -127,6 +130,7 @@ export function createServer(options: ConnectorOptions): McpServer {
           .describe("true: anyone with the link can open it. false or omitted: only signed-in members."),
         folder: folderField,
         task_id: z.string().optional().describe("The task this work is for (see list_tasks)."),
+        new_page: newPageField,
         summary: z.string().max(500).optional().describe("With page_id: one sentence on what the change does, shown to the person who confirms."),
         checks: checksField,
         question_id: questionField,
@@ -145,10 +149,16 @@ export function createServer(options: ConnectorOptions): McpServer {
       }),
       _meta: { ui: { resourceUri: PAGE_CARD_URI } },
     },
-    async ({ title, html: sent, page_id, share_by_link, folder, task_id, summary, checks, question_id }): Promise<CallToolResult> => {
+    async ({ title, html: sent, page_id, share_by_link, folder, task_id, new_page, summary, checks, question_id }): Promise<CallToolResult> => {
       try {
+        // A page with this name already here: change it instead of making a second one.
+        const twin = page_id || new_page ? null : await findTwin({ title, folder, kind: "page" }, options.library, client);
+        if (twin) return { content: [{ type: "text", text: twinMessage(twin, "page") }], isError: true };
+        workingOn(options.library, page_id, "writing");
         // The team's and the project's rules for publishing: every line answered, or a person decides.
-        const ruleNote = await checkRules(options.library, { moment: "publish", title, ref: page_id, folder, task_id, checks, question_id });
+        // Dada Page checks the presentation itself (no menu of tabs coded in the page, the theme followed).
+        const found = pageIssues(sent).map((i) => ({ rule: `d-${i.rule}`, note: i.note, fix: i.text }));
+        const ruleNote = await checkRules(options.library, { moment: "publish", title, ref: page_id, folder, task_id, checks, question_id, found });
         // The team's theme goes into the page as --theme-* variables (kept as is if the page already has one).
         const html = options.themes && !pageTheme(sent) ? await withPageTheme(sent, await options.themes.css({ folder })) : sent;
         // A page already published changes only through a proposal a person confirms.
@@ -189,12 +199,18 @@ export function createServer(options: ConnectorOptions): McpServer {
     "list_pages",
     {
       title: "List pages",
-      description: "List the most recent pages published to Dada Page, with their page_id.",
-      inputSchema: z.object({ limit: z.number().int().min(1).max(100).optional() }),
+      description: "List the most recent pages published to Dada Page, with their page_id. Pass query to find a page by its name before changing it.",
+      inputSchema: z.object({
+        limit: z.number().int().min(1).max(100).optional(),
+        query: z.string().max(200).optional().describe("Words of the page's name (case and accents ignored)."),
+      }),
     },
-    async ({ limit }): Promise<CallToolResult> => {
+    async ({ limit, query }): Promise<CallToolResult> => {
       try {
-        const pages = await client.listPages(limit ?? 20);
+        const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+        const words = query ? fold(query).split(/\s+/).filter(Boolean) : [];
+        const all = await client.listPages(words.length ? 100 : (limit ?? 20));
+        const pages = words.length ? all.filter((p) => words.every((w) => fold(p.name).includes(w))).slice(0, limit ?? 20) : all;
         const text = pages.length
           ? pages.map((p) => `- ${p.name} (page_id ${p.pageId}, ${p.access})`).join("\n")
           : "No pages yet.";
@@ -217,6 +233,7 @@ export function createServer(options: ConnectorOptions): McpServer {
     },
     async ({ page_id, include_resolved }): Promise<CallToolResult> => {
       try {
+        workingOn(options.library, page_id, "reading");
         const comments = await client.listComments(page_id, include_resolved ? null : "open");
         const text = comments.length
           ? comments.map((c) => {

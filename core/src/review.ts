@@ -44,6 +44,8 @@ export interface Review {
   body: string;
   /** The content with only the kept changes. */
   merge(keep: ReadonlySet<string>): string;
+  /** True when the change is best seen as pictures: the review opens on the two pages side by side. */
+  visual?: boolean;
 }
 
 // ---------- a small longest-common-subsequence diff ----------
@@ -645,6 +647,35 @@ export function pageText(html: string): string[] {
     .filter((l) => l && !/^#+$/.test(l));
 }
 
+/**
+ * The text a page keeps inside its scripts: many pages (a player, a storyboard with tabs) hold their
+ * words and image names as data and draw them in the browser. One line per string that reads as text
+ * (a few words) or names a picture or a video. Code-like strings are left out.
+ */
+export function scriptText(html: string): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const m of html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\b[^>]*>/gi)) {
+    const code = m[1]!;
+    for (const q of code.matchAll(/"((?:[^"\\\n]|\\.)*)"|'((?:[^'\\\n]|\\.)*)'|`((?:[^`\\]|\\.)*)`/g)) {
+      const raw = q[1] ?? q[2] ?? q[3] ?? "";
+      let t = raw.replace(/\\u([0-9a-fA-F]{4})/g, (_x, h: string) => String.fromCharCode(parseInt(h, 16)))
+        .replace(/\\n/g, " ")
+        .replace(/\\(.)/g, "$1");
+      t = pageText(t).join(" ").replace(/\s+/g, " ").trim();
+      if (!t) continue;
+      const media = /^[\w.-]+\.(jpe?g|png|webp|gif|avif|svg|mp4|webm|mov)$/i.test(t);
+      const words = t.split(" ").length >= 3 && /\p{L}{2}/u.test(t) && !/[;{}]|=>|\bfunction\b|\bvar\b|\bconst\b|^[.#]?[\w-]+\s*[:=(]/.test(t);
+      if (!media && !words) continue;
+      const line = media ? `Image : ${t}` : t;
+      if (seen.has(line)) continue;
+      seen.add(line);
+      out.push(line.replace(/^#+\s*/, ""));
+    }
+  }
+  return out;
+}
+
 /** Words for a count: "1 phrase modifiée", "2 phrases retirées". */
 function zoneDetail(items: Change[]): string {
   const n = (t: ChangeType) => items.filter((c) => c.type === t).reduce((k, c) => k + Math.max(1, c.lines ? Math.max(c.lines.was.length, c.lines.now.length) : 1), 0);
@@ -713,11 +744,86 @@ function revertZone(html: string, before: string, items: Change[]): string | nul
   return out;
 }
 
+const MEDIA_EXT = /\.(jpe?g|png|webp|gif|avif|svg|mp4|webm|mov)$/i;
+const VIDEO_EXT = /\.(mp4|webm|mov)$/i;
+export type Media = { name: string; url: string };
+
+/** Where a picture named in a page's script data lives: a full address in the page, or a Dada media id next to it. */
+function mediaUrl(html: string, name: string): string {
+  const safe = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const full = new RegExp(`(?:https?:)?//?[^"'\`\\s()<>]*/${safe}(?=["'\`\\s)])`).exec(html);
+  if (full && /^(https:\/\/|\/)/.test(full[0])) return full[0];
+  if (html.includes("/id/media/med_")) {
+    const at = html.indexOf(`"${name}"`);
+    const near = at > 0 ? /([0-9a-f]{32})[^0-9a-f]{0,12}$/.exec(html.slice(Math.max(0, at - 60), at)) : null;
+    if (near) return `/id/media/med_${near[1]}/${encodeURIComponent(name)}`;
+  }
+  return "";
+}
+
+/** The pictures and videos of a page: those in its tags and those its scripts draw from their data. */
+export function mediaOf(html: string): Media[] {
+  const out = new Map<string, Media>();
+  const add = (url: string, name: string) => {
+    const key = url || name;
+    if (!out.has(key)) out.set(key, { name, url });
+  };
+  // Addresses in tags only: those inside scripts are read below, from the script data.
+  const scripts = [...html.matchAll(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi)].map((m) => [m.index!, m.index! + m[0].length] as const);
+  for (const m of html.matchAll(/\b(?:src|poster|href)\s*=\s*["']([^"']+)["']/gi)) {
+    if (scripts.some(([a, b]) => m.index! >= a && m.index! < b)) continue;
+    const url = m[1]!.replace(/&amp;/g, "&");
+    if (/^data:/i.test(url)) continue;
+    const name = decodeURIComponent(url.split(/[?#]/)[0]!.split("/").pop() ?? "");
+    if (MEDIA_EXT.test(name) && /^(https:\/\/|\/)/.test(url)) add(url, name);
+  }
+  for (const line of scriptText(html)) {
+    if (!line.startsWith("Image : ")) continue;
+    const name = line.slice(8);
+    add(mediaUrl(html, name), name);
+  }
+  return [...out.values()];
+}
+
+/** The pictures and videos added and removed, as thumbnails. Empty when none changed. */
+export function mediaStrip(before: string, after: string): { html: string; added: number; removed: number } {
+  const A = mediaOf(before);
+  const B = mediaOf(after);
+  const key = (m: Media) => m.url || m.name;
+  const had = new Set(A.map(key));
+  const has = new Set(B.map(key));
+  const added = B.filter((m) => !had.has(key(m)));
+  const removed = A.filter((m) => !has.has(key(m)));
+  if (!added.length && !removed.length) return { html: "", added: 0, removed: 0 };
+  const thumb = (m: Media, cls: string) => {
+    const pic = !m.url
+      ? `<span class="rv-media-none">${esc(m.name)}</span>`
+      : VIDEO_EXT.test(m.name)
+        ? `<video src="${esc(m.url)}" muted playsinline preload="metadata" controls></video>`
+        : `<a href="${esc(m.url)}" target="_blank" rel="noopener"><img src="${esc(m.url)}" alt="${esc(m.name)}" loading="lazy"></a>`;
+    return `<figure class="rv-media-it ${cls}">${pic}<figcaption>${esc(m.name)}</figcaption></figure>`;
+  };
+  const row = (title: string, list: Media[], cls: string) =>
+    list.length ? `<div class="rv-media-row"><h4>${title} <span>${list.length}</span></h4><div class="rv-media-grid">${list.map((m) => thumb(m, cls)).join("")}</div></div>` : "";
+  return {
+    html: `<section class="rv-media">${row("Images et vidéos ajoutées", added, "add")}${row("Retirées", removed, "del")}</section>`,
+    added: added.length,
+    removed: removed.length,
+  };
+}
+
+function mediaChange(m: { added: number; removed: number }, n: number): Change {
+  const parts = [m.added ? `${m.added} ajoutée${m.added > 1 ? "s" : ""}` : "", m.removed ? `${m.removed} retirée${m.removed > 1 ? "s" : ""}` : ""].filter(Boolean);
+  return { key: "media", n, type: m.added && m.removed ? "mod" : m.added ? "add" : "del", group: "", label: "Images et vidéos", detail: parts.join(", "), pos: 0 };
+}
+
 /**
  * A page is reviewed as it looks: the proposed page itself, with the changed words marked in place
  * (added in blue, removed in grey and struck through), grouped in zones under the page's headings.
  */
 export function pageReview(before: string, after: string): Review {
+  // The page's visible text is the same, but the page changed: its words may live in its scripts.
+  if (before !== after && pageText(before).join("\n") === pageText(after).join("\n")) return codeReview(before, after);
   const t = textReview(pageText(before).join("\n"), pageText(after).join("\n"), { unit: "texte", units: "textes", partial: false });
   // Zones: the changes under one heading make one zone; without headings, each change is its own zone.
   const zones: Change[][] = [];
@@ -791,12 +897,14 @@ addEventListener("resize",place);
 if(document.readyState!=="loading")setTimeout(run,60);else addEventListener("DOMContentLoaded",function(){setTimeout(run,60)});
 addEventListener("message",function(e){var d=e.data;if(d&&d.type==="dada-pick"){(els[d.n]||[]).forEach(function(el){el.classList.toggle("dada-off",d.pick!=="ok")});if(pins[d.n])[].forEach.call(pins[d.n].children,function(b){b.classList.toggle("on",b.classList.contains(d.pick))});return}if(!d||d.type!=="dada-zone")return;var el=first[d.n];if(el)el.scrollIntoView({block:"center",behavior:"smooth"})});})();<\/script>`;
   const html = /<\/body>/i.test(after) ? after.replace(/<\/body>/i, `${script}</body>`) : `${after}${script}`;
+  const media = mediaStrip(before, after);
   return {
-    changes,
-    partial: revertible,
-    body: `<div class="paper rv-page"><iframe sandbox="allow-scripts" title="Proposition" srcdoc="${esc(html)}"></iframe></div>`,
+    changes: media.html ? [...changes, mediaChange(media, changes.length + 1)] : changes,
+    partial: revertible && !media.html,
+    visual: Boolean(media.html),
+    body: `${media.html.replace("<section ", `<section id="c-${changes.length + 1}" `)}<div class="paper rv-page"><iframe sandbox="allow-scripts" title="Proposition" srcdoc="${esc(html)}"></iframe></div>`,
     merge: (keep) => {
-      if (!revertible) return after;
+      if (!revertible || media.html) return after;
       let out = after;
       zones.forEach((items, i) => {
         if (keep.has(`z${i + 1}`)) return;
@@ -804,6 +912,39 @@ addEventListener("message",function(e){var d=e.data;if(d&&d.type==="dada-pick"){
       });
       return out;
     },
+  };
+}
+
+/** The page, live: its scripts run in a sandbox with no access to Dada. */
+export function livePage(html: string, label: string): string {
+  return `<div class="paper rv-page"><iframe sandbox="allow-scripts" title="${esc(label)}" srcdoc="${esc(html)}"></iframe></div>`;
+}
+
+/**
+ * A page whose shown text does not change in its HTML: the changes are in its scripts (data drawn in the
+ * browser) or only in its code and style. The texts and images held by the scripts are compared line by
+ * line; above them, a note says where the changes are, and the page itself stays one click away.
+ */
+function codeReview(before: string, after: string): Review {
+  const words = (h: string) => scriptText(h).filter((l) => !l.startsWith("Image : ")).join("\n");
+  const t = textReview(words(before), words(after), { unit: "texte", units: "textes", partial: false });
+  const media = mediaStrip(before, after);
+  const changes = media.html ? [...t.changes, mediaChange(media, t.changes.length + 1)] : t.changes;
+  if (changes.length) {
+    return {
+      changes,
+      partial: false,
+      visual: true,
+      body: `<p class="rv-code">Cette page dessine son contenu avec ses scripts. Les images et vidéos changées sont montrées en vignettes, les textes ligne à ligne. Pour voir la page entière, choisissez Côte à côte.</p>${media.html.replace("<section ", `<section id="c-${t.changes.length + 1}" `)}${t.changes.length ? t.body : ""}`,
+      merge: () => after,
+    };
+  }
+  return {
+    changes: [{ key: "code", n: 1, type: "mod", group: "", label: "Code de la page", detail: "Le texte ne change pas : seuls le code ou la mise en forme changent.", pos: 0 }],
+    partial: false,
+    visual: true,
+    body: `<p class="rv-code">Le texte ne change pas : seuls le code ou la mise en forme de la page changent. Comparez avec Côte à côte.</p>${livePage(after, "Proposition")}`,
+    merge: () => after,
   };
 }
 

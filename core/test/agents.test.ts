@@ -242,6 +242,10 @@ describe("an agent connects, acts and is cut", () => {
     expect((await tab("/id/connect", "document")).headers.get("location")).toBe("/review/settings/mcp");
     expect((await tab("/id/settings/themes", "document")).headers.get("location")).toBe("/review/settings/themes");
     expect((await tab("/id/roles", "document")).headers.get("location")).toBe(`/review/projets?p=${encodeURIComponent("/id/roles")}`);
+    // Links agents give (a proposal, a task) open inside the app too, with its menu.
+    expect((await tab("/id/proposals/prp_abc123?view=after", "document")).headers.get("location")).toBe(`/review/projets?p=${encodeURIComponent("/id/proposals/prp_abc123?view=after")}`);
+    expect((await tab("/id/tasks/tsk_abc", "document")).headers.get("location")).toBe(`/review/projets?p=${encodeURIComponent("/id/tasks/tsk_abc")}`);
+    expect((await tab("/id/rules/questions/rq_1", "document")).headers.get("location")).toBe(`/review/projets?p=${encodeURIComponent("/id/rules/questions/rq_1")}`);
     const framed = await tab("/id/team", "iframe");
     expect(framed.status).toBe(200);
     const html = await framed.text();
@@ -268,6 +272,14 @@ describe("an agent connects, acts and is cut", () => {
     expect((decodeJwt(body.access_token) as any).agent_id).toBe(id);
     expect(body.refresh_token ?? first.refresh_token).toBe(first.refresh_token);
     expect((await refresh()).status).toBe(200);
+    // Codex renews asking for the scopes of its sign-in, offline_access included: it is not sent back to the browser.
+    const codex = await fetch(`${base}/id/token`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: first.refresh_token!, client_id: first.clientId, resource: config.connectorResource!, scope: "openid email profile offline_access mcp" }),
+    });
+    expect(codex.status).toBe(200);
+    expect((decodeJwt(((await codex.json()) as { access_token: string }).access_token) as any).agent_id).toBe(id);
 
     const count = store.agentsOf(store.firstWorkspace()!.id).length;
     const again = await connectAgentFull(base, owner, config.connectorResource!, "", "Codex", { agent: id });
@@ -297,9 +309,12 @@ describe("an agent connects, acts and is cut", () => {
       res = await owner.get(loc);
       loc = res.headers.get("location") ?? "";
     }
-    // Back to Codex with a code: no consent page was shown.
-    expect(loc.startsWith(local)).toBe(true);
-    expect(new URL(loc).searchParams.get("code")).toBeTruthy();
+    // Back to Codex with a code, through the Dada Page screen "C'est fait": no consent page was shown.
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain("C'est fait");
+    const back = /\)\("(http:\/\/127\.0\.0\.1:4567\/callback\?[^"]+)"\)/.exec(html)?.[1];
+    expect(new URL(back!).searchParams.get("code")).toBeTruthy();
     expect(store.agentFor(ws.id, before[0]!.owner_user_id, id)!.id).toBe(before[0]!.id);
 
     // The same name from a website still needs the person's click.

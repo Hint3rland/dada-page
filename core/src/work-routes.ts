@@ -1,4 +1,5 @@
 import express, { type Express, type Request, type Response } from "express";
+import { createHash } from "node:crypto";
 import type { Agent, Role, Store, User } from "./db.ts";
 import type { Folder, Library, Viewer } from "./library.ts";
 import type { VersionStore } from "./versions.ts";
@@ -14,6 +15,12 @@ import { SKILL_KIND, skillRules, skillsTab, TEAM_SCOPE } from "./skills.ts";
 import { ago, CHECK_APP, Setup, SetupError, type Report } from "./setup.ts";
 import { CHECK_SCRIPT, checkAsk, setupAsk } from "./setup-check.ts";
 import { agentFaceUrl, avatar, changeList, dayLabel, previewOf, timeOf, whoLine, type Who } from "./viewer.ts";
+
+/**
+ * Side by side, each page is drawn at a desktop width and scaled down to its half of the screen, so a rich
+ * page (a player, a row of tabs) keeps its real layout instead of folding into a narrow column.
+ */
+const WIDE_SCRIPT = `<script>(()=>{const fit=()=>document.querySelectorAll(".rv-wide .paper").forEach((p)=>{const w=p.clientWidth,W=Math.max(1280,w);p.style.setProperty("--w",W+"px");p.style.setProperty("--k",String(w/W))});fit();addEventListener("resize",fit);})();</script>`;
 
 /**
  * Projects, their task board, proposals and the versions timeline.
@@ -55,6 +62,33 @@ export type ProjectInviteResult =
   | { kind: "error"; email: string; error: string };
 
 const ITEM_FILE: Record<string, string> = { page: "index.html", deck: "deck.json", write: "doc.md", sheet: "sheet.json", skill: "SKILL.md", roles: "roles.json" };
+/** Next to a deck's deck.json in a proposal: the page it makes, ready to publish. */
+const RENDER_FILE = "render.html";
+const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+
+/** Who works on which page right now. In memory: it only matters for the next minute or two. */
+class Presence {
+  private readonly at_ = new Map<string, Map<string, { name: string; doing: "reading" | "writing"; since: number; seen: number }>>();
+  private static readonly TTL = 120_000;
+  mark(workspaceId: string, ref: string, name: string, doing: "reading" | "writing"): void {
+    const key = `${workspaceId}/${ref}`;
+    const here = this.at_.get(key) ?? new Map();
+    const prev = here.get(name);
+    here.set(name, { name, doing: doing === "writing" || prev?.doing !== "writing" || Date.now() - prev.seen > 30_000 ? doing : prev.doing, since: prev?.since ?? Date.now(), seen: Date.now() });
+    this.at_.set(key, here);
+    if (this.at_.size > 5000) for (const [k, m] of this.at_) if ([...m.values()].every((v) => Date.now() - v.seen > Presence.TTL)) this.at_.delete(k);
+  }
+  /** The work on this page is over (kept and published, or set aside). */
+  clear(workspaceId: string, ref: string): void {
+    this.at_.delete(`${workspaceId}/${ref}`);
+  }
+  at(workspaceId: string, ref: string): { name: string; doing: string; since: string }[] {
+    const here = this.at_.get(`${workspaceId}/${ref}`);
+    if (!here) return [];
+    return [...here.values()].filter((v) => Date.now() - v.seen < Presence.TTL).map((v) => ({ name: v.name, doing: v.doing, since: new Date(v.since).toISOString() }));
+  }
+}
+
 const KIND_LABEL: Record<string, string> = { page: "Page", deck: "Deck", write: "Document", sheet: "Tableur", skill: "Skill", roles: "Rôles" };
 
 /** Who acts, as stored on tasks and events: the agent when there is one. */
@@ -146,6 +180,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
     decided: (p: Proposal, a: Actor) => notifier?.proposalDecided(p, whoOf(a)),
   };
   const json = express.json({ limit: "12mb" });
+  const presence = new Presence();
   const skills = skillRules({ store, library, versions, work, notifier });
 
   const viewerOf = (a: Actor): Viewer => ({ userId: a.user.id, workspaceId: a.workspaceId, role: a.role });
@@ -272,6 +307,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
         return r ? { kept: r.kept, total: r.total, note: r.note ?? null, changes: r.changes.map((c) => ({ n: c.n, label: c.label, decision: { ok: "kept", fb: "sent back", no: "refused" }[c.pick], note: c.note ?? null })) } : null;
       })(),
       created_at: p.created_at,
+      updated_at: p.updated_at,
       link: `/id/proposals/${p.id}`,
     };
   };
@@ -439,6 +475,23 @@ export function mountWork(app: Express, deps: WorkDeps): void {
       branch,
       extraTrailers: [`Proposal: ${id}`, ...(taskId ? [`Task: ${taskId}`] : [])],
     });
+    // A deck's draft also keeps the page people will see, made by the connector from deck.json: the page
+    // shows it live, and keeping it publishes it as is. It names the deck.json it was made from.
+    if (kind === "deck" && typeof b.render === "string" && b.render) {
+      await versions.propose({
+        workspaceId: a.workspaceId,
+        kind,
+        ref,
+        file: RENDER_FILE,
+        title,
+        content: `<!-- dada-render-of:${sha256(b.content as string)} -->\n${b.render}`,
+        person: a.user,
+        agent: a.agent,
+        branch,
+        extraTrailers: [`Proposal: ${id}`],
+      });
+    }
+    if (a.agent) presence.mark(a.workspaceId, ref, a.agent.name, "writing");
     let p: Proposal;
     if (existing) {
       work.touchProposal(existing.id, summary, taskId);
@@ -491,8 +544,62 @@ export function mountWork(app: Express, deps: WorkDeps): void {
       if (p.agent_id) return a.agent.id === p.agent_id ? null : "Only the agent that proposed it can push it.";
       return a.user.id === p.person_id || admin ? null : "Not yours to push.";
     }
-    return a.user.id === p.person_id || admin ? null : "Not yours to push.";
+    // The person who kept it publishes it from the page, right away.
+    return a.user.id === p.person_id || a.user.id === p.decided_by || admin ? null : "Not yours to push.";
   };
+  /** The HTML a proposal would publish: the page itself, or the deck's page made from this very deck.json. */
+  const draftHtml = async (a: Actor, p: Proposal, exact: boolean): Promise<string | null> => {
+    const rev = p.branch.startsWith("prop/") && p.status !== "pushed" ? p.branch : (p.pushed_sha ?? "main");
+    if (p.kind === "page") return versions.readAt(a.workspaceId, p.kind, p.ref, p.file, rev);
+    if (p.kind !== "deck") return null;
+    const render = await versions.readAt(a.workspaceId, p.kind, p.ref, RENDER_FILE, rev);
+    if (!render) return null;
+    if (exact) {
+      const content = await versions.readAt(a.workspaceId, p.kind, p.ref, p.file, rev);
+      if (!content || !render.startsWith(`<!-- dada-render-of:${sha256(content)} -->`)) return null;
+    }
+    return render;
+  };
+  /** A draft shown inside the page view: sandboxed, no access to the app or to anyone's session. */
+  app.get("/id/api/proposals/:id/draft", async (req: Request, res: Response) => {
+    try {
+      const a = await deps.actor(req);
+      if (!a) return res.status(401).type("text/plain").send("Sign in first.");
+      const p = proposalIn(a, String(req.params.id));
+      const body = await draftHtml(a, p, false);
+      if (body === null) return res.status(404).type("text/plain").send("No draft to show.");
+      res.setHeader("Content-Security-Policy", "sandbox allow-scripts allow-popups allow-modals allow-forms; default-src 'none'; img-src data: blob: https:; media-src data: blob: https:; font-src data: https:; style-src 'unsafe-inline' data: https:; script-src 'unsafe-inline' data: blob:; connect-src 'none'; frame-ancestors 'self'");
+      res.setHeader("Cache-Control", "no-store");
+      res.type("html").send(body);
+    } catch (error) {
+      // Plain text: an error message is never read as HTML.
+      if (!(error instanceof WorkError)) console.error(error);
+      const status = error instanceof WorkError ? error.status : 500;
+      res.status(status).type("text/plain").send(status === 404 ? "No such proposal." : status === 403 ? "Not allowed." : "Something went wrong.");
+    }
+  });
+  /** What to publish for a kept proposal, for the person who kept it (the page view publishes it with their session). */
+  app.get("/id/api/proposals/:id/publishable", api(async (a, req) => {
+    const p = proposalIn(a, String(req.params.id));
+    if (p.status !== "confirmed") throw new WorkError(409, p.status === "open" ? "Waiting for a person to confirm." : `This proposal is ${proposalStatusLabel[p.status].toLowerCase()}.`);
+    const no = whyNotPush(a, p);
+    if (no) throw new WorkError(403, no);
+    const html = await draftHtml(a, p, true);
+    if (html === null) throw new WorkError(409, "The agent publishes this one itself.");
+    return { proposal: proposalJson(p), html };
+  }));
+
+  // ======================= presence =======================
+  /** An agent says it works on a page or deck now (the connector does it on its own). */
+  app.post("/id/api/presence", json, api((a, req) => {
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    const ref = String(b.ref ?? "");
+    if (!a.agent || !/^[A-Za-z0-9_-]{1,128}$/.test(ref)) return { ok: false };
+    presence.mark(a.workspaceId, ref, a.agent.name, b.doing === "writing" ? "writing" : "reading");
+    return { ok: true };
+  }));
+  /** The agents working on a page now, for the page view. */
+  app.get("/id/api/presence", api((a, req) => ({ agents: presence.at(a.workspaceId, String(req.query.ref ?? "")) })));
   app.get("/id/api/proposals/:id", api(async (a, req) => {
     const p = proposalIn(a, String(req.params.id));
     const content = await versions.readAt(a.workspaceId, p.kind, p.ref, p.file, p.branch.startsWith("prop/") && p.status !== "pushed" ? p.branch : (p.pushed_sha ?? "main"));
@@ -513,6 +620,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
       const d = work.decide(p.id, action === "confirm" ? "confirmed" : "refused", a.user.id);
       if (d.task_id && action === "refuse") work.setStatus(d.task_id, "doing", who(a), "proposition refusée");
       if (action === "refuse") await versions.dropBranch(a.workspaceId, p.branch);
+      if (action === "refuse") presence.clear(a.workspaceId, p.ref);
       // A skill has nothing else to publish: it changes as soon as it is confirmed.
       if (d.kind === SKILL_KIND && action === "confirm") return { proposal: proposalJson(await skills.publish(a, d)) };
       if (d.kind === ROLES_KIND && action === "confirm") return { proposal: proposalJson(await publishRoles(a, d)) };
@@ -542,6 +650,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
       });
       await versions.dropBranch(a.workspaceId, p.branch);
       const done = work.markPushed(p.id, v?.sha ?? null);
+      presence.clear(a.workspaceId, p.ref);
       if (done.task_id) {
         const t = work.task(done.task_id)!;
         told.status(t, work.setStatus(done.task_id, "done", who(a), "proposition publiée"), a);
@@ -1842,7 +1951,8 @@ ${props.length ? `<h2>Propositions</h2><table>${props.map((x) => proposalRow(x, 
     const rules = proj ? work.rules(proj.id) : null;
     const isPage = p.kind === "page";
     const views = ["changes", "before", "after", "both"];
-    const view = views.includes(String(req.query.view)) ? String(req.query.view) : "changes";
+    // A page whose change is mostly pictures opens on the two pages side by side.
+    const view = views.includes(String(req.query.view)) ? String(req.query.view) : rv?.visual ? "both" : "changes";
     // embed goes last: the app strips "?embed=1" or "&embed=1" from the address, and must not glue the rest to the id.
     const link = (v: string) => `/id/proposals/${esc(p.id)}?${new URLSearchParams({ view: v, ...(embedded(req) ? { embed: "1" } : {}) }).toString()}`;
     const open = p.status === "open";
@@ -1858,7 +1968,7 @@ ${props.length ? `<h2>Propositions</h2><table>${props.map((x) => proposalRow(x, 
       p.kind === ROLES_KIND
         ? `<div class="pane" style="padding:28px">${view === "before" ? rolesPreview(a.workspaceId, p.ref, left, left) : rolesPreview(a.workspaceId, p.ref, left, view === "after" ? proposed : proposed)}</div>`
         : view === "both"
-          ? `<div class="pane"><span>Avant</span>${previewOf(p.kind, left, "Avant")}</div><div class="pane"><span>Proposition</span>${previewOf(p.kind, proposed, "Proposition")}</div>`
+          ? `<div class="pane${isPage ? " rv-wide" : ""}"><span>Avant</span>${previewOf(p.kind, left, "Avant")}</div><div class="pane${isPage ? " rv-wide" : ""}"><span>Proposition</span>${previewOf(p.kind, proposed, "Proposition")}</div>${isPage ? WIDE_SCRIPT : ""}`
           : view === "before"
             ? `<div class="pane">${previewOf(p.kind, left, "Avant")}</div>`
             : view === "after"
