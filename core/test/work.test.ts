@@ -183,4 +183,41 @@ describe("an agent proposes, a person confirms, the agent pushes", () => {
     expect((await partner.post(`/id/proposals/${made.proposal.id}/confirm`, {})).status).toBe(403);
     expect((await owner.post(`/id/proposals/${made.proposal.id}/refuse`, {})).status).toBe(302);
   });
+
+  it("shows the agent's draft live on the page, and keeping it lets the person publish it", async () => {
+    const made = (await (await call("/id/api/proposals", { kind: "page", ref: "art_note", content: "<h1>Note</h1>\n<p>Version 4</p>", summary: "Version 4" })).json()) as { proposal: { id: string; updated_at: string } };
+    const id = made.proposal.id;
+    expect(made.proposal.updated_at).toBeTruthy();
+    // People who have the page open see who is working on it.
+    const here = (await (await owner.get("/id/api/presence?ref=art_note")).json()) as { agents: { name: string; doing: string }[] };
+    expect(here.agents).toEqual([expect.objectContaining({ name: "Claude Studio", doing: "writing" })]);
+    // The draft, sandboxed, for the page view.
+    const draft = await owner.get(`/id/api/proposals/${id}/draft`);
+    expect(draft.status).toBe(200);
+    expect(draft.headers.get("content-security-policy")).toMatch(/^sandbox allow-scripts/);
+    expect(await draft.text()).toContain("Version 4");
+    expect((await owner.get(`/id/api/proposals/${id}/publishable`)).status).toBe(409);
+    // Camille keeps it on the page: she may publish it herself, the agent does not have to.
+    expect((await owner.post(`/id/proposals/${id}/confirm`, {})).status).toBe(302);
+    const ready = (await (await owner.get(`/id/api/proposals/${id}/publishable`)).json()) as { html: string };
+    expect(ready.html).toContain("Version 4");
+    expect((await partner.get(`/id/api/proposals/${id}/publishable`)).status).toBe(403);
+    const pushed = await owner.post(`/id/api/proposals/${id}/pushed`, {});
+    expect(pushed.status).toBe(200);
+    expect(((await pushed.json()) as { proposal: { status: string } }).proposal.status).toBe("pushed");
+  });
+
+  it("keeps a deck's page next to its draft, and only publishes it when it matches", async () => {
+    const deck = JSON.stringify({ title: "Pitch", slides: [{ id: "intro", layout: "title", title: "Bonjour" }] });
+    const made = (await (await call("/id/api/proposals", { kind: "deck", ref: "art_pitch", title: "Pitch", content: deck, render: "<html><body>Bonjour</body></html>" })).json()) as { proposal: { id: string } };
+    const draft = await owner.get(`/id/api/proposals/${made.proposal.id}/draft`);
+    expect(await draft.text()).toContain("Bonjour");
+    expect((await owner.post(`/id/proposals/${made.proposal.id}/confirm`, {})).status).toBe(302);
+    const ready = (await (await owner.get(`/id/api/proposals/${made.proposal.id}/publishable`)).json()) as { html: string };
+    expect(ready.html).toContain("<body>Bonjour</body>");
+    // A deck sent without its page: the agent publishes it with push_proposal, as before.
+    const bare = (await (await call("/id/api/proposals", { kind: "deck", ref: "art_other", title: "Autre", content: deck })).json()) as { proposal: { id: string } };
+    expect((await owner.post(`/id/proposals/${bare.proposal.id}/confirm`, {})).status).toBe(302);
+    expect((await owner.get(`/id/api/proposals/${bare.proposal.id}/publishable`)).status).toBe(409);
+  });
 });
