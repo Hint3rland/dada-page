@@ -30,6 +30,8 @@ import { Sheets } from "./sheet.ts";
 import { mountSheets } from "./sheet-routes.ts";
 import { Exporter } from "./export.ts";
 import { mountExport } from "./export-routes.ts";
+import { packDoc, Transfers } from "./transfer.ts";
+import { mountTransfers } from "./transfer-routes.ts";
 import { agentFaceSvg, avatar } from "./viewer.ts";
 import { Themes, themeCss } from "./themes.ts";
 import { mountThemes, parseDeckTheme, themeBanner, themePayload } from "./themes-routes.ts";
@@ -316,7 +318,8 @@ export async function createApp(
   <a class="card" href="/id/library"><b>Ranger</b><span>Ranger les pages dans des projets, des dossiers et des sous-dossiers.</span></a>
   <a class="card" href="/id/team"><b>Équipe</b><span>Inviter des personnes, gérer les accès.</span></a>
   <a class="card" href="/review/settings/agents"><b>Agents</b><span>Tes agents et ceux de l'équipe, chacun avec son identifiant.</span></a>
-  <a class="card" href="/id/connect"><b>Relier Claude ou ChatGPT</b><span>L'adresse à ajouter comme connecteur.</span></a>${
+  <a class="card" href="/id/connect"><b>Relier Claude ou ChatGPT</b><span>L'adresse à ajouter comme connecteur.</span></a>
+  <a class="card" href="/id/transfers"><b>Envois</b><span>Copier ou déplacer un projet vers une autre organisation, importer un fichier .dada.</span></a>${
     role === "owner" || role === "admin" ? `\n  <a class="card" href="/id/reports"><b>Signalements</b><span>Les bugs que les agents ont rencontrés.</span></a>
   <a class="card" href="/id/usage"><b>Utilisation</b><span>Ce que font les agents, en chiffres. Jamais le contenu.</span></a>
   <a class="card" href="/id/support"><b>Accès support</b><span>Laisser entrer le support, pour un temps limité, avec un journal.</span></a>` : ""
@@ -1090,7 +1093,7 @@ export async function createApp(
   };
   // A project's Google Drive block in Réglages du projet > Stockage (set below, once connections exist).
   let cloudBlock: ((a: Actor, p: Folder, req: Request) => string) | null = null;
-  mountWork(app, { store, library, work, versions, actor, keyActor, publicUrl: config.publicUrl, form, sameOrigin, notifier, setup: new Setup(store.db), invite: inviteToProject, cloud: (a, p, req) => cloudBlock?.(a, p, req) ?? "" });
+  mountWork(app, { store, library, work, versions, actor, keyActor, publicUrl: config.publicUrl, form, sameOrigin, notifier, setup: new Setup(store.db), themes, invite: inviteToProject, cloud: (a, p, req) => cloudBlock?.(a, p, req) ?? "" });
   // Comment statuses, intents, priorities, roles and the event feed (artifact-server keeps the comments).
   mountComments(app, { comments: new Comments(store.db), actor, notifier });
   mountInbox(app, { store, notifier, actor, form, sameOrigin });
@@ -1170,6 +1173,59 @@ export async function createApp(
   const cloudJobs = drive ? new CloudJobs({ store, library, connections, drive, mediatheque, exporter, installBackup }) : null;
   if (cloudJobs && process.env.DADA_CLOUD_JOBS !== "off") cloudJobs.start();
   cloudBlock = mountConnections(app, { store, library, connections, drive, jobs: cloudJobs, installBackup, mediatheque, exporter, actor, form, sameOrigin, publicUrl: config.publicUrl }).cloudBlock;
+  // Sending a project or folder to another organisation, whole (copy or move), or as a .dada file.
+  const toConnectorBody = async <T>(a: Actor, path: string, body: Uint8Array | string, headers: Record<string, string>): Promise<T> => {
+    const r = await toConnector(path, a.user, { method: "POST", headers, body: typeof body === "string" ? body : new Blob([body as Uint8Array<ArrayBuffer>]), signal: AbortSignal.timeout(10 * 60_000) });
+    const out = (await r.json().catch(() => ({}))) as T & { error?: string };
+    if (!r.ok) throw new Error(out.error ?? `HTTP ${r.status}`);
+    return out;
+  };
+  mountTransfers(app, {
+    db: store.db,
+    store,
+    library,
+    transfers: new Transfers({
+      library,
+      store,
+      sheets,
+      canvases,
+      versions,
+      work,
+      themes,
+      media,
+      publicUrl: config.publicUrl,
+      source: config.internalSecret
+        ? {
+            page: (a, ref) => fromConnector(a, `/internal/export/page/${encodeURIComponent(ref)}`),
+            deck: (a, ref) => fromConnector(a, `/internal/export/deck/${encodeURIComponent(ref)}`),
+            writeState: (a, ref) => fromConnector(a, `/internal/export/write/${encodeURIComponent(ref)}/state`),
+            writeMarkdown: (a, ref) => fromConnector(a, `/internal/export/write/${encodeURIComponent(ref)}`),
+          }
+        : undefined,
+      sink: config.internalSecret
+        ? {
+            page: (a, p) =>
+              toConnectorBody(a, "/internal/import/page", p.html, {
+                "content-type": "text/html",
+                "x-dada-title": encodeURIComponent(p.title),
+                ...(p.pageId ? { "x-dada-page-id": p.pageId } : {}),
+              }),
+            deck: (a, d) => toConnectorBody(a, "/internal/import/deck", JSON.stringify({ deck: d.deck, page_id: d.pageId }), { "content-type": "application/x-dada-json" }),
+            write: (a, w) =>
+              toConnectorBody(a, "/internal/import/write", packDoc({ id: w.id, title: w.title, markdown: w.markdown, replace: w.replace }, w.state ?? new Uint8Array()), {
+                "content-type": "application/x-dada-doc",
+              }),
+          }
+        : undefined,
+    }),
+    actor,
+    form,
+    sameOrigin,
+    publicUrl: config.publicUrl,
+    dataDir: config.dataDir,
+    hub: () => hub ?? hubLink?.side() ?? null,
+    orgName: () => store.firstWorkspace()?.name ?? "",
+  });
   // Agents that came back under a new sign-in before reconnections were recognised: fold them into one.
   for (const m of store.mergeDuplicateAgents()) console.log(`[agents] merged ${m.merged.join(", ")} into ${m.kept}`);
 

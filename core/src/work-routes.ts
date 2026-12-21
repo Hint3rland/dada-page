@@ -1,5 +1,5 @@
 import express, { type Express, type Request, type Response } from "express";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Agent, Role, Store, User } from "./db.ts";
 import type { Folder, Library, Viewer } from "./library.ts";
 import type { VersionStore } from "./versions.ts";
@@ -15,6 +15,8 @@ import { SKILL_KIND, skillRules, skillsTab, TEAM_SCOPE } from "./skills.ts";
 import { ago, CHECK_APP, Setup, SetupError, type Report } from "./setup.ts";
 import { CHECK_SCRIPT, checkAsk, setupAsk } from "./setup-check.ts";
 import { agentFaceUrl, avatar, changeList, dayLabel, previewOf, timeOf, whoLine, type Who } from "./viewer.ts";
+import { assessReadiness, readinessAsk, readinessForAgent, type Readiness, type ReadinessFacts } from "./readiness.ts";
+import type { Themes } from "./themes.ts";
 
 /**
  * Side by side, each page is drawn at a desktop width and scaled down to its half of the screen, so a rich
@@ -40,6 +42,8 @@ export interface WorkDeps {
   work: Work;
   versions: VersionStore;
   actor: (req: Request) => Promise<Actor | null>;
+  /** Chat tickets (tests pass their own to control time). */
+  chatTickets?: ChatTickets;
   form: express.RequestHandler;
   sameOrigin: express.RequestHandler;
   /** Writes inbox lines for people and agents (optional: tests may leave it out). */
@@ -50,6 +54,8 @@ export interface WorkDeps {
   keyActor?: (req: Request) => Actor | null;
   /** This server's address, written into what agents are asked to install. */
   publicUrl?: string;
+  /** The team's themes: tells the "prêt à reprendre" check whether a project has its own. */
+  themes?: Themes;
   /** Invites someone into a project by e-mail (adds a team member right away; anyone else gets a link). */
   invite?: (a: Actor, project: Folder, email: string, role: string) => Promise<ProjectInviteResult>;
   /** The project's Google Drive block, at the top of Réglages du projet > Stockage (connections-routes.ts). */
@@ -65,6 +71,36 @@ const ITEM_FILE: Record<string, string> = { page: "index.html", deck: "deck.json
 /** Next to a deck's deck.json in a proposal: the page it makes, ready to publish. */
 const RENDER_FILE = "render.html";
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+
+/**
+ * Chat tickets: the person keeps or refuses an agent's proposal from the agent's own chat (a card with
+ * buttons in Claude or ChatGPT, or a yes/no question the agent app asks), without opening Dada Page.
+ * The connector asks for a ticket when it proposes, and gives it only to the card, never to the model:
+ * the model can propose, it cannot confirm. The ticket is bound to the proposal and the agent, works once,
+ * and a new draft of the same proposal makes the old ticket useless. Kept in memory: after a restart the
+ * button says to open the proposal instead.
+ */
+export class ChatTickets {
+  private readonly tickets = new Map<string, { hash: Buffer; agent: string; until: number }>();
+  constructor(private readonly ttlMs = 7 * 24 * 3600 * 1000) {}
+  issue(proposalId: string, agentId: string): string {
+    const ticket = randomBytes(24).toString("base64url");
+    this.tickets.set(proposalId, { hash: createHash("sha256").update(ticket).digest(), agent: agentId, until: Date.now() + this.ttlMs });
+    return ticket;
+  }
+  valid(proposalId: string, agentId: string, ticket: unknown): boolean {
+    const t = this.tickets.get(proposalId);
+    if (!t || typeof ticket !== "string" || !ticket) return false;
+    if (t.until < Date.now()) {
+      this.tickets.delete(proposalId);
+      return false;
+    }
+    return t.agent === agentId && timingSafeEqual(t.hash, createHash("sha256").update(ticket).digest());
+  }
+  drop(proposalId: string): void {
+    this.tickets.delete(proposalId);
+  }
+}
 
 /** Who works on which page right now. In memory: it only matters for the next minute or two. */
 class Presence {
@@ -181,6 +217,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
   };
   const json = express.json({ limit: "12mb" });
   const presence = new Presence();
+  const chatTickets = deps.chatTickets ?? new ChatTickets();
   const skills = skillRules({ store, library, versions, work, notifier });
 
   const viewerOf = (a: Actor): Viewer => ({ userId: a.user.id, workspaceId: a.workspaceId, role: a.role });
@@ -522,7 +559,10 @@ export function mountWork(app: Express, deps: WorkDeps): void {
       notifier.proposalOpened(p, whoOf(a), p.kind === SKILL_KIND ? skills.confirmers(a.workspaceId, p) : p.kind === ROLES_KIND ? roleConfirmers(a.workspaceId, p.ref) : notifier.confirmersOf(a.workspaceId, proj, rules?.confirm === "leads"));
     }
     res.status(existing ? 200 : 201);
-    return { proposal: proposalJson(p), revised: Boolean(existing) };
+    // The connector asks for a ticket so the person can keep or refuse this from the agent's chat.
+    // Each new draft gets a new one: a button showing an older draft can no longer confirm.
+    const chat = a.agent && b.chat_ticket === true && (p.kind === "page" || p.kind === "deck") ? chatTickets.issue(p.id, a.agent.id) : null;
+    return { proposal: proposalJson(p), revised: Boolean(existing), ...(chat ? { chat_ticket: chat } : {}) };
   }));
 
   app.get("/id/api/proposals", api((a, req) => {
@@ -611,6 +651,29 @@ export function mountWork(app: Express, deps: WorkDeps): void {
   app.post("/id/api/proposals/:id/:action", json, api(async (a, req) => {
     const p = proposalIn(a, String(req.params.id));
     let action = String(req.params.action);
+    // Kept or refused from the agent's chat: the person answered on the card or the question the agent app
+    // showed them. The agent's connector sends the ticket only it holds; the decision is the person's.
+    if (action === "chat-confirm" || action === "chat-refuse") {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      if (!a.agent || a.agent.id !== p.agent_id) throw new WorkError(403, "Only the chat of the agent that proposed it can do this.");
+      if (!chatTickets.valid(p.id, a.agent.id, body.ticket)) throw new WorkError(403, "This button is no longer valid. Open the proposal in Dada Page.");
+      if (p.status !== "open") throw new WorkError(409, `This proposal is already ${proposalStatusLabel[p.status].toLowerCase()}.`);
+      // The person the agent acts for decides, with their own rights in the project.
+      const person: Actor = { ...a, agent: null };
+      const why = canConfirm(person, p);
+      if (why) throw new WorkError(403, why);
+      const note = typeof body.note === "string" ? body.note.slice(0, 2000) : "";
+      const decided = await prepareDecision(person, p, action === "chat-confirm" ? "confirm" : "refuse", decisionInput({ note }));
+      chatTickets.drop(p.id);
+      const d = work.decide(p.id, decided === "confirm" ? "confirmed" : "refused", a.user.id);
+      if (decided === "refuse") {
+        if (d.task_id) work.setStatus(d.task_id, "doing", who(person), "proposition refusée");
+        await versions.dropBranch(a.workspaceId, p.branch);
+        presence.clear(a.workspaceId, p.ref);
+      }
+      told.decided(d, person);
+      return { proposal: proposalJson(d), from_chat: true };
+    }
     if (action === "confirm" || action === "refuse") {
       const why = canConfirm(a, p);
       if (why) throw new WorkError(403, why);
@@ -618,6 +681,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
       // Optional, as on the page: { picks: { <change key>: "ok" | "fb" | "no" }, notes: { <key>: text }, note }.
       action = await prepareDecision(a, p, action, decisionInput((req.body ?? {}) as Record<string, unknown>));
       const d = work.decide(p.id, action === "confirm" ? "confirmed" : "refused", a.user.id);
+      chatTickets.drop(p.id);
       if (d.task_id && action === "refuse") work.setStatus(d.task_id, "doing", who(a), "proposition refusée");
       if (action === "refuse") await versions.dropBranch(a.workspaceId, p.branch);
       if (action === "refuse") presence.clear(a.workspaceId, p.ref);
@@ -698,13 +762,13 @@ ${list.length ? `<div class="cards">${cards}</div>` : `<p class="lead">Pas encor
   };
   const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
 
-  const projectHeader = (a: Actor, p: Folder, tab: string, req: Request) => {
+  const projectHeader = (a: Actor, p: Folder, tab: string, req: Request, extra = "") => {
     // Inside the app the project's own sidebar already says where you are (Accueil, Tâches,
     // Propositions, Membres, its folders, Réglages): the page shows one thin line, not a second header.
     if (embedded(req)) {
       if (tab === "tasks") {
         const open = work.tasks(p.id).filter((t) => t.status !== "done").length;
-        return `<div class="pbar"><span class="pcount">${plural(open, "tâche en cours", "tâches en cours")}</span></div>`;
+        return `<div class="pbar"><span class="pcount">${plural(open, "tâche en cours", "tâches en cours")}</span>${extra}</div>`;
       }
       if (tab === "proposals") {
         const open = work.proposals(a.workspaceId, { projectId: p.id, status: ["open"] }).length;
@@ -713,6 +777,7 @@ ${list.length ? `<div class="cards">${cards}</div>` : `<p class="lead">Pas encor
       if (tab === "members" || tab === "files") return "";
       // Réglages du projet: its parts as tabs.
       const settings = [
+        ["readiness", "Reprise", `/id/projects/${p.id}/readiness`],
         ["rules", "Règles", `/id/projects/${p.id}/rules`],
         ["skills", "Skills", `/id/projects/${p.id}/skills`],
         ...(deps.setup
@@ -731,6 +796,7 @@ ${list.length ? `<div class="cards">${cards}</div>` : `<p class="lead">Pas encor
       ["proposals", "Propositions", `/id/projects/${p.id}/proposals`],
       ["skills", "Skills", `/id/projects/${p.id}/skills`],
       ["members", "Membres", `/id/projects/${p.id}/members`],
+      ["readiness", "Reprise", `/id/projects/${p.id}/readiness`],
       ["rules", "Règles", `/id/projects/${p.id}/rules`],
       ...(deps.setup
         ? [
@@ -763,9 +829,11 @@ ${list.length ? `<div class="cards">${cards}</div>` : `<p class="lead">Pas encor
     return `<a class="tcard" href="/id/tasks/${esc(t.id)}${q(req)}"><b>${esc(t.title)}</b><div class="meta">${lock}${wait}${prop}${assignee}</div></a>`;
   };
 
-  app.get("/id/projects/:id", html((a, req) => {
+  app.get("/id/projects/:id", html(async (a, req) => {
     const p = project(a, String(req.params.id));
     const tasks = work.tasks(p.id);
+    const ready = await readinessOf(a, p);
+    const readyLink = `<a class="pready${ready.ready ? " ok" : ""}" href="/id/projects/${esc(p.id)}/readiness${q(req)}" title="Ce qu'il faut pour qu'une autre personne ou son agent reprenne le projet">${esc(ready.summary)}</a>`;
     const deps = tasks.filter((t) => t.status !== "done");
     const add = !has(a, p, "assign") ? "" : `<details class="addtask"${tasks.length ? "" : " open"}><summary>+ Nouvelle tâche</summary><form method="post" action="/id/projects/${esc(p.id)}/tasks${q(req)}" class="addform">
 <input type="text" name="title" required maxlength="200" placeholder="Titre de la tâche" autofocus>
@@ -783,7 +851,7 @@ ${list.length ? `<div class="cards">${cards}</div>` : `<p class="lead">Pas encor
       full: true,
       up: `/id/projects${q(req)}`,
       embed: embedded(req),
-      body: `${projectHeader(a, p, "tasks", req)}<div class="board">${lanes}</div>
+      body: `${projectHeader(a, p, "tasks", req, readyLink)}${embedded(req) ? "" : `<p class="hint" style="margin:-4px 0 12px">${readyLink}</p>`}<style>.pready{margin-left:auto;font-size:13px;color:var(--d-ink-2);text-decoration:none;border-bottom:1px solid var(--d-line)}.pready:hover{color:var(--d-ink)}.pready.ok{color:#2b8a3e}</style><div class="board">${lanes}</div>
 ${embedded(req) ? "" : `<p class="hint">Une tâche n'a qu'un responsable à la fois : qui la prend la bloque pour les autres. Sans nouvelles pendant 30 minutes, elle redevient libre.</p>`}`,
     });
   }));
@@ -862,6 +930,124 @@ ${embedded(req) ? "" : `<p class="hint">Une tâche n'a qu'un responsable à la f
       full: true,
       embed: embedded(req),
       body: `${projectHeader(a, p, "skills", req)}${await skillsTab(a, req, p)}`,
+    });
+  }));
+
+  // ---------- Prêt à reprendre: can someone else take this project over? ----------
+  /** What Dada knows about a project, for assessReadiness (it only reads). */
+  const readinessFacts = async (a: Actor, p: Folder): Promise<ReadinessFacts> => {
+    const v = viewerOf(a);
+    const { folders, items } = projectContent(a, p);
+    const inside = new Set([p.id, ...folders.map((f) => f.id)]);
+    const sets = folders.flatMap((f) => {
+      const s = library.setOf(v, f.id);
+      return s ? [{ folder_id: f.id, item_ids: s.tabs.map((t) => t.item_id) }] : [];
+    });
+    let theme: ReadinessFacts["theme"] = null;
+    if (deps.themes) {
+      const hit = deps.themes.assignments(v).folders.find((x) => inside.has(x.folder_id));
+      if (hit) {
+        let name = hit.theme_id;
+        try {
+          name = deps.themes.get(v, hit.theme_id).name;
+        } catch {
+          /* a theme that is gone still counts as chosen */
+        }
+        theme = { name, folder_id: hit.folder_id };
+      }
+    }
+    const skill = await versions.readAt(a.workspaceId, SKILL_KIND, p.id, "SKILL.md", "main");
+    return {
+      project: { id: p.id, name: p.name },
+      skill: skill === null ? null : { content: skill },
+      folders: folders.map((f) => ({ id: f.id, name: f.name, parent_id: f.parent_id })),
+      items: items.map((i) => ({ id: i.id, title: i.title, folder_id: i.folder_id })),
+      sets,
+      theme,
+      places: deps.setup ? deps.setup.places(a.workspaceId, p.id).map((x) => ({ name: x.name, backup: x.backup })) : null,
+      tasks: work.tasks(p.id).map((t) => ({
+        id: t.id,
+        title: t.title,
+        status: t.status,
+        assignee: t.assignee,
+        holder: t.holder,
+        updated_at: t.updated_at,
+        waits_for: t.status === "done" ? [] : work.waitingOn(t).map((w) => w.title),
+      })),
+      proposals: work.proposals(a.workspaceId, { projectId: p.id, status: ["open"] }).map((x) => ({ id: x.id, title: x.title, kind: x.kind, created_at: x.created_at })),
+    };
+  };
+  const readinessOf = async (a: Actor, p: Folder): Promise<Readiness> => assessReadiness(await readinessFacts(a, p));
+
+  app.get("/id/api/projects/:id/readiness", api(async (a, req) => {
+    const p = project(a, String(req.params.id));
+    const r = await readinessOf(a, p);
+    const link = `${deps.publicUrl ?? ""}/id/projects/${p.id}/readiness`;
+    return { ...r, link, for_agent: readinessForAgent(r, link) };
+  }));
+
+  const READY_CSS = `<style>
+.rd{max-width:760px}
+.rd-head{display:flex;gap:16px;align-items:flex-start;margin:0 0 14px}.rd-head .t{flex:1}
+.rd-head h2{margin:0 0 4px}.rd-head p{margin:0;color:var(--d-ink-2);font-size:14px;line-height:1.45}
+.rd-score{display:flex;align-items:center;gap:12px;margin:0 0 10px;font-size:14px;color:var(--d-ink-2)}
+.rd-score b{color:var(--d-ink);font-weight:500}
+.rd-bar{flex:1;max-width:240px;height:6px;border-radius:3px;background:var(--d-bg-soft);overflow:hidden}.rd-bar i{display:block;height:100%;background:#2b8a3e;border-radius:3px}
+.rd-row{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:12px;padding:11px 4px;border-top:1px solid var(--d-line);align-items:start}
+.rd-row .mk{width:18px;height:18px;margin-top:1px;border-radius:50%;display:grid;place-items:center}
+.rd-row .mk svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.rd-row.rs-ok .mk{background:#2b8a3e;color:#fff}
+.rd-row.rs-warn .mk{background:#f3a73b;color:#fff}
+.rd-row.rs-todo .mk{box-shadow:inset 0 0 0 1.5px var(--d-accent);color:var(--d-accent)}
+.rd-row b{font-weight:500;font-size:14px}.rd-row .d{display:block;font-size:13px;color:var(--d-ink-2);line-height:1.4;margin-top:1px}
+.rd-row.rs-ok b{color:var(--d-ink-2);font-weight:400}.rd-row.rs-ok .d{color:var(--d-ink-3)}
+.rd-row ul{list-style:none;margin:6px 0 0;padding:0;font-size:13px;line-height:1.4}
+.rd-row li{display:flex;gap:8px;padding:2px 0}.rd-row li a{color:var(--d-ink);text-decoration:none;border-bottom:1px solid var(--d-line);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rd-row li a:hover{border-color:var(--d-ink-2)}.rd-row li span{color:var(--d-ink-3);white-space:nowrap}
+.rd-who{font-size:12px;color:var(--d-ink-3);white-space:nowrap;padding-top:2px}
+.rd-foot{font-size:12px;color:var(--d-ink-3);margin:18px 0 0}
+@media(max-width:640px){.rd-head{flex-direction:column}.rd-row{grid-template-columns:22px minmax(0,1fr)}.rd-who{grid-column:2;padding:0}}
+</style>`;
+  const MARK: Record<string, string> = {
+    ok: `<svg viewBox="0 0 12 12"><path d="m3 6.2 2 2 4-4.4"/></svg>`,
+    warn: `<svg viewBox="0 0 12 12"><path d="M6 3.2v3.2M6 8.6v.1"/></svg>`,
+    todo: "",
+  };
+  app.get("/id/projects/:id/readiness", html(async (a, req) => {
+    const p = project(a, String(req.params.id));
+    const r = await readinessOf(a, p);
+    const href = (link: string) => {
+      const folder = /^\/id\/library\/f\/(.+)$/.exec(link);
+      return folder ? folderHref(req, decodeURIComponent(folder[1]!)) : `${link}${q(req)}`;
+    };
+    const order = { todo: 0, warn: 1, ok: 2 } as const;
+    const rows = [...r.checks]
+      .sort((x, y) => order[x.state] - order[y.state])
+      .map((c) => {
+        const shown = c.things.slice(0, 5);
+        const more = c.things.length - shown.length;
+        const list = shown.length
+          ? `<ul>${shown.map((t) => `<li><a href="${esc(href(t.link))}">${esc(t.title)}</a>${t.note ? `<span>${esc(t.note)}</span>` : ""}</li>`).join("")}${more > 0 ? `<li><span>et ${more} autre${more > 1 ? "s" : ""}</span></li>` : ""}</ul>`
+          : "";
+        const by = c.state === "ok" ? "" : c.fix_by === "agent" ? "Un agent peut le faire" : "À décider par l'équipe";
+        return `<div class="rd-row rs-${c.state}"><span class="mk">${MARK[c.state]}</span><div><b>${esc(c.label)}</b><span class="d">${esc(c.detail)}</span>${list}</div><span class="rd-who">${by}</span></div>`;
+      })
+      .join("");
+    const ask = readinessAsk(p.name);
+    const copy = r.ready
+      ? ""
+      : `<button type="button" class="btn sm" data-ask="${esc(ask)}" onclick="navigator.clipboard.writeText(this.dataset.ask).then(()=>{this.textContent='Copié';setTimeout(()=>this.textContent='Copier pour l\u2019agent',1600)})" title="Copie une demande à coller à ton agent : il fait ce qui se défait facilement et te pose une seule question pour le reste.">Copier pour l\u2019agent</button>`;
+    return page({
+      title: `${p.name} · Reprise`,
+      user: a.user,
+      up: `/id/projects/${p.id}${q(req)}`,
+      full: true,
+      embed: embedded(req),
+      body: `${projectHeader(a, p, "readiness", req)}${READY_CSS}<div class="rd">
+<div class="rd-head"><div class="t"><h2>${r.ready ? "Prêt à reprendre" : "Prêt à reprendre ?"}</h2><p>Ce qu'il faut pour qu'une autre personne de l'équipe, ou son agent, reprenne le projet sans rien demander.</p></div>${copy}</div>
+<div class="rd-score"><b>${r.ok} sur ${r.total}</b><span class="rd-bar"><i style="width:${Math.round((100 * r.ok) / r.total)}%"></i></span></div>
+${rows}
+<p class="rd-foot">Les agents reçoivent ce contrôle au début de leur travail dans le projet. Vérifié à ${esc(new Date(r.checked_at).toLocaleTimeString("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit" }))}.</p></div>`,
     });
   }));
 

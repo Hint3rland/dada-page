@@ -48,6 +48,37 @@ describe("tasks and proposals tools", () => {
     expect(text(nobody)).toContain('No one called "Zoé"');
   });
 
+  it("says under the board what the project lacks, and details it with check_project", async () => {
+    const readiness = {
+      ready: false,
+      ok: 6,
+      total: 8,
+      summary: "Prêt à reprendre : 6 sur 8.",
+      checks: [
+        { id: "tabs", state: "todo", label: "Pages reliées en onglets", fix_by: "agent", things: [{ title: "Scène 1", link: "/id/library/f/fld_s1" }] },
+        { id: "theme", state: "warn", label: "Thème", fix_by: "person", things: [] },
+        { id: "skill", state: "ok", label: "Méthode du projet", fix_by: "agent", things: [] },
+      ],
+      for_agent: 'Project "Aube" ready to hand over: 6 of 8 checks pass.\n- [missing · you can fix it] Pages reliées en onglets: make_set',
+      link: "https://dada.example/id/projects/fld_1/readiness",
+    };
+    const lib = {
+      link: (p: string) => p,
+      core: async (_method: string, path: string) => {
+        if (path === "/projects") return { projects: [{ id: "fld_1", name: "Aube", open_tasks: 0, open_proposals: 0, link: "" }] };
+        if (path === "/projects/fld_1/tasks") return { tasks: [] };
+        if (path === "/projects/fld_1/readiness") return readiness;
+        throw new Error(`unexpected ${path}`);
+      },
+    } as unknown as LibraryClient;
+    const c = await connect(createServer({ client: {} as ArtifactServerClient, library: lib }));
+    const list = text(await c.callTool({ name: "list_tasks", arguments: { project: "Aube" } }));
+    expect(list).toContain("Ready to hand over: 6 of 8. To look at: pages reliées en onglets, thème. Call check_project");
+    const check = await c.callTool({ name: "check_project", arguments: { project: "aube" } });
+    expect(text(check)).toContain("make_set");
+    expect((check as { structuredContent: { ready: boolean } }).structuredContent.ready).toBe(false);
+  });
+
   it("takes a task, and publishes a proposal only once a person confirmed it", async () => {
     const calls: string[] = [];
     let status = "open";

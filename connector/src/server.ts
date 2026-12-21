@@ -20,6 +20,7 @@ import { registerThemeTools, THEME_INSTRUCTIONS } from "./theme-tools.js";
 import { KEEPER_INSTRUCTIONS } from "./reminders.js";
 import { fileAfterPublish, folderField, LIBRARY_INSTRUCTIONS, registerLibraryTools, whyCannotAdd } from "./library-tools.js";
 import { proposeChange, registerWorkTools, WORK_INSTRUCTIONS } from "./work-tools.js";
+import { askInChat, registerChatConfirm } from "./chat-confirm.js";
 import { LIVE_INSTRUCTIONS, registerLiveTools } from "./live-tools.js";
 import { registerSkillTools, SKILL_INSTRUCTIONS } from "./skill-tools.js";
 import { checkRules, checksField, questionField, RULE_INSTRUCTIONS, withNote } from "./rule-checks.js";
@@ -146,10 +147,12 @@ export function createServer(options: ConnectorOptions): McpServer {
         version_link: z.string().optional(),
         proposal_id: z.string().optional(),
         status: z.string().optional(),
+        summary: z.string().optional(),
+        kind: z.string().optional(),
       }),
       _meta: { ui: { resourceUri: PAGE_CARD_URI } },
     },
-    async ({ title, html: sent, page_id, share_by_link, folder, task_id, new_page, summary, checks, question_id }): Promise<CallToolResult> => {
+    async ({ title, html: sent, page_id, share_by_link, folder, task_id, new_page, summary, checks, question_id }, ctx): Promise<CallToolResult> => {
       try {
         // A page with this name already here: change it instead of making a second one.
         const twin = page_id || new_page ? null : await findTwin({ title, folder, kind: "page" }, options.library, client);
@@ -162,7 +165,11 @@ export function createServer(options: ConnectorOptions): McpServer {
         // The team's theme goes into the page as --theme-* variables (kept as is if the page already has one).
         const html = options.themes && !pageTheme(sent) ? await withPageTheme(sent, await options.themes.css({ folder })) : sent;
         // A page already published changes only through a proposal a person confirms.
-        if (page_id && options.library) return withNote(await proposeChange(options.library, { kind: "page", ref: page_id, title, content: html, summary, task_id }), ruleNote);
+        if (page_id && options.library) {
+          const proposed = withNote(await proposeChange(options.library, { kind: "page", ref: page_id, title, content: html, summary, task_id }), ruleNote);
+          // Apps without a card but able to ask: the person can publish it right here.
+          return (await askInChat(ctx, options.library, client, options.deckEditorBase, proposed)) ?? proposed;
+        }
         const blocked = await whyCannotAdd(options.library, folder);
         if (blocked) return { content: [{ type: "text", text: blocked }], isError: true };
         const r = await client.publishHtml({ title, html, pageId: page_id, shareByLink: share_by_link });
@@ -251,7 +258,10 @@ export function createServer(options: ConnectorOptions): McpServer {
 
   registerDeckTools(server, client, PAGE_CARD_URI, { library: options.library, themes: options.themes, editorBase: options.deckEditorBase });
   registerInboxTools(server, client, options.caller?.agent ?? "Agent", options.library);
-  if (options.library) registerWorkTools(server, client, options.library, options.deckEditorBase);
+  if (options.library) {
+    registerWorkTools(server, client, options.library, options.deckEditorBase);
+    registerChatConfirm(server, client, options.library, PAGE_CARD_URI, options.deckEditorBase);
+  }
   if (options.library) registerSkillTools(server, options.library);
   if (options.library) registerRoleTools(server, options.library);
   if (options.library) {
