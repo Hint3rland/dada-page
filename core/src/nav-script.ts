@@ -168,7 +168,7 @@ ${"`"};
     body: JSON.stringify(body === undefined ? {} : body),
   }).then(async (r) => { const b = await r.json().catch(() => null); if (!r.ok) throw new Error((b && b.error) || "Ça n'a pas marché."); return b; });
   const setPath = () => "/id/api/library/folders/" + encodeURIComponent(lastSet.folder.id) + "/set";
-  const openTab = (set, itemId) => { const tab = set && set.tabs.find((t) => t.item_id === itemId); if (tab) location.assign(tab.url); };
+  const openTab = (set, itemId) => { const tab = set && set.tabs.find((t) => t.item_id === itemId); if (tab) location.assign(inApp(tab.url).href); };
   const refresh = () => { const k = lastKey; lastKey = ""; if (k) show(Object.fromEntries(new URLSearchParams(k))); };
 
   // Add a tab to the set: a page of the project ({item_id}) or a new one in the set's folder ({new: "write" | "sheet"
@@ -285,17 +285,31 @@ ${"`"};
     // the address moves and the app follows it (popstate), without reloading the page or the bar.
     const tab = e.target.closest("a.tab");
     if (!tab || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-    const to = new URL(tab.getAttribute("href"), location.href);
+    const to = inApp(tab.getAttribute("href"));
     if (to.origin !== location.origin || to.pathname !== "/review" || location.pathname !== "/review") return;
     e.preventDefault();
     const picked = lastSet && lastSet.tabs.find((t) => t.url === tab.getAttribute("href"));
     if (picked) goTo(picked);
   }
 
-  // Open one tab of the set: in place between two Web pages, else a normal page load.
+  // Inside the app (/review), a Doc, Sheet or Canvas opens in its pages column: /review?doc=<kind>:<ref>.
+  const inApp = (href) => {
+    const to = new URL(href, location.href);
+    if (to.origin !== location.origin || location.pathname !== "/review") return to;
+    const m = to.pathname.match(/^\/id\/(write\/d|sheet|canvas)\/([^/?#]+)\/?$/);
+    if (!m || m[2] === "new") return to;
+    const kind = m[1] === "write/d" ? "write" : m[1] === "sheet" ? "sheet" : "board";
+    const next = new URL("/review", location.href);
+    const folder = new URLSearchParams(location.search).get("folder");
+    next.searchParams.set("doc", kind + ":" + decodeURIComponent(m[2]));
+    if (folder) next.searchParams.set("folder", folder);
+    return next;
+  };
+
+  // Open one tab of the set: in place between two pages of the app, else a normal page load.
   const goTo = (tab) => {
     if (!lastSet || tab.item_id === lastSet.current) return;
-    const to = new URL(tab.url, location.href);
+    const to = inApp(tab.url);
     if (to.origin !== location.origin || to.pathname !== "/review" || location.pathname !== "/review") return location.assign(to.href);
     if (host) for (const a of host.shadowRoot.querySelectorAll("a.tab")) {
       if (a.getAttribute("href") === tab.url) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
@@ -534,6 +548,9 @@ ${"`"};
     if ((m = path.match(/^\/id\/canvas\/([^/?#]+)/))) return { ref: decodeURIComponent(m[1]), kind: "board" };
     if ((m = path.match(/^\/id\/deck\/([^/?#]+)/)) && m[1] !== "new") return { ref: decodeURIComponent(m[1]) };
     if (path === "/review" || path.startsWith("/review/")) {
+      // A Doc, Sheet or Canvas shown in the app's pages column: /review?doc=<kind>:<ref>.
+      const doc = new URLSearchParams(location.search).get("doc");
+      if (doc && doc.includes(":")) return { ref: doc.slice(doc.indexOf(":") + 1), kind: doc.slice(0, doc.indexOf(":")) };
       const artifact = new URLSearchParams(location.search).get("artifact");
       return artifact ? { ref: artifact } : null;
     }

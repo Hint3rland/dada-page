@@ -37,8 +37,9 @@ export function agentPanelSignature(secret: string, ts: string, email: string, m
   return createHmac("sha256", secret).update(`${ts}\n${email}\n${method.toUpperCase()}\n${path}`).digest("hex");
 }
 
-// Only these paths of the service are reachable from the browser.
-const ALLOWED = /^\/(dada-panel\.js|api\/(chat|conversation|images|dada\/session)(\/|\?|$))/;
+// Only these paths of the service are reachable from the browser. api/billing: the plans the agent sells,
+// shown in Réglages > Abonnement, and the links to pay (checkout) or manage the card (portal).
+const ALLOWED = /^\/(dada-panel\.js|api\/(chat|conversation|images|dada\/session)(\/|\?|$)|api\/billing(\/(checkout|portal))?(\?|$))/;
 // Headers we pass on, both ways. Never cookies: the service has its own.
 const UP = ["content-type", "accept", "accept-language"];
 const DOWN = ["content-type", "cache-control", "content-length", "x-vercel-ai-ui-message-stream", "x-accel-buffering"];

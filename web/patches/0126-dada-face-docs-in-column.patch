@@ -1,0 +1,838 @@
+From 9bced9838e80332b03845ecb6406327bb27bef75 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 21 Dec 2026 16:22:30 +0000
+Subject: [PATCH] Dada: the agent's face marks the chat; Docs, Sheets and
+ Canvas open in the pages column; the agent's plans in Abonnement
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- The chat's header and the « Conversation » button show the agent's face (eyes that follow
+  the pointer, a ring while it works). A dot on it when the agent answered while the chat was hidden.
+- The chat stays mounted when hidden; a click on a project always shows its chat.
+- « Conversation » is first in the pages bar.
+- A Doc, Sheet or Canvas opens in the pages column (/review?doc=<kind>:<ref>), with its set's tabs.
+- Réglages > Abonnement: when the team's agent sells its own credits (/id/agent/api/billing),
+  its plans, top-ups, history and invoices, with the payment through the agent's service.
+---
+ apps/web/src/dada/agent-billing.tsx | 169 ++++++++++++++++++++++++++++
+ apps/web/src/dada/agent-face.tsx    |  55 +++++++++
+ apps/web/src/dada/agent-panel.tsx   |  49 ++++++--
+ apps/web/src/dada/core-pages.tsx    |   2 +-
+ apps/web/src/dada/dada-shell.tsx    | 156 ++++++++++++++++++++++---
+ apps/web/src/dada/dada.css          |  35 ++++++
+ apps/web/src/dada/i18n.ts           |  35 ++++++
+ apps/web/src/dada/settings.tsx      |   7 +-
+ 8 files changed, 484 insertions(+), 24 deletions(-)
+ create mode 100644 apps/web/src/dada/agent-billing.tsx
+ create mode 100644 apps/web/src/dada/agent-face.tsx
+
+diff --git a/apps/web/src/dada/agent-billing.tsx b/apps/web/src/dada/agent-billing.tsx
+new file mode 100644
+index 0000000..2ac12e2
+--- /dev/null
++++ b/apps/web/src/dada/agent-billing.tsx
+@@ -0,0 +1,169 @@
++import { useEffect, useState } from "react";
++import { lang, t } from "./i18n.ts";
++
++/**
++ * « Réglages > Abonnement » when the team's agent sells its own credits (a plan per month, top-ups).
++ * The agent's service owns the offer and the payments; Dada draws them. All amounts come from the service.
++ * GET /id/agent/api/billing; paying opens the service's checkout (POST …/checkout, …/portal → { url }).
++ */
++type Names = Readonly<Record<string, string>>;
++export interface AgentBilling {
++  readonly currency: string;
++  readonly indicative: { readonly currency: string; readonly perUnit: number } | null;
++  readonly creditsPerArticle: number;
++  readonly offers: readonly { readonly id: string; readonly name: Names; readonly monthlyCredits: number; readonly priceUsd: number; readonly articles: number; readonly savingUsd: number }[];
++  readonly packs: readonly { readonly id: string; readonly credits: number; readonly priceUsd: number; readonly articles: number }[];
++  readonly wallet: {
++    readonly planId: string | null;
++    readonly planName: Names | null;
++    readonly balance: number;
++    readonly monthlyCredits: number;
++    readonly subscriptionCredits: number;
++    readonly boughtCredits: number;
++    readonly periodEnd: string | null;
++    readonly stripeManaged: boolean;
++    readonly hasStripeCustomer: boolean;
++  };
++  readonly stripeReady: boolean;
++  readonly invoices: readonly { readonly id: string; readonly number: string | null; readonly amount: number; readonly currency: string; readonly created: number; readonly url: string | null }[];
++  readonly ledger: readonly { readonly at: string; readonly kind: string; readonly credits: number; readonly planId: string | null }[];
++  readonly contact: string;
++}
++
++/** The agent's billing, or null when its service sells nothing (or there is no agent). */
++export function useAgentBilling(enabled: boolean): AgentBilling | null {
++  const [billing, setBilling] = useState<AgentBilling | null>(null);
++  useEffect(() => {
++    if (!enabled) return;
++    let current = true;
++    fetch("/id/agent/api/billing", { cache: "no-store", credentials: "same-origin" })
++      .then((r) => (r.ok ? (r.json() as Promise<AgentBilling>) : null))
++      .then((b) => { if (current && b !== null && Array.isArray(b.offers)) setBilling(b); })
++      .catch(() => undefined);
++    return () => { current = false; };
++  }, [enabled]);
++  return billing;
++}
++
++const name = (names: Names | null | undefined): string => (names === null || names === undefined ? "" : names[lang] ?? names["en"] ?? Object.values(names)[0] ?? "");
++const num = (n: number): string => Math.round(n).toLocaleString(lang === "en" ? "en-US" : "fr-FR");
++const date = (iso: string | number): string => new Date(iso).toLocaleDateString(lang === "en" ? "en-US" : "fr-FR", { day: "numeric", month: "long", year: "numeric" });
++const SYMBOL: Readonly<Record<string, string>> = { CNY: "¥", EUR: "€", USD: "$", CHF: "CHF " };
++
++function price(b: AgentBilling, usd: number): { main: string; aside: string | null } {
++  const main = `${SYMBOL[b.currency] ?? `${b.currency} `}${num(usd)}`;
++  if (b.indicative === null) return { main, aside: null };
++  const v = usd * b.indicative.perUnit;
++  const rounded = v >= 1000 ? Math.round(v / 10) * 10 : Math.round(v);
++  return { main, aside: `≈ ${SYMBOL[b.indicative.currency] ?? `${b.indicative.currency} `}${num(rounded)}` };
++}
++
++const KINDS: Readonly<Record<string, string>> = { adjust: "Correction", cancel: "Forfait résilié", plan: "Forfait activé", renew: "Renouvellement", topup: "Recharge" };
++
++export function AgentBillingScreen({ billing, Group, Row }: {
++  readonly billing: AgentBilling;
++  readonly Group: (props: { readonly children: React.ReactNode; readonly title?: string }) => React.ReactNode;
++  readonly Row: (props: { readonly children?: React.ReactNode; readonly description?: React.ReactNode; readonly title: React.ReactNode }) => React.ReactNode;
++}) {
++  const b = billing;
++  const [busy, setBusy] = useState<string | null>(null);
++  const [error, setError] = useState<string | null>(null);
++  const pay = async (path: "checkout" | "portal", body: unknown, key: string): Promise<void> => {
++    setBusy(key);
++    setError(null);
++    try {
++      const r = await fetch(`/id/agent/api/billing/${path}`, { body: JSON.stringify(body ?? {}), credentials: "same-origin", headers: { "content-type": "application/json" }, method: "POST" });
++      const out = (await r.json().catch(() => ({}))) as { url?: string };
++      if (r.ok && typeof out.url === "string" && out.url.startsWith("https://")) { window.location.assign(out.url); return; }
++      setError(t("Le paiement n'a pas pu s'ouvrir. Réessayez, ou écrivez-nous."));
++    } catch {
++      setError(t("Le paiement n'a pas pu s'ouvrir. Réessayez, ou écrivez-nous."));
++    }
++    setBusy(null);
++  };
++  const ask = (subject: string): string => `mailto:${b.contact}?subject=${encodeURIComponent(subject)}`;
++  const current = b.offers.find((o) => o.id === b.wallet.planId) ?? null;
++  const articles = b.creditsPerArticle > 0 ? Math.floor(Math.max(0, b.wallet.balance) / b.creditsPerArticle) : 0;
++  return (
++    <>
++      <Group>
++        <Row
++          description={current !== null
++            ? b.wallet.periodEnd !== null ? t("Renouvelé le {date}", { date: date(b.wallet.periodEnd) }) : t("Forfait mensuel")
++            : t("Aucun forfait pour l'instant.")}
++          title={current !== null ? name(current.name) : t("Forfait")}
++        >
++          <span className={`ds-tag ${b.wallet.balance <= 0 ? "is-warn" : ""}`}>{current !== null ? t("Actif") : t("Aucun")}</span>
++        </Row>
++        <Row description={articles > 0 ? t("≈ {n} articles", { n: articles }) : t("Les crédits servent à chaque demande à l'agent.")} title={t("Crédits restants")}>
++          <span className="ds-row__value ds-row__value--strong">{num(b.wallet.balance)}</span>
++        </Row>
++      </Group>
++      {error !== null ? <p className="ds-note is-warn" role="alert">{error}</p> : null}
++      <div className="dab-head">{t("Forfaits")}</div>
++      <div className="dab-tiles">
++        {b.offers.map((o) => {
++          const p = price(b, o.priceUsd);
++          const mine = o.id === b.wallet.planId;
++          return (
++            <div className={`dab-tile ${mine ? "is-current" : ""}`} key={o.id}>
++              <b>{name(o.name)}</b>
++              <strong>{p.main}<small>{t(" / mois")}</small></strong>
++              {p.aside !== null ? <span className="dab-aside">{p.aside}</span> : null}
++              <span className="dab-hint">{t("{n} crédits par mois", { n: num(o.monthlyCredits) })}{o.articles > 0 ? ` · ${t("≈ {n} articles", { n: o.articles })}` : ""}</span>
++              {mine ? <span className="dab-cta is-current">{t("Votre forfait")}</span>
++                : b.wallet.stripeManaged ? <button className="dada-b ds-btn dab-cta" disabled={busy !== null} onClick={() => void pay("portal", {}, o.id)} type="button">{t("Changer")}</button>
++                  : b.stripeReady ? <button className="dada-b dada-b--primary ds-btn dab-cta" disabled={busy !== null} onClick={() => void pay("checkout", { id: o.id, kind: "offer" }, o.id)} type="button">{busy === o.id ? t("Ouverture…") : t("Choisir")}</button>
++                    : <a className="dada-b dada-b--primary ds-btn dab-cta" href={ask(name(o.name))}>{t("Demander")}</a>}
++            </div>
++          );
++        })}
++      </div>
++      {b.packs.length > 0 ? (
++        <>
++          <div className="dab-head">{t("Recharges")}</div>
++          <div className="dab-tiles dab-tiles--packs">
++            {b.packs.map((k) => {
++              const p = price(b, k.priceUsd);
++              return (
++                <div className="dab-tile" key={k.id}>
++                  <b>{t("{n} crédits", { n: num(k.credits) })}</b>
++                  <strong>{p.main}</strong>
++                  {p.aside !== null ? <span className="dab-aside">{p.aside}</span> : null}
++                  {k.articles > 0 ? <span className="dab-hint">{t("≈ {n} articles", { n: k.articles })}</span> : <span className="dab-hint">{t("Sans engagement")}</span>}
++                  {b.stripeReady ? <button className="dada-b ds-btn dab-cta" disabled={busy !== null} onClick={() => void pay("checkout", { id: k.id, kind: "pack" }, k.id)} type="button">{busy === k.id ? t("Ouverture…") : t("Acheter")}</button>
++                    : <a className="dada-b ds-btn dab-cta" href={ask(t("{n} crédits", { n: num(k.credits) }))}>{t("Demander")}</a>}
++                </div>
++              );
++            })}
++          </div>
++        </>
++      ) : null}
++      {b.indicative !== null ? <p className="ds-note">{t("Les montants en {cur} sont indicatifs. Le paiement se fait en {pay}.", { cur: b.indicative.currency, pay: b.currency })}</p> : null}
++      <Group title={t("Historique")}>
++        {b.ledger.length === 0 ? <Row title={t("Rien pour l'instant")} /> : b.ledger.slice(0, 10).map((r, i) => {
++          const offer = b.offers.find((o) => o.id === r.planId);
++          return (
++            <Row description={date(r.at)} key={i} title={`${t(KINDS[r.kind] ?? r.kind)}${offer !== undefined ? ` · ${name(offer.name)}` : ""}`}>
++              {r.credits !== 0 ? <span className="ds-row__value">{r.credits > 0 ? "+" : ""}{num(r.credits)}</span> : null}
++            </Row>
++          );
++        })}
++      </Group>
++      {b.invoices.length > 0 || b.wallet.hasStripeCustomer ? (
++        <Group title={t("Factures")}>
++          {b.invoices.slice(0, 10).map((inv) => (
++            <Row description={date(inv.created * 1000)} key={inv.id} title={inv.number ?? t("Facture")}>
++              {inv.url !== null && inv.url.startsWith("https://") ? <a className="dada-b ds-btn" href={inv.url} rel="noopener" target="_blank">{price(b, inv.amount).main}</a> : <span className="ds-row__value">{price(b, inv.amount).main}</span>}
++            </Row>
++          ))}
++          {b.wallet.hasStripeCustomer && b.stripeReady ? (
++            <Row description={t("Votre carte, vos factures, ou l'arrêt de l'abonnement.")} title={t("Carte et factures")}>
++              <button className="dada-b ds-btn" disabled={busy !== null} onClick={() => void pay("portal", {}, "portal")} type="button">{t("Ouvrir")}</button>
++            </Row>
++          ) : null}
++        </Group>
++      ) : null}
++    </>
++  );
++}
+diff --git a/apps/web/src/dada/agent-face.tsx b/apps/web/src/dada/agent-face.tsx
+new file mode 100644
+index 0000000..13f5c2b
+--- /dev/null
++++ b/apps/web/src/dada/agent-face.tsx
+@@ -0,0 +1,55 @@
++import { useEffect, useRef } from "react";
++
++/**
++ * The agent's face: a dark rounded square with two eyes. The eyes follow the pointer and blink.
++ * While the agent works, a dashed ring turns around it and the eyes look around.
++ * It marks every place where the chat is: its header and the button that shows it again.
++ */
++const LOOK: readonly (readonly [number, number])[] = [[-1.5, 0], [1.5, -0.5], [0, 0.5], [1, 0]];
++
++export function AgentFace({ size = 24, working = false }: { readonly size?: number; readonly working?: boolean }) {
++  const svg = useRef<SVGSVGElement>(null);
++  const eyes = useRef<SVGGElement>(null);
++  const busy = useRef(working);
++  busy.current = working;
++
++  useEffect(() => {
++    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
++    const move = (event: MouseEvent): void => {
++      if (busy.current) return;
++      const box = svg.current?.getBoundingClientRect();
++      if (!box?.width || eyes.current === null) return;
++      const dx = event.clientX - (box.left + box.width / 2);
++      const dy = event.clientY - (box.top + box.height / 2);
++      const d = Math.hypot(dx, dy) || 1;
++      const m = Math.min(2.2, d / 60);
++      eyes.current.setAttribute("transform", `translate(${((dx / d) * m).toFixed(2)} ${((dy / d) * m * 0.8).toFixed(2)})`);
++    };
++    document.addEventListener("mousemove", move);
++    return () => document.removeEventListener("mousemove", move);
++  }, []);
++
++  useEffect(() => {
++    if (!working || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
++    let i = 0;
++    const timer = window.setInterval(() => {
++      const [x, y] = LOOK[i++ % LOOK.length] ?? [0, 0];
++      eyes.current?.setAttribute("transform", `translate(${x} ${y})`);
++    }, 420);
++    return () => {
++      window.clearInterval(timer);
++      eyes.current?.setAttribute("transform", "");
++    };
++  }, [working]);
++
++  return (
++    <svg aria-hidden className={`dada-face ${working ? "is-working" : ""}`} height={size} ref={svg} viewBox="0 0 30 30" width={size}>
++      <circle className="dada-face__ring" cx="15" cy="15" fill="none" r="13.5" strokeDasharray="10 6" strokeLinecap="round" strokeWidth="1.5" />
++      <rect className="dada-face__head" height="22" rx="8" width="22" x="4" y="4" />
++      <g className="dada-face__eyes" ref={eyes}>
++        <rect className="dada-face__eye" height="6" rx="1.5" width="3" x="10" y="12" />
++        <rect className="dada-face__eye" height="6" rx="1.5" width="3" x="17" y="12" />
++      </g>
++    </svg>
++  );
++}
+diff --git a/apps/web/src/dada/agent-panel.tsx b/apps/web/src/dada/agent-panel.tsx
+index 32b0105..0d14e53 100644
+--- a/apps/web/src/dada/agent-panel.tsx
++++ b/apps/web/src/dada/agent-panel.tsx
+@@ -1,4 +1,5 @@
+ import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
++import { AgentFace } from "./agent-face.tsx";
+ import { Icon } from "./icons.tsx";
+ import { lang, t } from "./i18n.ts";
+ 
+@@ -24,7 +25,12 @@ interface MountOptions {
+   readonly projectId?: string;
+   /** The agent made or changed this page: Dada shows it. */
+   readonly onPage?: (url: string) => void;
++  /** The agent starts or stops working; `replied` when it has just answered. Scripts with "status" call it. */
++  readonly onStatus?: (status: AgentStatus) => void;
+ }
++
++/** What the chat is doing, for the face and the dot on the button that shows it again. */
++export interface AgentStatus { readonly working: boolean; readonly replied?: boolean }
+ /**
+  * The contract with the agent's script. `capabilities` says what it can do:
+  * "project-chat" (one conversation per place, from `projectId`), "no-header" (Dada draws the header).
+@@ -73,15 +79,20 @@ function openPage(url: string): void {
+ }
+ 
+ /** Opens the chat again from a pages bar, or null when it is open or there is no agent. */
+-export const ChatReopen = createContext<(() => void) | null>(null);
++export const ChatReopen = createContext<{ readonly reopen: () => void; readonly working: boolean; readonly unread: number } | null>(null);
+ 
+ /** « Conversation » in a pages bar, shown only while the chat is hidden. */
+ export function ChatButton() {
+-  const reopen = useContext(ChatReopen);
+-  if (reopen === null) return null;
++  const chat = useContext(ChatReopen);
++  if (chat === null) return null;
++  const note = chat.unread > 0 ? t("{name} a répondu", { name: t("L'agent") }) : chat.working ? t("Travaille…") : t("Afficher la conversation");
+   return (
+-    <button className="dada-b dada-chat-reopen dada-desktop" onClick={reopen} title={t("Afficher la conversation")} type="button">
+-      <Icon name="spark" /><span>{t("Conversation")}</span>
++    <button className="dada-b dada-chat-reopen dada-desktop" onClick={chat.reopen} title={note} type="button">
++      <span className="dada-chat-reopen__face">
++        <AgentFace size={22} working={chat.working} />
++        {chat.unread > 0 ? <span aria-label={note} className="dada-chat-reopen__dot">{chat.unread > 1 ? chat.unread : ""}</span> : null}
++      </span>
++      <span>{t("Conversation")}</span>
+     </button>
+   );
+ }
+@@ -92,6 +103,8 @@ export interface AgentPanelState {
+   /** The chat column is shown. Kept per browser. */
+   readonly open: boolean;
+   readonly toggle: () => void;
++  /** Shows the chat (a click on a project always does). */
++  readonly show: () => void;
+ }
+ 
+ export function useAgentPanel(): AgentPanelState {
+@@ -103,6 +116,10 @@ export function useAgentPanel(): AgentPanelState {
+       return !o;
+     });
+   }, []);
++  const show = useCallback(() => {
++    localStorage.setItem(OPEN_KEY, "1");
++    setOpen(true);
++  }, []);
+   useEffect(() => {
+     let current = true;
+     fetch("/id/agent/config", { credentials: "same-origin", cache: "no-store" })
+@@ -111,12 +128,16 @@ export function useAgentPanel(): AgentPanelState {
+       .catch(() => {});
+     return () => { current = false; };
+   }, []);
+-  return { ...state, open, toggle };
++  return { ...state, open, toggle, show };
+ }
+ 
+-export function AgentPanel({ name, onClose, place, title }: {
++export function AgentPanel({ hidden = false, name, onClose, onStatus, place, title, working = false }: {
++  /** Hidden but kept: the conversation goes on, and its answers light the dot on « Conversation ». */
++  readonly hidden?: boolean;
+   readonly name: string;
+   readonly onClose: () => void;
++  readonly onStatus?: (status: AgentStatus) => void;
++  readonly working?: boolean;
+   /** Where the person is: a project's id, or "home", "inbox", "unfiled". */
+   readonly place: string;
+   /** What the header names: the project, or Accueil, Boîte de réception, À ranger. */
+@@ -128,6 +149,8 @@ export function AgentPanel({ name, onClose, place, title }: {
+   const [script, setScript] = useState<PanelScript | null>(window.DadaAgentPanel ?? null);
+   const [ready, setReady] = useState(false);
+   const host = useRef<HTMLDivElement>(null);
++  const status = useRef(onStatus);
++  status.current = onStatus;
+ 
+   useEffect(() => {
+     let current = true;
+@@ -142,7 +165,14 @@ export function AgentPanel({ name, onClose, place, title }: {
+   useEffect(() => {
+     if (script === null || host.current === null) return;
+     const el = host.current;
+-    const mounted = script.mount(el, { base: "/id/agent", lang, onPage: openPage, openPage, ...(perPlace ? { projectId: place } : {}) });
++    const mounted = script.mount(el, {
++      base: "/id/agent",
++      lang,
++      onPage: openPage,
++      onStatus: (next) => status.current?.(next),
++      openPage,
++      ...(perPlace ? { projectId: place } : {}),
++    });
+     setReady(true);
+     return () => {
+       mounted.unmount();
+@@ -174,7 +204,7 @@ export function AgentPanel({ name, onClose, place, title }: {
+ 
+   const label = perPlace ? title : name;
+   return (
+-    <aside aria-label={label} className={`dada-agent ${dragging ? "is-dragging" : ""} ${ownHeader ? "has-own-head" : ""}`} style={{ width }}>
++    <aside aria-label={label} hidden={hidden} className={`dada-agent ${dragging ? "is-dragging" : ""} ${ownHeader ? "has-own-head" : ""}`} style={{ width }}>
+       {ownHeader ? (
+         <button aria-label={t("Masquer la conversation")} className="dada-agent__close dada-b dada-b--icon" onClick={onClose} title={t("Masquer la conversation")} type="button">
+           <Icon name="x" />
+@@ -182,6 +212,7 @@ export function AgentPanel({ name, onClose, place, title }: {
+       ) : (
+         // The header is Dada's: it names the place the conversation belongs to, the same name as the menu and the pages.
+         <header className="dada-agent__head">
++          <AgentFace size={24} working={working} />
+           <strong title={label}>{label}</strong>
+           <button aria-label={t("Plus d'actions")} className="dada-b dada-b--icon" disabled type="button"><Icon name="dots" /></button>
+           <button aria-label={t("Masquer la conversation")} className="dada-b dada-b--icon" onClick={onClose} title={t("Masquer la conversation")} type="button"><Icon name="x" /></button>
+diff --git a/apps/web/src/dada/core-pages.tsx b/apps/web/src/dada/core-pages.tsx
+index 9c0913f..3aaf1dd 100644
+--- a/apps/web/src/dada/core-pages.tsx
++++ b/apps/web/src/dada/core-pages.tsx
+@@ -232,6 +232,7 @@ export function CoreView({
+     <>
+       <header className="dada-top">
+         <button aria-label={t("Menu")} className="dada-b dada-b--icon dada-mobile" onClick={onMenu} type="button"><Icon name="side" /></button>
++        <ChatButton />
+         {onOpenSide !== null ? <button aria-label={t("Déplier la barre latérale")} className="dada-b dada-b--icon dada-desktop" onClick={onOpenSide} type="button"><Icon name="side" /></button> : null}
+         {!inProject && (up !== null || onBack !== null) ? <button aria-label={t("Retour")} className="dada-b dada-b--icon" onClick={goBack} title={t("Retour")} type="button"><Icon name="back" /></button> : null}
+         {inProject ? (
+@@ -249,7 +250,6 @@ export function CoreView({
+         {inProject && !quiet && onNew !== undefined ? (
+           <button aria-haspopup="menu" className="dada-b dada-b--primary" data-new-page="" onClick={onNew} title="Nouveau (N)" type="button"><Icon name="plus" />{t("Nouveau")}<Icon name="down" size={12} /></button>
+         ) : null}
+-        <ChatButton />
+       </header>
+       <iframe className="dada-core-frame" key={path} onLoad={onLoad} ref={ref} src={src} title={title} />
+     </>
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index b645ee7..14f75ef 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -43,7 +43,7 @@ import "./pond.css";
+ import "./pond2.css";
+ import { installPond, isTyping, Kbd, Swap, toast, ToastHost, type ToastAction } from "./pond.tsx";
+ import { lang, t } from "./i18n.ts";
+-import { AgentPanel, ChatButton, ChatReopen, useAgentPanel } from "./agent-panel.tsx";
++import { AgentPanel, ChatButton, ChatReopen, useAgentPanel, type AgentStatus } from "./agent-panel.tsx";
+ import { Empty, type Jump, JumpChip, KeySheet, PickBox, ProposalCard, QuickLook, SelectionBar, useJumps, useSelection } from "./pond2.tsx";
+ 
+ installPond();
+@@ -52,6 +52,8 @@ type Panel = "comments" | "versions" | "info";
+ type Layout = "grid" | "list" | "feed";
+ 
+ interface Route {
++  /** A Doc, Sheet or Canvas shown in the pages column: « write:<ref> », « sheet:<ref> », « board:<ref> ». */
++  readonly doc?: string | null;
+   readonly folderId?: string | null;
+   readonly projectId: string | null;
+   readonly artifactId: string | null;
+@@ -76,6 +78,7 @@ function readRoute(): Route {
+   const search = new URLSearchParams(window.location.search);
+   return {
+     artifactId: search.get("artifact"),
++    doc: search.get("doc"),
+     folderId: search.get("folder"),
+     projectId: search.get("project"),
+     versionId: search.get("version"),
+@@ -84,6 +87,7 @@ function readRoute(): Route {
+ 
+ function routeHref(route: Route): string {
+   const search = new URLSearchParams();
++  if (route.doc != null) search.set("doc", route.doc);
+   if (route.folderId != null) search.set("folder", route.folderId);
+   if (route.projectId !== null) search.set("project", route.projectId);
+   if (route.artifactId !== null) search.set("artifact", route.artifactId);
+@@ -92,6 +96,44 @@ function routeHref(route: Route): string {
+   return `/review${query === "" ? "" : `?${query}`}`;
+ }
+ 
++/** Docs, Sheets and Canvas open in the pages column, beside the chat, never as a page of their own (owner, 21 Dec). */
++const DOC_KINDS = ["write", "sheet", "board"] as const;
++type DocKind = (typeof DOC_KINDS)[number];
++
++function docSrc(doc: string): string | null {
++  const at = doc.indexOf(":");
++  const kind = doc.slice(0, at);
++  const ref = encodeURIComponent(doc.slice(at + 1));
++  return kind === "write" ? `/id/write/d/${ref}` : kind === "sheet" ? `/id/sheet/${ref}` : kind === "board" ? `/id/canvas/${ref}` : null;
++}
++
++/** Opens a new Doc, Sheet or Canvas in the pages column; any other address loads as usual. */
++function openInApp(url: string): void {
++  const doc = docOfLink(url, null);
++  if (doc === null) { window.location.assign(url); return; }
++  const folder = new URLSearchParams(window.location.search).get("folder");
++  window.history.pushState(null, "", routeHref({ artifactId: null, doc, folderId: folder, projectId: null, versionId: null }));
++  window.dispatchEvent(new PopStateEvent("popstate"));
++}
++
++/** The doc a link points to (its own address or /id/library/go/<id>), or null for anything else. */
++function docOfLink(href: string, tree: LibraryTree | null): string | null {
++  let url: URL;
++  try { url = new URL(href, window.location.href); } catch { return null; }
++  if (url.origin !== window.location.origin) return null;
++  const path = url.pathname;
++  let m: RegExpMatchArray | null;
++  if ((m = path.match(/^\/id\/write\/d\/([^/?#]+)\/?$/))) return `write:${decodeURIComponent(m[1] ?? "")}`;
++  if ((m = path.match(/^\/id\/sheet\/([^/?#]+)\/?$/)) && m[1] !== "new") return `sheet:${decodeURIComponent(m[1] ?? "")}`;
++  if ((m = path.match(/^\/id\/canvas\/([^/?#]+)\/?$/)) && m[1] !== "new") return `board:${decodeURIComponent(m[1] ?? "")}`;
++  if ((m = path.match(/^\/id\/library\/go\/([^/?#]+)$/))) {
++    const id = decodeURIComponent(m[1] ?? "");
++    const item = tree?.items.find((entry) => entry.id === id);
++    if (item !== undefined && (DOC_KINDS as readonly string[]).includes(item.kind)) return `${item.kind as DocKind}:${item.ref}`;
++  }
++  return null;
++}
++
+ function readStored(key: string, fallback: string): string {
+   try {
+     return window.localStorage.getItem(key) ?? fallback;
+@@ -266,6 +308,24 @@ export function DadaShell({
+     document.querySelector(".dada-scroll")?.scrollTo(0, 0);
+   }, []);
+ 
++  // A link to a Doc, Sheet or Canvas (a card, a set's tab, a link the agent wrote) opens it in the pages column.
++  const treeRef = useRef(tree);
++  treeRef.current = tree;
++  useEffect(() => {
++    const onClick = (event: MouseEvent): void => {
++      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
++      const link = event.composedPath().find((node): node is HTMLAnchorElement => node instanceof HTMLAnchorElement && node.hasAttribute("href"));
++      if (link === undefined || (link.target !== "" && link.target !== "_self")) return;
++      const doc = docOfLink(link.getAttribute("href") ?? "", treeRef.current);
++      if (doc === null) return;
++      event.preventDefault();
++      const item = treeRef.current?.items.find((entry) => `${entry.kind}:${entry.ref}` === doc);
++      navigate({ artifactId: null, doc, folderId: item?.folder_id ?? null, projectId: null, versionId: null });
++    };
++    document.addEventListener("click", onClick, true);
++    return () => document.removeEventListener("click", onClick, true);
++  }, [navigate]);
++
+   focusSearchRef.current = (): void => {
+     const onLibrary = settingsPath === null && editing === null && route.artifactId === null;
+     if (!onLibrary) navigate({ artifactId: null, folderId: route.folderId ?? null, projectId: route.projectId, versionId: null });
+@@ -337,19 +397,39 @@ export function DadaShell({
+   const coreTab = projectBase === null || corePath === null || !(corePath.startsWith(`${projectBase}/`) || corePath.replace(/[?#].*$/, "") === projectBase) ? null : corePath.replace(/[?#].*$/, "").slice(projectBase.length);
+ 
+   // The project of the page that is open (a page opened from the home page names no folder in its address).
+-  const pageProject: LibraryFolder | null = tree === null || route.artifactId === null || settingsPath !== null || corePath !== null
++  const docItem = route.doc == null || tree === null ? null : tree.items.find((item) => `${item.kind}:${item.ref}` === route.doc) ?? null;
++  const pageProject: LibraryFolder | null = tree === null || (route.artifactId === null && route.doc == null) || settingsPath !== null || corePath !== null
+     ? null
+-    : projectOf(tree, tree.items.find((item) => item.ref === route.artifactId)?.folder_id ?? null);
++    : route.doc != null ? projectOf(tree, docItem?.folder_id ?? null)
++      : projectOf(tree, tree.items.find((item) => item.ref === route.artifactId)?.folder_id ?? null);
+   const hereProject = sideProject ?? pageProject;
+   // Where the person is. The highlighted row, the chat's header and the pages' title all name it (owner, 21 Dec).
+   const place: { readonly id: string; readonly title: string } = hereProject !== null
+     ? { id: hereProject.id, title: hereProject.title }
+     : corePath?.startsWith("/id/inbox") === true ? { id: "inbox", title: t("Boîte de réception") }
+-      : route.folderId === UNFILED || (route.artifactId !== null && settingsPath === null && corePath === null) ? { id: "unfiled", title: t("À ranger") }
++      : route.folderId === UNFILED || ((route.artifactId !== null || route.doc != null) && settingsPath === null && corePath === null) ? { id: "unfiled", title: t("À ranger") }
+         : { id: "home", title: t("Accueil") };
+   // The chat is for the work in a project or in À ranger: Accueil, the inbox, the members and the settings show none (owner, 21 Dec).
+   const chatHere = (hereProject !== null || place.id === "unfiled") && settingsPath === null && corePath?.startsWith("/id/inbox") !== true && coreTab !== "/members";
+   const agentShown = agent.enabled && agent.open && chatHere;
++  // What the chat is doing, for its face; answers that came while it was hidden light a dot.
++  const [chatWorking, setChatWorking] = useState(false);
++  const [chatUnread, setChatUnread] = useState(0);
++  const openRef = useRef(agent.open);
++  openRef.current = agent.open;
++  const onChatStatus = useCallback((next: AgentStatus) => {
++    setChatWorking(next.working);
++    if (next.replied === true && !openRef.current) setChatUnread((n) => n + 1);
++  }, []);
++  useEffect(() => { if (agent.open) setChatUnread(0); }, [agent.open]);
++  // A click on a project always opens its chat; ✕ hides it only until the next project (owner, 21 Dec).
++  const placeId = place.id;
++  useEffect(() => {
++    setChatUnread(0);
++    setChatWorking(false);
++    if (placeId !== "home" && placeId !== "inbox") agent.show();
++  // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [placeId]);
+   const onHome = settingsPath === null && corePath === null && route.artifactId === null && route.projectId === null && (route.folderId ?? null) === null && editing === null;
+   const whoName = session.principal.displayName === "Local administrator" ? t("Administrateur") : (session.principal.displayName ?? t("Connecté"));
+ 
+@@ -387,7 +467,10 @@ export function DadaShell({
+         <FolderTree
+           onChanged={refreshTree}
+           onOpen={(folderId) => navigate({ artifactId: null, folderId, projectId: null, versionId: null })}
+-          onOpenItem={(item) => window.location.assign(`/id/library/go/${encodeURIComponent(item.id)}`)}
++          onOpenItem={(item) => {
++            if ((DOC_KINDS as readonly string[]).includes(item.kind)) navigate({ artifactId: null, doc: `${item.kind}:${item.ref}`, folderId: item.folder_id, projectId: null, versionId: null });
++            else window.location.assign(`/id/library/go/${encodeURIComponent(item.id)}`);
++          }}
+           onToast={setToast}
+           projectId={null}
+           selectedId={hereProject?.id ?? (place.id === "unfiled" ? UNFILED : null)}
+@@ -403,11 +486,13 @@ export function DadaShell({
+ 
+   return (
+     <div className="dada-split">
+-    <ChatReopen.Provider value={agent.enabled && !agent.open && chatHere ? agent.toggle : null}>
+-    <div className={`dada-app dada-app--3col ${sideOpen ? "" : "is-compact"} ${agentShown ? "has-agent" : ""} ${mobileSide ? "is-mobile-open" : ""} ${editing !== null || (settingsPath === null && corePath === null && route.artifactId !== null) ? "is-page" : ""}`}>
++    <ChatReopen.Provider value={agent.enabled && !agent.open && chatHere ? { reopen: agent.toggle, unread: chatUnread, working: chatWorking } : null}>
++    <div className={`dada-app dada-app--3col ${sideOpen ? "" : "is-compact"} ${agentShown ? "has-agent" : ""} ${mobileSide ? "is-mobile-open" : ""} ${editing !== null || (settingsPath === null && corePath === null && (route.artifactId !== null || route.doc != null)) ? "is-page" : ""}`}>
+       {sidebar}
+       {/* The agent's chat sits between the menu and the pages; its conversation is the place's (owner, 21 Dec). */}
+-      {agentShown ? <AgentPanel name={agent.name} onClose={agent.toggle} place={place.id} title={place.title} /> : null}
++      {agent.enabled && chatHere ? (
++        <AgentPanel hidden={!agent.open} name={agent.name} onClose={agent.toggle} onStatus={onChatStatus} place={place.id} title={place.title} working={chatWorking} />
++      ) : null}
+       {mobileSide ? <button aria-label={t("Fermer le menu")} className="dada-scrim" onClick={() => setMobileSide(false)} type="button" /> : null}
+       <div className="dada-main">
+         {editing !== null ? (
+@@ -442,6 +527,16 @@ export function DadaShell({
+             session={session}
+             theme={theme}
+           />
++        ) : route.doc != null && docSrc(route.doc) !== null ? (
++          <DocView
++            doc={route.doc}
++            folder={(() => {
++              const found = docItem?.folder_id == null ? undefined : tree?.folders.find((entry) => entry.id === docItem.folder_id);
++              return found === undefined ? null : { id: found.id, title: found.title };
++            })()}
++            navigate={navigate}
++            title={docItem?.title ?? ""}
++          />
+         ) : route.artifactId !== null && route.projectId !== null ? (
+           // The last pages opened stay alive (hidden), so coming back to a tab shows it at once (18 Dec).
+           alivePages.map((page) => (
+@@ -555,6 +650,8 @@ function TopBar({
+         <button aria-label={t("Ouvrir la barre latérale")} className="dada-b dada-b--icon dada-desktop" onClick={onOpenSide} title={t("Ouvrir (Ctrl ou Cmd + \\)")} type="button"><Icon name="side" /></button>
+       ) : null}
+       <button aria-label="Menu" className="dada-b dada-b--icon dada-mobile" onClick={onMenu} type="button"><Icon name="side" /></button>
++      {/* The chat, hidden: first in the bar, where the chat stands when it is shown (owner, 21 Dec). */}
++      <ChatButton />
+       {/* Back and forward between the folders of one project, like a file browser's (owner, 18 Dec).
+           They never open a page or another project. */}
+       {history !== undefined ? (
+@@ -565,7 +662,6 @@ function TopBar({
+       ) : null}
+       <nav className="dada-crumb" aria-label={t("Fil d'Ariane")}>{children}</nav>
+       {right}
+-      <ChatButton />
+     </header>
+   );
+ }
+@@ -1258,6 +1354,7 @@ function PageView({
+   return (
+     <>
+       <header className="dada-top dada-top--page">
++        <ChatButton />
+         <button aria-label={t("Retour à {folder}", { folder })} className="dada-b dada-b--icon" onClick={goBack} title={t("Retour à {folder}", { folder })} type="button"><Icon name="back" /></button>
+         {/* Where the page is, then the page: « Magazine / article · v3 ». The folder name goes up one level (owner, 21 Dec). */}
+         <span className="dada-pagepath">
+@@ -1268,7 +1365,6 @@ function PageView({
+         </span>
+         <AgentsHere agents={agentsHere} />
+         <span className="dada-sp" />
+-        <ChatButton />
+         <DadaShare
+           details={details}
+           download={download}
+@@ -1540,7 +1636,7 @@ async function newWriteDoc(folderId: string | null): Promise<boolean> {
+     if (!response.ok) return false;
+     const body = (await response.json().catch(() => null)) as { id?: string; url?: string } | null;
+     if (body?.id === undefined) return false;
+-    window.location.assign(body.url ?? `/id/write/d/${encodeURIComponent(body.id)}`);
++    openInApp(body.url ?? `/id/write/d/${encodeURIComponent(body.id)}`);
+     return true;
+   } catch {
+     return false;
+@@ -1640,7 +1736,7 @@ function NewPageMenu({ anchor, folderId, onClose, onConnector, onCreated, onFold
+       if (!response.ok || body?.link === undefined) {
+         throw new Error(response.status === 404 && body?.error === undefined ? t("Le Canvas arrive bientôt sur ce serveur.") : body?.error ?? t("Le canvas n'a pas pu être créé."));
+       }
+-      window.location.assign(body.link);
++      openInApp(body.link);
+     } catch (caught) {
+       setError(caught instanceof Error ? caught.message : t("Le canvas n'a pas pu être créé."));
+       setBusy(null);
+@@ -1661,7 +1757,7 @@ function NewPageMenu({ anchor, folderId, onClose, onConnector, onCreated, onFold
+       if (!response.ok || body?.link === undefined) {
+         throw new Error(response.status === 404 && body?.error === undefined ? t("Le Sheet arrive bientôt sur ce serveur.") : body?.error ?? t("Le sheet n'a pas pu être créé."));
+       }
+-      window.location.assign(body.link);
++      openInApp(body.link);
+     } catch (caught) {
+       setError(caught instanceof Error ? caught.message : t("Le sheet n'a pas pu être créé."));
+       setBusy(null);
+@@ -1916,3 +2012,37 @@ function WhoMenu({ name }: { readonly name: string }) {
+     </div>
+   );
+ }
++
++/** A Doc, Sheet or Canvas in the pages column: « folder / title », the set's tabs under it, then the brick itself. */
++function DocView({ doc, folder, navigate, title }: {
++  readonly doc: string;
++  readonly folder: { readonly id: string; readonly title: string } | null;
++  readonly navigate: (route: Route) => void;
++  readonly title: string;
++}) {
++  const src = docSrc(doc) ?? "";
++  const [shown, setShown] = useState(title);
++  useEffect(() => setShown(title), [title]);
++  const goBack = (): void => navigate({ artifactId: null, folderId: folder?.id ?? null, projectId: null, versionId: null });
++  const ref = useRef<HTMLIFrameElement>(null);
++  const onLoad = (): void => {
++    const inner = ref.current?.contentDocument;
++    if (title === "" && inner?.title) setShown(inner.title.replace(/ · .*$/, ""));
++  };
++  return (
++    <>
++      <header className="dada-top dada-top--page">
++        <ChatButton />
++        {folder !== null ? <button aria-label={t("Retour à {folder}", { folder: folder.title })} className="dada-b dada-b--icon" onClick={goBack} title={t("Retour à {folder}", { folder: folder.title })} type="button"><Icon name="back" /></button> : null}
++        <span className="dada-pagepath">
++          {folder !== null ? <><button className="dada-pagepath__up" onClick={goBack} type="button">{folder.title}</button><span aria-hidden className="dada-pagepath__sep">/</span></> : null}
++          <span className="dada-pagename" title={shown}>{shown}</span>
++        </span>
++        <span className="dada-sp" />
++        <a className="dada-b dada-b--icon" href={src} rel="noopener" target="_blank" title={t("Ouvrir dans un nouvel onglet")}><Icon name="ext" /></a>
++      </header>
++      <div className="dada-pagetabs"><div className="dada-navslot" data-dada-nav-slot="tabs" /></div>
++      <iframe className="dada-docframe" key={src} onLoad={onLoad} ref={ref} src={src} title={shown} />
++    </>
++  );
++}
+diff --git a/apps/web/src/dada/dada.css b/apps/web/src/dada/dada.css
+index 578866b..590503b 100644
+--- a/apps/web/src/dada/dada.css
++++ b/apps/web/src/dada/dada.css
+@@ -443,3 +443,38 @@
+ .dada-pagetabs { border-bottom: 1px solid var(--d-line); display: flex; flex: none; height: 36px; padding: 0 12px; }
+ .dada-pagetabs:has(> .dada-navslot:empty) { display: none; }
+ .dada-top--page > .dada-sp { flex: 1 1 auto; }
++/* The agent's face: where the chat is (owner, 21 Dec: « la tête avec les yeux »). */
++.dada-face { flex: none; overflow: visible; }
++.dada-face__head { fill: var(--d-ink); }
++.dada-face__eye { animation: dada-blink 5s infinite; fill: var(--d-bg); transform-box: fill-box; transform-origin: center; }
++.dada-face__eyes { transition: transform 0.35s cubic-bezier(0.3, 1.4, 0.4, 1); }
++.dada-face__ring { opacity: 0; stroke: var(--d-accent); transform-origin: 15px 15px; }
++.dada-face.is-working .dada-face__ring { animation: dada-orbit 1.6s linear infinite; opacity: 1; }
++@keyframes dada-blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(0.15); } }
++@keyframes dada-orbit { to { transform: rotate(360deg); } }
++@media (prefers-reduced-motion: reduce) { .dada-face__eye, .dada-face.is-working .dada-face__ring { animation: none; } .dada-face__eyes { transition: none; } }
++.dada-agent[hidden] { display: none; }
++.dada-agent__head { gap: 8px; }
++/* « Conversation »: a real button, the face first, a dot when the agent answered while it was hidden. */
++.dada-chat-reopen.dada-chat-reopen { background: var(--d-ink); border-color: var(--d-ink); color: var(--d-bg); height: 32px; padding: 0 12px 0 6px; }
++.dada-chat-reopen.dada-chat-reopen:hover { background: color-mix(in srgb, var(--d-ink) 85%, var(--d-bg)); }
++.dada-chat-reopen .dada-face__head { fill: var(--d-bg); }
++.dada-chat-reopen .dada-face__eye { fill: var(--d-ink); }
++.dada-chat-reopen__face { display: inline-flex; position: relative; }
++.dada-chat-reopen .dada-face { height: 22px; width: 22px; }
++.dada-chat-reopen + * { margin-left: 4px; }
++.dada-chat-reopen__dot { align-items: center; background: var(--d-accent); border: 2px solid var(--d-ink); border-radius: 999px; color: #fff; display: inline-flex; font: 600 9px/1 var(--d-font); height: 12px; justify-content: center; min-width: 12px; padding: 0 2px; position: absolute; right: -6px; top: -6px; }
++/* A Doc, Sheet or Canvas in the pages column (owner, 21 Dec: never full screen). */
++.dada-docframe { background: var(--d-bg); border: 0; display: block; flex: 1; min-height: 0; width: 100%; }
++/* Réglages > Abonnement, sold by the team's agent: plan tiles and top-ups (same look as the hosted plan page). */
++.dab-head { color: var(--d-ink); font: 600 14px/1.3 var(--d-font); margin: 28px 0 10px; }
++.dab-tiles { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
++.dab-tile { background: var(--d-bg); border: 1px solid var(--d-line); border-radius: 12px; display: flex; flex-direction: column; gap: 4px; padding: 16px; }
++.dab-tile.is-current { border-color: var(--d-ink); box-shadow: 0 0 0 1px var(--d-ink); }
++.dab-tile > b { color: var(--d-ink); font: 600 14px/1.3 var(--d-font); }
++.dab-tile > strong { color: var(--d-ink); font: 600 24px/1.2 var(--d-font); margin-top: 6px; }
++.dab-tile > strong small { color: var(--d-ink-3); font-size: 13px; font-weight: 500; }
++.dab-aside { color: var(--d-ink-3); font-size: 12.5px; }
++.dab-hint { color: var(--d-ink-2); font-size: 13px; margin-bottom: 10px; }
++.dab-cta { justify-content: center; margin-top: auto; width: 100%; }
++.dab-cta.is-current { color: var(--d-ink-3); font-size: 13px; padding: 7px 0; text-align: center; }
+diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
+index b304525..adc4c6f 100644
+--- a/apps/web/src/dada/i18n.ts
++++ b/apps/web/src/dada/i18n.ts
+@@ -29,6 +29,41 @@ export function t(fr: string, vars?: Readonly<Record<string, string | number>>):
+ }
+ 
+ const EN: Readonly<Record<string, string>> = {
++  // Réglages > Abonnement sold by the team's agent (agent-billing.tsx)
++  "Renouvelé le {date}": "Renews on {date}",
++  "Forfait mensuel": "Monthly plan",
++  "Aucun forfait pour l'instant.": "No plan yet.",
++  "Forfait": "Plan",
++  "Crédits restants": "Credits left",
++  "≈ {n} articles": "≈ {n} articles",
++  "Les crédits servent à chaque demande à l'agent.": "Credits are used by each request to the agent.",
++  "Le paiement n'a pas pu s'ouvrir. Réessayez, ou écrivez-nous.": "The payment could not open. Try again, or write to us.",
++  "Forfaits": "Plans",
++  " / mois": " / month",
++  "{n} crédits par mois": "{n} credits a month",
++  "Votre forfait": "Your plan",
++  "Ouverture…": "Opening…",
++  "Choisir": "Choose",
++  "Demander": "Ask",
++  "Recharges": "Top-ups",
++  "{n} crédits": "{n} credits",
++  "Sans engagement": "No commitment",
++  "Acheter": "Buy",
++  "Les montants en {cur} sont indicatifs. Le paiement se fait en {pay}.": "Amounts in {cur} are indicative. You pay in {pay}.",
++  "Historique": "History",
++  "Rien pour l'instant": "Nothing yet",
++  "Forfait activé": "Plan activated",
++  "Forfait résilié": "Plan cancelled",
++  "Renouvellement": "Renewal",
++  "Recharge": "Top-up",
++  "Correction": "Adjustment",
++  "Factures": "Invoices",
++  "Facture": "Invoice",
++  // The agent's face (agent-face.tsx, agent-panel.tsx)
++  "{name} a répondu": "{name} answered",
++  "L'agent": "The agent",
++  "Travaille…": "Working…",
++  "Ouvrir dans un nouvel onglet": "Open in a new tab",
+   // Agent panel (agent-panel.tsx)
+   "Ouvrir {name}": "Open {name}",
+   "Fermer {name}": "Close {name}",
+diff --git a/apps/web/src/dada/settings.tsx b/apps/web/src/dada/settings.tsx
+index 7443135..b9d0b99 100644
+--- a/apps/web/src/dada/settings.tsx
++++ b/apps/web/src/dada/settings.tsx
+@@ -1,4 +1,5 @@
+ import { ChatButton } from "./agent-panel.tsx";
++import { AgentBillingScreen, useAgentBilling } from "./agent-billing.tsx";
+ import { useEffect, useRef, useState, type MouseEvent } from "react";
+ 
+ import { api, type Artifact, type Project, type Session } from "@/api/client";
+@@ -85,13 +86,15 @@ export function DadaSettings({
+ }) {
+   const hasCore = useCore();
+   const plan = usePlan(hasCore);
++  // The team's agent may sell its own credits: then « Abonnement » shows its plans (owner, 21 Dec).
++  const agentBilling = useAgentBilling(hasCore);
+   const [hubLink, setHubLink] = useHubLink(hasCore);
+   const principal = session.principal;
+   const directHuman = principal.kind === "human" && principal.authorizedByPrincipalId === null;
+   const canManageProjects = directHuman || principal.capabilities.includes("project:manage");
+   const administrator = directHuman && principal.membershipRole === "administrator";
+   const visible = SECTIONS.filter((section) => {
+-    if (section.id === "billing") return plan !== null;
++    if (section.id === "billing") return plan !== null || agentBilling !== null;
+     if (section.id === "account") return hubLink !== null;
+     if (section.id === "team" || section.id === "themes" || section.id === "agents") return hasCore;
+     if (section.id === "members") return !hasCore && administrator;
+@@ -171,6 +174,8 @@ export function DadaSettings({
+               <ProfileScreen onThemeChange={onThemeChange} session={session} theme={theme} />
+             ) : current.id === "billing" && plan !== null ? (
+               <BillingScreen plan={plan} />
++            ) : current.id === "billing" && agentBilling !== null ? (
++              <AgentBillingScreen billing={agentBilling} Group={Group} Row={Row} />
+             ) : current.id === "account" && hubLink !== null ? (
+               <HubLinkScreen link={hubLink} onChange={setHubLink} />
+             ) : current.id === "team" ? (
+-- 
+2.43.0
+
