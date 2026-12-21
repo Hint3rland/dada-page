@@ -297,7 +297,7 @@ export async function publishDeck(
 }
 
 /** The "deck" tag tells the library and the page view that this page is a deck (they show "Modifier"). */
-async function tagAsDeck(client: ArtifactServerClient, deckId: string): Promise<void> {
+export async function tagAsDeck(client: ArtifactServerClient, deckId: string): Promise<void> {
   try {
     await client.addTag(deckId, "deck");
   } catch (error) {

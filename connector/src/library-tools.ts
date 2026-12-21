@@ -226,6 +226,59 @@ export function registerLibraryTools(server: McpServer, library: LibraryClient):
         return ok("Cover set. Every card of it shows this picture now.", { ref, ...saved });
       }),
   );
+
+  // ---------- sending a project to another organisation ----------
+  server.registerTool(
+    "send_project",
+    {
+      title: "Send a project to another organisation",
+      description:
+        "Copy or move a project or folder, whole, to another Dada Page organisation of the same person: sub-folders, pages, decks, documents, sheets, canvases, media, the project's skill, rules, theme and open tasks. Only when the person asked for it. Call it without `to` first to see their organisations. mode \"copy\" (default) keeps the original; \"move\" archives the original once the other side has it. This returns a ticket: then call receive_project in the receiving organisation with it (within 15 minutes). A move asked by an agent waits for the person to accept it there.",
+      inputSchema: z.object({
+        folder: z.string().describe('The project or folder: a path such as "Nuit Blanche" or a folder id.'),
+        to: z.string().optional().describe("The receiving organisation: its name, or the id given by a first call without `to`."),
+        mode: z.enum(["copy", "move"]).optional().describe('"copy" (default) or "move".'),
+      }),
+    },
+    async ({ folder, to, mode }) =>
+      guard(async () => {
+        if (!to) {
+          const r = await library.core<{ linked: boolean; orgs: { name: string; id: string; host: string }[]; send: boolean }>("GET", "/transfers/orgs");
+          if (!r.send) throw new Error("This organisation does not allow sending projects elsewhere (an owner can change it in Envois).");
+          if (!r.linked || !r.orgs.length)
+            return ok(
+              `No other organisation is reachable from here. The person can download the project as a .dada file (${library.link(`/id/transfer/send/${encodeURIComponent(folder)}`)}) and import it in the other one (Envois > Importer).`,
+              r,
+            );
+          return ok(`Where should "${folder}" go? Ask the person if they did not say:\n${r.orgs.map((o) => `- ${o.name} (${o.host}) id: ${o.id}`).join("\n")}\nThen call send_project again with to.`, r);
+        }
+        const r = await library.core<{ ticket: string; receive_url: string; to: { name: string }; mode: string; name: string; count: number; skipped: number }>("POST", "/transfers", { folder, to, mode: mode ?? "copy" });
+        return ok(
+          `"${r.name}" (${r.count} pages) is ready to go to ${r.to.name}${r.skipped ? ` (${r.skipped} could not be read and stay here)` : ""}. Now call receive_project in ${r.to.name} with this ticket, within 15 minutes. Or give the person this link: ${r.receive_url}`,
+          { ticket: r.ticket, receive_url: r.receive_url, to: r.to, mode: r.mode },
+        );
+      }),
+  );
+
+  server.registerTool(
+    "receive_project",
+    {
+      title: "Receive a project from another organisation",
+      description:
+        "In the receiving organisation: makes the project sent with send_project here, with new links. Give the ticket send_project returned. Without folder it becomes a new project; with folder it goes inside that folder. A move asked by an agent is not done here: you get a link for the person to accept it.",
+      inputSchema: z.object({
+        ticket: z.string().describe("The ticket (or the receive link) send_project returned."),
+        folder: z.string().optional().describe("Where it goes here: a project or folder path or id. Omit for a new project."),
+      }),
+    },
+    async ({ ticket, folder }) =>
+      guard(async () => {
+        const r = await library.core<{ status: string; confirm_url?: string; message?: string; name?: string; url?: string; counts?: Record<string, number>; notes?: string[] }>("POST", "/transfers/receive", { ticket, folder });
+        if (r.status === "waiting_for_person") return ok(`${r.message} ${r.confirm_url}`, r);
+        const notes = r.notes?.length ? `\nNotes for the person:\n${r.notes.map((n) => `- ${n}`).join("\n")}` : "";
+        return ok(`"${r.name}" is here: ${r.url}${notes}`, r);
+      }),
+  );
 }
 
 function ok(text: string, data: object): CallToolResult {
