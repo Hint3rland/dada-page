@@ -45,6 +45,7 @@ export const TOOL_HINTS: Record<string, Hint> = {
   update_task: W,
   check_proposals: R,
   push_proposal: W,
+  answer_proposal_card: W, // the card's buttons only, hidden from the model
   read_skills: R,
   propose_skill: W,
   list_roles: R,
