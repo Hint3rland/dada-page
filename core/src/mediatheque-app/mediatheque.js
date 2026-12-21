@@ -665,7 +665,7 @@ function kindTile(f) {
   if (/\.pdf$/i.test(n) || f.file.type === "application/pdf") return '<span class="up-th pdf">PDF</span>';
   if (SHOWABLE_RE.test(n)) {
     if (!f.url) f.url = URL.createObjectURL(f.file);
-    return `<span class="up-th"><img src="${f.url}" alt="" loading="lazy" decoding="async" data-fallback="1"></span>`;
+    return `<span class="up-th"><img src="${esc(f.url)}" alt="" loading="lazy" decoding="async" data-fallback="1"></span>`;
   }
   const v = /^video\//.test(f.file.type) || /\.(mp4|m4v|mov|webm|mkv|avi|mxf)$/i.test(n);
   const a = /^audio\//.test(f.file.type) || /\.(mp3|wav|aiff?|m4a|aac|flac|ogg|oga|opus)$/i.test(n);
