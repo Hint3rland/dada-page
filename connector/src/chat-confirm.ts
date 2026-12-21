@@ -154,9 +154,9 @@ export async function askInChat(
         r.status === "published"
           ? `The person published it from the chat: "${r.name}" (version ${r.version_number}). Link: ${r.review_link}`
           : "The person refused this proposal from the chat. Nothing was published; ask what to change.";
-      // Only fields publish_page and edit_deck declare in their output.
+      // Same shape as the proposal (publish_page and edit_deck declare it), with what changed.
       const { decided_by: _by, ...shown } = r as typeof r & { decided_by?: unknown };
-      return { content: [{ type: "text", text }], structuredContent: { proposal_id: chat.proposal_id, ...shown } };
+      return { content: [{ type: "text", text }], structuredContent: { ...(proposed.structuredContent ?? {}), proposal_id: chat.proposal_id, ...shown } };
     } catch (error) {
       return { isError: true, content: [{ type: "text", text: `Proposed, but publishing from the chat failed: ${error instanceof Error ? error.message : String(error)}` }] };
     }
