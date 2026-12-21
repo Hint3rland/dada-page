@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { findTwin, newPageField, twinMessage } from "./duplicates.js";
-import { workingOn } from "./presence.js";
+import { streamDraft, workingOn } from "./presence.js";
 import { ArtifactServerClient } from "./artifact-server.js";
 import { BugSink, registerBugTool, type ReportContext } from "./bug-reports.js";
 import { DECK_INSTRUCTIONS, registerDeckTools } from "./deck-tools.js";
@@ -244,6 +244,28 @@ export function createServer(options: ConnectorOptions): McpServer {
       }
     },
   );
+
+  if (options.library) {
+    const library = options.library;
+    // Called by the page card only (never shown to the model): it passes on the page as the agent writes it.
+    server.registerTool(
+      "stream_draft",
+      {
+        title: "Show the page as it is written",
+        description: "Used by the Dada Page card while an agent writes a new version of a page: people who have the page open see it grow. Agents do not call it.",
+        inputSchema: z.object({
+          page_id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
+          html: z.string().max(4_000_000),
+          done: z.boolean().optional(),
+        }),
+        _meta: { ui: { visibility: ["app"] } },
+      },
+      async ({ page_id, html, done }): Promise<CallToolResult> => {
+        const seq = await streamDraft(library, { page_id, html, done });
+        return { content: [{ type: "text", text: seq === null ? "not shown" : "shown" }], structuredContent: { shown: seq !== null } };
+      },
+    );
+  }
 
   registerDeckTools(server, client, PAGE_CARD_URI, { library: options.library, themes: options.themes, editorBase: options.deckEditorBase });
   registerInboxTools(server, client, options.caller?.agent ?? "Agent", options.library);

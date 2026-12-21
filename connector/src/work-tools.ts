@@ -80,7 +80,7 @@ const taskLine = (t: TaskJson, you?: Who) =>
 /** Propose a change to a published page or deck instead of publishing it. */
 export async function proposeChange(
   library: LibraryClient,
-  input: { kind: "page" | "deck"; ref: string; title: string; content: string; summary?: string; task_id?: string; render?: string },
+  input: { kind: "page" | "deck"; ref: string; title: string; content: string; summary?: string; task_id?: string; render?: string; focus?: string },
 ): Promise<CallToolResult> {
   const r = await library.core<{ proposal: ProposalJson; revised: boolean }>("POST", "/proposals", input);
   const link = library.link(r.proposal.link);

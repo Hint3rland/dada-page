@@ -207,6 +207,25 @@ describe("an agent proposes, a person confirms, the agent pushes", () => {
     expect(((await pushed.json()) as { proposal: { status: string } }).proposal.status).toBe("pushed");
   });
 
+  it("shows the page as the agent writes it, then hands over to the proposal", async () => {
+    expect(((await (await owner.get("/id/api/drafts/live?ref=art_note")).json()) as { draft: unknown }).draft).toBeNull();
+    // Only an agent streams.
+    expect((await owner.post("/id/api/drafts/live", { ref: "art_note", html: "<p>x</p>" })).status).toBe(403);
+    const first = (await (await call("/id/api/drafts/live", { ref: "art_note", html: "<h1>Note</h1><p>Ver" })).json()) as { seq: number };
+    const seen = (await (await owner.get("/id/api/drafts/live?ref=art_note")).json()) as { draft: { seq: number; html: string; by: string } };
+    expect(seen.draft).toMatchObject({ seq: first.seq, html: "<h1>Note</h1><p>Ver", by: "Claude Studio" });
+    // Nothing new since: no HTML sent again.
+    const same = (await (await owner.get(`/id/api/drafts/live?ref=art_note&since=${first.seq}`)).json()) as { draft: { html?: string } };
+    expect(same.draft.html).toBeUndefined();
+    const frame = await owner.get("/id/drafts/stream-frame");
+    expect(frame.headers.get("content-security-policy")).toMatch(/^sandbox allow-scripts;/);
+    expect(await frame.text()).toContain("dada-draft");
+    // The page is sent for good: the live draft gives way to the proposal, which opens on the slide it touches.
+    const made = (await (await call("/id/api/proposals", { kind: "page", ref: "art_note", content: "<h1>Note</h1>\n<p>Version 5</p>", focus: "intro" })).json()) as { proposal: { focus: string | null } };
+    expect(made.proposal.focus).toBe("intro");
+    expect(((await (await owner.get("/id/api/drafts/live?ref=art_note")).json()) as { draft: unknown }).draft).toBeNull();
+  });
+
   it("keeps a deck's page next to its draft, and only publishes it when it matches", async () => {
     const deck = JSON.stringify({ title: "Pitch", slides: [{ id: "intro", layout: "title", title: "Bonjour" }] });
     const made = (await (await call("/id/api/proposals", { kind: "deck", ref: "art_pitch", title: "Pitch", content: deck, render: "<html><body>Bonjour</body></html>" })).json()) as { proposal: { id: string } };
