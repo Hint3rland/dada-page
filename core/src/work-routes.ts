@@ -16,6 +16,12 @@ import { CHECK_SCRIPT, checkAsk, setupAsk } from "./setup-check.ts";
 import { agentFaceUrl, avatar, changeList, dayLabel, previewOf, timeOf, whoLine, type Who } from "./viewer.ts";
 
 /**
+ * Side by side, each page is drawn at a desktop width and scaled down to its half of the screen, so a rich
+ * page (a player, a row of tabs) keeps its real layout instead of folding into a narrow column.
+ */
+const WIDE_SCRIPT = `<script>(()=>{const fit=()=>document.querySelectorAll(".rv-wide .paper").forEach((p)=>{const w=p.clientWidth,W=Math.max(1280,w);p.style.setProperty("--w",W+"px");p.style.setProperty("--k",String(w/W))});fit();addEventListener("resize",fit);})();</script>`;
+
+/**
  * Projects, their task board, proposals and the versions timeline.
  * Pages are plain HTML (they also open inside the app with ?embed=1); the same actions exist as JSON
  * for the connector, acting as the person and the agent behind its token.
@@ -1857,7 +1863,7 @@ ${props.length ? `<h2>Propositions</h2><table>${props.map((x) => proposalRow(x, 
       p.kind === ROLES_KIND
         ? `<div class="pane" style="padding:28px">${view === "before" ? rolesPreview(a.workspaceId, p.ref, left, left) : rolesPreview(a.workspaceId, p.ref, left, view === "after" ? proposed : proposed)}</div>`
         : view === "both"
-          ? `<div class="pane"><span>Avant</span>${previewOf(p.kind, left, "Avant")}</div><div class="pane"><span>Proposition</span>${previewOf(p.kind, proposed, "Proposition")}</div>`
+          ? `<div class="pane${isPage ? " rv-wide" : ""}"><span>Avant</span>${previewOf(p.kind, left, "Avant")}</div><div class="pane${isPage ? " rv-wide" : ""}"><span>Proposition</span>${previewOf(p.kind, proposed, "Proposition")}</div>${isPage ? WIDE_SCRIPT : ""}`
           : view === "before"
             ? `<div class="pane">${previewOf(p.kind, left, "Avant")}</div>`
             : view === "after"
