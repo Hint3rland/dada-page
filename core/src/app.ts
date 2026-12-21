@@ -1081,7 +1081,7 @@ export async function createApp(
     store.touchAgent(agent.id);
     return { user, workspaceId: agent.workspace_id, role: member.role, agent };
   };
-  mountWork(app, { store, library, work, versions, actor, keyActor, publicUrl: config.publicUrl, form, sameOrigin, notifier, setup: new Setup(store.db), invite: inviteToProject });
+  mountWork(app, { store, library, work, versions, actor, keyActor, publicUrl: config.publicUrl, form, sameOrigin, notifier, setup: new Setup(store.db), themes, invite: inviteToProject });
   // Comment statuses, intents, priorities, roles and the event feed (artifact-server keeps the comments).
   mountComments(app, { comments: new Comments(store.db), actor, notifier });
   mountInbox(app, { store, notifier, actor, form, sameOrigin });
