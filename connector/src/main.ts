@@ -2,7 +2,7 @@ import { createMcpExpressApp } from "@modelcontextprotocol/express";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import cors from "cors";
-import type { Request, RequestHandler, Response } from "express";
+import express, { type Request, type RequestHandler, type Response } from "express";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ArtifactServerClient } from "./artifact-server.js";
@@ -42,6 +42,7 @@ import { UsageMeter } from "./usage.js";
  *   DECK_EDITOR_BASE        optional: where people edit a deck's text (default <OAUTH_ISSUER>/deck/)
  *   FRAME_DOMAINS           optional, comma-separated origins the page card may frame
  *   DADA_ORG_NAME           optional, hosted offer: the organisation's name, told to the agent
+ *   DADA_WEBSITE_URL        optional: the website shown next to the connector in the agent's list (default https://dadapage.com, or the organisation's)
  *   CONNECTOR_BODY_LIMIT    optional: the biggest request an agent may send (default 16mb; Express's own default is 100kb)
  *   PORT                    default 3001
  */
@@ -77,6 +78,8 @@ app.use(cors({ exposedHeaders: ["WWW-Authenticate", "Mcp-Session-Id"] }));
 app.get("/healthz", (_req: Request, res: Response) => {
   res.json({ ok: true });
 });
+// The PNG icons the agents' lists show (the SVGs also travel inline, as data: addresses).
+app.use("/icons", express.static(path.join(HERE, "..", "assets", "icons"), { maxAge: "7d", immutable: false }));
 
 const issuer = env("OAUTH_ISSUER");
 const secret = env("CONNECTOR_SECRET");
@@ -106,6 +109,8 @@ async function artifactClientFor(personToken: string | undefined): Promise<Artif
   }
 }
 
+// This connector's public address without /mcp (https://x.example.com/connect): icons are under it.
+const publicBase = env("CONNECTOR_RESOURCE_URL")?.replace(/\/mcp\/?$/, "");
 const deckEditorBase = env("DECK_EDITOR_BASE") ?? (issuer ? `${issuer.replace(/\/+$/, "")}/deck/` : undefined);
 if (internalSecret) {
   // core forwards the browser editor here (it holds the person's session).
@@ -182,6 +187,8 @@ const mcp = createMcpHandler(
       caller,
       // The agent app only ("Claude", "ChatGPT"), never the name a person gave their agent.
       usage: { meter, client: agentName(userAgent) ?? "autre" },
+      publicBase,
+      websiteUrl: env("DADA_WEBSITE_URL"),
       organisation: env("DADA_ORG_NAME") ? { name: env("DADA_ORG_NAME")!, url: env("OAUTH_ISSUER")?.replace(/\/id\/?$/, "") } : undefined,
     });
   },

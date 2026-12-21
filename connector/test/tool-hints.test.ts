@@ -28,11 +28,16 @@ describe("tool hints", () => {
       setup: {} as SetupClient,
       bugs: {} as BugSink,
       caller: { agent: "Claude" },
+      publicBase: "https://pages.example.com/connect",
     });
     const [a, b] = InMemoryTransport.createLinkedPair();
     await server.connect(a);
     const client = new Client({ name: "test", version: "0" });
     await client.connect(b);
+    // The connector's own logo and website, for the agent's list of connectors.
+    const info = client.getServerVersion();
+    expect(info?.icons?.[0]?.src).toBe("https://pages.example.com/connect/icons/logo.png");
+    expect(info?.websiteUrl).toBe("https://dadapage.com");
     const tools = (await client.listTools()).tools;
     expect(tools.length).toBeGreaterThan(50);
     for (const tool of tools) {
@@ -43,6 +48,9 @@ describe("tool hints", () => {
       for (const key of ["readOnlyHint", "destructiveHint", "openWorldHint"] as const) {
         expect(typeof tool.annotations?.[key], `${tool.name}.${key}`).toBe("boolean");
       }
+      // Each tool shows the icon of its format: a PNG at a public address and the SVG inline.
+      expect(tool.icons?.length, `${tool.name}.icons`).toBe(2);
+      expect(tool.icons?.[0]?.src, tool.name).toMatch(/^https:\/\/pages\.example\.com\/connect\/icons\/[a-z]+\.png$/);
       // A tool cannot be both read-only and destructive.
       expect(tool.annotations?.readOnlyHint && tool.annotations?.destructiveHint, tool.name).toBe(false);
       // Claude's directory asks for a type on every parameter.

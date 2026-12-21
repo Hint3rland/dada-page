@@ -71,6 +71,7 @@ npm run dev
 | `DADA_INTERNAL_SECRET` | Optional, with `OAUTH_ISSUER`. Trades the person's token for a 10-minute artifact-server token (core's `/internal/exchange`), so pages show who made them. Falls back to the service token if refused. |
 | `CONNECTOR_SECRET` | Optional, without sign-in. The endpoint becomes `/mcp/<secret>`. |
 | `CONNECTOR_BODY_LIMIT` | Optional. The biggest request an agent may send. Default `16mb` (Express alone stops at 100 kB). |
+| `DADA_WEBSITE_URL` | Optional. The website shown next to the connector in the agent's list. Default `https://dadapage.com` (or the organisation's address). |
 | `FRAME_DOMAINS` | Optional, comma-separated origins the card may frame. |
 | `PORT` | Default 3001. |
 

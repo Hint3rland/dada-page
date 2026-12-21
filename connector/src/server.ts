@@ -31,6 +31,7 @@ import { MEDIATHEQUE_INSTRUCTIONS, registerMediathequeTools } from "./mediathequ
 import { MEDIA_INSTRUCTIONS, registerMediaTools, type MediaClient } from "./media-tools.js";
 import { registerSetupTools, SETUP_INSTRUCTIONS, type SetupClient } from "./setup-tools.js";
 import { withToolHints } from "./tool-hints.js";
+import { icons, withToolIcons } from "./icons.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const UI_FILE = path.join(HERE, "..", "dist", "ui", "page-card.html");
@@ -62,6 +63,10 @@ export interface ConnectorOptions {
   usage?: { meter: UsageMeter; client?: string };
   /** Hosted offer: the organisation this connector belongs to. Each organisation has its own connector. */
   organisation?: { name: string; url?: string };
+  /** This connector's public address (without /mcp): icons are served under it. */
+  publicBase?: string;
+  /** The website shown next to the connector in the agent's list. */
+  websiteUrl?: string;
 }
 
 /** Tells the agent which organisation it is in, and how to choose when the person has several. */
@@ -79,7 +84,14 @@ People ask you things in comments by writing @Claude, @ChatGPT, @Agent or @IA. W
 export function createServer(options: ConnectorOptions): McpServer {
   const { client } = options;
   const server = new McpServer(
-    { name: options.organisation ? `Dada Page · ${options.organisation.name}` : "Dada Page", version: "0.0.2" },
+    {
+      name: options.organisation ? `Dada Page · ${options.organisation.name}` : "Dada Page",
+      title: options.organisation ? `Dada Page · ${options.organisation.name}` : "Dada Page",
+      version: "0.0.2",
+      description: "Pages, decks, documents, sheets and canvases made with people, in your team's own space.",
+      icons: icons("logo", options.publicBase),
+      websiteUrl: options.websiteUrl ?? options.organisation?.url ?? "https://dadapage.com",
+    },
     {
       instructions: [
         options.organisation ? organisationInstructions(options.organisation) : "",
@@ -109,6 +121,8 @@ export function createServer(options: ConnectorOptions): McpServer {
   if (options.usage) meterTools(server, options.usage.meter, options.usage.client);
   // Every tool gets its title and the read-only / destructive / open-world hints.
   withToolHints(server);
+  // Every tool shows the icon of its format (Web, Deck, Doc, Sheet, Canvas) in the agent's list.
+  withToolIcons(server, options.publicBase);
 
   registerAppTool(
     server,
