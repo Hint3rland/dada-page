@@ -290,3 +290,7 @@ table.grid{border-collapse:separate;border-spacing:0;font-size:13.5px;min-width:
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .b.icon.cmt{width:auto;min-width:30px;padding:0 7px;gap:4px}
+
+/* Who else is here: their avatars in the top bar (here.js). */
+.here-slot{display:flex;align-items:center;margin-right:6px}
+.here-slot:empty{display:none}

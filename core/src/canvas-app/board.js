@@ -167,6 +167,7 @@ function applyView() {
   dots.style.opacity = view.z < 0.3 ? 0.6 : 1;
   $("pct").textContent = `${Math.round(view.z * 100)} %`;
   if (curPg) VIEWS[curPg] = { ...view };
+  room?.redraw();
 }
 function toWorld(cx, cy) { const r = stage.getBoundingClientRect(); return { x: (cx - r.left - view.x) / view.z, y: (cy - r.top - view.y) / view.z }; }
 function zoomAt(f, cx, cy) {
@@ -350,6 +351,7 @@ function markSel() {
   for (const [id, x] of DOM) x.el.classList.toggle("sel", sel.has(id));
   drawLinks();
   document.querySelectorAll("#outline [data-go]").forEach((b) => b.classList.toggle("sel", sel.has(b.dataset.go)));
+  room?.select(sel.size ? { page: curPg, ids: [...sel].slice(0, 20) } : null);
 }
 function setTool(t) {
   tool = t; document.querySelectorAll("[data-tool]").forEach((b) => b.classList.toggle("on", b.dataset.tool === t));
@@ -703,4 +705,37 @@ setTimeout(() => ($("hint").style.opacity = 0), 7000);
   $("folder").textContent = BOOT.folder ? BOOT.folder.name : "Hors projet";
 })();
 addEventListener("resize", () => applyView());
+/* ---------- who else is here (here.js) ----------
+   A spot is a point of the board (its own coordinates), so it is the same at any zoom. What someone
+   has selected gets a frame in their colour. Agents show by their zone (claims, drawn above). */
+var room = window.dadaHere ? window.dadaHere.join({
+  ref: BOOT.id, kind: "board", slot: $("hereSlot"),
+  anchor(cx, cy) {
+    const r = stage.getBoundingClientRect();
+    if (cx < r.left || cy < r.top || cx > r.right || cy > r.bottom || !curPg) return null;
+    const w = toWorld(cx, cy);
+    return { page: curPg, x: Math.round(w.x), y: Math.round(w.y) };
+  },
+  place(c) {
+    if (!c.p || c.p.page !== curPg) return null;
+    const r = stage.getBoundingClientRect();
+    const x = r.left + view.x + c.p.x * view.z, y = r.top + view.y + c.p.y * view.z;
+    return x < r.left - 20 || y < r.top - 20 || x > r.right || y > r.bottom ? null : { x, y };
+  },
+  box(c, p) {
+    if (p.kind === "agent" || !c.s || c.s.page !== curPg) return null;
+    let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+    for (const id of c.s.ids || []) {
+      const d = DOM.get(id); if (!d) continue;
+      const b = d.el.getBoundingClientRect();
+      x1 = Math.min(x1, b.left); y1 = Math.min(y1, b.top); x2 = Math.max(x2, b.right); y2 = Math.max(y2, b.bottom);
+    }
+    return x1 === Infinity ? null : { x: x1 - 4, y: y1 - 4, w: x2 - x1 + 8, h: y2 - y1 + 8 };
+  },
+  follow(c) {
+    const at = c.p || null;
+    if (at && at.page !== curPg) goPage(at.page);
+    if (at) animateView({ x: stage.clientWidth / 2 - at.x * view.z, y: stage.clientHeight / 2 - at.y * view.z, z: view.z });
+  },
+}) : null;
 })();

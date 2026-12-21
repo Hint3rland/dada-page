@@ -4,6 +4,7 @@ import { Canvases, CanvasError, type CanvasActor, type Op } from "./canvas.ts";
 import type { Library, Viewer } from "./library.ts";
 import { errorBox, esc, page } from "./views.ts";
 import type { Actor } from "./work-routes.ts";
+import type { Here } from "./here.ts";
 
 /**
  * HTTP for Dada Canvas. JSON under /id/api/canvas (the board in the browser and the connector use
@@ -30,6 +31,8 @@ export interface CanvasDeps {
   actor: (req: Request) => Promise<Actor | null>;
   /** The team's theme as CSS for a board in this folder (its project's, else the team's). */
   themeCss?: (a: Actor, folderId: string | null) => string;
+  /** Who is on the board now (here.ts): an agent that changes it shows in the avatars. */
+  here?: Here;
 }
 
 const themeStyle = (css: string) => (css ? `<style id="dada-theme">${css.replace(/<\//g, "<\\/")}</style>` : "");
@@ -109,8 +112,18 @@ export function mountCanvas(app: Express, deps: CanvasDeps): void {
     }),
   );
   app.get("/id/api/canvas/:id/changes", api((a, req) => canvases.changes(a, String(req.params.id), Number(req.query.since) || 0)));
-  app.post("/id/api/canvas/:id/ops", json, api((a, req) => canvases.apply(who(a, req), String(req.params.id), (req.body?.ops ?? []) as Op[])));
-  app.post("/id/api/canvas/:id/claims", json, api((a, req) => ({ claim: canvases.claim(who(a, req), String(req.params.id), req.body ?? {}) })));
+  /** An agent at work shows on the board's avatars (its zone is drawn by the board itself, from its claim). */
+  const agentAt = (a: Actor, id: string) => {
+    if (a.agent) deps.here?.agent(a.workspaceId, id, a.agent.name, "writing");
+  };
+  app.post("/id/api/canvas/:id/ops", json, api((a, req) => {
+    agentAt(a, String(req.params.id));
+    return canvases.apply(who(a, req), String(req.params.id), (req.body?.ops ?? []) as Op[]);
+  }));
+  app.post("/id/api/canvas/:id/claims", json, api((a, req) => {
+    agentAt(a, String(req.params.id));
+    return { claim: canvases.claim(who(a, req), String(req.params.id), req.body ?? {}) };
+  }));
   app.post(
     "/id/api/canvas/:id/claims/:cid/finish",
     json,

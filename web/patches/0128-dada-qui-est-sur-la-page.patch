@@ -1,0 +1,471 @@
+From abf63aacbe533b3a249edef6a096bff061514100 Mon Sep 17 00:00:00 2001
+From: christophedbr <88616489+christophedbr@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 18:27:39 +0000
+Subject: [PATCH] =?UTF-8?q?Dada:=20qui=20est=20sur=20la=20page,=20et=20o?=
+ =?UTF-8?q?=C3=B9=20(avatars=20et=20curseurs=20des=20personnes=20et=20des?=
+ =?UTF-8?q?=20agents)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/web/src/dada/dada-shell.tsx         |  11 ++
+ apps/web/src/dada/dada.css               |  10 ++
+ apps/web/src/dada/here.tsx               | 160 +++++++++++++++++++++++
+ apps/web/src/dada/i18n.ts                |   3 +
+ apps/web/src/review-frame/dada-client.ts |  96 ++++++++++++++
+ apps/web/src/review/review-preview.tsx   |   3 +
+ tests/browser/dada-here.ts               |  71 ++++++++++
+ 7 files changed, 354 insertions(+)
+ create mode 100644 apps/web/src/dada/here.tsx
+ create mode 100644 tests/browser/dada-here.ts
+
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index efb0440..8abf55d 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -21,6 +21,7 @@ import { setTabIcon } from "./favicon.ts";
+ 
+ import { CoreView, coreHref, readCorePath, useCore, useInboxCount, useOpenProposals, usePresence } from "./core-pages.tsx";
+ import { AgentsHere, DraftFrame, publishKept, StreamFrame, useStreamingDraft } from "./live-draft.tsx";
++import { HereAvatars, useHere, type HerePerson } from "./here.tsx";
+ import { Icon, type IconName } from "./icons.tsx";
+ import { notifyMentions } from "./mentions.ts";
+ import { DadaSettings } from "./settings.tsx";
+@@ -1137,6 +1138,8 @@ function PageView({
+   const allProposals = useOpenProposals(hasCore && details !== null, coreKind, artifactId);
+   const proposals = useMemo(() => allProposals.filter((p) => (p.status ?? "open") === "open"), [allProposals]);
+   const agentsHere = usePresence(hasCore && details !== null, artifactId);
++  // Everyone on this page now, people and agents (their cursors are drawn in the page itself).
++  const hereNow = useHere(hasCore && details !== null, artifactId);
+   const streaming = useStreamingDraft(hasCore && details !== null, artifactId);
+   // The agent's draft shows on the page by itself; the person can look at the published page instead.
+   const [draftHidden, setDraftHidden] = useState(false);
+@@ -1347,6 +1350,13 @@ function PageView({
+     else navigate({ artifactId: null, folderId: null, projectId: projectName === "Default" ? null : projectId, versionId: null });
+   };
+ 
++  /** A click on someone's face: show where they are (their slide, their part of the page). */
++  const followHere = (person: HerePerson): void => {
++    if (deckLive) { deckRef.current?.contentWindow?.postMessage({ id: person.id, type: "dada-here:follow" }, window.location.origin); return; }
++    for (const frame of document.querySelectorAll<HTMLIFrameElement>(".dada-frame iframe")) {
++      frame.contentWindow?.postMessage({ payload: { __dada: 1, event: "here-follow", id: person.id }, type: "dada-live", v: 1 }, window.location.origin);
++    }
++  };
+   const present = (): void => {
+     if (deckLive) { tellDeck("dada-deck:present"); return; }
+     void document.querySelector(".dada-frame")?.requestFullscreen?.().catch(() => setNotice(t("Plein écran refusé par le navigateur.")));
+@@ -1366,6 +1376,7 @@ function PageView({
+         </span>
+         <AgentsHere agents={agentsHere} />
+         <span className="dada-sp" />
++        <HereAvatars onFollow={(person: HerePerson) => followHere(person)} people={hereNow} />
+         <DadaShare
+           details={details}
+           download={download}
+diff --git a/apps/web/src/dada/dada.css b/apps/web/src/dada/dada.css
+index b718fe7..5bda651 100644
+--- a/apps/web/src/dada/dada.css
++++ b/apps/web/src/dada/dada.css
+@@ -482,3 +482,13 @@
+ .dada-frame--writing { position: relative; }
+ .d-writing { align-items: center; background: var(--d-bg-raised, var(--d-bg)); border-radius: 999px; box-shadow: var(--d-shadow-menu, 0 4px 16px rgb(0 0 0 / 0.12)); color: var(--d-ink-2); display: inline-flex; font: 500 12px/1 var(--d-font); gap: 6px; left: 12px; padding: 7px 11px; position: absolute; top: 12px; z-index: 2; }
+ :root:not([data-motion="reduce"]) .d-writing .d-here__dot { animation: d-here-pulse 1.4s ease-in-out infinite; }
++
++/* Who is on this page: faces in the top bar (here.tsx). People are round, agents square-ish. */
++.d-avs { align-items: center; display: inline-flex; flex: none; margin-right: 6px; }
++.d-av { align-items: center; border: 2px solid var(--d-bg); border-radius: 50%; color: #fff; cursor: pointer; display: grid; font: 600 10.5px/1 var(--d-font); height: 26px; justify-content: center; margin-left: -6px; padding: 0; position: relative; width: 26px; }
++.d-av:first-child { margin-left: 0; }
++.d-av:hover { transform: translateY(-1px); z-index: 1; }
++.d-av--agent { border-radius: 8px; }
++.d-av.is-busy::after { background: #ff9b85; border: 2px solid var(--d-bg); border-radius: 50%; bottom: -3px; content: ""; height: 9px; position: absolute; right: -3px; width: 9px; }
++:root:not([data-motion="reduce"]) .d-av.is-busy::after { animation: d-here-pulse 1.4s ease-in-out infinite; }
++.d-avs__more { color: var(--d-ink-3); font: 500 11.5px/1 var(--d-font); margin-left: 4px; }
+diff --git a/apps/web/src/dada/here.tsx b/apps/web/src/dada/here.tsx
+new file mode 100644
+index 0000000..145420a
+--- /dev/null
++++ b/apps/web/src/dada/here.tsx
+@@ -0,0 +1,160 @@
++/*
++ * Who is on this page now, and where (owner, 21 Dec 2026): « moi et Guillaume, voir les 2 humains
++ * dessus et voir leur curseur bouger, ainsi que ceux des agents ».
++ *
++ * One live stream per page from core (/id/api/here/stream), shared by the top bar (the avatars) and
++ * the page view (which passes cursors to the page and the page's pointer back). Web pages draw the
++ * others' cursors themselves (their `dada` script); a Deck draws them with core's /id/here.js.
++ */
++import { useEffect, useState, type RefObject } from "react";
++import { z } from "zod";
++import { t } from "./i18n.ts";
++
++const personSchema = z.object({
++  color: z.string().regex(/^#[0-9a-f]{6}$/u),
++  cursor: z.unknown(),
++  doing: z.string().nullable(),
++  id: z.string().max(200),
++  kind: z.enum(["person", "agent"]),
++  name: z.string().max(200),
++});
++const streamSchema = z.object({ me: z.string().nullable().optional(), people: z.array(personSchema).max(60) });
++/** What the page passes up through the review frame: its pointer, or null when it left. */
++// oxlint-disable-next-line no-underscore-dangle -- the wire marker of the page protocol
++const pageHereSchema = z.object({ payload: z.object({ __dada: z.literal(1), here: z.unknown() }), type: z.literal("dada-live") });
++
++export interface HerePerson {
++  readonly id: string;
++  readonly name: string;
++  readonly kind: "person" | "agent";
++  readonly color: string;
++  readonly cursor: unknown;
++  readonly doing: string | null;
++}
++
++interface Room {
++  me: string | null;
++  people: readonly HerePerson[];
++  readonly watchers: Set<() => void>;
++  source: EventSource | null;
++  retry: number;
++  closed: boolean;
++}
++
++const rooms = new Map<string, Room>();
++
++function open(ref: string): Room {
++  let room = rooms.get(ref);
++  if (room) return room;
++  const fresh: Room = { closed: false, me: null, people: [], retry: 1000, source: null, watchers: new Set() };
++  rooms.set(ref, fresh);
++  const connect = (): void => {
++    if (fresh.closed) return;
++    const source = new EventSource(`/id/api/here/stream?ref=${encodeURIComponent(ref)}`);
++    fresh.source = source;
++    source.addEventListener("here", (event) => {
++      fresh.retry = 1000;
++      const raw = z.string().safeParse(event instanceof MessageEvent ? event.data : null);
++      if (!raw.success) return;
++      let parsed: z.infer<typeof streamSchema>;
++      try {
++        const checked = streamSchema.safeParse(JSON.parse(raw.data));
++        if (!checked.success) return;
++        parsed = checked.data;
++      } catch {
++        return;
++      }
++      fresh.me = parsed.me ?? null;
++      fresh.people = parsed.people;
++      for (const fn of fresh.watchers) fn();
++    });
++    source.addEventListener("error", () => {
++      source.close();
++      if (fresh.closed) return;
++      window.setTimeout(connect, fresh.retry);
++      fresh.retry = Math.min(fresh.retry * 2, 15_000);
++    });
++  };
++  connect();
++  room = fresh;
++  return room;
++}
++
++/** The others on this page (never me), live. Empty while `enabled` is false. */
++export function useHere(enabled: boolean, ref: string): readonly HerePerson[] {
++  const [people, setPeople] = useState<readonly HerePerson[]>([]);
++  useEffect(() => {
++    if (!enabled || ref === "") return () => {};
++    const room = open(ref);
++    const update = (): void => setPeople(room.people.filter((p) => p.id !== room.me));
++    room.watchers.add(update);
++    update();
++    return () => {
++      room.watchers.delete(update);
++      // The last one to leave closes the stream: the others then see this person go.
++      if (room.watchers.size === 0) {
++        room.closed = true;
++        room.source?.close();
++        rooms.delete(ref);
++      }
++    };
++  }, [enabled, ref]);
++  return people;
++}
++
++/**
++ * The Web page in its frame: its pointer goes to core, the others' cursors come back to it. The page
++ * speaks through the review frame ({type: "dada-live", payload: {__dada: 1, here}}).
++ */
++export function useHereRelay(enabled: boolean, ref: string, frameRef: RefObject<HTMLIFrameElement | null>): void {
++  const people = useHere(enabled, ref);
++  useEffect(() => {
++    frameRef.current?.contentWindow?.postMessage({ payload: { __dada: 1, event: "here", people }, type: "dada-live", v: 1 }, window.location.origin);
++  }, [people, frameRef]);
++  useEffect(() => {
++    if (!enabled) return () => {};
++    let last = "";
++    const onMessage = (event: MessageEvent<unknown>): void => {
++      if (event.source !== frameRef.current?.contentWindow || event.origin !== window.location.origin) return;
++      const parsed = pageHereSchema.safeParse(event.data);
++      if (!parsed.success) return;
++      const body = JSON.stringify({ cursor: parsed.data.payload.here ?? null, kind: "page", ref });
++      if (body.length > 1600 || body === last) return;
++      last = body;
++      void fetch("/id/api/here", { body, credentials: "same-origin", headers: { "content-type": "application/json" }, method: "POST" }).catch(() => undefined);
++    };
++    window.addEventListener("message", onMessage);
++    return () => window.removeEventListener("message", onMessage);
++  }, [enabled, ref, frameRef]);
++}
++
++const initials = (name: string): string =>
++  name.split(/[\s·.@_-]+/u).filter(Boolean).slice(0, 2).map((w) => w.charAt(0).toUpperCase()).join("") || "?";
++
++/** The faces of who is here, in the page's top bar. A click shows where that person is. */
++export function HereAvatars({ people, onFollow }: { readonly people: readonly HerePerson[]; readonly onFollow?: (person: HerePerson) => void }) {
++  if (people.length === 0) return null;
++  const shown = people.slice(0, 5);
++  return (
++    <span aria-label={t("Sur cette page")} className="d-avs" role="group">
++      {shown.map((p) => {
++        const busy = p.kind === "agent" && p.doing === "writing";
++        const title = p.kind === "agent" ? (busy ? t("{who} modifie la page", { who: p.name }) : t("{who} · agent", { who: p.name })) : p.name;
++        return (
++          <button
++            aria-label={title}
++            className={`d-av ${p.kind === "agent" ? "d-av--agent" : ""} ${busy ? "is-busy" : ""}`}
++            key={p.id}
++            onClick={() => onFollow?.(p)}
++            style={{ background: p.color }}
++            title={title}
++            type="button"
++          >
++            {initials(p.name)}
++          </button>
++        );
++      })}
++      {people.length > shown.length ? <span className="d-avs__more">+{people.length - shown.length}</span> : null}
++    </span>
++  );
++}
+diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
+index 59249cc..5288d5a 100644
+--- a/apps/web/src/dada/i18n.ts
++++ b/apps/web/src/dada/i18n.ts
+@@ -212,6 +212,9 @@ const EN: Readonly<Record<string, string>> = {
+   "{who} modifie cette page": "{who} is changing this page",
+   "{who} lit cette page": "{who} is reading this page",
+   "{who} écrit…": "{who} is writing…",
++  "Sur cette page": "On this page",
++  "{who} modifie la page": "{who} is changing the page",
++  "{who} · agent": "{who} · agent",
+   "{n} propositions": "{n} proposals",
+   "Qui a fait quoi : la frise des versions": "Who did what: the versions timeline",
+   "Répondre": "Reply",
+diff --git a/apps/web/src/review-frame/dada-client.ts b/apps/web/src/review-frame/dada-client.ts
+index cb3edf9..9dbfbd6 100644
+--- a/apps/web/src/review-frame/dada-client.ts
++++ b/apps/web/src/review-frame/dada-client.ts
+@@ -155,6 +155,102 @@ export const DADA_CLIENT_SCRIPT = String.raw`(function () {
+       if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+       else window.scrollTo({ top: 0, behavior: "smooth" });
+     });
++    // Who else is here (21 Dec 2026): the others' cursors, drawn inside the page so they follow its
++    // scroll. A spot is an element (its place among its parent's children, from <body>) and a point in
++    // it, as fractions: the same spot on any screen width. The viewer around passes the spots on.
++    var round = function (n) { return Math.round(n * 10000) / 10000; };
++    var pathOf = function (el) {
++      var parts = [];
++      while (el && el !== document.body && el.parentElement && parts.length < 24) {
++        var i = 0, s = el;
++        while ((s = s.previousElementSibling)) i++;
++        parts.unshift(i);
++        el = el.parentElement;
++      }
++      return el === document.body ? parts.join(".") : null;
++    };
++    var byPath = function (p) {
++      var el = document.body;
++      if (!el || typeof p !== "string") return null;
++      if (p === "") return el;
++      var parts = p.split(".");
++      for (var i = 0; i < parts.length && el; i++) el = el.children[Number(parts[i])];
++      return el || null;
++    };
++    var hereHost = null, hereLayer = null, hereNodes = {}, herePeople = [], hereSent = "", hereTimer = 0, hereSpot = null;
++    var hereSend = function () {
++      hereTimer = 0;
++      var text = JSON.stringify(hereSpot);
++      if (text === hereSent) return;
++      hereSent = text;
++      window.parent.postMessage({ __dada: 1, here: hereSpot ? { p: hereSpot } : null }, "*");
++    };
++    window.addEventListener("pointermove", function (e) {
++      if (e.pointerType === "touch") return;
++      var el = document.elementFromPoint(e.clientX, e.clientY);
++      var path = el && el !== document.documentElement ? pathOf(el) : null;
++      if (path === null) hereSpot = null;
++      else {
++        var r = el.getBoundingClientRect();
++        hereSpot = { e: path, fx: round((e.clientX - r.left) / (r.width || 1)), fy: round((e.clientY - r.top) / (r.height || 1)) };
++      }
++      if (!hereTimer) hereTimer = setTimeout(hereSend, 50);
++    }, { passive: true });
++    document.documentElement.addEventListener("pointerleave", function () { hereSpot = null; if (!hereTimer) hereTimer = setTimeout(hereSend, 50); });
++    var hereDraw = function () {
++      if (!hereLayer) {
++        hereHost = document.createElement("dada-here");
++        var root = hereHost.attachShadow({ mode: "open" });
++        root.innerHTML = "<style>:host{all:initial}.l{position:fixed;inset:0;pointer-events:none;z-index:2147482000;overflow:hidden}" +
++          ".c{position:absolute;left:0;top:0;transition:transform .09s linear}.c svg{display:block;filter:drop-shadow(0 1px 1.5px rgba(0,0,0,.25))}" +
++          ".t{position:absolute;left:16px;top:19px;padding:2px 7px;border-radius:6px 9px 9px 9px;color:#fff;white-space:nowrap;font:600 11.5px/1.45 Inter,ui-sans-serif,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif}" +
++          "@media (prefers-reduced-motion:reduce){.c{transition:none}}</style><div class='l'></div>";
++        hereLayer = root.querySelector(".l");
++        document.documentElement.appendChild(hereHost);
++      }
++      var seen = {};
++      for (var i = 0; i < herePeople.length; i++) {
++        var p = herePeople[i];
++        var spot = p && p.kind !== "agent" && p.cursor && p.cursor.p;
++        var el = spot && byPath(spot.e);
++        if (!el) continue;
++        var r = el.getBoundingClientRect();
++        var x = r.left + spot.fx * r.width, y = r.top + spot.fy * r.height;
++        if (y < -30 || y > window.innerHeight + 30) continue;
++        seen[p.id] = 1;
++        var n = hereNodes[p.id];
++        if (!n) {
++          n = document.createElement("div");
++          n.className = "c";
++          n.innerHTML = "<svg width='21' height='23' viewBox='0 0 18 20'><path d='M2 1.5l13 7.6-5.9 1.3-2.9 5.8z' stroke='#fff' stroke-width='1.4' stroke-linejoin='round'/></svg><span class='t'></span>";
++          hereLayer.appendChild(n);
++          hereNodes[p.id] = n;
++        }
++        n.querySelector("path").setAttribute("fill", p.color);
++        var tag = n.querySelector(".t");
++        tag.style.background = p.color;
++        tag.textContent = String(p.name || "").split(" · ")[0].split(" ")[0];
++        n.style.transform = "translate(" + Math.round(x) + "px," + Math.round(y) + "px)";
++      }
++      for (var id in hereNodes) if (!seen[id]) { hereNodes[id].remove(); delete hereNodes[id]; }
++    };
++    var hereRaf = 0;
++    var hereRedraw = function () { if (!hereRaf) hereRaf = requestAnimationFrame(function () { hereRaf = 0; hereDraw(); }); };
++    window.addEventListener("scroll", hereRedraw, { passive: true, capture: true });
++    window.addEventListener("resize", hereRedraw);
++    window.addEventListener("message", function (event) {
++      var m = event.data;
++      if (event.source !== window.parent || !m || m.__dada !== 1) return;
++      if (m.event === "here" && Array.isArray(m.people)) { herePeople = m.people.slice(0, 60); hereRedraw(); return; }
++      if (m.event === "here-follow" && typeof m.id === "string") {
++        for (var k = 0; k < herePeople.length; k++) {
++          var who = herePeople[k];
++          var at = who.id === m.id && who.cursor && who.cursor.p && byPath(who.cursor.p.e);
++          if (at) { at.scrollIntoView({ behavior: "smooth", block: "center" }); return; }
++        }
++      }
++    });
++
+     // Pages draw themselves after load, and some add sections later: look again a few times.
+     [0, 400, 1500, 4000].forEach(function (ms) { setTimeout(collect, ms); });
+     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", collect);
+diff --git a/apps/web/src/review/review-preview.tsx b/apps/web/src/review/review-preview.tsx
+index 22cea44..d38e0a8 100644
+--- a/apps/web/src/review/review-preview.tsx
++++ b/apps/web/src/review/review-preview.tsx
+@@ -15,6 +15,7 @@ import {
+   type ReviewAnnotation,
+ } from "@/review-frame/protocol";
+ import { LiveConsentCard, useLivePage } from "@/dada/live-consent";
++import { useHereRelay } from "@/dada/here";
+ 
+ interface PreviewDocument {
+   readonly baseHref: string;
+@@ -233,6 +234,8 @@ function HtmlPreview({
+   const [pinned, setPinned] = useState(() => { try { return localStorage.getItem("dada-toc-pinned") === "1"; } catch { return false; } });
+   // Living pages: the page's dada.* calls (shared data, questions to the agent).
+   const live = useLivePage(artifactId, frameRef);
++  // Who else is here: their cursors go to the page, the page's pointer goes to them.
++  useHereRelay(true, artifactId, frameRef);
+ 
+   const postToFrame = useCallback((message: HostMessage): void => {
+     const frame = frameRef.current?.contentWindow;
+diff --git a/tests/browser/dada-here.ts b/tests/browser/dada-here.ts
+new file mode 100644
+index 0000000..a899152
+--- /dev/null
++++ b/tests/browser/dada-here.ts
+@@ -0,0 +1,71 @@
++// Captures for who is on a Web page (21 Dec 2026): two people see each other's cursor, and the agent's face.
++// Needs core's test/dev-here.ts running (/tmp/devhere/info.json). /id/* is sent to it, as each person.
++import {mkdir, readFile} from "node:fs/promises";
++import {chromium, type Page} from "@playwright/test";
++import {createTestInstallation, removeTestInstallation, startTestServer} from "../support/runtime-harness.js";
++import {publishNew} from "../support/publishing.js";
++
++const out = process.argv[2] ?? "/tmp/here-shots";
++const info = JSON.parse(await readFile("/tmp/devhere/info.json", "utf8")) as {port: number; camille: string; nora: string; token: string; folder: string};
++const core = `http://localhost:${info.port}`;
++const installation = await createTestInstallation();
++const server = await startTestServer(installation);
++const browser = await chromium.launch({headless: true, executablePath: "/opt/pw-browsers/chromium"});
++const errors: string[] = [];
++const sessionOf = (jar: string) => jar.split("; ").find((c) => c.startsWith("dada_session="))!;
++const asPerson = (path: string, body: unknown) =>
++  fetch(`${core}${path}`, {method: "POST", headers: {cookie: sessionOf(info.camille), origin: core, "content-type": "application/json"}, body: JSON.stringify(body)});
++const asAgent = (path: string, body: unknown) =>
++  fetch(`${core}${path}`, {method: "POST", headers: {authorization: `Bearer ${info.token}`, "content-type": "application/json"}, body: JSON.stringify(body)});
++
++const style = `<style>body{margin:0;font:19px/1.65 Georgia,serif;color:#222;background:#fbf8f3}main{max-width:720px;margin:0 auto;padding:64px 24px}h1{font-weight:500;font-size:46px;margin:0 0 6px}h2{font-weight:500;font-size:26px;margin:40px 0 8px;color:#c2410c}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:16px 0}.grid div{height:110px;border-radius:8px;background:#e8e3da}</style>`;
++const html = `<!doctype html><title>Repérages</title>${style}<main><h1>Repérages</h1><p>Trois lieux retenus pour Film Nord, visités le 18 décembre.</p><h2>1. Le pont des Arts</h2><p>Lumière rasante à l'aube, peu de passage avant 7 h. Autorisation de la Ville à demander.</p><div class="grid"><div></div><div></div><div></div></div><h2>2. La forge</h2><p>Grand volume, sol en terre battue. Le son résonne : prévoir des couvertures.</p><div class="grid"><div></div><div></div><div></div></div></main>`;
++
++const open = async (who: "camille" | "nora", width: number, url: string): Promise<Page> => {
++  const ctx = await browser.newContext({viewport: {height: 860, width}, deviceScaleFactor: 2});
++
++  const page = await ctx.newPage();
++  await page.route(/\/id\//, async (route) => {
++    const u = new URL(route.request().url());
++    if (u.origin === core) return route.continue();
++    const headers = {...route.request().headers(), cookie: sessionOf(info[who]), origin: core};
++    // Playwright cannot pass a live stream on: answer with the room as it is now (the page asks again within a second).
++    if (u.pathname === "/id/api/here/stream") {
++      const now = await fetch(`${core}/id/api/here${u.search}`, {headers});
++      return route.fulfill({contentType: "text/event-stream", body: `event: here\ndata: ${await now.text()}\n\n`});
++    }
++    const response = await route.fetch({url: `${core}${u.pathname}${u.search}`, headers});
++    await route.fulfill({response});
++  });
++  page.on("pageerror", (e) => { if (!/ViewTransition/.test(e.message)) errors.push(`${who}: ${e.message}`); });
++  page.on("console", (m) => { if (m.type() === "error" && !/favicon|401|404|ViewTransition/.test(m.text())) errors.push(`${who}: ${m.text()}`); });
++  await page.goto(url);
++  await page.locator(".dada-pagename").waitFor({timeout: 15000}).catch(async () => { await page.screenshot({path: `${out}/debug-${who}.png`}); console.log(who, page.url(), (await page.content()).slice(0, 400)); throw new Error("no page"); });
++  return page;
++};
++
++try {
++  await mkdir(out, {recursive: true});
++  const pub = await publishNew(server, installation, {accessSetting: "account_required", content: html, idempotencyKey: "dada-here-key-two-people", name: "Repérages", tags: []});
++  const id = pub.body.artifact.id as string;
++  const projectId = pub.body.artifact.projectId as string;
++  await asPerson("/id/api/library/items", {kind: "page", ref: id, title: "Repérages", url: `/review?artifact=${id}&project=${projectId}`, folder_id: info.folder});
++  const url = `${server.baseUrl}/review?artifact=${id}&project=${projectId}`;
++  const cam = await open("camille", 1440, url);
++  // Nora's screen is narrower: the same spot must still land on the same words.
++  const nora = await open("nora", 1100, url);
++  await asAgent("/id/api/presence", {ref: id, doing: "reading"});
++  await cam.waitForTimeout(2000);
++  // Nora points at the second heading.
++  const frame = nora.frameLocator(".dada-frame iframe").frameLocator("iframe");
++  const h2 = await frame.locator("h2").nth(1).boundingBox();
++  if (h2) await nora.mouse.move(h2.x + 90, h2.y + 14, {steps: 10});
++  await cam.mouse.move(300, 820, {steps: 4});
++  await cam.waitForTimeout(2500);
++  await cam.screenshot({path: `${out}/8-page-a-deux.png`});
++  const avatars = await cam.locator(".d-av").count();
++  console.log("avatars on Camille's page:", avatars);
++  console.log("errors:", JSON.stringify(errors.slice(0, 10)));
++} finally {
++  await browser.close(); await server.stop?.(); await removeTestInstallation(installation);
++}
+-- 
+2.43.0
+

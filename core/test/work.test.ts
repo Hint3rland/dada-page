@@ -226,6 +226,36 @@ describe("an agent proposes, a person confirms, the agent pushes", () => {
     expect(((await (await owner.get("/id/api/drafts/live?ref=art_note")).json()) as { draft: unknown }).draft).toBeNull();
   });
 
+  it("shows who is on a page and where: people and the agent", async () => {
+    const send = (body: unknown) => fetch(`${base}/id/api/here`, { method: "POST", headers: { "content-type": "application/json", cookie: owner.cookie }, body: JSON.stringify(body) });
+    type Here = { me: string; people: { id: string; name: string; kind: string; color: string; cursor: unknown; doing: string | null }[] };
+    // The agent proposed a change on the slide "intro" (test above): it is in the room, on that slide.
+    const before = (await (await owner.get("/id/api/here?ref=art_note")).json()) as Here;
+    expect(before.people.find((p) => p.kind === "agent")).toMatchObject({ name: "Claude Studio", cursor: { slide: "intro" }, doing: "writing" });
+    // A person moves: everyone sees a spot in the page, never an e-mail address.
+    expect(((await (await send({ ref: "art_note", kind: "page", cursor: { p: { e: "0.2", fx: 0.5, fy: 0.25 } } })).json()) as { ok: boolean }).ok).toBe(true);
+    const after = (await (await owner.get("/id/api/here?ref=art_note")).json()) as Here;
+    const mine = after.people.find((p) => p.id === after.me)!;
+    expect(mine).toMatchObject({ kind: "person", cursor: { p: { e: "0.2", fx: 0.5, fy: 0.25 } } });
+    expect(mine.name).not.toContain("@");
+    expect(mine.color).toMatch(/^#[0-9a-f]{6}$/);
+    // Too big a cursor is not kept; a strange address is refused.
+    expect(((await (await send({ ref: "art_note", cursor: { p: "x".repeat(2000) } })).json()) as { ok: boolean }).ok).toBe(false);
+    expect((await owner.get("/id/api/here?ref=../etc")).status).toBe(404);
+    // The live stream says the same at once.
+    const ctrl = new AbortController();
+    const stream = await fetch(`${base}/id/api/here/stream?ref=art_note`, { headers: { cookie: owner.cookie }, signal: ctrl.signal });
+    expect(stream.headers.get("content-type")).toMatch(/text\/event-stream/);
+    const reader = stream.body!.getReader();
+    let text = "";
+    while (!text.includes("event: here")) text += new TextDecoder().decode((await reader.read()).value);
+    ctrl.abort();
+    expect(text).toContain('"kind":"agent"');
+    // The script each brick loads.
+    expect(await (await owner.get("/id/here.js")).text()).toContain("window.dadaHere");
+    expect(await (await owner.get("/id/deck-here.js")).text()).toContain("dadaHere.join");
+  });
+
   it("keeps a deck's page next to its draft, and only publishes it when it matches", async () => {
     const deck = JSON.stringify({ title: "Pitch", slides: [{ id: "intro", layout: "title", title: "Bonjour" }] });
     const made = (await (await call("/id/api/proposals", { kind: "deck", ref: "art_pitch", title: "Pitch", content: deck, render: "<html><body>Bonjour</body></html>" })).json()) as { proposal: { id: string } };

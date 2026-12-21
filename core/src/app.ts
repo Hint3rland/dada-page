@@ -26,6 +26,7 @@ import { Inbox } from "./inbox.ts";
 import { mountInbox, Notifier } from "./inbox-routes.ts";
 import { Canvases } from "./canvas.ts";
 import { mountCanvas } from "./canvas-routes.ts";
+import { Here, mountHere } from "./here.ts";
 import { Sheets } from "./sheet.ts";
 import { mountSheets } from "./sheet-routes.ts";
 import { Exporter } from "./export.ts";
@@ -637,7 +638,7 @@ export async function createApp(
         const filed = library.itemByRef(ws.workspace.id, "deck", id);
         html = html.replace(
           "<!--dada:banner-->",
-          `<!--dada:banner--><meta name="dada-export" content="${esc(filed?.id ?? id)}" data-project="${esc(filed?.folder_id ? (library.pathOf(filed.folder_id)[0]?.id ?? "") : "")}"><script src="/id/export-menu.js" defer></script>`,
+          `<!--dada:banner--><meta name="dada-export" content="${esc(filed?.id ?? id)}" data-project="${esc(filed?.folder_id ? (library.pathOf(filed.folder_id)[0]?.id ?? "") : "")}"><script src="/id/export-menu.js" defer></script><script src="/id/here.js"></script><script src="/id/deck-here.js" data-ref="${esc(id)}" defer></script>`,
         );
         const current = parseDeckTheme(upstream.headers.get("x-dada-deck-theme"));
         const offer = current && !themes.isDismissed(viewer, id) ? themes.offer(viewer, current, deckFolderChain(viewer, id)) : null;
@@ -1081,7 +1082,10 @@ export async function createApp(
     store.touchAgent(agent.id);
     return { user, workspaceId: agent.workspace_id, role: member.role, agent };
   };
-  mountWork(app, { store, library, work, versions, actor, keyActor, publicUrl: config.publicUrl, form, sameOrigin, notifier, setup: new Setup(store.db), themes, invite: inviteToProject });
+  // Who is on a page now, and where: avatars and cursors of people and agents (here.ts).
+  const here = new Here();
+  mountHere(app, { here, library, actor });
+  mountWork(app, { here, store, library, work, versions, actor, keyActor, publicUrl: config.publicUrl, form, sameOrigin, notifier, setup: new Setup(store.db), themes, invite: inviteToProject });
   // Comment statuses, intents, priorities, roles and the event feed (artifact-server keeps the comments).
   mountComments(app, { comments: new Comments(store.db), actor, notifier });
   mountInbox(app, { store, notifier, actor, form, sameOrigin });
@@ -1089,6 +1093,7 @@ export async function createApp(
   const canvases = new Canvases(store.db);
   const sheets = new Sheets(store.db);
   mountCanvas(app, {
+    here,
     canvases,
     library,
     actor,
@@ -1120,6 +1125,7 @@ export async function createApp(
     },
   });
   mountSheets(app, {
+    here,
     sheets,
     library,
     store,

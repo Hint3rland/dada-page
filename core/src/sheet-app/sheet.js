@@ -483,6 +483,7 @@ function render() {
   $("sortBtn").classList.toggle("on", !!sc);
   $("sortBtn").style.display = v.layout === "timeline" ? "none" : "";
   ({ table: renderTable, kanban: renderKanban, timeline: renderTimeline })[v.layout || "table"]();
+  room?.redraw();
   const open = comments().filter((m) => !m.resolved).length;
   $("cmtCount").textContent = open ? String(open) : "";
   paintWhen();
@@ -656,6 +657,7 @@ function selectCell(rowId, colId, open) {
   const td = document.querySelector(`tr[data-row="${CSS.escape(rowId)}"] td[data-c="${CSS.escape(colId)}"]`);
   if (td) { td.classList.add("sel"); td.scrollIntoView({ block: "nearest", inline: "nearest" }); }
   paintCellbar();
+  room?.select({ row: rowId, col: colId });
   if (open && td) openEditor(td, ITEMS.get(rowId), ITEMS.get(colId));
 }
 function moveSel(dr, dc) {
@@ -1138,4 +1140,41 @@ reload().then(() => {
   const h = location.hash.match(/^#v=(.+)$/);
   if (h && ITEMS.has(h[1])) { curView = h[1]; render(); }
 }).catch((e) => { $("view").innerHTML = emptyView("Ce Sheet n'a pas pu s'ouvrir", e.message); });
+/* ---------- who else is here (here.js) ----------
+   A spot is a cell (a line and a column), so it is the same in every view and at any width: the
+   cell someone has selected gets a frame in their colour, the cell an agent changes a dashed one.
+   In Kanban and Frise, the line's card or bar stands for the cell. */
+function spotEl(row, col) {
+  if (!row) return null;
+  const tr = document.querySelector(`#view [data-row="${CSS.escape(row)}"]`);
+  if (!tr) return null;
+  return (col && tr.querySelector(`td[data-c="${CSS.escape(col)}"]`)) || tr;
+}
+var room = window.dadaHere ? window.dadaHere.join({
+  ref: BOOT.id, kind: "sheet", slot: $("hereSlot"),
+  anchor(x, y) {
+    const el = document.elementFromPoint(x, y);
+    const at = el && el.closest("#view [data-row]");
+    if (!at) return null;
+    const td = el.closest("td[data-c]");
+    const box = (td || at).getBoundingClientRect();
+    return { row: at.dataset.row, col: td ? td.dataset.c : null, fx: Math.round(((x - box.left) / (box.width || 1)) * 1000) / 1000, fy: Math.round(((y - box.top) / (box.height || 1)) * 1000) / 1000 };
+  },
+  place(c) {
+    if (!c.p) return null;
+    const el = spotEl(c.p.row, c.p.col); if (!el) return null;
+    const b = el.getBoundingClientRect();
+    return b.bottom < 0 || b.top > innerHeight ? null : { x: b.left + c.p.fx * b.width, y: b.top + c.p.fy * b.height };
+  },
+  box(c, p) {
+    const s = p.kind === "agent" ? c.cell : c.s;
+    const el = s && spotEl(s.row, s.col); if (!el) return null;
+    const b = el.getBoundingClientRect();
+    return { x: b.left - 1, y: b.top - 1, w: b.width + 2, h: b.height + 2 };
+  },
+  follow(c) {
+    const s = c.cell || c.s || c.p;
+    spotEl(s && s.row, s && s.col)?.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
+  },
+}) : null;
 })();

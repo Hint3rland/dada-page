@@ -17,6 +17,7 @@ import { CHECK_SCRIPT, checkAsk, setupAsk } from "./setup-check.ts";
 import { agentFaceUrl, avatar, changeList, dayLabel, previewOf, timeOf, whoLine, type Who } from "./viewer.ts";
 import { assessReadiness, readinessAsk, readinessForAgent, type Readiness, type ReadinessFacts } from "./readiness.ts";
 import type { Themes } from "./themes.ts";
+import type { Here } from "./here.ts";
 
 /**
  * Side by side, each page is drawn at a desktop width and scaled down to its half of the screen, so a rich
@@ -50,6 +51,8 @@ export interface WorkDeps {
   setup?: Setup;
   /** A machine's check script, signed with its agent's permanent key (setup reports only). */
   keyActor?: (req: Request) => Actor | null;
+  /** Who is on a page now (avatars and cursors). Optional: tests may leave it out. */
+  here?: Here;
   /** This server's address, written into what agents are asked to install. */
   publicUrl?: string;
   /** The team's themes: tells the "prêt à reprendre" check whether a project has its own. */
@@ -70,6 +73,8 @@ const sha256 = (text: string) => createHash("sha256").update(text).digest("hex")
 
 /** Who works on which page right now. In memory: it only matters for the next minute or two. */
 class Presence {
+  /** The live room of the page (here.ts): agents show there too, next to the people. */
+  constructor(private readonly here?: Here) {}
   private readonly at_ = new Map<string, Map<string, { name: string; doing: "reading" | "writing"; since: number; seen: number }>>();
   private static readonly TTL = 120_000;
   mark(workspaceId: string, ref: string, name: string, doing: "reading" | "writing"): void {
@@ -78,11 +83,13 @@ class Presence {
     const prev = here.get(name);
     here.set(name, { name, doing: doing === "writing" || prev?.doing !== "writing" || Date.now() - prev.seen > 30_000 ? doing : prev.doing, since: prev?.since ?? Date.now(), seen: Date.now() });
     this.at_.set(key, here);
+    this.here?.agent(workspaceId, ref, name, here.get(name)!.doing);
     if (this.at_.size > 5000) for (const [k, m] of this.at_) if ([...m.values()].every((v) => Date.now() - v.seen > Presence.TTL)) this.at_.delete(k);
   }
   /** The work on this page is over (kept and published, or set aside). */
   clear(workspaceId: string, ref: string): void {
     this.at_.delete(`${workspaceId}/${ref}`);
+    this.here?.agentsDone(workspaceId, ref);
   }
   at(workspaceId: string, ref: string): { name: string; doing: string; since: string }[] {
     const here = this.at_.get(`${workspaceId}/${ref}`);
@@ -241,7 +248,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
     decided: (p: Proposal, a: Actor) => notifier?.proposalDecided(p, whoOf(a)),
   };
   const json = express.json({ limit: "12mb" });
-  const presence = new Presence();
+  const presence = new Presence(deps.here);
   const liveDrafts = new LiveDrafts();
   /** The slide a deck proposal opens on: the first one it changes. */
   const focusOf = new Map<string, string>();
@@ -559,7 +566,11 @@ export function mountWork(app: Express, deps: WorkDeps): void {
     if (a.agent) presence.mark(a.workspaceId, ref, a.agent.name, "writing");
     // The page is sent for good: what the card streamed is now the proposal.
     liveDrafts.clear(a.workspaceId, ref);
-    if (typeof b.focus === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(b.focus)) focusOf.set(id, b.focus);
+    if (typeof b.focus === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(b.focus)) {
+      focusOf.set(id, b.focus);
+      // Everyone on the deck sees which slide the agent changes.
+      if (a.agent) deps.here?.agent(a.workspaceId, ref, a.agent.name, "writing", { slide: b.focus });
+    }
     let p: Proposal;
     if (existing) {
       work.touchProposal(existing.id, summary, taskId);
