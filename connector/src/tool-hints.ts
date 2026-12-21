@@ -55,6 +55,9 @@ export const TOOL_HINTS: Record<string, Hint> = {
   create_folder: W,
   move_to_folder: W,
   make_set: W,
+  add_tab: W,
+  remove_tab: W,
+  open_tab: W,
   set_cover: W,
   // Living pages
   read_page_data: R,
