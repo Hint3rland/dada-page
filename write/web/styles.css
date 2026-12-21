@@ -1243,3 +1243,4 @@ button.status[data-tip]:hover::after { opacity: 1; transition-delay: 250ms; }
 .tab-rename { flex: 1; min-width: 0; font: inherit; color: inherit; background: var(--d-bg-raised); border: 1px solid var(--d-line, #ccc); border-radius: 6px; padding: 2px 6px; }
 .dw-tag-menu { position: static; width: auto; margin: 0 8px 8px; box-shadow: none; border: 1px solid var(--d-line); } /* in the box, under the hint: it never covers « Envoyer » */
 .docs-menu { max-height: calc(100vh - 70px); overflow-y: auto; } /* a long list of documents scrolls instead of hiding the actions */
+.dw-composer:has(.dw-tag-menu) .dw-composer__hint { display: none; } /* the @ list replaces the hint while it is open */
