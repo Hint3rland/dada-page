@@ -821,7 +821,7 @@ function mediaChange(m: { added: number; removed: number }, n: number): Change {
  * A page is reviewed as it looks: the proposed page itself, with the changed words marked in place
  * (added in blue, removed in grey and struck through), grouped in zones under the page's headings.
  */
-export function pageReview(before: string, after: string): Review {
+export function pageReview(before: string, after: string, buttons = true): Review {
   // The page's visible text is the same, but the page changed: its words may live in its scripts.
   if (before !== after && pageText(before).join("\n") === pageText(after).join("\n")) return codeReview(before, after);
   const t = textReview(pageText(before).join("\n"), pageText(after).join("\n"), { unit: "texte", units: "textes", partial: false });
@@ -877,7 +877,7 @@ export function pageReview(before: string, after: string): Review {
 .dada-act button{all:unset;display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border-radius:5px;color:#5f5e5a;cursor:pointer}
 .dada-act button:hover{background:#f1f0ec;color:#1f1e1c}.dada-act button.on.ok{background:#1f1e1c;color:#fff}.dada-act button.on.fb{background:#e9f0fd;color:#2f62c9}.dada-act button.on.no{background:#f1f0ec;color:#1f1e1c}
 .dada-off{opacity:.4}</style>
-<script>(function(){var PICK=${revertible ? "true" : "false"};var M=${JSON.stringify(marks).replace(/</g, "\\u003c")};function norm(s){return (s||"").replace(/\\s+/g," ").trim()}
+<script>(function(){var PICK=${revertible && buttons ? "true" : "false"};var M=${JSON.stringify(marks).replace(/</g, "\\u003c")};function norm(s){return (s||"").replace(/\\s+/g," ").trim()}
 var first={},pins={},els={};
 function find(text){var want=norm(text);if(!want)return null;var all=document.body.getElementsByTagName("*"),best=null,len=1e9,part=null,plen=1e9;
 for(var i=0;i<all.length;i++){var el=all[i];if(/^(SCRIPT|STYLE)$/.test(el.tagName)||el.className==="dada-gone")continue;var t=norm(el.textContent);
@@ -949,8 +949,8 @@ function codeReview(before: string, after: string): Review {
 }
 
 /** The review of one proposal, by brick. Roles have their own table and are not reviewed here. */
-export function reviewOf(kind: string, before: string, after: string): Review {
-  if (kind === "page") return pageReview(before, after);
+export function reviewOf(kind: string, before: string, after: string, buttons = true): Review {
+  if (kind === "page") return pageReview(before, after, buttons);
   if (kind === "deck") return deckReview(before, after);
   if (kind === "write") return textReview(before, after, { unit: "paragraphe", units: "paragraphes", partial: true });
   if (kind === "skill") return textReview(before, after, { unit: "ligne", units: "lignes", partial: true });

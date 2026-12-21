@@ -55,6 +55,22 @@ export class Notifier {
     const first = n.place.split(" / ")[0]?.trim();
     return first ? (projectNames.get(first) ?? null) : null;
   }
+  /** What the right panel shows for a line: the proposal, the task, the question, or the page a comment is on. */
+  previewOfLine(a: Actor, n: Notification): string | null {
+    const id = encodeURIComponent(n.subject_id);
+    if (n.subject_kind === "proposal") return `/id/proposals/${id}?peek=1&embed=1`;
+    if (n.subject_kind === "task") return `/id/tasks/${id}?embed=1`;
+    if (n.subject_kind === "rule") return `/id/rules/questions/${id}?embed=1`;
+    // A comment only keeps its link: the page's id is one of its parts.
+    const viewer = { userId: a.user.id, workspaceId: a.workspaceId, role: a.role };
+    for (const part of n.link.split(/[?#]/)[0]!.split("/").filter(Boolean)) {
+      for (const kind of ["page", "deck", "write"] as const) {
+        const it = this.library.itemByRef(a.workspaceId, kind, part);
+        if (it && this.library.canSeeItem(viewer, it)) return `/id/versions/${kind}/${encodeURIComponent(part)}?peek=1&embed=1`;
+      }
+    }
+    return null;
+  }
   /** The workspace's projects by name, for older lines that only kept the name. */
   projectNames(a: Actor): Map<string, string> {
     const names = new Map<string, string>();
@@ -485,7 +501,7 @@ export function mountInbox(app: Express, deps: InboxDeps): void {
     const wanted = typeof req.query.n === "string" ? items.find((n) => n.id === req.query.n) : undefined;
     const sel = wanted ?? items[0] ?? null;
     if (sel && !sel.read_at && wanted) inbox.setRead(sel.id, true);
-    return page({ title: "Boîte de réception", user: a.user, embed, full: true, body: inboxPage(store, a, view, items, sel, { ...counts, proposals: proposalsTodo }, embed, projectId) });
+    return page({ title: "Boîte de réception", user: a.user, embed, full: true, body: inboxPage(store, a, view, items, sel, { ...counts, proposals: proposalsTodo }, embed, projectId, sel ? notifier.previewOfLine(a, sel) : null) });
   }));
   app.post("/id/inbox/read-all", form, sameOrigin, html((a, req, res) => {
     inbox.readAll(a.workspaceId, me(a));
@@ -548,7 +564,7 @@ const icon = (name: string, cls = "") => `<svg class="ic ${cls}" viewBox="0 0 16
 
 const CSS = `<style>
 .ibx{--acc:var(--d-accent);display:flex;height:calc(100vh - 120px);min-height:460px;border:1px solid var(--d-line);border-radius:12px;overflow:hidden;background:var(--d-bg);font-size:13.5px;line-height:1.45}
-main.embed .ibx{height:calc(100vh - 48px);border:0;border-radius:0}
+main.embed .ibx{height:100vh;border:0;border-radius:0}
 main.col.full.embed{padding:0}
 .ibx .ic{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .ibx-list{width:420px;flex:none;border-right:1px solid var(--d-line);display:flex;flex-direction:column;min-width:0}
@@ -600,6 +616,11 @@ main.col.full.embed{padding:0}
 .ibx-msg .tx{margin-top:3px;font-size:14px;color:var(--d-ink);white-space:pre-wrap;overflow-wrap:anywhere}
 .ibx-at{color:#4a6cf7;font-weight:500}
 .ibx-acts{display:flex;gap:8px;flex-wrap:wrap}
+.ibx-dc.pv{flex:none;max-width:none;max-height:38%;padding:14px 28px}
+.ibx-dc.pv .ibx-why{margin:0}
+.ibx-dc.pv .ibx-ex{margin:6px 0 0;font-size:13.5px;color:var(--d-ink);white-space:pre-wrap;overflow-wrap:anywhere}
+.ibx-dc.pv .ibx-msg{margin:12px 0 0}
+.ibx-pv{flex:1;min-height:0;width:100%;border:0;border-top:1px solid var(--d-line);background:var(--d-bg-side)}
 .ibx-foot{display:flex;gap:16px;padding:12px 28px;border-top:1px solid var(--d-line);font-size:12px;color:var(--d-ink-3);flex:none}
 .ibx-foot .ibx-kb{margin-right:3px}
 .ibx-more{display:flex;align-items:center;gap:6px;margin:10px 16px 16px;padding:8px 10px;border-radius:8px;font-size:13px;color:var(--d-ink-2);text-decoration:none}
@@ -657,7 +678,7 @@ function withMentions(text: string): string {
 
 type PageView = InboxView | "proposals";
 
-function inboxPage(store: Store, a: Actor, view: PageView, items: Notification[], sel: Notification | null, counts: { unread: number; todo: number; proposals: number }, embed: boolean, projectId: string | null = null): string {
+function inboxPage(store: Store, a: Actor, view: PageView, items: Notification[], sel: Notification | null, counts: { unread: number; todo: number; proposals: number }, embed: boolean, projectId: string | null = null, preview: string | null = null): string {
   const keep = { ...(projectId ? { project: projectId } : {}), ...(embed ? { embed: "1" } : {}) };
   const qs = (extra: Record<string, string>) => {
     const p = new URLSearchParams({ ...(view !== "todo" ? { view } : {}), ...extra, ...keep });
@@ -716,17 +737,30 @@ function inboxPage(store: Store, a: Actor, view: PageView, items: Notification[]
   const back = qs(sel ? { n: sel.id } : {});
   const form = (action: string, inner: string, cls = "ibx-btn", extra = "") =>
     `<form method="post" action="/id/inbox/${esc(sel!.id)}"${extra}><input type="hidden" name="action" value="${action}"><input type="hidden" name="back" value="${esc(back)}"><button class="${cls}" type="submit">${inner}</button></form>`;
-  const openLabel = sel?.subject_kind === "task" ? "Ouvrir la tâche" : sel?.subject_kind === "proposal" ? "Voir la proposition" : sel?.subject_kind === "rule" ? "Voir la question" : "Ouvrir le fil";
+  const openLabel = sel?.subject_kind === "thread" ? "Ouvrir le fil" : "Afficher en complet";
   const target = embed ? ` target="_top"` : "";
+  const why = sel
+    ? `<div class="ibx-why">${face(store, sel.actor_id, sel.actor_name, 20)}<span>${esc(sel.summary)} · ${esc(ago(sel.updated_at))}${sel.count > 1 ? ` · ${sel.count} nouveautés` : ""}</span></div>`
+    : "";
+  const message = sel?.excerpt
+    ? `<div class="ibx-msg">${face(store, sel.actor_id, sel.actor_name, 22)}<div><div class="who"><b>${esc(sel.actor_name)}</b>${esc(ago(sel.updated_at))}</div><div class="tx">${withMentions(sel.excerpt)}</div></div></div>`
+    : "";
+  // With a preview, the words stay short on top and the work takes the room. A task or a question already shows its own text.
+  const words = !sel || sel.subject_kind === "task" || sel.subject_kind === "rule" ? "" : sel.subject_kind === "proposal" ? (sel.excerpt ? `<p class="ibx-ex">${withMentions(sel.excerpt)}</p>` : "") : message;
+  const body = !sel
+    ? ""
+    : preview
+      ? `<div class="ibx-dc pv">${why}${words}</div>
+<iframe class="ibx-pv" src="${esc(preview)}" title="Aperçu : ${esc(sel.title)}"></iframe>`
+      : `<div class="ibx-dc">${why}
+<h2>${esc(sel.title)}</h2><div class="ibx-sub">${esc(reasonLabel[sel.reason])}${sel.place ? ` · ${esc(sel.place)}` : ""}</div>
+${message}</div>`;
   const detail = sel
     ? `<div class="ibx-dh">${sel.place ? `<span>${esc(sel.place)}</span><span style="color:var(--d-ink-3)">/</span>` : ""}<span style="color:var(--d-ink)">${esc(sel.title)}</span><span class="sp"></span>
 <a class="ibx-btn" href="${esc(sel.link)}"${sel.link.startsWith("/id/") && embed ? "" : target} data-open>${icon("open")}${openLabel}</a>
 ${sel.done_at ? form("undone", `${icon("undo")}Remettre à traiter`, "ibx-btn", ` data-key="e"`) : form("done", `${icon("check")}Terminé<span class="ibx-kb">E</span>`, "ibx-btn dk", ` data-key="e"`)}
 ${!sel.done_at ? form("unread", icon("dot"), "ibx-ib", ` data-key="u" title="Marquer non lu (U)"`) : ""}</div>
-<div class="ibx-dc"><div class="ibx-why">${face(store, sel.actor_id, sel.actor_name, 20)}<span>${esc(sel.summary)} · ${esc(ago(sel.updated_at))}${sel.count > 1 ? ` · ${sel.count} nouveautés` : ""}</span></div>
-<h2>${esc(sel.title)}</h2><div class="ibx-sub">${esc(reasonLabel[sel.reason])}${sel.place ? ` · ${esc(sel.place)}` : ""}</div>
-${sel.excerpt ? `<div class="ibx-msg">${face(store, sel.actor_id, sel.actor_name, 22)}<div><div class="who"><b>${esc(sel.actor_name)}</b>${esc(ago(sel.updated_at))}</div><div class="tx">${withMentions(sel.excerpt)}</div></div></div>` : ""}
-</div>
+${body}
 <div class="ibx-foot"><span><span class="ibx-kb">J</span><span class="ibx-kb">K</span>naviguer</span><span><span class="ibx-kb">↵</span>ouvrir</span><span><span class="ibx-kb">E</span>terminé</span><span><span class="ibx-kb">U</span>non lu</span></div>`
     : `<div class="ibx-empty" style="margin:auto">${icon("inbox")}<div>Sélectionne une ligne pour la voir ici.</div></div>`;
 
@@ -742,14 +776,34 @@ ${sel.excerpt ? `<div class="ibx-msg">${face(store, sel.actor_id, sel.actor_name
   const rows = [...document.querySelectorAll(".ibx-row")];
   const at = rows.findIndex((r) => r.classList.contains("sel"));
   const go = (i) => { const r = rows[Math.max(0, Math.min(rows.length - 1, i))]; if (r) location.href = r.href; };
-  document.addEventListener("keydown", (e) => {
-    if (e.metaKey || e.ctrlKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName ?? "")) return;
+  const onKey = (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA|SELECT|BUTTON|A|SUMMARY)$/.test(e.target?.tagName ?? "")) return;
     const k = e.key.toLowerCase();
+    if (["j", "k", "e", "u"].includes(k)) e.stopImmediatePropagation();
     if (k === "j" || e.key === "ArrowDown") { e.preventDefault(); go(at + 1); }
     else if (k === "k" || e.key === "ArrowUp") { e.preventDefault(); go(at - 1); }
     else if (e.key === "Enter") { const o = document.querySelector("[data-open]"); if (o) o.click(); }
     else if (k === "e" || k === "u") { const f = document.querySelector('form[data-key="' + k + '"]'); if (f) f.submit(); }
-  });
+  };
+  document.addEventListener("keydown", onKey);
+  // The preview: same shortcuts, no breadcrumb of its own, and its links open in full, not inside the panel.
+  const pv = document.querySelector(".ibx-pv");
+  const ready = () => {
+    const doc = pv.contentDocument;
+    if (!doc || doc.URL === "about:blank" || doc.dadaReady) return;
+    doc.dadaReady = true;
+    doc.querySelectorAll(".crumbs").forEach((c) => c.remove());
+    doc.defaultView.addEventListener("keydown", onKey, true);
+    doc.addEventListener("click", (e) => {
+      const a = e.target.closest?.("a[href]");
+      if (!a || a.target || a.origin !== location.origin || a.getAttribute("href").startsWith("#") || e.metaKey || e.ctrlKey) return;
+      e.preventDefault();
+      const to = new URL(a.href);
+      if (!${embed}) to.searchParams.delete("embed");
+      location.href = to.href;
+    });
+  };
+  if (pv) { pv.addEventListener("load", ready); if (pv.contentDocument?.readyState === "complete") ready(); }
 })();
 </script>`;
 }

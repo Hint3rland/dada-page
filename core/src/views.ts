@@ -403,6 +403,8 @@ main.vw:has(>.rv){grid-template-rows:minmax(0,1fr)}
 .rv-canvas{padding:20px 20px 120px}
 .rv-canvas:has(iframe){padding:0;gap:0}
 .rv-canvas:has(iframe) .rv-panes>.pane{border-radius:0;box-shadow:none}
+.rv-canvas.rv-peek{padding-bottom:20px}.rv-canvas.rv-peek:has(iframe){padding:0}
+.rv-peek-note{margin:0;padding:10px 20px;font-size:12.5px;color:var(--d-ink-2);border-bottom:1px solid var(--d-line)}
 .rv-warn{max-width:720px;margin:0 auto;width:100%}
 .rv-float{position:absolute;left:50%;bottom:18px;transform:translateX(-50%);width:min(680px,calc(100% - 32px));z-index:6;background:var(--d-bg);border:1px solid var(--d-line);border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.16);padding:7px;display:flex;flex-direction:column;gap:6px}
 .rv-float .rv-recap{margin:2px 6px 0;font-size:12.5px;color:var(--d-ink-2)}

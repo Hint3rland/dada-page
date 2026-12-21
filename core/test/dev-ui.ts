@@ -118,6 +118,19 @@ const deckA = { title: "Aube, point d'étape", slides: [{ id: "intro", layout: "
 const deckB = { ...deckA, slides: [deckA.slides[0], { id: "avance", layout: "bullets", title: "Ce qui avance", bullets: ["Animatique terminée", "4 scènes en animation", "Musique choisie : Hugo Petit"] }, { id: "chiffre", layout: "stat", value: "1", label: "scène restante" }, { id: "risques", layout: "bullets", title: "Risques", bullets: ["Stagiaire à former", "Droits musicaux à signer"] }, deckA.slides[3]] };
 await call("/id/api/versions", { kind: "deck", ref: "dck_point", title: "Aube, point d'étape", content: JSON.stringify(deckA, null, 2) });
 const deckProp = await call("/id/api/proposals", { kind: "deck", ref: "dck_point", content: JSON.stringify(deckB, null, 2), summary: "Chiffres mis à jour et une slide Risques ajoutée." });
+// For the inbox's right panel: a published page, a refused one, a finished task and a comment.
+const scene = (title: string, hue: number) => `<figure style="background:linear-gradient(160deg,hsl(${hue} 60% 28%),hsl(${hue + 50} 70% 62%))"><figcaption>${title}</figcaption></figure>`;
+const layoutPage = (n: number) => `<!doctype html><style>body{margin:0;font:18px/1.5 Georgia,serif;background:#f6efe4;color:#2a1a12}header{padding:70px 80px 30px}h1{font-size:64px;margin:0;font-weight:400}main{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;padding:20px 80px 80px}figure{margin:0;height:300px;border-radius:6px;display:flex;align-items:end}figcaption{color:#fff;padding:16px}</style><header><h1>Vitrines d'hiver</h1><p>Mise en page des ${n} vitrines, version ${n - 3}</p></header><main>${["La grande étoile", "L'atelier", "La neige d'or", "Le carrousel", "Le ruban", "La nuit"].slice(0, n).map((t, i) => scene(t, i * 47)).join("")}</main>`;
+lib.upsertItem(viewer, { kind: "page", ref: "art_layout", title: "Vitrines d'hiver", folderId: bix.id, url: "/review/art_layout" });
+await call("/id/api/versions", { kind: "page", ref: "art_layout", title: "Vitrines d'hiver", content: layoutPage(4) });
+const layoutProp = await call("/id/api/proposals", { kind: "page", ref: "art_layout", content: layoutPage(6), summary: "Deux vitrines de plus." });
+await owner.post(`/id/proposals/${layoutProp.proposal.id}/confirm`, {});
+await call(`/id/api/proposals/${layoutProp.proposal.id}/pushed`, {});
+const refused = await call("/id/api/proposals", { kind: "page", ref: "art_layout", content: layoutPage(5), summary: "Retirer la nuit." });
+await owner.post(`/id/proposals/${refused.proposal.id}/refuse`, {});
+const camillesTask = await fetch(`${base}/id/api/projects/${bix.id}/tasks`, { method: "POST", headers: { cookie: owner.cookie, "content-type": "application/json" }, body: JSON.stringify({ title: "Choisir les six vitrines", body: "Garder celles qui marchent aussi de nuit.", assignee: store.agentsOf(ws.id)[0]!.id }) }).then((r) => r.json()) as { task: { id: string } };
+await call(`/id/api/tasks/${camillesTask.task.id}/status`, { status: "review" });
+await fetch(`${base}/id/api/mentions`, { method: "POST", headers: { cookie: member.cookie, "content-type": "application/json" }, body: JSON.stringify({ url: `${base}/review/art_layout`, page_title: "Vitrines d'hiver", page_id: "art_layout", thread_id: "thr_layout", excerpt: "@Camille on garde le ruban ?", people: [a.id] }) });
 mkdirSync("/tmp/devui", { recursive: true });
 writeFileSync("/tmp/devui/info.json", JSON.stringify({ port: PORT, owner: owner.cookie, member: member.cookie, project: bix.id, sub: rep.id, tasks, proposal: prop?.proposal?.id, canvas: canvas?.canvas?.id, hermes: !!hermes, guest: guest.cookie, pendingInvite: pending.token, freshInvite: fresh.token, rolesProposal: rolesProp?.proposal?.id, bigProposal: bigProp?.proposal?.id, deckProposal: deckProp?.proposal?.id, skillProposal: skillProp?.proposal?.id }));
 console.log("ready", base);

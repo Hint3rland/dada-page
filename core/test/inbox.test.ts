@@ -171,6 +171,42 @@ describe("people and agents get their lines", () => {
     expect((await inboxOf(owner)).items.find((l) => l.reason === "reply")).toMatchObject({ summary: "Juliette a répondu dans ton fil", title: "Note d'intention" });
   });
 
+  it("the right panel shows the work itself: a proposal, open then published, a task, and the page of a comment", async () => {
+    const panel = async (b: Browser, n: string) => /<iframe class="ibx-pv" src="([^"]+)"/.exec(await (await b.get(`/id/inbox?view=all&embed=1&n=${n}`)).text())?.[1]?.replace(/&amp;/g, "&");
+    await asPerson(owner, "/id/api/versions", { kind: "page", ref: "art_note", title: "Note d'intention", content: "<h1>Note</h1><h2>Film</h2><p>Sept minutes</p><h2>Son</h2><p>Sans musique</p>" });
+    const made = (await (await call("/id/api/proposals", { kind: "page", ref: "art_note", content: "<h1>Note</h1><h2>Film</h2><p>Neuf minutes</p><h2>Son</h2><p>Avec musique</p>", summary: "Durée" })).json()) as { proposal: { id: string } };
+    const id = made.proposal.id;
+    const src = `/id/proposals/${id}?peek=1&embed=1`;
+    const asked = (await inboxOf(owner)).items.find((l) => l.reason === "confirm")!;
+    const html = await (await owner.get(`/id/inbox?embed=1&n=${asked.id}`)).text();
+    expect(html).toContain("Afficher en complet");
+    expect(await panel(owner, asked.id)).toBe(src);
+    const open = await (await owner.get(src)).text();
+    expect(open).toContain("Neuf");
+    // To read only: no decision and no buttons in the page (they are in the full view).
+    expect(open).not.toContain('id="rvf"');
+    expect(open).toContain("var PICK=false");
+    expect(await (await owner.get(`/id/proposals/${id}`)).text()).toContain("var PICK=true");
+
+    await owner.post(`/id/proposals/${id}/confirm`, {});
+    await call(`/id/api/proposals/${id}/pushed`, {});
+    expect(await (await owner.get(src)).text()).toContain("Neuf minutes");
+
+    const lines = (await inboxOf(nora, "all")).items;
+    expect(await panel(nora, lines.find((l) => l.reason === "task")!.id)).toMatch(/^\/id\/tasks\/[^?]+\?embed=1$/);
+    const page = await panel(nora, lines.find((l) => l.reason === "mention")!.id);
+    expect(page).toBe("/id/versions/page/art_note?peek=1&embed=1");
+    expect(await (await nora.get(page!)).text()).toContain("Neuf minutes");
+  });
+
+  it("a refused proposal shows the version in place", async () => {
+    const made = (await (await call("/id/api/proposals", { kind: "page", ref: "art_note", content: "<h1>Note</h1><p>Vingt minutes</p>" })).json()) as { proposal: { id: string } };
+    await owner.post(`/id/proposals/${made.proposal.id}/refuse`, {});
+    const html = await (await owner.get(`/id/proposals/${made.proposal.id}?peek=1&embed=1`)).text();
+    expect(html).toContain("Proposition refusée");
+    expect(html).toContain("Neuf minutes");
+  });
+
   it("an agent's inbox keeps what it found in comments, once", async () => {
     const items = [{ thread_id: "th_other", page_id: "art_note", page_name: "Note d'intention", author: "Léa", comment: "@Claude traduis", asked_at: new Date().toISOString() }];
     expect(((await (await call("/id/api/inbox/requests", { items })).json()) as { added: number }).added).toBe(1);
