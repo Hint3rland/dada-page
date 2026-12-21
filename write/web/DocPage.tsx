@@ -6,6 +6,7 @@ import { CommentsExtension, DefaultThreadStoreAuth } from "@blocknote/core/comme
 import { YjsThreadStore } from "@blocknote/core/yjs";
 import { BottomBar, Dropdown, makeComposer, Outline, SelectionBubble, type Mode } from "./Toolbar.js";
 import { Footnotes } from "./Footnotes.js";
+import { BlockMenu } from "./BlockMenu.js";
 import { HistoryPanel } from "./History.js";
 import { FontPicker, fontVars, loadFont, useThemeSheet, type DocFonts } from "./Fonts.js";
 import { agentNames, notifyPeople, searchTaggable, taggedIn } from "./people.js";
@@ -54,6 +55,42 @@ const FILE_BLOCKS = {
     audio: "Ajouter un son : cliquer ou glisser un fichier ici",
     file: "Ajouter un fichier : cliquer ou glisser ici",
   },
+};
+
+// BlockNote's French mixes words ("Liste repliable", "Basculer", "Diviseur"): use the toolbar's words.
+const PLACEHOLDERS = {
+  ...fr.placeholders,
+  default: "Écrire, ou « / » pour insérer un bloc",
+  heading: "Titre",
+  toggleListItem: "Titre de la liste dépliable",
+  bulletListItem: "Liste",
+  numberedListItem: "Liste",
+  checkListItem: "À faire",
+  new_comment: "Écrire un commentaire…",
+  edit_comment: "Modifier le commentaire…",
+  comment_reply: "Répondre…",
+};
+const SLASH_MENU = {
+  ...fr.slash_menu,
+  heading: { ...fr.slash_menu.heading, subtext: "Grand titre de partie" },
+  heading_2: { ...fr.slash_menu.heading_2, subtext: "Titre de section" },
+  heading_3: { ...fr.slash_menu.heading_3, subtext: "Petit titre" },
+  toggle_heading: { ...fr.slash_menu.toggle_heading, title: "Titre dépliable 1" },
+  toggle_heading_2: { ...fr.slash_menu.toggle_heading_2, title: "Titre dépliable 2" },
+  toggle_heading_3: { ...fr.slash_menu.toggle_heading_3, title: "Titre dépliable 3" },
+  numbered_list: { ...fr.slash_menu.numbered_list, title: "Liste numérotée", subtext: "1, 2, 3…" },
+  bullet_list: { ...fr.slash_menu.bullet_list, subtext: "Une liste simple" },
+  check_list: { ...fr.slash_menu.check_list, title: "Cases à cocher", subtext: "Une liste de choses à faire" },
+  toggle_list: { ...fr.slash_menu.toggle_list, title: "Liste dépliable", subtext: "Du contenu qu'on ouvre et ferme" },
+  paragraph: { ...fr.slash_menu.paragraph, title: "Texte", subtext: "Un paragraphe" },
+  table: { ...fr.slash_menu.table, subtext: "Lignes et colonnes" },
+  image: { ...fr.slash_menu.image, subtext: "Importer, glisser ou coller une image" },
+  video: { ...fr.slash_menu.video, subtext: "Importer ou glisser une vidéo" },
+  audio: { ...fr.slash_menu.audio, title: "Son", subtext: "Importer ou glisser un son" },
+  file: { ...fr.slash_menu.file, subtext: "Importer ou glisser un fichier (PDF…)" },
+  emoji: { ...fr.slash_menu.emoji, subtext: "Insérer un emoji" },
+  code_block: { ...fr.slash_menu.code_block, subtext: "Du code, en police à chasse fixe" },
+  divider: { ...fr.slash_menu.divider, title: "Séparateur", subtext: "Une ligne entre deux parties" },
 };
 
 const FIRST_PAGE = "main";
@@ -814,7 +851,7 @@ function PageEditor({
   const editor = useCreateBlockNote(
     withCollaboration({
       schema,
-      dictionary: { ...fr, placeholders: { ...fr.placeholders, new_comment: "Écrire un commentaire…", comment_reply: "Répondre…" }, comments: { ...fr.comments, save_button_text: "Envoyer" }, file_panel: FILE_PANEL, file_blocks: FILE_BLOCKS },
+      dictionary: { ...fr, placeholders: PLACEHOLDERS, slash_menu: SLASH_MENU, comments: { ...fr.comments, save_button_text: "Envoyer" }, file_panel: FILE_PANEL, file_blocks: FILE_BLOCKS },
       // Tables like Claude's documents: header row and column, merged cells, cell colours.
       tables: { splitCells: true, cellBackgroundColor: true, cellTextColor: true, headers: true },
       // Pictures and files: the "Téléverser" tab, a drop or a paste (see images.ts).
@@ -986,7 +1023,8 @@ function PageEditor({
 
   return (
     <div ref={wrapRef} className={`editor-wrap mode-${mode}${dragging ? " is-dropping" : ""}`}>
-      <BlockNoteView editor={editor} theme={dark ? "dark" : "light"} formattingToolbar={false} comments={false}>
+      <BlockNoteView editor={editor} theme={dark ? "dark" : "light"} formattingToolbar={false} comments={false} sideMenu={false}>
+        <BlockMenu />
         <SelectionBubble mode={mode} />
         <FloatingComposerController floatingComposer={Composer} />
         <FloatingThreadController />

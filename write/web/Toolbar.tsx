@@ -241,11 +241,13 @@ export function BottomBar({
             choices={[
               { id: "font", label: "Polices…", icon: "type", hint: fontLabel },
               { id: "undo", label: "Annuler", icon: "undo", hint: "⌘Z" },
+              { id: "redo", label: "Rétablir", icon: "redo", hint: "⇧⌘Z" },
               { id: "keys", label: "Raccourcis clavier", icon: "text", hint: "⌘/" },
             ]}
             onPick={(id) => {
               if (id === "font") onFonts();
               if (id === "undo") editor.undo();
+              if (id === "redo") editor.redo();
               if (id === "keys") dispatchEvent(new CustomEvent("dw-shortcuts"));
             }}
           />
