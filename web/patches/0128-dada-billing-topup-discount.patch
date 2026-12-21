@@ -1,0 +1,83 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 21 Dec 2026 22:45:40 +0000
+Subject: [PATCH] Dada: Abonnement shows the top-up discount of each plan, and
+ the top-up price for the person's plan
+
+---
+ apps/web/src/dada/agent-billing.tsx | 13 +++++++++----
+ apps/web/src/dada/dada.css          |  4 ++++
+ apps/web/src/dada/i18n.ts           |  4 ++++
+ 3 files changed, 17 insertions(+), 4 deletions(-)
+
+diff --git a/apps/web/src/dada/agent-billing.tsx b/apps/web/src/dada/agent-billing.tsx
+index 2ac12e2..2633f43 100644
+--- a/apps/web/src/dada/agent-billing.tsx
++++ b/apps/web/src/dada/agent-billing.tsx
+@@ -11,8 +11,8 @@ export interface AgentBilling {
+   readonly currency: string;
+   readonly indicative: { readonly currency: string; readonly perUnit: number } | null;
+   readonly creditsPerArticle: number;
+-  readonly offers: readonly { readonly id: string; readonly name: Names; readonly monthlyCredits: number; readonly priceUsd: number; readonly articles: number; readonly savingUsd: number }[];
+-  readonly packs: readonly { readonly id: string; readonly credits: number; readonly priceUsd: number; readonly articles: number }[];
++  readonly offers: readonly { readonly id: string; readonly name: Names; readonly monthlyCredits: number; readonly priceUsd: number; readonly articles: number; readonly savingUsd: number; readonly packDiscountPct?: number; readonly extraArticleUsd?: number | null }[];
++  readonly packs: readonly { readonly id: string; readonly credits: number; readonly priceUsd: number; readonly listPriceUsd?: number; readonly articles: number }[];
+   readonly wallet: {
+     readonly planId: string | null;
+     readonly planName: Names | null;
+@@ -110,7 +110,11 @@ export function AgentBillingScreen({ billing, Group, Row }: {
+               <b>{name(o.name)}</b>
+               <strong>{p.main}<small>{t(" / mois")}</small></strong>
+               {p.aside !== null ? <span className="dab-aside">{p.aside}</span> : null}
+-              <span className="dab-hint">{t("{n} crédits par mois", { n: num(o.monthlyCredits) })}{o.articles > 0 ? ` · ${t("≈ {n} articles", { n: o.articles })}` : ""}</span>
++              <span className="dab-hint">{t("{n} crédits par mois", { n: num(o.monthlyCredits) })}{o.articles > 1 ? ` · ${t("≈ {n} articles", { n: o.articles })}` : ""}</span>
++              {/* The bigger the plan, the cheaper the top-ups: said on the card so people see it before they choose. */}
++              {o.extraArticleUsd === undefined ? null : o.extraArticleUsd === null
++                ? <span className="dab-perk is-off">{t("Sans recharges")}</span>
++                : <span className="dab-perk">{t("Article en plus : {p}", { p: price(b, o.extraArticleUsd).main })}{(o.packDiscountPct ?? 0) > 0 ? <em>{t("−{n} % sur les recharges", { n: o.packDiscountPct ?? 0 })}</em> : null}</span>}
+               {mine ? <span className="dab-cta is-current">{t("Votre forfait")}</span>
+                 : b.wallet.stripeManaged ? <button className="dada-b ds-btn dab-cta" disabled={busy !== null} onClick={() => void pay("portal", {}, o.id)} type="button">{t("Changer")}</button>
+                   : b.stripeReady ? <button className="dada-b dada-b--primary ds-btn dab-cta" disabled={busy !== null} onClick={() => void pay("checkout", { id: o.id, kind: "offer" }, o.id)} type="button">{busy === o.id ? t("Ouverture…") : t("Choisir")}</button>
+@@ -128,7 +132,8 @@ export function AgentBillingScreen({ billing, Group, Row }: {
+               return (
+                 <div className="dab-tile" key={k.id}>
+                   <b>{t("{n} crédits", { n: num(k.credits) })}</b>
+-                  <strong>{p.main}</strong>
++                  <strong>{p.main}{k.listPriceUsd !== undefined && k.listPriceUsd > k.priceUsd ? <s className="dab-was">{price(b, k.listPriceUsd).main}</s> : null}</strong>
++                  {k.listPriceUsd !== undefined && k.listPriceUsd > k.priceUsd ? <span className="dab-perk"><em>{t("−{n} % avec votre forfait", { n: Math.round((1 - k.priceUsd / k.listPriceUsd) * 100) })}</em></span> : null}
+                   {p.aside !== null ? <span className="dab-aside">{p.aside}</span> : null}
+                   {k.articles > 0 ? <span className="dab-hint">{t("≈ {n} articles", { n: k.articles })}</span> : <span className="dab-hint">{t("Sans engagement")}</span>}
+                   {b.stripeReady ? <button className="dada-b ds-btn dab-cta" disabled={busy !== null} onClick={() => void pay("checkout", { id: k.id, kind: "pack" }, k.id)} type="button">{busy === k.id ? t("Ouverture…") : t("Acheter")}</button>
+diff --git a/apps/web/src/dada/dada.css b/apps/web/src/dada/dada.css
+index dcef473..4a22dd8 100644
+--- a/apps/web/src/dada/dada.css
++++ b/apps/web/src/dada/dada.css
+@@ -480,6 +480,10 @@
+ .dab-tile > b { color: var(--d-ink); font: 600 14px/1.3 var(--d-font); }
+ .dab-tile > strong { color: var(--d-ink); font: 600 24px/1.2 var(--d-font); margin-top: 6px; }
+ .dab-tile > strong small { color: var(--d-ink-3); font-size: 13px; font-weight: 500; }
++.dab-was { color: var(--d-ink-3); font-size: 14px; font-weight: 500; margin-left: 8px; }
++.dab-perk { align-items: center; color: var(--d-ink-2); display: flex; flex-wrap: wrap; font: 500 12.5px/1.4 var(--d-font); gap: 6px; margin-top: 4px; }
++.dab-perk.is-off { color: var(--d-ink-3); }
++.dab-perk em { background: color-mix(in srgb, var(--d-accent) 14%, transparent); border-radius: 999px; color: var(--d-accent); font-style: normal; font-weight: 600; padding: 1px 8px; }
+ .dab-aside { color: var(--d-ink-3); font-size: 12.5px; }
+ .dab-hint { color: var(--d-ink-2); font-size: 13px; margin-bottom: 10px; }
+ .dab-cta { justify-content: center; margin-top: auto; width: 100%; }
+diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
+index adc4c6f..ec2da77 100644
+--- a/apps/web/src/dada/i18n.ts
++++ b/apps/web/src/dada/i18n.ts
+@@ -48,6 +48,10 @@ const EN: Readonly<Record<string, string>> = {
+   "Recharges": "Top-ups",
+   "{n} crédits": "{n} credits",
+   "Sans engagement": "No commitment",
++  "Sans recharges": "No top-ups",
++  "Article en plus : {p}": "Extra article: {p}",
++  "−{n} % sur les recharges": "−{n}% on top-ups",
++  "−{n} % avec votre forfait": "−{n}% with your plan",
+   "Acheter": "Buy",
+   "Les montants en {cur} sont indicatifs. Le paiement se fait en {pay}.": "Amounts in {cur} are indicative. You pay in {pay}.",
+   "Historique": "History",
+-- 
+2.43.0
+
