@@ -56,6 +56,9 @@ export const TOOL_HINTS: Record<string, Hint> = {
   search_library: R,
   create_folder: W,
   move_to_folder: W,
+  // Sends the project to another organisation of the same person (it leaves this team's space).
+  send_project: { kind: "write", outside: true },
+  receive_project: W,
   make_set: W,
   add_tab: W,
   remove_tab: W,

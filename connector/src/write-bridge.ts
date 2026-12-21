@@ -76,6 +76,33 @@ export class WriteBridge {
     return { title: first.title || "Sans titre", markdown: `# ${first.title || "Sans titre"}\n\n${parts.join("\n")}` };
   }
 
+  /**
+   * The whole document as Write keeps it (Yjs state, base64), to send it to another organisation.
+   * Write's /internal routes are on the same server as its agent endpoint, closed without the internal secret.
+   */
+  async state(documentId: string, internalSecret: string): Promise<{ title: string; state: string } | null> {
+    const r = await fetch(new URL(`/internal/docs/${encodeURIComponent(documentId)}/state`, this.url), {
+      headers: { "x-dada-internal-secret": internalSecret },
+      signal: AbortSignal.timeout(60_000),
+    });
+    if (r.status === 404) return null;
+    if (!r.ok) throw new Error(`Dada Doc answered ${r.status}`);
+    return (await r.json()) as { title: string; state: string };
+  }
+
+  /** A new document from a packed one (see write/server/transfer.ts): links rewritten by Write. */
+  async importPacked(body: Buffer, internalSecret: string): Promise<{ id: string; url: string; title: string; links_changed: number }> {
+    const r = await fetch(new URL("/internal/docs", this.url), {
+      method: "POST",
+      headers: { "x-dada-internal-secret": internalSecret, "content-type": "application/x-dada-doc" },
+      body: new Uint8Array(body),
+      signal: AbortSignal.timeout(120_000),
+    });
+    const out = (await r.json().catch(() => ({}))) as { id?: string; url?: string; title?: string; links_changed?: number; error?: string };
+    if (!r.ok || !out.id) throw new Error(out.error ?? `Dada Doc answered ${r.status}`);
+    return { id: out.id, url: out.url ?? "", title: out.title ?? "", links_changed: out.links_changed ?? 0 };
+  }
+
   register(server: McpServer, tools: RemoteTool[], caller: WriteCaller, onChange?: (documentId: string) => Promise<void>, library?: LibraryClient): void {
     for (const tool of tools) {
       // With projects on, a new document can be filed in a project and tied to a task, like pages, decks and sheets.

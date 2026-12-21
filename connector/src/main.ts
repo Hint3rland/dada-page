@@ -115,6 +115,7 @@ if (internalSecret) {
   mountExportSource(app, {
     internalSecret,
     write,
+    editorBase: deckEditorBase,
     clientFor: (token) => new ArtifactServerClient({ ...artifactConfig, token, fileToken: artifactConfig.token }),
   });
 }

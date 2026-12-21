@@ -91,6 +91,56 @@ export async function readAgentTicket(cellToken: string, cellId: string, ticket:
   }
 }
 
+/**
+ * Sending a project to another organisation (transfer.ts). The sending organisation asks the hub, which checks
+ * that the person belongs to both and signs a ticket for the receiving one (with that organisation's token).
+ * The ticket says where to fetch the project (the sender's address, as the hub knows it, never as the sender
+ * says it) and the short secret that opens it. The hub never sees the content.
+ */
+const TRANSFER_TICKET_SECONDS = 15 * 60;
+
+export interface TransferTicket {
+  email: string;
+  from: { name: string; url: string };
+  transfer_id: string;
+  token: string;
+  name: string;
+  mode: "copy" | "move";
+  count: number;
+  /** The agent that asked, if any (its name). */
+  agent: string | null;
+}
+
+export async function makeTransferTicket(cellToken: string, cellId: string, t: TransferTicket): Promise<string> {
+  return new SignJWT({ purpose: "transfer", ...t })
+    .setProtectedHeader({ alg: "HS256" })
+    .setAudience(cellId)
+    .setIssuedAt()
+    .setExpirationTime(`${TRANSFER_TICKET_SECONDS}s`)
+    .sign(new TextEncoder().encode(cellToken));
+}
+
+export async function readTransferTicket(cellToken: string, cellId: string, ticket: string): Promise<TransferTicket | null> {
+  try {
+    const { payload: p } = await jwtVerify(ticket, new TextEncoder().encode(cellToken), { audience: cellId, algorithms: ["HS256"], maxTokenAge: `${TRANSFER_TICKET_SECONDS}s` });
+    const from = p.from as { name?: unknown; url?: unknown } | undefined;
+    if (p.purpose !== "transfer" || typeof p.email !== "string" || typeof p.transfer_id !== "string" || typeof p.token !== "string") return null;
+    if (!from || typeof from.url !== "string" || !/^https?:\/\//.test(from.url)) return null;
+    return {
+      email: p.email,
+      from: { name: typeof from.name === "string" ? from.name : "", url: from.url.replace(/\/+$/, "") },
+      transfer_id: p.transfer_id,
+      token: p.token,
+      name: typeof p.name === "string" ? p.name : "Projet",
+      mode: p.mode === "move" ? "move" : "copy",
+      count: typeof p.count === "number" ? p.count : 0,
+      agent: typeof p.agent === "string" ? p.agent : null,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export interface HubSide {
   url: string;
   cellId: string;
@@ -110,6 +160,8 @@ export interface OrgLink {
   name: string;
   url: string;
   current: boolean;
+  /** The organisation's id on the hub: where to send a project (transfer.ts). */
+  cell?: string;
 }
 
 /** Routes of an organisation's own install, when it belongs to a hub. */

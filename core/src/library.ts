@@ -160,7 +160,7 @@ export class Library {
     );
   }
 
-  private allFolders(workspaceId: string): Folder[] {
+  allFolders(workspaceId: string): Folder[] {
     const rows = this.db.prepare("SELECT * FROM lib_folders WHERE workspace_id = ?").all(workspaceId) as unknown as Folder[];
     return rows.sort((a, b) => a.name.localeCompare(b.name, "fr", { sensitivity: "base", numeric: true }));
   }
