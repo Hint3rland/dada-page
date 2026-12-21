@@ -1,7 +1,9 @@
 import express, { type Express, type Request, type Response } from "express";
 import { timingSafeEqual } from "node:crypto";
 import type { ArtifactServerClient } from "./artifact-server.js";
-import { loadDeck } from "./deck-tools.js";
+import { loadDeck, publishDeck, tagAsDeck } from "./deck-tools.js";
+import { normalizeDeck, renderDeck, type DeckInput } from "../../deck/src/index.js";
+import { deckAssets } from "./themes.js";
 import type { WriteBridge } from "./write-bridge.js";
 
 /**
@@ -12,11 +14,22 @@ import type { WriteBridge } from "./write-bridge.js";
  *   GET /internal/export/deck/:id    {deck, html}      the deck's data and its page
  *   GET /internal/export/page/:id    {html}            the page's current index.html
  *   GET /internal/export/write/:id   {title, markdown} the whole document, every page
+ *
+ * Sending a project to another organisation (core/src/transfer.ts) reads and makes them whole:
+ *
+ *   GET  /internal/export/write/:id/state  {title, state}   the document as Write keeps it (comments included)
+ *   POST /internal/import/page   text/html, title in x-dada-title        → {ref, url, title}
+ *   POST /internal/import/deck   application/x-dada-json {deck}          → {ref, url, title}
+ *   POST /internal/import/write  application/x-dada-doc (Write's packing) → {ref, url, title}
+ *
+ * Bodies are not JSON on purpose: pages and documents can be far over the 100 kB the MCP app accepts.
  */
 export interface ExportSourceOptions {
   internalSecret: string;
   clientFor(personLibraryToken: string): ArtifactServerClient;
   write?: WriteBridge;
+  /** Where the deck editor lives, for decks made again after a transfer. */
+  editorBase?: string;
 }
 
 export function mountExportSource(app: Express, options: ExportSourceOptions): void {
@@ -75,5 +88,63 @@ export function mountExportSource(app: Express, options: ExportSourceOptions): v
       fail(res, error);
     }
   });
+  router.get("/write/:id/state", async (req, res) => {
+    const g = guard(req, res);
+    if (!g) return;
+    if (!options.write) return res.status(404).json({ error: "Dada Doc is not set up on this server." });
+    try {
+      const out = await options.write.state(String(req.params.id), options.internalSecret);
+      if (!out) return res.status(404).json({ error: "Document not found." });
+      res.set("Cache-Control", "no-store").json(out);
+    } catch (error) {
+      fail(res, error);
+    }
+  });
+
+  const imports = express.Router();
+  const big = (type: string) => express.raw({ type, limit: "200mb" });
+  imports.post("/page", big("text/html"), async (req, res) => {
+    const g = guard(req, res);
+    if (!g) return;
+    try {
+      const html = Buffer.isBuffer(req.body) ? req.body.toString("utf8") : "";
+      if (!html.trim()) return res.status(400).json({ error: "Send the page as text/html." });
+      const title = decodeURIComponent(req.get("x-dada-title") ?? "") || "Sans titre";
+      // With x-dada-page-id: a new version of a page made just before (its links fixed).
+      const pageId = req.get("x-dada-page-id") || undefined;
+      const r = await g.client.publishHtml({ title, html, pageId });
+      res.json({ ref: r.pageId, url: r.links.review, title: r.name });
+    } catch (error) {
+      fail(res, error);
+    }
+  });
+  imports.post("/deck", big("application/x-dada-json"), async (req, res) => {
+    const g = guard(req, res);
+    if (!g) return;
+    try {
+      const { deck, page_id } = JSON.parse(Buffer.isBuffer(req.body) ? req.body.toString("utf8") : "{}") as { deck?: DeckInput; page_id?: string };
+      if (!deck) return res.status(400).json({ error: "Send {deck}." });
+      const normalized = normalizeDeck(deck);
+      const r = page_id
+        ? await publishDeck(g.client, page_id, normalized, options.editorBase)
+        : await g.client.publishHtml({ title: normalized.title, html: renderDeck(normalized, { assets: await deckAssets(normalized) }) });
+      if (!page_id) await tagAsDeck(g.client, r.pageId);
+      res.json({ ref: r.pageId, url: r.links.review, title: r.name });
+    } catch (error) {
+      fail(res, error);
+    }
+  });
+  imports.post("/write", big("application/x-dada-doc"), async (req, res) => {
+    const g = guard(req, res);
+    if (!g) return;
+    if (!options.write) return res.status(404).json({ error: "Dada Doc is not set up on this server." });
+    try {
+      const r = await options.write.importPacked(Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0), options.internalSecret);
+      res.json({ ref: r.id, url: r.url, title: r.title, links_changed: r.links_changed });
+    } catch (error) {
+      fail(res, error);
+    }
+  });
+  app.use("/internal/import", imports);
   app.use("/internal/export", router);
 }

@@ -1,5 +1,6 @@
 import { createMcpExpressApp } from "@modelcontextprotocol/express";
-import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
+import { toNodeHandler } from "@modelcontextprotocol/node";
+import { createMcpHandler } from "@modelcontextprotocol/server";
 import cors from "cors";
 import type { Request, RequestHandler, Response } from "express";
 import path from "node:path";
@@ -16,6 +17,7 @@ import { mountDeckEditor } from "./deck-editor.js";
 import { mountExportSource } from "./export-source.js";
 import { MediaClient } from "./media-tools.js";
 import { SetupClient } from "./setup-tools.js";
+import { SourceClient } from "./source-tools.js";
 import { UsageMeter } from "./usage.js";
 
 /**
@@ -114,6 +116,7 @@ if (internalSecret) {
   mountExportSource(app, {
     internalSecret,
     write,
+    editorBase: deckEditorBase,
     clientFor: (token) => new ArtifactServerClient({ ...artifactConfig, token, fileToken: artifactConfig.token }),
   });
 }
@@ -146,49 +149,54 @@ function setupFor(personToken: string | undefined): SetupClient | undefined {
   if (internalSecret && !issuer) return new SetupClient(libraryUrl, { internalSecret, user: env("LIBRARY_USER") });
   return undefined;
 }
+/** The person's linked Drive files and Obsidian notes (Réglages > Outils reliés). */
+function sourcesFor(personToken: string | undefined): SourceClient | undefined {
+  if (!libraryUrl) return undefined;
+  if (issuer && personToken) return new SourceClient(libraryUrl, { personToken });
+  if (internalSecret && !issuer) return new SourceClient(libraryUrl, { internalSecret, user: env("LIBRARY_USER") });
+  return undefined;
+}
 setThemeFilesBase(libraryUrl);
 
-app.all(mcpPath, auth, async (req: Request, res: Response) => {
-  const user = signedInUser(req.auth);
-  const userAgent = String(req.headers["user-agent"] ?? "");
-  const caller = {
-    userAgent,
-    // The agent's own name from its token ("Juliette"), else guessed from the client.
-    agent: user?.agent ?? agentName(userAgent),
-    user: user?.email ?? user?.sub,
-    workspace: user?.ws,
-  };
-  const server = createServer({
-    client: await artifactClientFor(req.auth?.token),
-    deckEditorBase,
-    frameDomains,
-    guides,
-    bugs,
-    write: write ? { bridge: write, tools: await write.tools() } : undefined,
-    library: libraryFor(req.auth?.token),
-    themes: themesFor(req.auth?.token),
-    media: mediaFor(req.auth?.token),
-    setup: setupFor(req.auth?.token),
-    caller,
-    // The agent app only ("Claude", "ChatGPT"), never the name a person gave their agent.
-    usage: { meter, client: agentName(userAgent) ?? "autre" },
-    organisation: env("DADA_ORG_NAME") ? { name: env("DADA_ORG_NAME")!, url: env("OAUTH_ISSUER")?.replace(/\/id\/?$/, "") } : undefined,
-  });
-  const transport = new NodeStreamableHTTPServerTransport({ sessionIdGenerator: undefined });
-  res.on("close", () => {
-    transport.close().catch(() => {});
-    server.close().catch(() => {});
-  });
-  try {
-    await server.connect(transport);
-    await transport.handleRequest(req, res, req.body);
-  } catch (error) {
-    console.error("MCP error:", error);
-    if (!res.headersSent) {
-      res.status(500).json({ jsonrpc: "2.0", error: { code: -32603, message: "Internal server error" }, id: null });
-    }
-  }
-});
+/**
+ * One server per request, for both protocol eras: 2026-07-28 (stateless, per-request envelope,
+ * server/discover, questions to the person by multi round trip) and, for older clients, 2025-era
+ * requests served the stateless way they were before.
+ */
+const mcp = createMcpHandler(
+  async ({ authInfo, requestInfo }) => {
+    const user = signedInUser(authInfo);
+    const userAgent = requestInfo?.headers.get("user-agent") ?? "";
+    const caller = {
+      userAgent,
+      // The agent's own name from its token ("Juliette"), else guessed from the client.
+      agent: user?.agent ?? agentName(userAgent),
+      user: user?.email ?? user?.sub,
+      workspace: user?.ws,
+    };
+    return createServer({
+      client: await artifactClientFor(authInfo?.token),
+      deckEditorBase,
+      frameDomains,
+      guides,
+      bugs,
+      write: write ? { bridge: write, tools: await write.tools() } : undefined,
+      library: libraryFor(authInfo?.token),
+      themes: themesFor(authInfo?.token),
+      media: mediaFor(authInfo?.token),
+      setup: setupFor(authInfo?.token),
+      sources: sourcesFor(authInfo?.token),
+      caller,
+      // The agent app only ("Claude", "ChatGPT"), never the name a person gave their agent.
+      usage: { meter, client: agentName(userAgent) ?? "autre" },
+      organisation: env("DADA_ORG_NAME") ? { name: env("DADA_ORG_NAME")!, url: env("OAUTH_ISSUER")?.replace(/\/id\/?$/, "") } : undefined,
+    });
+  },
+  { onerror: (error) => console.error("MCP error:", error) },
+);
+const mcpNode = toNodeHandler(mcp, { onerror: (error) => console.error("MCP error:", error) });
+// express.json() already read the body: hand it over as is (req.auth goes along as authInfo).
+app.all(mcpPath, auth, (req: Request, res: Response) => mcpNode(req, res, req.body));
 
 const port = parseInt(env("PORT") ?? "3001", 10);
 app.listen(port, () => {

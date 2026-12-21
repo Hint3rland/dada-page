@@ -1,9 +1,9 @@
-From abf63aacbe533b3a249edef6a096bff061514100 Mon Sep 17 00:00:00 2001
+From f4c6f01fb5712a47624c461f02b73a64bd573cc1 Mon Sep 17 00:00:00 2001
 From: christophedbr <88616489+christophedbr@users.noreply.github.com>
 Date: Mon, 21 Dec 2026 18:27:39 +0000
-Subject: [PATCH] =?UTF-8?q?Dada:=20qui=20est=20sur=20la=20page,=20et=20o?=
- =?UTF-8?q?=C3=B9=20(avatars=20et=20curseurs=20des=20personnes=20et=20des?=
- =?UTF-8?q?=20agents)?=
+Subject: [PATCH 130/130] =?UTF-8?q?Dada:=20qui=20est=20sur=20la=20page,=20?=
+ =?UTF-8?q?et=20o=C3=B9=20(avatars=20et=20curseurs=20des=20personnes=20et?=
+ =?UTF-8?q?=20des=20agents)?=
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -21,7 +21,7 @@ Content-Transfer-Encoding: 8bit
  create mode 100644 tests/browser/dada-here.ts
 
 diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
-index efb0440..8abf55d 100644
+index ddba0e6..e61de69 100644
 --- a/apps/web/src/dada/dada-shell.tsx
 +++ b/apps/web/src/dada/dada-shell.tsx
 @@ -21,6 +21,7 @@ import { setTabIcon } from "./favicon.ts";
@@ -248,10 +248,10 @@ index 0000000..145420a
 +  );
 +}
 diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
-index 59249cc..5288d5a 100644
+index 4841ed7..8a1c8c2 100644
 --- a/apps/web/src/dada/i18n.ts
 +++ b/apps/web/src/dada/i18n.ts
-@@ -212,6 +212,9 @@ const EN: Readonly<Record<string, string>> = {
+@@ -215,6 +215,9 @@ const EN: Readonly<Record<string, string>> = {
    "{who} modifie cette page": "{who} is changing this page",
    "{who} lit cette page": "{who} is reading this page",
    "{who} écrit…": "{who} is writing…",

@@ -1,9 +1,9 @@
-From 1c29298ae740d389439e60fb3ed31d1f222e83cf Mon Sep 17 00:00:00 2001
+From f08a2f259a10b579ce43f2f33890708f4cbd028d Mon Sep 17 00:00:00 2001
 From: christophedbr <88616489+christophedbr@users.noreply.github.com>
 Date: Mon, 21 Dec 2026 18:12:37 +0000
-Subject: [PATCH] =?UTF-8?q?Dada:=20la=20page=20se=20construit=20en=20direc?=
- =?UTF-8?q?t=20pendant=20que=20l'agent=20l'=C3=A9crit=20;=20un=20deck=20pr?=
- =?UTF-8?q?opos=C3=A9=20s'ouvre=20sur=20la=20slide=20chang=C3=A9e?=
+Subject: [PATCH 129/130] =?UTF-8?q?Dada:=20la=20page=20se=20construit=20en?=
+ =?UTF-8?q?=20direct=20pendant=20que=20l'agent=20l'=C3=A9crit=20;=20un=20d?=
+ =?UTF-8?q?eck=20propos=C3=A9=20s'ouvre=20sur=20la=20slide=20chang=C3=A9e?=
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
@@ -32,7 +32,7 @@ index 3aaf1dd..787bcfc 100644
  
  /** How often the page view looks for the agent's draft and presence (ms). */
 diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
-index 14f75ef..efb0440 100644
+index 625e5e6..ddba0e6 100644
 --- a/apps/web/src/dada/dada-shell.tsx
 +++ b/apps/web/src/dada/dada-shell.tsx
 @@ -20,7 +20,7 @@ import { ReviewPreview } from "../review/review-preview.tsx";
@@ -78,10 +78,10 @@ index 590503b..b718fe7 100644
 +.d-writing { align-items: center; background: var(--d-bg-raised, var(--d-bg)); border-radius: 999px; box-shadow: var(--d-shadow-menu, 0 4px 16px rgb(0 0 0 / 0.12)); color: var(--d-ink-2); display: inline-flex; font: 500 12px/1 var(--d-font); gap: 6px; left: 12px; padding: 7px 11px; position: absolute; top: 12px; z-index: 2; }
 +:root:not([data-motion="reduce"]) .d-writing .d-here__dot { animation: d-here-pulse 1.4s ease-in-out infinite; }
 diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
-index adc4c6f..59249cc 100644
+index 1a36482..4841ed7 100644
 --- a/apps/web/src/dada/i18n.ts
 +++ b/apps/web/src/dada/i18n.ts
-@@ -211,6 +211,7 @@ const EN: Readonly<Record<string, string>> = {
+@@ -214,6 +214,7 @@ const EN: Readonly<Record<string, string>> = {
    "{n} agents travaillent ici": "{n} agents are working here",
    "{who} modifie cette page": "{who} is changing this page",
    "{who} lit cette page": "{who} is reading this page",
