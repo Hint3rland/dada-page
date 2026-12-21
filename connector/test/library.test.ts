@@ -164,9 +164,16 @@ describe("projects and folders tools", () => {
     expect(versions[0]).toMatchObject({ kind: "page", ref: "art_1", content: "<p>x</p>" });
 
 
+    // The same name in the same folder: the agent is sent back to the page that exists.
+    const twin = await client.callTool({ name: "publish_page", arguments: { title: "moodboard ", html: "<p>z</p>", folder: "Nuit Blanche/Repérages" } });
+    expect(twin.isError).toBe(true);
+    expect(text(twin)).toContain("already exists in Nuit Blanche / Repérages (page_id art_1)");
+    expect(items).toHaveLength(1);
+
     // A new version of a published page is a proposal, not a publish.
     const changed = await client.callTool({ name: "publish_page", arguments: { title: "Moodboard", html: "<p>y</p>", page_id: "art_1", summary: "Plus de photos" } });
     expect(text(changed)).toContain("not published yet");
+    expect(text(changed)).toContain("see your draft on it now");
     expect(text(changed)).toContain("https://dada.example/id/proposals/prp_1");
     expect(proposals[0]).toMatchObject({ kind: "page", ref: "art_1", content: "<p>y</p>", summary: "Plus de photos" });
 
@@ -181,6 +188,18 @@ describe("projects and folders tools", () => {
     const missing = await client.callTool({ name: "publish_page", arguments: { title: "Other", html: "<p>x</p>", folder: "Nope" } });
     expect(missing.isError).toBeFalsy();
     expect(text(missing)).toContain("published but not filed");
+  });
+
+  it("makes a second page of the same name only when asked for a copy", async () => {
+    const { lib, items } = fakeLibrary();
+    const client = await connect(createServer({ client: fakeArtifacts, library: lib }));
+    await client.callTool({ name: "create_folder", arguments: { path: "Film Nord" } });
+    await client.callTool({ name: "publish_page", arguments: { title: "Plan", html: "<p>x</p>", folder: "Film Nord" } });
+    expect((await client.callTool({ name: "publish_page", arguments: { title: "Plan", html: "<p>y</p>", folder: "Film Nord" } })).isError).toBe(true);
+    // Another folder is another place: no clash.
+    expect((await client.callTool({ name: "publish_page", arguments: { title: "Plan", html: "<p>y</p>" } })).isError).toBeFalsy();
+    const copy = await client.callTool({ name: "publish_page", arguments: { title: "Plan", html: "<p>z</p>", folder: "Film Nord", new_page: true } });
+    expect(copy.isError).toBeFalsy();
   });
 
   it("ties pages into a set with a tab bar", async () => {
