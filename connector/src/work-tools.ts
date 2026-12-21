@@ -13,7 +13,7 @@ import { checkRules, checksField, questionField } from "./rule-checks.js";
  * silence), never change a published page or deck directly (propose; a person confirms; then push).
  */
 export const WORK_INSTRUCTIONS = `Teams work in projects. Each project has a task board shared by people and agents.
-Before you work on something in a project, call list_tasks: if a task already covers it, take_task it (only one worker holds a task; if someone holds it, do not do the same work). If none does, create_task then take_task. Pass the task_id when you publish or edit.
+Before you work on something in a project, call list_tasks (it also says what the project lacks for someone else to take it over; check_project gives the details): if a task already covers it, take_task it (only one worker holds a task; if someone holds it, do not do the same work). If none does, create_task then take_task. Pass the task_id when you publish or edit.
 A task can be for someone (a person or an agent): do not take a task that is for someone else. Tasks marked "for you" are yours to do.
 To change a page or deck, always work on the one that exists: publish_page with its page_id, or edit_deck. Never publish a new page to change an old one (only when the person asks for a separate copy: new_page: true). Your change is a draft people see live on the open page; a person keeps it (it is then published by itself, as a new version behind the same link) or cancels it. Publishing again with the same page_id updates your draft. If check_proposals shows one confirmed but not published, call push_proposal.
 When you finish, update_task to "review" (waiting for a person) or "done".
@@ -91,6 +91,28 @@ export async function proposeChange(
   );
 }
 
+interface ReadinessJson {
+  ready: boolean;
+  ok: number;
+  total: number;
+  summary: string;
+  checks: { id: string; state: string; label: string; fix_by: string; things: { title: string; link: string; note?: string }[] }[];
+  for_agent: string;
+  link: string;
+}
+
+/** One line under the task board when the project is not ready to hand over. "" when it is, or when the server cannot say. */
+async function readinessNote(library: LibraryClient, projectId: string): Promise<string> {
+  try {
+    const r = await library.core<ReadinessJson>("GET", `/projects/${projectId}/readiness`);
+    if (r.ready) return "";
+    const left = r.checks.filter((c) => c.state !== "ok").map((c) => c.label.toLowerCase());
+    return `\n\nReady to hand over: ${r.ok} of ${r.total}. To look at: ${left.join(", ")}. Call check_project for what to do; fix yourself what is easy to undo.`;
+  } catch {
+    return "";
+  }
+}
+
 export function registerWorkTools(server: McpServer, client: ArtifactServerClient, library: LibraryClient, editorBase?: string): void {
   server.registerTool(
     "list_tasks",
@@ -107,7 +129,23 @@ export function registerWorkTools(server: McpServer, client: ArtifactServerClien
         }
         const p = await findProject(library, project);
         const { tasks, you } = await library.core<{ tasks: TaskJson[]; you?: Who }>("GET", `/projects/${p.id}/tasks`);
-        return ok(`Project "${p.name}":\n${tasks.length ? tasks.map((t) => taskLine(t, you)).join("\n") : "No tasks yet."}`);
+        return ok(`Project "${p.name}":\n${tasks.length ? tasks.map((t) => taskLine(t, you)).join("\n") : "No tasks yet."}${await readinessNote(library, p.id)}`);
+      }),
+  );
+
+  server.registerTool(
+    "check_project",
+    {
+      title: "Check a project is ready to hand over",
+      description:
+        "Can another person of the team, or their agent, take this project over without asking? Dada checks the project's method (skill), where its sources live, its theme, pages linked as tabs, tasks with someone in charge, tasks and proposals waiting for a person. Says what you can fix yourself and what needs a person. Call it at the start of work in a project, and before you end a session.",
+      inputSchema: z.object({ project: z.string().describe("Project name or id.") }),
+    },
+    async ({ project }) =>
+      guard(async () => {
+        const p = await findProject(library, project);
+        const r = await library.core<ReadinessJson>("GET", `/projects/${p.id}/readiness`);
+        return ok(r.for_agent, { ready: r.ready, ok: r.ok, total: r.total, checks: r.checks.map((c) => ({ id: c.id, state: c.state, fix_by: c.fix_by, things: c.things })), link: r.link });
       }),
   );
 
