@@ -608,21 +608,53 @@ $("dirIn").onchange = (e) => { addFiles([...e.target.files]); e.target.value = "
 document.querySelectorAll('input[name="keep"]').forEach((r) => (r.onchange = () => { $("diskName").hidden = r.value !== "disk" || !r.checked; drawQueue(); }));
 const MEDIA_RE = /^(image|video|audio)\/|^application\/pdf$/;
 const EXT_RE = /\.(jpe?g|png|gif|webp|heic|heif|tiff?|avif|bmp|raw|cr2|cr3|nef|arw|dng|mp4|mov|m4v|mkv|webm|avi|mxf|mp3|wav|aiff?|m4a|aac|flac|ogg|pdf)$/i;
+// What the server takes today (core/src/media.ts). The rest is listed, marked, and not sent.
+const SENDABLE_RE = /\.(jpe?g|png|gif|webp|heic|heif|hif|tiff?|avif|bmp|svg|mp4|m4v|mov|webm|mp3|m4a|aac|wav|ogg|oga|opus|flac|pdf)$/i;
+const extOf = (name) => (name.match(/\.([^.]+)$/)?.[1] || "").toUpperCase();
 function addFiles(list) {
   const ok = list.filter((f) => !f.name.startsWith(".") && (MEDIA_RE.test(f.type) || EXT_RE.test(f.name)));
   const skipped = list.length - ok.length;
-  for (const f of ok) FILES.push({ file: f, path: f.webkitRelativePath || f.name, state: "wait", done: 0, error: "" });
-  if (skipped) toast(`${skipped} fichier${skipped > 1 ? "s" : ""} ignoré${skipped > 1 ? "s" : ""} (pas une image, une vidéo ou un son)`);
+  let later = 0;
+  for (const f of ok) {
+    const path = f.webkitRelativePath || f.name;
+    if (SENDABLE_RE.test(f.name)) FILES.push({ file: f, path, state: "wait", done: 0, error: "" });
+    else { later++; FILES.push({ file: f, path, state: "skip", done: 0, error: `Format ${extOf(f.name) || "inconnu"} pas encore pris en charge` }); }
+  }
+  // Files that cannot go come last, so the list starts with what will be sent.
+  FILES.sort((a, b) => (a.state === "skip") - (b.state === "skip"));
+  const notes = [];
+  if (skipped) notes.push(`${skipped} fichier${skipped > 1 ? "s" : ""} ignoré${skipped > 1 ? "s" : ""} (ni image, ni vidéo, ni son, ni PDF)`);
+  if (later) notes.push(`${later} au format pas encore pris en charge`);
+  if (notes.length) toast(notes.join(" · "));
   drawQueue();
+}
+/** Server messages are in English, for agents. The person reads French. */
+function frenchError(msg) {
+  if (!msg) return "Envoi interrompu";
+  if (/^Images \(/.test(msg)) return "Format pas pris en charge";
+  if (/too (big|large)|larger than|over \d/i.test(msg)) return "Fichier trop lourd";
+  if (/space|quota|storage/i.test(msg)) return "Plus de place sur Dada";
+  return msg;
 }
 function drawQueue() {
   const q = $("queue");
-  q.innerHTML = FILES.slice(0, 300).map((f, i) => `<div class="qi ${f.state}" data-i="${i}"><span class="nm" title="${esc(f.path)}">${esc(f.path)}</span><span class="sz">${bytes(f.file.size)}</span>${f.error ? `<span class="er">${esc(f.error)}</span>` : ""}<span class="pb"><span style="width:${Math.round((f.done / Math.max(1, f.file.size)) * 100)}%"></span></span></div>`).join("") + (FILES.length > 300 ? `<div class="qi muted">et ${FILES.length - 300} autres</div>` : "");
-  const total = FILES.reduce((s, f) => s + f.file.size, 0);
+  q.innerHTML = FILES.slice(0, 300).map((f, i) => `<div class="qi ${f.state}" data-i="${i}"><span class="nm" title="${esc(f.path)}">${esc(f.path)}</span>${f.error ? `<span class="er" title="${esc(f.error)}">${esc(f.error)}</span>` : ""}<span class="sz">${bytes(f.file.size)}</span><span class="pb"><span style="width:${Math.round((f.done / Math.max(1, f.file.size)) * 100)}%"></span></span></div>`).join("") + (FILES.length > 300 ? `<div class="qi muted">et ${FILES.length - 300} autres</div>` : "");
+  const sendable = FILES.filter((f) => f.state !== "skip");
+  const total = sendable.reduce((s, f) => s + f.file.size, 0);
   const left = FILES.filter((f) => f.state === "wait" || f.state === "err").length;
-  $("upSum").textContent = FILES.length ? `${FILES.length} fichier${FILES.length > 1 ? "s" : ""} · ${bytes(total)}` : "";
+  const sent = FILES.filter((f) => f.state === "done").length;
+  const failed = FILES.filter((f) => f.state === "err").length;
+  const skip = FILES.length - sendable.length;
+  const parts = [];
+  if (sendable.length) parts.push(`${sendable.length} fichier${sendable.length > 1 ? "s" : ""} · ${bytes(total)}`);
+  if (sent) parts.push(`${sent} envoyé${sent > 1 ? "s" : ""}`);
+  if (failed) parts.push(`${failed} en erreur`);
+  if (skip) parts.push(`${skip} non pris en charge`);
+  $("upSum").textContent = parts.join(" · ");
   $("upGo").disabled = !left || uploading;
-  $("upGo").textContent = uploading ? "Envoi…" : left && FILES.some((f) => f.state === "done") ? "Réessayer" : "Envoyer";
+  const at = FILES.findIndex((f) => f.state === "working");
+  const pos = at < 0 ? 0 : sendable.indexOf(FILES[at]) + 1;
+  $("upGo").textContent = uploading ? `Envoi ${pos} / ${sendable.length}…` : failed ? "Réessayer" : "Envoyer";
 }
 let uploading = false;
 $("upGo").onclick = async () => {
@@ -633,8 +665,9 @@ $("upGo").onclick = async () => {
   const label = $("diskName").value.trim() || "Disque local";
   let ok = 0;
   for (const f of FILES) {
-    if (f.state === "done") continue;
+    if (f.state === "done" || f.state === "skip") continue;
     f.state = "working";
+    drawQueue();
     f.error = "";
     try {
       await sendOne(f, folder, disk ? { kind: "disk", label, path: f.path } : null);
@@ -642,14 +675,14 @@ $("upGo").onclick = async () => {
       ok++;
     } catch (e) {
       f.state = "err";
-      f.error = e.message;
+      f.error = frenchError(e.message);
     }
     drawQueue();
   }
   uploading = false;
   drawQueue();
   if (ok) { toast(`${ok} média${ok > 1 ? "s" : ""} ajouté${ok > 1 ? "s" : ""}. Les aperçus se font sur le serveur.`); await loadLists(); render(); }
-  if (FILES.every((f) => f.state === "done")) setTimeout(() => { if (!uploading) closeUpload(); }, 900);
+  if (FILES.every((f) => f.state === "done" || f.state === "skip") && FILES.some((f) => f.state === "done") && !FILES.some((f) => f.state === "skip")) setTimeout(() => { if (!uploading) closeUpload(); }, 900);
 };
 async function sendOne(f, folderId, origin) {
   const up = await call("/id/api/media/uploads", { method: "POST", body: { name: f.file.name, size: f.file.size, mime: f.file.type || undefined } });

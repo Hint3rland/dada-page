@@ -3,7 +3,10 @@ WORKDIR /app
 ENV NODE_ENV=production
 COPY package.json package-lock.json ./
 # git: version history. ffmpeg: previews of photos, videos and sounds in the media library.
-RUN apt-get update && apt-get install -y --no-install-recommends git ffmpeg && rm -rf /var/lib/apt/lists/*
+# libheif-examples: heif-convert, for iPhone photos (HEIC) that ffmpeg cannot read.
+# Newer Debian splits the HEIC decoder into a plugin; older releases have it built in.
+RUN apt-get update && apt-get install -y --no-install-recommends git ffmpeg libheif-examples \
+  && (apt-get install -y --no-install-recommends libheif-plugin-libde265 || true) && rm -rf /var/lib/apt/lists/*
 RUN npm ci --omit=dev && npm cache clean --force
 COPY tsconfig.json ./
 COPY src ./src

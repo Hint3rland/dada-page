@@ -234,7 +234,10 @@ main{flex:1;overflow:auto;padding:0 0 120px}
 .qi .pb span{display:block;height:100%;width:0;background:var(--d-ink-2)}
 .qi.done .pb span{background:var(--t-green-i)}
 .qi.err .pb span{background:var(--d-accent)}
-.qi .er{color:var(--d-accent);font-size:12px}
+.qi .er{color:var(--d-accent);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:45%}
+.qi.skip .nm,.qi.skip .sz{color:var(--d-ink-3)}
+.qi.skip .er{color:var(--d-ink-3)}
+.qi.skip .pb{visibility:hidden}
 .df{display:flex;align-items:center;gap:6px;margin-top:14px}
 .b.primary[disabled]{opacity:.4;pointer-events:none}
 .dropveil{position:fixed;inset:0;z-index:45;background:color-mix(in srgb,var(--d-accent) 12%,transparent);border:2px dashed var(--d-accent);display:none;place-items:center;font-size:16px;pointer-events:none}
