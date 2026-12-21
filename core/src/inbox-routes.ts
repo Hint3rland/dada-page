@@ -643,8 +643,14 @@ main.col.full.embed{padding:0}
 .ibx-dc.pv .ibx-msg{margin:12px 0 0}
 .ibx-act{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:14px}.ibx-act form{margin:0}
 .ibx-ans{display:contents}.ibx-ch{display:flex;gap:8px;margin-right:8px}.ibx-ch[hidden],.ibx-fb[hidden]{display:none}
-.ibx-fb{display:flex;align-items:flex-end;gap:8px;flex:1 0 100%}
-.ibx-fb textarea{flex:1;min-width:0;max-width:640px;font:13.5px/1.45 var(--d-font);padding:8px 10px;border-radius:8px;border:1px solid var(--d-line-strong);background:var(--d-bg);color:var(--d-ink);resize:vertical}
+/* Writing a note takes the whole row: one box, its buttons inside; the other actions step aside. */
+.ibx-act.fb>:not(.ibx-ans){display:none}
+.ibx-fb{flex:1 1 100%;max-width:680px;border:1px solid var(--d-line-strong);border-radius:10px;background:var(--d-bg);padding:10px 10px 10px 14px}
+.ibx-fb:focus-within{border-color:var(--d-ink-3)}
+.ibx-fb textarea{display:block;width:100%;min-height:44px;max-height:180px;padding:0;border:0;outline:0;background:none;resize:none;font:14px/1.5 var(--d-font);color:var(--d-ink)}
+.ibx-fb textarea::placeholder{color:var(--d-ink-3)}
+.ibx-fbb{display:flex;justify-content:flex-end;gap:6px;margin-top:8px}
+.ibx-fbb .ibx-btn:not(.dk){border-color:transparent;color:var(--d-ink-2)}
 .ibx-note{display:flex;align-items:center;gap:8px;padding:9px 28px;border-bottom:1px solid var(--d-line);background:var(--d-bg-soft);font-size:13px;color:var(--d-ink-2)}
 .ibx-note b{font-weight:500;color:var(--d-ink)}.ibx-note .ic{color:#2f9a5a}.ibx-note a{margin-left:auto;color:var(--d-ink)}
 .ibx-pv{flex:1;min-height:0;width:100%;border:0;border-top:1px solid var(--d-line);background:var(--d-bg-side)}
@@ -770,7 +776,7 @@ ${n.reason === "confirm" ? `<span class="ibx-l2 pl"><span>${summary}</span>${n.d
   const asks = sel !== null && sel.reason === "confirm" && !sel.done_at;
   const reply = asks && sel.subject_kind === "proposal"
     ? `<form class="ibx-ans" method="post" action="/id/proposals/${esc(encodeURIComponent(sel.subject_id))}/confirm"><input type="hidden" name="back" value="${esc(qs({ after: sel.id }))}">
-<div class="ibx-fb" hidden><textarea name="note" rows="2" maxlength="2000" placeholder="Que doit changer ${esc(sel.actor_name)} ?"></textarea><button class="ibx-btn dk" type="submit" formaction="/id/proposals/${esc(encodeURIComponent(sel.subject_id))}/refuse">Envoyer le retour</button><button class="ibx-btn" type="button" data-fb="0">Annuler</button></div>
+<div class="ibx-fb" hidden><textarea name="note" rows="2" maxlength="2000" placeholder="Que doit changer ${esc(sel.actor_name)} ?"></textarea><div class="ibx-fbb"><button class="ibx-btn" type="button" data-fb="0">Annuler</button><button class="ibx-btn dk" type="submit" formaction="/id/proposals/${esc(encodeURIComponent(sel.subject_id))}/refuse">Envoyer le retour</button></div></div>
 <div class="ibx-ch"><button class="ibx-btn dk" type="submit">${icon("check")}Confirmer</button><button class="ibx-btn" type="button" data-fb="1">${icon("reply")}Faire un retour</button><button class="ibx-btn" type="submit" formaction="/id/proposals/${esc(encodeURIComponent(sel.subject_id))}/refuse">Refuser</button></div></form>`
     : "";
   const archiveBack = sel ? `<input type="hidden" name="back" value="${esc(qs({ after: sel.id, did: "archive" }))}">` : "";
@@ -831,8 +837,15 @@ ${body}
   document.querySelectorAll("[data-fb]").forEach((b) => b.addEventListener("click", () => {
     const on = b.dataset.fb === "1", t = fb.querySelector("textarea");
     fb.hidden = !on; document.querySelector(".ibx-ch").hidden = on;
+    fb.closest(".ibx-act").classList.toggle("fb", on);
     t.required = on; if (on) t.focus(); else t.value = "";
   }));
+  // The box grows with the text; Escape closes it, Cmd or Ctrl + Enter sends.
+  fb?.querySelector("textarea").addEventListener("input", (e) => { e.target.style.height = "auto"; e.target.style.height = e.target.scrollHeight + "px"; });
+  fb?.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") fb.querySelector('[data-fb="0"]').click();
+    else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) fb.querySelector("[type=submit]").click();
+  });
   // The notice says what just happened, once: a reload does not repeat it.
   if (/[?&]after=/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("after"); u.searchParams.delete("did"); history.replaceState(history.state, "", u); }
   // The preview: same shortcuts, no breadcrumb of its own, and its links open in full, not inside the panel.
