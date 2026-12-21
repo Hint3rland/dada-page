@@ -47,7 +47,7 @@ function filmProject(): ReadinessFacts {
   };
 }
 
-describe("prêt à reprendre", () => {
+describe("prêt pour l'équipe", () => {
   it("finds what another person would miss", () => {
     const r = assessReadiness(filmProject(), NOW);
     const by = Object.fromEntries(r.checks.map((c) => [c.id, c]));
@@ -64,7 +64,7 @@ describe("prêt à reprendre", () => {
     expect(by.theme!.action).toMatchObject({ label: "Choisir un thème" });
     expect(by.review!.detail).toBe("2 tâches sont finies et attendent ton accord, la plus ancienne depuis 3 jours.");
     expect(by.proposals!.things[0]).toMatchObject({ title: "Skill · Aube", note: "depuis 2 jours", link: "/id/proposals/prp_1" });
-    expect(r.summary).toBe("Prêt à reprendre : 2 sur 8.");
+    expect(r.summary).toBe("Prêt pour l'équipe : 2 sur 8.");
   });
 
   it("finds the one task that holds a whole chain", () => {
@@ -90,7 +90,7 @@ describe("prêt à reprendre", () => {
     f.tasks = f.tasks.filter((t) => t.status === "doing");
     f.proposals = [];
     const r = assessReadiness(f, NOW);
-    expect(r).toMatchObject({ ready: true, ok: 8, summary: "Prêt à reprendre." });
+    expect(r).toMatchObject({ ready: true, ok: 8, summary: "Prêt pour l'équipe." });
     expect(readinessForAgent(r, "")).toContain("is ready to hand over");
   });
 
@@ -107,7 +107,7 @@ describe("prêt à reprendre", () => {
 });
 
 const PORT = 4961;
-describe("prêt à reprendre, in the app and for agents", () => {
+describe("prêt pour l'équipe, in the app and for agents", () => {
   const config = loadConfig({ DADA_PUBLIC_URL: `http://localhost:${PORT}`, DADA_DATA_DIR: ":memory:", DADA_INTERNAL_SECRET: "s3cret" });
   const store = new Store(":memory:");
   const mailer = new LogMailer();
@@ -152,8 +152,8 @@ describe("prêt à reprendre, in the app and for agents", () => {
     const pageHtml = await (await owner.get(`/id/projects/${projectId}/readiness?embed=1`)).text();
     expect(pageHtml).toContain("Pages reliées en onglets");
     expect(pageHtml).toContain("Copier la demande");
-    expect(pageHtml).toContain(">Reprise<");
+    expect(pageHtml).toContain(">Pour l&#39;équipe<");
     const board = await (await owner.get(`/id/projects/${projectId}?embed=1`)).text();
-    expect(board).toMatch(/Prêt à reprendre : \d sur 8/);
+    expect(board).toMatch(/Prêt pour l&#39;équipe : \d sur 8/);
   });
 });

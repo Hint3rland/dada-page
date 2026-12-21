@@ -1,4 +1,4 @@
-// Local preview of Réglages du projet > Reprise with a project that is not ready yet.
+// Local preview of Réglages du projet > Pour l'équipe with a project that is not ready yet.
 // Run: node --import tsx test/dev-readiness.ts  → writes /tmp/devready/info.json (cookie, project id, port).
 import { mkdirSync, writeFileSync } from "node:fs";
 import type { ArtifactServerBridge } from "../src/artifact-server.ts";

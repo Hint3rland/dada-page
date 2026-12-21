@@ -58,7 +58,7 @@ Then open with one useful line only if something waits: "2 comments wait for you
 
 A project must hold everything another person of the team, or their agent, needs to take it over without asking: its method (the project skill), where its sources live, its theme, pages that belong together linked as tabs (`make_set`), every open task with someone in charge, no task or proposal left waiting for weeks.
 
-`check_project` checks all of this. Fix yourself what is easy to undo (tabs, tasks, a skill proposal, the places of the files). Ask the person once, grouped, for the rest (theme, who takes a task, what to validate). People see the same list in Réglages du projet > Reprise.
+`check_project` checks all of this. Fix yourself what is easy to undo (tabs, tasks, a skill proposal, the places of the files). Ask the person once, grouped, for the rest (theme, who takes a task, what to validate). People see the same list in Réglages du projet > Pour l'équipe.
 
 ## 4. While you work
 

@@ -53,7 +53,7 @@ describe("tasks and proposals tools", () => {
       ready: false,
       ok: 6,
       total: 8,
-      summary: "Prêt à reprendre : 6 sur 8.",
+      summary: "Prêt pour l'équipe : 6 sur 8.",
       checks: [
         { id: "tabs", state: "todo", label: "Pages reliées en onglets", fix_by: "agent", things: [{ title: "Scène 1", link: "/id/library/f/fld_s1" }] },
         { id: "theme", state: "warn", label: "Thème", fix_by: "person", things: [] },

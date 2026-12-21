@@ -1,10 +1,10 @@
 /**
- * "Prêt à reprendre": can another person of the team, or their agent, take this project over tomorrow?
+ * "Prêt pour l'équipe": can another person of the team, or their agent, take this project over tomorrow?
  *
  * Dada looks at the project itself and lists what is missing: the method (project skill), where the
  * sources live, the theme, pages that belong together but have no tabs, tasks with no one in charge,
  * tasks and proposals that wait for a person. Agents get it at the start of their work (list_tasks,
- * check_project); people see it in Réglages du projet > Reprise.
+ * check_project); people see it in Réglages du projet > Pour l'équipe.
  *
  * The check only reads. It never changes the project.
  */
@@ -40,7 +40,7 @@ export interface Readiness {
   ready: boolean;
   ok: number;
   total: number;
-  /** One line in French: "Prêt à reprendre : 5 sur 8." */
+  /** One line in French: "Prêt pour l'équipe : 5 sur 8." */
   summary: string;
   checks: ReadinessCheck[];
   checked_at: string;
@@ -321,7 +321,7 @@ export function assessReadiness(f: ReadinessFacts, now = new Date()): Readiness 
     ready: passed === checks.length,
     ok: passed,
     total: checks.length,
-    summary: passed === checks.length ? "Prêt à reprendre." : `Prêt à reprendre : ${passed} sur ${checks.length}.`,
+    summary: passed === checks.length ? "Prêt pour l'équipe." : `Prêt pour l'équipe : ${passed} sur ${checks.length}.`,
     checks,
     checked_at: now.toISOString(),
   };
@@ -337,7 +337,7 @@ ${lines.join("\n")}
 Fix yourself what is easy to undo. Ask the person once, grouped, for the rest. People see the same list in ${projectLink}.`;
 }
 
-/** Copied by "Copier pour l'agent" in Réglages du projet > Reprise. */
+/** Copied by "Copier pour l'agent" in Réglages du projet > Pour l'équipe. */
 export function readinessAsk(projectName: string): string {
-  return `Dans le projet « ${projectName} » sur Dada Page, rends le projet prêt à reprendre par quelqu'un d'autre de l'équipe. Lis le contrôle avec l'outil check_project. Fais toi-même ce qui se défait facilement (onglets avec make_set, tâches, skill proposé avec propose_skill, lieux des fichiers avec report_setup). Pour le reste (thème, responsables des tâches, validations, propositions), pose-moi une seule question groupée, avec ta recommandation.`;
+  return `Dans le projet « ${projectName} » sur Dada Page, rends le projet prêt pour l'équipe, pour qu'une autre personne ou son agent puisse le continuer sans rien demander. Lis le contrôle avec l'outil check_project. Fais toi-même ce qui se défait facilement (onglets avec make_set, tâches, skill proposé avec propose_skill, lieux des fichiers avec report_setup). Pour le reste (thème, responsables des tâches, validations, propositions), pose-moi une seule question groupée, avec ta recommandation.`;
 }

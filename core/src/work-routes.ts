@@ -52,7 +52,7 @@ export interface WorkDeps {
   keyActor?: (req: Request) => Actor | null;
   /** This server's address, written into what agents are asked to install. */
   publicUrl?: string;
-  /** The team's themes: tells the "prêt à reprendre" check whether a project has its own. */
+  /** The team's themes: tells the "prêt pour l'équipe" check whether a project has its own. */
   themes?: Themes;
   /** Invites someone into a project by e-mail (adds a team member right away; anyone else gets a link). */
   invite?: (a: Actor, project: Folder, email: string, role: string) => Promise<ProjectInviteResult>;
@@ -715,7 +715,7 @@ ${list.length ? `<div class="cards">${cards}</div>` : `<p class="lead">Pas encor
       if (tab === "members" || tab === "files") return "";
       // Réglages du projet: its parts as tabs.
       const settings = [
-        ["readiness", "Reprise", `/id/projects/${p.id}/readiness`],
+        ["readiness", "Pour l'équipe", `/id/projects/${p.id}/readiness`],
         ["rules", "Règles", `/id/projects/${p.id}/rules`],
         ["skills", "Skills", `/id/projects/${p.id}/skills`],
         ...(deps.setup
@@ -734,7 +734,7 @@ ${list.length ? `<div class="cards">${cards}</div>` : `<p class="lead">Pas encor
       ["proposals", "Propositions", `/id/projects/${p.id}/proposals`],
       ["skills", "Skills", `/id/projects/${p.id}/skills`],
       ["members", "Membres", `/id/projects/${p.id}/members`],
-      ["readiness", "Reprise", `/id/projects/${p.id}/readiness`],
+      ["readiness", "Pour l'équipe", `/id/projects/${p.id}/readiness`],
       ["rules", "Règles", `/id/projects/${p.id}/rules`],
       ...(deps.setup
         ? [
@@ -871,7 +871,7 @@ ${embedded(req) ? "" : `<p class="hint">Une tâche n'a qu'un responsable à la f
     });
   }));
 
-  // ---------- Prêt à reprendre: can someone else take this project over? ----------
+  // ---------- Prêt pour l'équipe: can someone else take this project over? ----------
   /** What Dada knows about a project, for assessReadiness (it only reads). */
   const readinessFacts = async (a: Actor, p: Folder): Promise<ReadinessFacts> => {
     const v = viewerOf(a);
@@ -998,10 +998,10 @@ ${embedded(req) ? "" : `<p class="hint">Une tâche n'a qu'un responsable à la f
     const done = r.checks.filter((c) => c.state === "ok");
     const ask = readinessAsk(p.name);
     const copy = `<button type="button" class="btn sm" data-ask="${esc(ask)}" onclick="navigator.clipboard.writeText(this.dataset.ask).then(()=>{this.textContent='Copié, colle-la à ton agent';setTimeout(()=>this.textContent='Copier la demande',2200)})" title="Une demande toute prête : ton agent fait ce qui se défait facilement et te pose une seule question pour le reste.">Copier la demande</button>`;
-    const title = r.ready ? "Prêt à être repris" : r.total - r.ok <= 2 ? "Presque prêt" : "Pas encore prêt à être repris";
+    const title = r.ready ? "Prêt pour l'équipe" : r.total - r.ok <= 2 ? "Presque prêt pour l'équipe" : "Pas encore prêt pour l'équipe";
     const lead = r.ready
-      ? "Quelqu'un de l'équipe, ou son agent, peut reprendre ce projet demain sans rien te demander."
-      : `Si quelqu'un de l'équipe, ou son agent, reprenait ce projet demain, voici ce qui lui manquerait. ${plural(left.length, "point reste", "points restent")} à régler.`;
+      ? "Quelqu'un de l'équipe, ou son agent, peut continuer ce projet demain sans rien te demander."
+      : `Si quelqu'un de l'équipe, ou son agent, continuait ce projet demain, voici ce qui lui manquerait. ${plural(left.length, "point reste", "points restent")} à régler.`;
     const sections = [
       forAgent.length
         ? `<section class="rd-sec"><div class="rd-sh"><h3>Un agent peut s'en occuper</h3><span class="sp"></span>${copy}</div><div class="rd-box">${forAgent.map(row).join("")}</div></section>`
@@ -1016,7 +1016,7 @@ ${embedded(req) ? "" : `<p class="hint">Une tâche n'a qu'un responsable à la f
         : "",
     ].join("");
     return page({
-      title: `${p.name} · Reprise`,
+      title: `${p.name} · Prêt pour l'équipe`,
       user: a.user,
       up: `/id/projects/${p.id}${q(req)}`,
       full: true,
