@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:f
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import express, { type Express, type Request, type Response } from "express";
+import { rateLimit } from "express-rate-limit";
 import type { Store } from "./db.ts";
 import { emailHash, readTransferTicket, type HubSide, type OrgLink, type TransferTicket } from "./hub.ts";
 import type { Library } from "./library.ts";
@@ -335,7 +336,9 @@ export function mountTransfers(app: Express, deps: TransferRouteDeps): void {
     return row;
   };
 
-  app.get("/id/transfers/:id/bundle", (req, res) => {
+  // Org-to-org calls carry a token; still cap them per address.
+  const peerLimit = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: "draft-8", legacyHeaders: false, validate: { trustProxy: false } });
+  app.get("/id/transfers/:id/bundle", peerLimit, (req, res) => {
     const row = byToken(req);
     if (!row) return res.status(404).json({ error: "not found" });
     try {
@@ -347,7 +350,7 @@ export function mountTransfers(app: Express, deps: TransferRouteDeps): void {
     res.set("Content-Type", "application/zip").set("Cache-Control", "no-store").send(readFileSync(fileOf(row.id)));
   });
 
-  app.post("/id/transfers/:id/done", express.json({ limit: "16kb" }), (req, res) => {
+  app.post("/id/transfers/:id/done", peerLimit, express.json({ limit: "16kb" }), (req, res) => {
     const row = byToken(req);
     if (!row) return res.status(404).json({ error: "not found" });
     if (row.status === "done") return res.json({ ok: true, already: true });
