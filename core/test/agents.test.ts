@@ -272,6 +272,14 @@ describe("an agent connects, acts and is cut", () => {
     expect((decodeJwt(body.access_token) as any).agent_id).toBe(id);
     expect(body.refresh_token ?? first.refresh_token).toBe(first.refresh_token);
     expect((await refresh()).status).toBe(200);
+    // Codex renews asking for the scopes of its sign-in, offline_access included: it is not sent back to the browser.
+    const codex = await fetch(`${base}/id/token`, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: first.refresh_token!, client_id: first.clientId, resource: config.connectorResource!, scope: "openid email profile offline_access mcp" }),
+    });
+    expect(codex.status).toBe(200);
+    expect((decodeJwt(((await codex.json()) as { access_token: string }).access_token) as any).agent_id).toBe(id);
 
     const count = store.agentsOf(store.firstWorkspace()!.id).length;
     const again = await connectAgentFull(base, owner, config.connectorResource!, "", "Codex", { agent: id });
