@@ -1,0 +1,113 @@
+From 4ddfd8b38b40fae290357cf0fe226622b4476df7 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 21 Dec 2026 09:40:07 +0000
+Subject: [PATCH] Dada: the team's agent has its own entry in the sidebar
+
+The entry opens or closes the agent's chat column, left of the pages.
+It sits next to the inbox, in the project sidebar and on the home sidebar.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ apps/web/src/dada/agent-panel.tsx | 29 ++++++++++++++++++-----------
+ apps/web/src/dada/dada-shell.tsx  | 14 +++++++++++++-
+ 2 files changed, 31 insertions(+), 12 deletions(-)
+
+diff --git a/apps/web/src/dada/agent-panel.tsx b/apps/web/src/dada/agent-panel.tsx
+index df8598a..d54afe8 100644
+--- a/apps/web/src/dada/agent-panel.tsx
++++ b/apps/web/src/dada/agent-panel.tsx
+@@ -56,8 +56,23 @@ function openPage(url: string): void {
+   }
+ }
+ 
+-export function useAgentPanel(): { enabled: boolean; name: string } {
++export interface AgentPanelState {
++  readonly enabled: boolean;
++  readonly name: string;
++  /** The chat column is shown. Kept per browser. */
++  readonly open: boolean;
++  readonly toggle: () => void;
++}
++
++export function useAgentPanel(): AgentPanelState {
+   const [state, setState] = useState({ enabled: false, name: "" });
++  const [open, setOpen] = useState(() => localStorage.getItem(OPEN_KEY) !== "0");
++  const toggle = useCallback(() => {
++    setOpen((o) => {
++      localStorage.setItem(OPEN_KEY, o ? "0" : "1");
++      return !o;
++    });
++  }, []);
+   useEffect(() => {
+     let current = true;
+     fetch("/id/agent/config", { credentials: "same-origin", cache: "no-store" })
+@@ -66,11 +81,10 @@ export function useAgentPanel(): { enabled: boolean; name: string } {
+       .catch(() => {});
+     return () => { current = false; };
+   }, []);
+-  return state;
++  return { ...state, open, toggle };
+ }
+ 
+-export function AgentPanel({ name }: { readonly name: string }) {
+-  const [open, setOpen] = useState(() => localStorage.getItem(OPEN_KEY) !== "0");
++export function AgentPanel({ name, open, toggle }: { readonly name: string; readonly open: boolean; readonly toggle: () => void }) {
+   const [width, setWidth] = useState(() => Number(localStorage.getItem(WIDTH_KEY)) || 440);
+   const [dragging, setDragging] = useState(false);
+   const [failed, setFailed] = useState(false);
+@@ -91,13 +105,6 @@ export function AgentPanel({ name }: { readonly name: string }) {
+     };
+   }, [open]);
+ 
+-  const toggle = useCallback(() => {
+-    setOpen((o) => {
+-      localStorage.setItem(OPEN_KEY, o ? "0" : "1");
+-      return !o;
+-    });
+-  }, []);
+-
+   const startDrag = (event: React.PointerEvent) => {
+     event.preventDefault();
+     setDragging(true);
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index 6790c9c..8f13daf 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -341,6 +341,12 @@ export function DadaShell({
+           <button className={`dada-si ${corePath?.startsWith("/id/inbox") || coreTab === "/proposals" ? "is-sel" : ""}`} onClick={() => openCore(`/id/inbox?project=${encodeURIComponent(sideProject.id)}`)} type="button">
+             <Icon name="inbox" /><span>{t("Boîte de réception")}</span>{projectUnread > 0 ? <span className="dada-count dada-count--badge">{projectUnread > 99 ? "99+" : projectUnread}</span> : null}
+           </button>
++          {/* The team's agent: opens or closes its chat column, left of the pages. */}
++          {agent.enabled ? (
++            <button aria-pressed={agent.open} className={`dada-si ${agent.open ? "is-sel" : ""}`} onClick={agent.toggle} type="button">
++              <Icon name="spark" /><span>{agent.name}</span>
++            </button>
++          ) : null}
+           <button className={`dada-si ${coreTab === "" ? "is-sel" : ""}`} onClick={() => openCore(`/id/projects/${encodeURIComponent(sideProject.id)}`)} type="button">
+             <Icon name="todo" /><span>{t("Tâches")}</span>
+           </button>
+@@ -386,6 +392,12 @@ export function DadaShell({
+       <button className={`dada-si ${settingsPath === null && corePath === null && route.artifactId === null && route.projectId === null && (route.folderId ?? null) === null ? "is-sel" : ""}`} onClick={() => navigate({ artifactId: null, projectId: null, versionId: null })} type="button">
+         <Icon name="home" /><span>{t("Accueil")}</span>
+       </button>
++      {/* The team's agent: opens or closes its chat column, left of the pages. */}
++      {agent.enabled ? (
++        <button aria-pressed={agent.open} className={`dada-si ${agent.open ? "is-sel" : ""}`} onClick={agent.toggle} type="button">
++          <Icon name="spark" /><span>{agent.name}</span>
++        </button>
++      ) : null}
+       {hasCore ? (
+         <button className={`dada-si ${corePath?.startsWith("/id/inbox") ? "is-sel" : ""}`} onClick={() => openCore("/id/inbox")} type="button">
+           <Icon name="inbox" /><span>{t("Boîte de réception")}</span>{unread > 0 ? <span className="dada-count dada-count--badge">{unread > 99 ? "99+" : unread}</span> : null}
+@@ -427,7 +439,7 @@ export function DadaShell({
+ 
+   return (
+     <div className="dada-split">
+-    {agent.enabled ? <AgentPanel name={agent.name} /> : null}
++    {agent.enabled ? <AgentPanel name={agent.name} open={agent.open} toggle={agent.toggle} /> : null}
+     <div className={`dada-app ${sideOpen ? "" : "is-closed"} ${mobileSide ? "is-mobile-open" : ""} ${editing !== null || (settingsPath === null && corePath === null && route.artifactId !== null) ? "is-page" : ""}`}>
+       {editing !== null || (settingsPath === null && corePath === null && route.artifactId !== null) ? null : sidebar}
+       {mobileSide ? <button aria-label={t("Fermer le menu")} className="dada-scrim" onClick={() => setMobileSide(false)} type="button" /> : null}
+-- 
+2.43.0
+
