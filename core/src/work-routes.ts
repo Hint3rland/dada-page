@@ -1,5 +1,5 @@
 import express, { type Express, type Request, type Response } from "express";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Agent, Role, Store, User } from "./db.ts";
 import type { Folder, Library, Viewer } from "./library.ts";
 import type { VersionStore } from "./versions.ts";
@@ -42,6 +42,8 @@ export interface WorkDeps {
   work: Work;
   versions: VersionStore;
   actor: (req: Request) => Promise<Actor | null>;
+  /** Chat tickets (tests pass their own to control time). */
+  chatTickets?: ChatTickets;
   form: express.RequestHandler;
   sameOrigin: express.RequestHandler;
   /** Writes inbox lines for people and agents (optional: tests may leave it out). */
@@ -67,6 +69,36 @@ const ITEM_FILE: Record<string, string> = { page: "index.html", deck: "deck.json
 /** Next to a deck's deck.json in a proposal: the page it makes, ready to publish. */
 const RENDER_FILE = "render.html";
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+
+/**
+ * Chat tickets: the person keeps or refuses an agent's proposal from the agent's own chat (a card with
+ * buttons in Claude or ChatGPT, or a yes/no question the agent app asks), without opening Dada Page.
+ * The connector asks for a ticket when it proposes, and gives it only to the card, never to the model:
+ * the model can propose, it cannot confirm. The ticket is bound to the proposal and the agent, works once,
+ * and a new draft of the same proposal makes the old ticket useless. Kept in memory: after a restart the
+ * button says to open the proposal instead.
+ */
+export class ChatTickets {
+  private readonly tickets = new Map<string, { hash: Buffer; agent: string; until: number }>();
+  constructor(private readonly ttlMs = 7 * 24 * 3600 * 1000) {}
+  issue(proposalId: string, agentId: string): string {
+    const ticket = randomBytes(24).toString("base64url");
+    this.tickets.set(proposalId, { hash: createHash("sha256").update(ticket).digest(), agent: agentId, until: Date.now() + this.ttlMs });
+    return ticket;
+  }
+  valid(proposalId: string, agentId: string, ticket: unknown): boolean {
+    const t = this.tickets.get(proposalId);
+    if (!t || typeof ticket !== "string" || !ticket) return false;
+    if (t.until < Date.now()) {
+      this.tickets.delete(proposalId);
+      return false;
+    }
+    return t.agent === agentId && timingSafeEqual(t.hash, createHash("sha256").update(ticket).digest());
+  }
+  drop(proposalId: string): void {
+    this.tickets.delete(proposalId);
+  }
+}
 
 /** Who works on which page right now. In memory: it only matters for the next minute or two. */
 class Presence {
@@ -183,6 +215,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
   };
   const json = express.json({ limit: "12mb" });
   const presence = new Presence();
+  const chatTickets = deps.chatTickets ?? new ChatTickets();
   const skills = skillRules({ store, library, versions, work, notifier });
 
   const viewerOf = (a: Actor): Viewer => ({ userId: a.user.id, workspaceId: a.workspaceId, role: a.role });
@@ -524,7 +557,10 @@ export function mountWork(app: Express, deps: WorkDeps): void {
       notifier.proposalOpened(p, whoOf(a), p.kind === SKILL_KIND ? skills.confirmers(a.workspaceId, p) : p.kind === ROLES_KIND ? roleConfirmers(a.workspaceId, p.ref) : notifier.confirmersOf(a.workspaceId, proj, rules?.confirm === "leads"));
     }
     res.status(existing ? 200 : 201);
-    return { proposal: proposalJson(p), revised: Boolean(existing) };
+    // The connector asks for a ticket so the person can keep or refuse this from the agent's chat.
+    // Each new draft gets a new one: a button showing an older draft can no longer confirm.
+    const chat = a.agent && b.chat_ticket === true && (p.kind === "page" || p.kind === "deck") ? chatTickets.issue(p.id, a.agent.id) : null;
+    return { proposal: proposalJson(p), revised: Boolean(existing), ...(chat ? { chat_ticket: chat } : {}) };
   }));
 
   app.get("/id/api/proposals", api((a, req) => {
@@ -613,6 +649,29 @@ export function mountWork(app: Express, deps: WorkDeps): void {
   app.post("/id/api/proposals/:id/:action", json, api(async (a, req) => {
     const p = proposalIn(a, String(req.params.id));
     let action = String(req.params.action);
+    // Kept or refused from the agent's chat: the person answered on the card or the question the agent app
+    // showed them. The agent's connector sends the ticket only it holds; the decision is the person's.
+    if (action === "chat-confirm" || action === "chat-refuse") {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      if (!a.agent || a.agent.id !== p.agent_id) throw new WorkError(403, "Only the chat of the agent that proposed it can do this.");
+      if (!chatTickets.valid(p.id, a.agent.id, body.ticket)) throw new WorkError(403, "This button is no longer valid. Open the proposal in Dada Page.");
+      if (p.status !== "open") throw new WorkError(409, `This proposal is already ${proposalStatusLabel[p.status].toLowerCase()}.`);
+      // The person the agent acts for decides, with their own rights in the project.
+      const person: Actor = { ...a, agent: null };
+      const why = canConfirm(person, p);
+      if (why) throw new WorkError(403, why);
+      const note = typeof body.note === "string" ? body.note.slice(0, 2000) : "";
+      const decided = await prepareDecision(person, p, action === "chat-confirm" ? "confirm" : "refuse", decisionInput({ note }));
+      chatTickets.drop(p.id);
+      const d = work.decide(p.id, decided === "confirm" ? "confirmed" : "refused", a.user.id);
+      if (decided === "refuse") {
+        if (d.task_id) work.setStatus(d.task_id, "doing", who(person), "proposition refusée");
+        await versions.dropBranch(a.workspaceId, p.branch);
+        presence.clear(a.workspaceId, p.ref);
+      }
+      told.decided(d, person);
+      return { proposal: proposalJson(d), from_chat: true };
+    }
     if (action === "confirm" || action === "refuse") {
       const why = canConfirm(a, p);
       if (why) throw new WorkError(403, why);
@@ -620,6 +679,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
       // Optional, as on the page: { picks: { <change key>: "ok" | "fb" | "no" }, notes: { <key>: text }, note }.
       action = await prepareDecision(a, p, action, decisionInput((req.body ?? {}) as Record<string, unknown>));
       const d = work.decide(p.id, action === "confirm" ? "confirmed" : "refused", a.user.id);
+      chatTickets.drop(p.id);
       if (d.task_id && action === "refuse") work.setStatus(d.task_id, "doing", who(a), "proposition refusée");
       if (action === "refuse") await versions.dropBranch(a.workspaceId, p.branch);
       if (action === "refuse") presence.clear(a.workspaceId, p.ref);
