@@ -1,0 +1,62 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 21 Dec 2026 16:39:24 +0000
+Subject: [PATCH] Dada: the menu toggle sits at the right of the name; compact,
+ it shows over the logo
+
+---
+ apps/web/src/dada/dada-shell.tsx |  6 ++++--
+ apps/web/src/dada/dada.css       | 10 ++++++++--
+ 2 files changed, 12 insertions(+), 4 deletions(-)
+
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index 14f75ef..5489d92 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -439,11 +439,13 @@ export function DadaShell({
+   const sidebar = (
+     <aside className="dada-side" aria-label="Navigation">
+       <div className="dada-ws">
++        {/* Hosted: the organisation, and a menu to the person's other organisations. Self-hosted: « Dada Page ». */}
++        <OrgSwitcher />
++        <span className="dada-sp" />
++        {/* The toggle sits at the right of the name. Compact: it takes the logo's place when the pointer is on it. */}
+         <button aria-label={sideLabel} className="dada-b dada-b--icon dada-desktop dada-side__toggle" onClick={toggleSide} title={sideTitle} type="button">
+           <Icon name="side" />
+         </button>
+-        {/* Hosted: the organisation, and a menu to the person's other organisations. Self-hosted: « Dada Page ». */}
+-        <OrgSwitcher />
+       </div>
+       <button className={`dada-si ${onHome ? "is-sel" : ""}`} onClick={goHome} type="button">
+         <Icon name="home" /><span>{t("Accueil")}</span>
+diff --git a/apps/web/src/dada/dada.css b/apps/web/src/dada/dada.css
+index 590503b..dcef473 100644
+--- a/apps/web/src/dada/dada.css
++++ b/apps/web/src/dada/dada.css
+@@ -398,7 +398,13 @@
+ .dada-app--3col > .dada-agent { height: 100%; min-height: 0; overflow: hidden; }
+ .dada-app--3col .dada-side { overflow: hidden auto; }
+ .dada-app--3col .dada-ws { gap: 6px; padding: 0; }
+-.dada-app--3col .dada-side__toggle { flex: none; height: 30px; justify-content: center; margin-left: 2px; padding: 0; width: 30px; }
++.dada-app--3col .dada-side__toggle { flex: none; height: 30px; justify-content: center; padding: 0; width: 30px; }
++/* Compact: the logo stays at its place; the toggle shows over it when the pointer is on the top row. */
++.dada-app--3col .dada-ws { padding-left: 5px; position: relative; }
++.dada-app--3col .dada-ws > .dada-sp { flex: 1; }
++.dada-app--3col.is-compact .dada-side__toggle { left: 1px; opacity: 0; position: absolute; top: 3px; }
++.dada-app--3col.is-compact .dada-ws:hover .dada-side__toggle, .dada-app--3col.is-compact .dada-side__toggle:focus-visible { opacity: 1; }
++.dada-app--3col.is-compact .dada-ws:hover > .dada-logo, .dada-app--3col.is-compact .dada-ws:has(.dada-side__toggle:focus-visible) > .dada-logo { opacity: 0; }
+ .dada-app--3col .dada-side__rule { border-top: 1px solid var(--d-line); flex: none; margin: 8px 4px 0; }
+ .dada-app--3col .dada-si, .dada-app--3col .dada-fo { position: relative; white-space: nowrap; }
+ .dada-app--3col .dada-fo__name { padding-left: 4px; }
+@@ -409,7 +415,7 @@
+ .dada-app--3col .dada-side :is(.dada-si, .dada-fo__name, .dada-sh4--tools, .dada-ws) > span:not(.dada-count--badge):not(.dada-who__av),
+ .dada-app--3col .dada-ws > :not(.dada-side__toggle) { transition: opacity 120ms ease; }
+ .dada-app--3col.is-compact .dada-side :is(.dada-si, .dada-fo__name, .dada-sh4--tools) > span:not(.dada-count--badge):not(.dada-who__av),
+-.dada-app--3col.is-compact .dada-ws > :not(.dada-side__toggle) { opacity: 0; pointer-events: none; }
++.dada-app--3col.is-compact .dada-ws > :not(.dada-side__toggle):not(.dada-logo) { opacity: 0; pointer-events: none; }
+ .dada-app--3col.is-compact .dada-side :is(.dada-fo__n, .dada-fo__tools, .dada-sh4--archived, .d-kbd) { visibility: hidden; }
+ .dada-app--3col.is-compact .dada-side { overflow: hidden; }
+ /* Compact: the inbox count becomes a dot on its icon. */
+-- 
+2.43.0
+

@@ -1,0 +1,106 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 21 Dec 2026 22:45:40 +0000
+Subject: [PATCH] =?UTF-8?q?Dada:=20Abonnement=20of=20the=20agent=20in=20a?=
+ =?UTF-8?q?=20few=20rows,=20like=20Dada's=20own=20plan;=20=C2=AB=20Changer?=
+ =?UTF-8?q?=20=C2=BB=20opens=20the=20agent's=20plan=20page?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/web/src/dada/agent-billing.tsx | 45 ++---------------------------
+ apps/web/src/dada/dada.css          | 11 -------
+ 2 files changed, 3 insertions(+), 53 deletions(-)
+
+diff --git a/apps/web/src/dada/agent-billing.tsx b/apps/web/src/dada/agent-billing.tsx
+index 2ac12e2..52b1da2 100644
+--- a/apps/web/src/dada/agent-billing.tsx
++++ b/apps/web/src/dada/agent-billing.tsx
+@@ -81,7 +81,6 @@ export function AgentBillingScreen({ billing, Group, Row }: {
+     }
+     setBusy(null);
+   };
+-  const ask = (subject: string): string => `mailto:${b.contact}?subject=${encodeURIComponent(subject)}`;
+   const current = b.offers.find((o) => o.id === b.wallet.planId) ?? null;
+   const articles = b.creditsPerArticle > 0 ? Math.floor(Math.max(0, b.wallet.balance) / b.creditsPerArticle) : 0;
+   return (
+@@ -93,53 +92,15 @@ export function AgentBillingScreen({ billing, Group, Row }: {
+             : t("Aucun forfait pour l'instant.")}
+           title={current !== null ? name(current.name) : t("Forfait")}
+         >
+-          <span className={`ds-tag ${b.wallet.balance <= 0 ? "is-warn" : ""}`}>{current !== null ? t("Actif") : t("Aucun")}</span>
++          {/* Like Dada's own plan: a few rows here, the choice of plan on its own page (the agent serves it). */}
++          {current !== null ? <span className={`ds-tag ${b.wallet.balance <= 0 ? "is-warn" : ""}`}>{t("Actif")}</span> : null}
++          <a className={`dada-b ds-btn ${current === null ? "dada-b--primary" : ""}`} href="/id/agent/plans">{current !== null ? t("Changer") : t("Choisir une formule")}</a>
+         </Row>
+         <Row description={articles > 0 ? t("≈ {n} articles", { n: articles }) : t("Les crédits servent à chaque demande à l'agent.")} title={t("Crédits restants")}>
+           <span className="ds-row__value ds-row__value--strong">{num(b.wallet.balance)}</span>
+         </Row>
+       </Group>
+       {error !== null ? <p className="ds-note is-warn" role="alert">{error}</p> : null}
+-      <div className="dab-head">{t("Forfaits")}</div>
+-      <div className="dab-tiles">
+-        {b.offers.map((o) => {
+-          const p = price(b, o.priceUsd);
+-          const mine = o.id === b.wallet.planId;
+-          return (
+-            <div className={`dab-tile ${mine ? "is-current" : ""}`} key={o.id}>
+-              <b>{name(o.name)}</b>
+-              <strong>{p.main}<small>{t(" / mois")}</small></strong>
+-              {p.aside !== null ? <span className="dab-aside">{p.aside}</span> : null}
+-              <span className="dab-hint">{t("{n} crédits par mois", { n: num(o.monthlyCredits) })}{o.articles > 0 ? ` · ${t("≈ {n} articles", { n: o.articles })}` : ""}</span>
+-              {mine ? <span className="dab-cta is-current">{t("Votre forfait")}</span>
+-                : b.wallet.stripeManaged ? <button className="dada-b ds-btn dab-cta" disabled={busy !== null} onClick={() => void pay("portal", {}, o.id)} type="button">{t("Changer")}</button>
+-                  : b.stripeReady ? <button className="dada-b dada-b--primary ds-btn dab-cta" disabled={busy !== null} onClick={() => void pay("checkout", { id: o.id, kind: "offer" }, o.id)} type="button">{busy === o.id ? t("Ouverture…") : t("Choisir")}</button>
+-                    : <a className="dada-b dada-b--primary ds-btn dab-cta" href={ask(name(o.name))}>{t("Demander")}</a>}
+-            </div>
+-          );
+-        })}
+-      </div>
+-      {b.packs.length > 0 ? (
+-        <>
+-          <div className="dab-head">{t("Recharges")}</div>
+-          <div className="dab-tiles dab-tiles--packs">
+-            {b.packs.map((k) => {
+-              const p = price(b, k.priceUsd);
+-              return (
+-                <div className="dab-tile" key={k.id}>
+-                  <b>{t("{n} crédits", { n: num(k.credits) })}</b>
+-                  <strong>{p.main}</strong>
+-                  {p.aside !== null ? <span className="dab-aside">{p.aside}</span> : null}
+-                  {k.articles > 0 ? <span className="dab-hint">{t("≈ {n} articles", { n: k.articles })}</span> : <span className="dab-hint">{t("Sans engagement")}</span>}
+-                  {b.stripeReady ? <button className="dada-b ds-btn dab-cta" disabled={busy !== null} onClick={() => void pay("checkout", { id: k.id, kind: "pack" }, k.id)} type="button">{busy === k.id ? t("Ouverture…") : t("Acheter")}</button>
+-                    : <a className="dada-b ds-btn dab-cta" href={ask(t("{n} crédits", { n: num(k.credits) }))}>{t("Demander")}</a>}
+-                </div>
+-              );
+-            })}
+-          </div>
+-        </>
+-      ) : null}
+-      {b.indicative !== null ? <p className="ds-note">{t("Les montants en {cur} sont indicatifs. Le paiement se fait en {pay}.", { cur: b.indicative.currency, pay: b.currency })}</p> : null}
+       <Group title={t("Historique")}>
+         {b.ledger.length === 0 ? <Row title={t("Rien pour l'instant")} /> : b.ledger.slice(0, 10).map((r, i) => {
+           const offer = b.offers.find((o) => o.id === r.planId);
+diff --git a/apps/web/src/dada/dada.css b/apps/web/src/dada/dada.css
+index dcef473..778e6e1 100644
+--- a/apps/web/src/dada/dada.css
++++ b/apps/web/src/dada/dada.css
+@@ -473,14 +473,3 @@
+ /* A Doc, Sheet or Canvas in the pages column (owner, 21 Dec: never full screen). */
+ .dada-docframe { background: var(--d-bg); border: 0; display: block; flex: 1; min-height: 0; width: 100%; }
+ /* Réglages > Abonnement, sold by the team's agent: plan tiles and top-ups (same look as the hosted plan page). */
+-.dab-head { color: var(--d-ink); font: 600 14px/1.3 var(--d-font); margin: 28px 0 10px; }
+-.dab-tiles { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); }
+-.dab-tile { background: var(--d-bg); border: 1px solid var(--d-line); border-radius: 12px; display: flex; flex-direction: column; gap: 4px; padding: 16px; }
+-.dab-tile.is-current { border-color: var(--d-ink); box-shadow: 0 0 0 1px var(--d-ink); }
+-.dab-tile > b { color: var(--d-ink); font: 600 14px/1.3 var(--d-font); }
+-.dab-tile > strong { color: var(--d-ink); font: 600 24px/1.2 var(--d-font); margin-top: 6px; }
+-.dab-tile > strong small { color: var(--d-ink-3); font-size: 13px; font-weight: 500; }
+-.dab-aside { color: var(--d-ink-3); font-size: 12.5px; }
+-.dab-hint { color: var(--d-ink-2); font-size: 13px; margin-bottom: 10px; }
+-.dab-cta { justify-content: center; margin-top: auto; width: 100%; }
+-.dab-cta.is-current { color: var(--d-ink-3); font-size: 13px; padding: 7px 0; text-align: center; }
+-- 
+2.43.0
+
