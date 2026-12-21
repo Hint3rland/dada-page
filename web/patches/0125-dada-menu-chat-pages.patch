@@ -1,0 +1,663 @@
+From 8fb22771ad036e47974275caaa67c8201febe1f5 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 21 Dec 2026 11:26:26 +0000
+Subject: [PATCH] =?UTF-8?q?Dada:=20un=20seul=20menu=20(ouvert=20ou=20compa?=
+ =?UTF-8?q?ct,=20jamais=20cach=C3=A9),=20puis=20la=20conversation=20du=20l?=
+ =?UTF-8?q?ieu,=20puis=20les=20pages?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- Un seul menu partout : Accueil, Boîte de réception, Membres, + Projets, les projets, À ranger, Réglages, la personne.
+  Fermé, il devient une bande d'icônes de 56 px ; les icônes ne bougent pas. Cmd+B ou Cmd+\.
+- La colonne de conversation a un en-tête dessiné par Dada (le nom du lieu, ⋯, ✕) ; « Conversation » la rouvre.
+- Le script de l'agent reçoit projectId (une conversation par lieu) et onPage ; il déclare ses capacités
+  (project-chat, no-header). Sans elles : une seule conversation et son propre en-tête, comme avant.
+- Squelette affiché tout de suite, avant que le script de l'agent réponde.
+- Rechercher, Nouvelle page, la ligne Agent, Tâches et Médias quittent le menu (leurs pages restent ouvertes par lien).
+---
+ apps/web/src/dada/agent-panel.tsx | 117 ++++++++++++-----
+ apps/web/src/dada/core-pages.tsx  |   2 +
+ apps/web/src/dada/dada-shell.tsx  | 201 ++++++++++++++----------------
+ apps/web/src/dada/dada.css        |  76 ++++++++---
+ apps/web/src/dada/settings.tsx    |   2 +
+ 5 files changed, 242 insertions(+), 156 deletions(-)
+
+diff --git a/apps/web/src/dada/agent-panel.tsx b/apps/web/src/dada/agent-panel.tsx
+index d54afe8..32b0105 100644
+--- a/apps/web/src/dada/agent-panel.tsx
++++ b/apps/web/src/dada/agent-panel.tsx
+@@ -1,4 +1,4 @@
+-import { useCallback, useEffect, useRef, useState } from "react";
++import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+ import { Icon } from "./icons.tsx";
+ import { lang, t } from "./i18n.ts";
+ 
+@@ -11,10 +11,26 @@ import { lang, t } from "./i18n.ts";
+ const OPEN_KEY = "dada-agent-open";
+ const WIDTH_KEY = "dada-agent-width";
+ const MIN = 320;
+-const MAX_SHARE = 0.6;
++const MAX = 520;
++const START = 380;
+ 
+ interface Mounted { unmount: () => void }
+-interface PanelScript { mount: (el: HTMLElement, opts: { base: string; lang?: string; openPage?: (url: string) => void }) => Mounted }
++interface MountOptions {
++  readonly base: string;
++  readonly lang?: string;
++  /** Opens a page the agent links to. */
++  readonly openPage?: (url: string) => void;
++  /** The place the chat belongs to: a project's id, or "home", "inbox", "unfiled". One conversation each. */
++  readonly projectId?: string;
++  /** The agent made or changed this page: Dada shows it. */
++  readonly onPage?: (url: string) => void;
++}
++/**
++ * The contract with the agent's script. `capabilities` says what it can do:
++ * "project-chat" (one conversation per place, from `projectId`), "no-header" (Dada draws the header).
++ * A script without them gets one shared conversation and keeps its own header.
++ */
++interface PanelScript { mount: (el: HTMLElement, opts: MountOptions) => Mounted; capabilities?: readonly string[] }
+ 
+ declare global {
+   interface Window { DadaAgentPanel?: PanelScript }
+@@ -56,6 +72,20 @@ function openPage(url: string): void {
+   }
+ }
+ 
++/** Opens the chat again from a pages bar, or null when it is open or there is no agent. */
++export const ChatReopen = createContext<(() => void) | null>(null);
++
++/** « Conversation » in a pages bar, shown only while the chat is hidden. */
++export function ChatButton() {
++  const reopen = useContext(ChatReopen);
++  if (reopen === null) return null;
++  return (
++    <button className="dada-b dada-chat-reopen dada-desktop" onClick={reopen} title={t("Afficher la conversation")} type="button">
++      <Icon name="spark" /><span>{t("Conversation")}</span>
++    </button>
++  );
++}
++
+ export interface AgentPanelState {
+   readonly enabled: boolean;
+   readonly name: string;
+@@ -84,26 +114,43 @@ export function useAgentPanel(): AgentPanelState {
+   return { ...state, open, toggle };
+ }
+ 
+-export function AgentPanel({ name, open, toggle }: { readonly name: string; readonly open: boolean; readonly toggle: () => void }) {
+-  const [width, setWidth] = useState(() => Number(localStorage.getItem(WIDTH_KEY)) || 440);
++export function AgentPanel({ name, onClose, place, title }: {
++  readonly name: string;
++  readonly onClose: () => void;
++  /** Where the person is: a project's id, or "home", "inbox", "unfiled". */
++  readonly place: string;
++  /** What the header names: the project, or Accueil, Boîte de réception, À ranger. */
++  readonly title: string;
++}) {
++  const [width, setWidth] = useState(() => Math.min(MAX, Math.max(MIN, Number(localStorage.getItem(WIDTH_KEY)) || START)));
+   const [dragging, setDragging] = useState(false);
+   const [failed, setFailed] = useState(false);
++  const [script, setScript] = useState<PanelScript | null>(window.DadaAgentPanel ?? null);
++  const [ready, setReady] = useState(false);
+   const host = useRef<HTMLDivElement>(null);
+ 
+   useEffect(() => {
+-    if (!open || host.current === null) return;
+-    let mounted: Mounted | null = null;
+     let current = true;
+-    loadScript()
+-      .then((panel) => {
+-        if (current && host.current) mounted = panel.mount(host.current, { base: "/id/agent", lang, openPage });
+-      })
+-      .catch(() => current && setFailed(true));
++    loadScript().then((panel) => { if (current) setScript(panel); }, () => { if (current) setFailed(true); });
++    return () => { current = false; };
++  }, []);
++
++  const perPlace = script?.capabilities?.includes("project-chat") === true;
++  const ownHeader = script !== null && script.capabilities?.includes("no-header") !== true;
++  // A script with one shared conversation is mounted once; one with a conversation per place, again for each place.
++  const mountKey = perPlace ? place : "shared";
++  useEffect(() => {
++    if (script === null || host.current === null) return;
++    const el = host.current;
++    const mounted = script.mount(el, { base: "/id/agent", lang, onPage: openPage, openPage, ...(perPlace ? { projectId: place } : {}) });
++    setReady(true);
+     return () => {
+-      current = false;
+-      mounted?.unmount();
++      mounted.unmount();
++      el.replaceChildren();
++      setReady(false);
+     };
+-  }, [open]);
++  // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, [script, mountKey]);
+ 
+   const startDrag = (event: React.PointerEvent) => {
+     event.preventDefault();
+@@ -112,7 +159,7 @@ export function AgentPanel({ name, open, toggle }: { readonly name: string; read
+     const startW = width;
+     let last = startW;
+     const move = (e: PointerEvent) => {
+-      last = Math.round(Math.min(window.innerWidth * MAX_SHARE, Math.max(MIN, startW + e.clientX - startX)));
++      last = Math.round(Math.min(MAX, Math.max(MIN, startW + e.clientX - startX)));
+       setWidth(last);
+     };
+     const up = () => {
+@@ -125,19 +172,33 @@ export function AgentPanel({ name, open, toggle }: { readonly name: string; read
+     window.addEventListener("pointerup", up);
+   };
+ 
+-  if (!open) {
+-    return (
+-      <button aria-label={t("Ouvrir {name}", { name })} className="dada-agent-tab" onClick={toggle} title={t("Ouvrir {name}", { name })} type="button">
+-        <Icon name="spark" />
+-      </button>
+-    );
+-  }
++  const label = perPlace ? title : name;
+   return (
+-    <aside aria-label={name} className={`dada-agent ${dragging ? "is-dragging" : ""}`} style={{ width }}>
+-      <button aria-label={t("Fermer {name}", { name })} className="dada-agent__close dada-b dada-b--icon" onClick={toggle} title={t("Fermer {name}", { name })} type="button">
+-        <Icon name="side" />
+-      </button>
+-      {failed ? <p className="dada-agent__fail">{t("{name} ne répond pas pour le moment.", { name })}</p> : <div className="dada-agent__host" ref={host} />}
++    <aside aria-label={label} className={`dada-agent ${dragging ? "is-dragging" : ""} ${ownHeader ? "has-own-head" : ""}`} style={{ width }}>
++      {ownHeader ? (
++        <button aria-label={t("Masquer la conversation")} className="dada-agent__close dada-b dada-b--icon" onClick={onClose} title={t("Masquer la conversation")} type="button">
++          <Icon name="x" />
++        </button>
++      ) : (
++        // The header is Dada's: it names the place the conversation belongs to, the same name as the menu and the pages.
++        <header className="dada-agent__head">
++          <strong title={label}>{label}</strong>
++          <button aria-label={t("Plus d'actions")} className="dada-b dada-b--icon" disabled type="button"><Icon name="dots" /></button>
++          <button aria-label={t("Masquer la conversation")} className="dada-b dada-b--icon" onClick={onClose} title={t("Masquer la conversation")} type="button"><Icon name="x" /></button>
++        </header>
++      )}
++      {failed ? <p className="dada-agent__fail">{t("{name} ne répond pas pour le moment.", { name })}</p> : (
++        <div className="dada-agent__body">
++          <div className="dada-agent__host" ref={host} />
++          {/* Drawn at once, before the agent's script answers: the column, its header and the field are there. */}
++          {ready ? null : (
++            <div aria-hidden className="dada-agent__wait">
++              <span className="dada-agent__bone" /><span className="dada-agent__bone is-short" /><span className="dada-agent__bone" />
++              <div className="dada-agent__field">{t("Écris à {name}…", { name })}</div>
++            </div>
++          )}
++        </div>
++      )}
+       <div aria-orientation="vertical" className="dada-agent__grip" onPointerDown={startDrag} role="separator" />
+     </aside>
+   );
+diff --git a/apps/web/src/dada/core-pages.tsx b/apps/web/src/dada/core-pages.tsx
+index 06a69ae..9c0913f 100644
+--- a/apps/web/src/dada/core-pages.tsx
++++ b/apps/web/src/dada/core-pages.tsx
+@@ -1,5 +1,6 @@
+ import { useCallback, useEffect, useRef, useState } from "react";
+ 
++import { ChatButton } from "./agent-panel.tsx";
+ import { Icon, type IconName } from "./icons.tsx";
+ import { ProjectIcon } from "./project-icons.tsx";
+ import { t } from "./i18n.ts";
+@@ -248,6 +249,7 @@ export function CoreView({
+         {inProject && !quiet && onNew !== undefined ? (
+           <button aria-haspopup="menu" className="dada-b dada-b--primary" data-new-page="" onClick={onNew} title="Nouveau (N)" type="button"><Icon name="plus" />{t("Nouveau")}<Icon name="down" size={12} /></button>
+         ) : null}
++        <ChatButton />
+       </header>
+       <iframe className="dada-core-frame" key={path} onLoad={onLoad} ref={ref} src={src} title={title} />
+     </>
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index 233673d..f02348d 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -43,7 +43,7 @@ import "./pond.css";
+ import "./pond2.css";
+ import { installPond, isTyping, Kbd, Swap, toast, ToastHost, type ToastAction } from "./pond.tsx";
+ import { lang, t } from "./i18n.ts";
+-import { AgentPanel, useAgentPanel } from "./agent-panel.tsx";
++import { AgentPanel, ChatButton, ChatReopen, useAgentPanel } from "./agent-panel.tsx";
+ import { Empty, type Jump, JumpChip, KeySheet, PickBox, ProposalCard, QuickLook, SelectionBar, useJumps, useSelection } from "./pond2.tsx";
+ 
+ installPond();
+@@ -68,9 +68,8 @@ interface VersionItem {
+   readonly version: Version;
+ }
+ 
++// The menu is open (names) or compact (icons only); it is never hidden. One button, one shortcut, remembered.
+ const SIDE_KEY = "dada-sidebar-open";
+-// With the agent's chat open, the menu is compact (icons only) or full; the same button switches it.
+-const COMPACT_KEY = "dada-sidebar-compact";
+ const LAYOUT_KEY = "dada-library-layout";
+ 
+ function readRoute(): Route {
+@@ -133,12 +132,11 @@ export function DadaShell({
+   readonly theme: "dawn" | "moon";
+ }) {
+   const agent = useAgentPanel();
+-  const agentShown = agent.enabled && agent.open;
+   const toggleSideRef = useRef<() => void>(() => undefined);
+   // The compact menu shows icons only: each entry keeps its name as a tooltip, read again after each render
+   // (React reuses the buttons, so a name set once would stay on the wrong entry).
+   useEffect(() => {
+-    document.querySelectorAll<HTMLElement>(".dada-side .dada-si").forEach((entry) => {
++    document.querySelectorAll<HTMLElement>(".dada-side .dada-si, .dada-side .dada-fo__name").forEach((entry) => {
+       const name = entry.querySelector("span")?.textContent ?? "";
+       if (entry.title !== name) entry.title = name;
+     });
+@@ -184,7 +182,6 @@ export function DadaShell({
+     setMobileSide(false);
+   }, []);
+   const [sideOpen, setSideOpen] = useState(() => readStored(SIDE_KEY, "1") === "1");
+-  const [sideCompact, setSideCompact] = useState(() => readStored(COMPACT_KEY, "1") === "1");
+   const [mobileSide, setMobileSide] = useState(false);
+   const [newOpen, setNewOpen] = useState<NewAnchor | null>(null);
+   const openNew = (event: React.MouseEvent<HTMLElement>, align: "left" | "right" = "left"): void => {
+@@ -249,7 +246,8 @@ export function DadaShell({
+         }
+         return;
+       }
+-      if ((event.metaKey || event.ctrlKey) && event.key === "\\") {
++      // Cmd+B (outside text fields, where it means bold) and the older Cmd+\ open or compact the menu.
++      if ((event.metaKey || event.ctrlKey) && !event.shiftKey && !event.altKey && (event.key === "\\" || (event.key.toLowerCase() === "b" && !isTyping(event)))) {
+         event.preventDefault();
+         toggleSideRef.current();
+       }
+@@ -295,13 +293,6 @@ export function DadaShell({
+   }, [activeProjects]);
+ 
+   const toggleSide = (): void => {
+-    if (agentShown) {
+-      setSideCompact((compact) => {
+-        store(COMPACT_KEY, compact ? "0" : "1");
+-        return !compact;
+-      });
+-      return;
+-    }
+     setSideOpen((open) => {
+       store(SIDE_KEY, open ? "0" : "1");
+       return !open;
+@@ -345,88 +336,53 @@ export function DadaShell({
+   const projectBase = sideProject === null ? null : `/id/projects/${encodeURIComponent(sideProject.id)}`;
+   const coreTab = projectBase === null || corePath === null || !(corePath.startsWith(`${projectBase}/`) || corePath.replace(/[?#].*$/, "") === projectBase) ? null : corePath.replace(/[?#].*$/, "").slice(projectBase.length);
+ 
+-  const sideLabel = agentShown && sideCompact ? t("Ouvrir la barre latérale") : t("Replier la barre latérale");
+-  const sideTitle = agentShown && sideCompact ? t("Ouvrir (Ctrl ou Cmd + \\)") : t("Replier (Ctrl ou Cmd + \\)");
+-  const sidebar = sideProject !== null && tree !== null ? (
+-    <aside className="dada-side dada-side--project" aria-label={t("Navigation du projet")}>
+-      <div className="dada-ws dada-ws--project">
+-        <ProjectSwitch current={sideProject} onChanged={refreshTree} onHome={goHome} onPick={(id) => navigate({ artifactId: null, folderId: id, projectId: null, versionId: null })} tree={tree} />
+-        <span className="dada-sp" />
+-        <button aria-label={sideLabel} className="dada-b dada-b--icon dada-desktop dada-side__toggle" onClick={toggleSide} title={sideTitle} type="button">
+-          <Icon name="side" />
+-        </button>
+-      </div>
+-      {/* Chercher and Nouveau live in the top bar; the inbox sits with the project's own entries (owner, 17 Dec). */}
+-      {hasCore ? (
+-        <>
+-          <button className={`dada-si ${corePath?.startsWith("/id/inbox") || coreTab === "/proposals" ? "is-sel" : ""}`} onClick={() => openCore(`/id/inbox?project=${encodeURIComponent(sideProject.id)}`)} type="button">
+-            <Icon name="inbox" /><span>{t("Boîte de réception")}</span>{projectUnread > 0 ? <span className="dada-count dada-count--badge">{projectUnread > 99 ? "99+" : projectUnread}</span> : null}
+-          </button>
+-          {/* The team's agent: opens or closes its chat column, left of the pages. */}
+-          {agent.enabled ? (
+-            <button aria-pressed={agent.open} className={`dada-si dada-si--agent ${agent.open ? "is-on" : ""}`} onClick={agent.toggle} type="button">
+-              <Icon name="spark" /><span>{agent.name}</span>
+-            </button>
+-          ) : null}
+-          <button className={`dada-si ${coreTab === "" ? "is-sel" : ""}`} onClick={() => openCore(`/id/projects/${encodeURIComponent(sideProject.id)}`)} type="button">
+-            <Icon name="todo" /><span>{t("Tâches")}</span>
+-          </button>
+-          {/* Propositions is a filter of the inbox now, with a link to the project's history (18 Dec). */}
+-          <button className={`dada-si ${coreTab === "/members" ? "is-sel" : ""}`} onClick={() => openCore(`/id/projects/${encodeURIComponent(sideProject.id)}/members`)} type="button">
+-            <Icon name="users" /><span>{t("Membres")}</span>
+-          </button>
+-          {/* Photos, videos and files of the project (media library, 18 Dec). */}
+-          <button className={`dada-si ${corePath?.startsWith("/id/mediatheque") ? "is-sel" : ""}`} onClick={() => openCore(`/id/mediatheque?folder=${encodeURIComponent(sideProject.id)}`)} type="button">
+-            <Icon name="image" /><span>{t("Médias")}</span>
+-          </button>
+-        </>
+-      ) : null}
+-      <FolderTree
+-        onChanged={refreshTree}
+-        onOpen={(folderId) => navigate({ artifactId: null, folderId, projectId: null, versionId: null })}
+-        onOpenItem={(item) => window.location.assign(`/id/library/go/${encodeURIComponent(item.id)}`)}
+-        onOpenRoot={() => navigate({ artifactId: null, folderId: sideProject.id, projectId: null, versionId: null })}
+-        onToast={setToast}
+-        projectId={sideProject.id}
+-        selectedId={onLibraryView ? route.folderId ?? null : null}
+-        tree={tree}
+-      />
+-      <div className="dada-side__foot">
+-        {hasCore ? (
+-          <button className={`dada-si ${coreTab !== null && coreTab !== "" && coreTab !== "/members" && coreTab !== "/proposals" ? "is-sel" : ""}`} onClick={() => openCore(`/id/projects/${encodeURIComponent(sideProject.id)}/rules`)} type="button"><Icon name="gear" /><span>{t("Réglages du projet")}</span></button>
+-        ) : null}
+-      </div>
+-    </aside>
+-  ) : (
++  // The project of the page that is open (a page opened from the home page names no folder in its address).
++  const pageProject: LibraryFolder | null = tree === null || route.artifactId === null || settingsPath !== null || corePath !== null
++    ? null
++    : projectOf(tree, tree.items.find((item) => item.ref === route.artifactId)?.folder_id ?? null);
++  const hereProject = sideProject ?? pageProject;
++  // Where the person is. The highlighted row, the chat's header and the pages' title all name it (owner, 21 Dec).
++  const place: { readonly id: string; readonly title: string } = hereProject !== null
++    ? { id: hereProject.id, title: hereProject.title }
++    : corePath?.startsWith("/id/inbox") === true ? { id: "inbox", title: t("Boîte de réception") }
++      : route.folderId === UNFILED || (route.artifactId !== null && settingsPath === null && corePath === null) ? { id: "unfiled", title: t("À ranger") }
++        : { id: "home", title: t("Accueil") };
++  // The chat is for the work in a project or in À ranger: Accueil, the inbox, the members and the settings show none (owner, 21 Dec).
++  const chatHere = (hereProject !== null || place.id === "unfiled") && settingsPath === null && corePath?.startsWith("/id/inbox") !== true && coreTab !== "/members";
++  const agentShown = agent.enabled && agent.open && chatHere;
++  const onHome = settingsPath === null && corePath === null && route.artifactId === null && route.projectId === null && (route.folderId ?? null) === null && editing === null;
++  const whoName = session.principal.displayName === "Local administrator" ? t("Administrateur") : (session.principal.displayName ?? t("Connecté"));
++
++  const sideLabel = sideOpen ? t("Replier la barre latérale") : t("Ouvrir la barre latérale");
++  const sideTitle = sideOpen ? t("Replier (Cmd + B)") : t("Ouvrir (Cmd + B)");
++  // One menu everywhere (owner, 21 Dec): the same rows at the same place, open with names or compact with icons.
++  const sidebar = (
+     <aside className="dada-side" aria-label="Navigation">
+       <div className="dada-ws">
+-        {/* Hosted: the organisation, and a menu to the person's other organisations. Self-hosted: « Dada Page ». */}
+-        <OrgSwitcher />
+-        <span className="dada-sp" />
+         <button aria-label={sideLabel} className="dada-b dada-b--icon dada-desktop dada-side__toggle" onClick={toggleSide} title={sideTitle} type="button">
+           <Icon name="side" />
+         </button>
++        {/* Hosted: the organisation, and a menu to the person's other organisations. Self-hosted: « Dada Page ». */}
++        <OrgSwitcher />
+       </div>
+-      <button aria-keyshortcuts="Meta+K Control+K" className="dada-si" onClick={() => focusSearchRef.current()} type="button">
+-        <Icon name="search" /><span>{t("Rechercher")}</span><Kbd keys={["mod", "K"]} />
+-      </button>
+-      <button className={`dada-si ${settingsPath === null && corePath === null && route.artifactId === null && route.projectId === null && (route.folderId ?? null) === null ? "is-sel" : ""}`} onClick={() => navigate({ artifactId: null, projectId: null, versionId: null })} type="button">
++      <button className={`dada-si ${onHome ? "is-sel" : ""}`} onClick={goHome} type="button">
+         <Icon name="home" /><span>{t("Accueil")}</span>
+       </button>
+-      {/* The team's agent: opens or closes its chat column, left of the pages. */}
+-      {agent.enabled ? (
+-        <button aria-pressed={agent.open} className={`dada-si dada-si--agent ${agent.open ? "is-on" : ""}`} onClick={agent.toggle} type="button">
+-          <Icon name="spark" /><span>{agent.name}</span>
+-        </button>
+-      ) : null}
+       {hasCore ? (
+-        <button className={`dada-si ${corePath?.startsWith("/id/inbox") ? "is-sel" : ""}`} onClick={() => openCore("/id/inbox")} type="button">
+-          <Icon name="inbox" /><span>{t("Boîte de réception")}</span>{unread > 0 ? <span className="dada-count dada-count--badge">{unread > 99 ? "99+" : unread}</span> : null}
++        <button className={`dada-si ${corePath?.startsWith("/id/inbox") || coreTab === "/proposals" ? "is-sel" : ""}`} onClick={() => openCore(hereProject === null ? "/id/inbox" : `/id/inbox?project=${encodeURIComponent(hereProject.id)}`)} type="button">
++          <Icon name="inbox" /><span>{t("Boîte de réception")}</span>
++          {(hereProject === null ? unread : projectUnread) > 0 ? <span className="dada-count dada-count--badge">{(hereProject === null ? unread : projectUnread) > 99 ? "99+" : (hereProject === null ? unread : projectUnread)}</span> : null}
+         </button>
+       ) : null}
+-      <button aria-expanded={newOpen !== null} aria-haspopup="menu" aria-keyshortcuts="N" className="dada-si" data-new-page="" onClick={(event) => openNew(event)} type="button">
+-        <Icon name="plus" /><span>{t("Nouvelle page")}</span><Kbd keys={["N"]} />
++      {/* The members of the project one is in; at home, the team. The task board is for the agents (owner, 21 Dec). */}
++      <button
++        className={`dada-si ${coreTab === "/members" || settingsPath === "/review/settings/team" ? "is-sel" : ""}`}
++        onClick={() => hasCore && hereProject !== null ? openCore(`/id/projects/${encodeURIComponent(hereProject.id)}/members`) : openSettings("/review/settings/team")}
++        type="button"
++      >
++        <Icon name="users" /><span>{t("Membres")}</span>
+       </button>
++      <div className="dada-side__rule" />
+       {tree !== null ? (
+         <FolderTree
+           onChanged={refreshTree}
+@@ -434,36 +390,24 @@ export function DadaShell({
+           onOpenItem={(item) => window.location.assign(`/id/library/go/${encodeURIComponent(item.id)}`)}
+           onToast={setToast}
+           projectId={null}
+-          selectedId={onLibraryView ? route.folderId ?? null : null}
++          selectedId={hereProject?.id ?? (place.id === "unfiled" ? UNFILED : null)}
+           tree={tree}
+         />
+       ) : <div className="dada-sh4">{t("Projets")}</div>}
+-      {tree !== null ? null : activeProjects.map((project) => (
+-        <button
+-          className={`dada-si ${settingsPath === null && corePath === null && route.artifactId === null && route.projectId === project.id ? "is-sel" : ""}`}
+-          key={project.id}
+-          onClick={() => navigate({ artifactId: null, projectId: project.id, versionId: null })}
+-          type="button"
+-        >
+-          <Icon name="folder" /><span>{project.name === "Default" ? t("Général") : project.name}</span>
+-        </button>
+-      ))}
+       <div className="dada-side__foot">
+         <button className={`dada-si ${settingsPath !== null ? "is-sel" : ""}`} onClick={() => openSettings("/review/settings/profile")} type="button"><Icon name="gear" /><span>{t("Réglages")}</span></button>
+-        <button className="dada-si" onClick={() => void api.logout().finally(() => window.location.assign("/review"))} type="button">
+-          <Icon name="out" /><span>{t("Se déconnecter")}</span>
+-        </button>
+-        <div className="dada-who">{session.principal.displayName === "Local administrator" ? t("Administrateur") : (session.principal.displayName ?? t("Connecté"))}</div>
++        <WhoMenu name={whoName} />
+       </div>
+     </aside>
+   );
+ 
+   return (
+     <div className="dada-split">
+-    <div className={`dada-app ${agentShown ? `has-agent ${sideCompact ? "is-compact" : ""}` : sideOpen ? "" : "is-closed"} ${mobileSide ? "is-mobile-open" : ""} ${editing !== null || (settingsPath === null && corePath === null && route.artifactId !== null) ? "is-page" : ""}`}>
+-      {editing !== null || (settingsPath === null && corePath === null && route.artifactId !== null) ? null : sidebar}
+-      {/* The agent's chat sits between the menu (compact while the chat is open) and the pages (owner, 21 Dec). */}
+-      {agentShown ? <AgentPanel name={agent.name} open toggle={agent.toggle} /> : null}
++    <ChatReopen.Provider value={agent.enabled && !agent.open && chatHere ? agent.toggle : null}>
++    <div className={`dada-app dada-app--3col ${sideOpen ? "" : "is-compact"} ${agentShown ? "has-agent" : ""} ${mobileSide ? "is-mobile-open" : ""} ${editing !== null || (settingsPath === null && corePath === null && route.artifactId !== null) ? "is-page" : ""}`}>
++      {sidebar}
++      {/* The agent's chat sits between the menu and the pages; its conversation is the place's (owner, 21 Dec). */}
++      {agentShown ? <AgentPanel name={agent.name} onClose={agent.toggle} place={place.id} title={place.title} /> : null}
+       {mobileSide ? <button aria-label={t("Fermer le menu")} className="dada-scrim" onClick={() => setMobileSide(false)} type="button" /> : null}
+       <div className="dada-main">
+         {editing !== null ? (
+@@ -480,7 +424,7 @@ export function DadaShell({
+             onSearch={() => focusSearchRef.current()}
+             project={sideProject}
+             onMenu={() => setMobileSide(true)}
+-            onOpenSide={sideOpen || agentShown ? null : toggleSide}
++            onOpenSide={null}
+             onPath={(next) => { window.history.replaceState(null, "", coreHref(next)); setCorePath(next); }}
+             path={corePath}
+             theme={theme}
+@@ -489,7 +433,7 @@ export function DadaShell({
+           <DadaSettings
+             navigateHome={() => navigate({ artifactId: null, projectId: null, versionId: null })}
+             onMenu={() => setMobileSide(true)}
+-            onOpenSide={sideOpen || agentShown ? null : toggleSide}
++            onOpenSide={null}
+             onProjectsChanged={onProjectsChanged}
+             onThemeChange={onThemeChange}
+             open={openSettings}
+@@ -534,7 +478,7 @@ export function DadaShell({
+             now={now}
+             onMenu={() => setMobileSide(true)}
+             onNew={(event) => openNew(event, "right")}
+-            onOpenSide={sideOpen || agentShown ? null : toggleSide}
++            onOpenSide={null}
+             onTreeChanged={refreshTree}
+             projectName={route.folderId === UNFILED ? t("À ranger") : route.folderId != null ? (tree?.folders.find((folder) => folder.id === route.folderId)?.title ?? t("Dossier")) : route.projectId === null ? null : projectName(route.projectId)}
+             projects={route.projectId === null ? activeProjects : activeProjects.filter((project) => project.id === route.projectId)}
+@@ -557,6 +501,7 @@ export function DadaShell({
+       <JumpChip jumps={jumps} waiting={jumpWaiting} />
+       {keySheet ? <KeySheet jumps={jumps} onClose={() => setKeySheet(false)} /> : null}
+     </div>
++    </ChatReopen.Provider>
+     </div>
+   );
+ }
+@@ -620,6 +565,7 @@ function TopBar({
+       ) : null}
+       <nav className="dada-crumb" aria-label={t("Fil d'Ariane")}>{children}</nav>
+       {right}
++      <ChatButton />
+     </header>
+   );
+ }
+@@ -1313,11 +1259,16 @@ function PageView({
+     <>
+       <header className="dada-top dada-top--page">
+         <button aria-label={t("Retour à {folder}", { folder })} className="dada-b dada-b--icon" onClick={goBack} title={t("Retour à {folder}", { folder })} type="button"><Icon name="back" /></button>
+-        <span className="dada-pagename" data-dada-nav-title={active ? "" : undefined} title={name}>{name}</span>
+-        {/* The tabs of the set this page belongs to: core's /id/nav.js draws them here, in place of the name. */}
+-        {active ? <div className="dada-navslot" data-dada-nav-slot="" /> : <div className="dada-navslot" />}
++        {/* Where the page is, then the page: « Magazine / article · v3 ». The folder name goes up one level (owner, 21 Dec). */}
++        <span className="dada-pagepath">
++          <button className="dada-pagepath__up" onClick={goBack} type="button">{folder}</button>
++          <span aria-hidden className="dada-pagepath__sep">/</span>
++          <span className="dada-pagename" title={name}>{name}</span>
++          {selected !== null ? <small className="dada-pagepath__ver">· v{selected.version.number}</small> : null}
++        </span>
+         <AgentsHere agents={agentsHere} />
+         <span className="dada-sp" />
++        <ChatButton />
+         <DadaShare
+           details={details}
+           download={download}
+@@ -1326,6 +1277,8 @@ function PageView({
+         />
+         <button aria-label={t("Infos")} className={`dada-b dada-b--icon ${panel === "info" ? "is-on" : ""}`} onClick={() => togglePanel("info")} title={t("Infos, exporter, télécharger")} type="button"><Icon name="dots" /></button>
+       </header>
++      {/* The tabs of the set this page belongs to, on their own line under the title: core's /id/nav.js draws them here. */}
++      <div className="dada-pagetabs">{active ? <div className="dada-navslot" data-dada-nav-slot="tabs" /> : <div className="dada-navslot" />}</div>
+       {isOld && selected !== null ? (
+         <div className="dada-banner dada-banner--bar">
+           <Icon name="clock" />
+@@ -1921,3 +1874,33 @@ function FeedList({ hereId, items, now, onOpen, tree, writeDocs }: {
+     </div>
+   );
+ }
++
++/** The person, at the bottom of the menu: a click shows their name and Se déconnecter. */
++function WhoMenu({ name }: { readonly name: string }) {
++  const [open, setOpen] = useState(false);
++  const box = useRef<HTMLDivElement>(null);
++  useEffect(() => {
++    if (!open) return;
++    const away = (event: PointerEvent): void => { if (!box.current?.contains(event.target as Node)) setOpen(false); };
++    const key = (event: KeyboardEvent): void => { if (event.key === "Escape") setOpen(false); };
++    window.addEventListener("pointerdown", away);
++    window.addEventListener("keydown", key);
++    return () => { window.removeEventListener("pointerdown", away); window.removeEventListener("keydown", key); };
++  }, [open]);
++  const initial = name.trim().charAt(0).toUpperCase() || "?";
++  return (
++    <div className="dada-who" ref={box}>
++      <button aria-expanded={open} aria-haspopup="menu" className="dada-si dada-who__btn" onClick={() => setOpen(!open)} type="button">
++        <span aria-hidden className="dada-who__av">{initial}</span><span>{name}</span>
++      </button>
++      {open ? (
++        <div className="dada-who__menu" role="menu">
++          <div className="dada-who__name">{name}</div>
++          <button className="dada-si" onClick={() => void api.logout().finally(() => window.location.assign("/review"))} role="menuitem" type="button">
++            <Icon name="out" /><span>{t("Se déconnecter")}</span>
++          </button>
++        </div>
++      ) : null}
++    </div>
++  );
++}
+diff --git a/apps/web/src/dada/dada.css b/apps/web/src/dada/dada.css
+index e5bd029..ad2095f 100644
+--- a/apps/web/src/dada/dada.css
++++ b/apps/web/src/dada/dada.css
+@@ -386,22 +386,60 @@
+ @keyframes d-here-pulse { 50% { opacity: 0.35; transform: scale(0.8); } }
+ @media (max-width: 640px) { .d-here { max-width: 140px; } }
+ 
+-/* The agent's chat open: menu, chat, pages (owner, 21 Dec). The menu is full or compact (icons only, the default);
+-   its own button switches. Icons keep the same place in both states: only the labels and the tree go. */
+-.dada-app { transition: grid-template-columns 160ms ease; }
+-.dada-app.has-agent { grid-template-columns: var(--d-sidebar) auto minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+-.dada-app.has-agent.is-compact { grid-template-columns: 50px auto minmax(0, 1fr); }
+-.dada-app.has-agent.is-page { grid-template-columns: auto minmax(0, 1fr) !important; }
+-.dada-app.has-agent > .dada-agent { height: 100%; min-height: 0; overflow: hidden; }
+-.dada-app.has-agent .dada-agent__close { display: none; }
+-.dada-app.is-compact .dada-side { overflow: hidden; }
+-.dada-app.is-compact .dada-ws { padding: 0; }
+-.dada-app.is-compact .dada-ws > :not(.dada-side__toggle) { display: none; }
+-.dada-app.is-compact .dada-side > :not(.dada-si):not(.dada-side__foot):not(.dada-ws) { display: none; }
+-.dada-app.is-compact .dada-si { position: relative; }
+-.dada-app.is-compact .dada-si > :not(svg):not(.dada-count--badge) { display: none; }
+-.dada-app.is-compact .dada-si > .dada-count--badge { position: absolute; left: 20px; top: 1px; transform: scale(0.8); }
+-.dada-app.is-compact .dada-who { display: none; }
+-/* The agent's entry opens a column, it is not a place: it lights up in the accent colour, and the grey stays on the page one is on. */
+-.dada-si--agent.is-on, .dada-si--agent.is-on:hover { color: var(--d-accent); }
+-@media (max-width: 760px) { .dada-app.has-agent, .dada-app.has-agent.is-compact { grid-template-columns: 0 0 minmax(0, 1fr); } }
++/* Menu, chat, pages (owner, 21 Dec). One menu, open (248 px, names) or compact (56 px, icons): it is never hidden.
++   Icons sit at the same place in both states; only the names fade. The chat column sits between menu and pages. */
++@media (min-width: 761px) {
++  .dada-app.dada-app--3col { --side-w: 248px; grid-template-columns: var(--side-w) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); transition: grid-template-columns 180ms ease; }
++  .dada-app.dada-app--3col.is-compact { --side-w: 56px; }
++  .dada-app.dada-app--3col.has-agent { grid-template-columns: var(--side-w) auto minmax(0, 1fr); }
++  .dada-app.dada-app--3col.is-page { grid-template-columns: var(--side-w) minmax(0, 1fr) !important; }
++  .dada-app.dada-app--3col.has-agent.is-page { grid-template-columns: var(--side-w) auto minmax(0, 1fr) !important; }
++}
++.dada-app--3col > .dada-agent { height: 100%; min-height: 0; overflow: hidden; }
++.dada-app--3col .dada-side { overflow: hidden auto; }
++.dada-app--3col .dada-ws { gap: 6px; padding: 0; }
++.dada-app--3col .dada-side__toggle { flex: none; height: 30px; justify-content: center; margin-left: 2px; padding: 0; width: 30px; }
++.dada-app--3col .dada-side__rule { border-top: 1px solid var(--d-line); flex: none; margin: 8px 4px 0; }
++.dada-app--3col .dada-si, .dada-app--3col .dada-fo { position: relative; white-space: nowrap; }
++.dada-app--3col .dada-fo__name { padding-left: 4px; }
++/* « + Projets »: the + is in the column of the icons, always shown; it makes a new project. */
++.dada-app--3col .dada-sh4--tools { flex-direction: row-reverse; gap: 8px; justify-content: flex-end; margin: 10px 0 2px; padding: 0 0 0 7px; }
++.dada-app--3col .dada-sh4--tools button { flex: none; opacity: 1; }
++/* Labels fade, nothing reflows: the menu narrows over them. */
++.dada-app--3col .dada-side :is(.dada-si, .dada-fo__name, .dada-sh4--tools, .dada-ws) > span:not(.dada-count--badge):not(.dada-who__av),
++.dada-app--3col .dada-ws > :not(.dada-side__toggle) { transition: opacity 120ms ease; }
++.dada-app--3col.is-compact .dada-side :is(.dada-si, .dada-fo__name, .dada-sh4--tools) > span:not(.dada-count--badge):not(.dada-who__av),
++.dada-app--3col.is-compact .dada-ws > :not(.dada-side__toggle) { opacity: 0; pointer-events: none; }
++.dada-app--3col.is-compact .dada-side :is(.dada-fo__n, .dada-fo__tools, .dada-sh4--archived, .d-kbd) { visibility: hidden; }
++.dada-app--3col.is-compact .dada-side { overflow: hidden; }
++/* Compact: the inbox count becomes a dot on its icon. */
++.dada-app--3col.is-compact .dada-si > .dada-count--badge { background: var(--d-accent); color: transparent; font-size: 0; height: 8px; left: 24px; min-width: 0 !important; padding: 0; position: absolute; top: 6px; width: 8px !important; }
++/* The person, at the bottom. */
++.dada-app--3col .dada-who { padding: 0; position: relative; }
++.dada-who__btn { color: var(--d-ink-2); }
++.dada-who__btn > .dada-who__av { align-items: center; background: var(--d-press); border-radius: 50%; color: var(--d-ink); display: inline-flex; flex: 0 0 18px; font: 600 10px/1 var(--d-font); height: 18px; justify-content: center; width: 18px; }
++.dada-who__menu { background: var(--d-bg-raised, var(--d-bg)); border-radius: 10px; bottom: 34px; box-shadow: var(--d-shadow-menu); left: 0; min-width: 200px; padding: 6px; position: absolute; z-index: 20; }
++.dada-who__name { color: var(--d-ink); font-weight: 600; overflow: hidden; padding: 6px 8px 8px; text-overflow: ellipsis; white-space: nowrap; }
++/* The chat: Dada draws its header (the place's name, ⋯, ✕); the agent's script draws the thread and the field. */
++.dada-agent__head { align-items: center; border-bottom: 1px solid var(--d-line); display: flex; flex: none; gap: 2px; height: 48px; padding: 0 8px 0 16px; }
++.dada-agent__head > strong { flex: 1; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.dada-agent__body { display: flex; flex: 1; flex-direction: column; min-height: 0; position: relative; }
++.dada-agent.has-own-head .dada-agent__close { display: inline-flex; }
++.dada-agent__wait { background: var(--d-bg); display: flex; flex-direction: column; gap: 10px; inset: 0; padding: 20px 16px 16px; position: absolute; }
++.dada-agent__bone { background: var(--d-bg-soft); border-radius: 8px; height: 14px; width: 80%; }
++.dada-agent__bone.is-short { width: 55%; }
++:root:not([data-motion="reduce"]) .dada-agent__bone { animation: d-bone 1.2s ease-in-out infinite; }
++@keyframes d-bone { 50% { opacity: 0.5; } }
++.dada-agent__field { border-radius: 10px; box-shadow: 0 0 0 1px var(--d-line-strong); color: var(--d-ink-3); margin-top: auto; padding: 12px; }
++/* « Conversation », in the pages' bar, brings the chat back. */
++.dada-chat-reopen { flex: none; gap: 6px; }
++/* An open page: « < Magazine / article · v3 … Partager », its set's tabs on the line under it (owner, 21 Dec). */
++.dada-pagepath { align-items: baseline; display: inline-flex; gap: 6px; min-width: 0; }
++.dada-pagepath__up { background: none; border: 0; border-radius: var(--d-radius-sm); color: var(--d-ink-3); cursor: pointer; flex: none; font: 500 14px/1.2 var(--d-font); max-width: 22vw; overflow: hidden; padding: 2px 4px; text-overflow: ellipsis; white-space: nowrap; }
++.dada-pagepath__up:hover { background: var(--d-hover); color: var(--d-ink); }
++.dada-pagepath__sep { color: var(--d-ink-3); }
++.dada-pagepath .dada-pagename { padding: 0; }
++.dada-pagepath__ver { color: var(--d-ink-3); flex: none; font-size: 12px; }
++.dada-pagetabs { border-bottom: 1px solid var(--d-line); display: flex; flex: none; height: 36px; padding: 0 12px; }
++.dada-pagetabs:has(> .dada-navslot:empty) { display: none; }
++.dada-top--page > .dada-sp { flex: 1 1 auto; }
+diff --git a/apps/web/src/dada/settings.tsx b/apps/web/src/dada/settings.tsx
+index 7baace1..7443135 100644
+--- a/apps/web/src/dada/settings.tsx
++++ b/apps/web/src/dada/settings.tsx
+@@ -1,3 +1,4 @@
++import { ChatButton } from "./agent-panel.tsx";
+ import { useEffect, useRef, useState, type MouseEvent } from "react";
+ 
+ import { api, type Artifact, type Project, type Session } from "@/api/client";
+@@ -134,6 +135,7 @@ export function DadaSettings({
+         <nav className="dada-crumb" aria-label={t("Fil d'Ariane")}>
+           <span className="dada-b dada-crumb__cur"><Icon name="gear" />{t("Réglages")}</span>
+         </nav>
++        <ChatButton />
+       </header>
+       <div className="dada-scroll">
+         <div className="ds">
+-- 
+2.43.0
+
