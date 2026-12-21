@@ -69,23 +69,26 @@
 </div>
 
 <div class="modal" id="up" hidden>
-  <div class="dialog">
-    <div class="dh"><h2>Ajouter des médias</h2><button class="b icon" id="upClose" aria-label="Fermer"><i data-i="x"></i></button></div>
-    <div class="drop" id="drop">
-      <p><b>Déposez des photos, des vidéos ou un dossier ici</b></p>
-      <p class="muted">ou <button class="lnk" id="pickFiles">choisir des fichiers</button> · <button class="lnk" id="pickFolder">choisir un dossier</button></p>
-    </div>
-    <div class="field"><label for="upFolder">Ranger dans</label><select id="upFolder"></select></div>
-    <div class="field col">
-      <span class="lab">L'original</span>
-      <label class="opt"><input type="radio" name="keep" value="here" checked><span><b>Le garder sur Dada</b><small id="keepHelp"></small></span></label>
-      <label class="opt"><input type="radio" name="keep" value="disk"><span><b>Il reste sur mon disque</b><small>Seuls les aperçus vont sur Dada, avec l'adresse de l'original.</small></span></label>
+  <div class="updlg" role="dialog" aria-labelledby="upTitle">
+    <div class="up-hd"><h2 id="upTitle">Ajouter des médias</h2><button class="b icon" id="upClose" aria-label="Fermer"><i data-i="x"></i></button></div>
+    <div class="up-opts">
+      <label class="up-folder"><span class="k">Dossier</span><select id="upFolder"></select></label>
+      <span class="up-seg" role="radiogroup" aria-label="L'original">
+        <label><input type="radio" name="keep" value="here" checked><span>Original sur Dada</span></label>
+        <label><input type="radio" name="keep" value="disk"><span>Reste sur mon disque</span></label>
+      </span>
+      <span class="up-hint" id="keepHelp"></span>
       <input id="diskName" class="txt" placeholder="Nom du disque, par exemple « Disque rushes 4 To »" hidden>
     </div>
-    <div class="queue" id="queue"></div>
-    <div class="df"><span class="muted" id="upSum"></span><span class="sp"></span><button class="b" id="upCancel">Fermer</button><button class="b primary" id="upGo" disabled>Envoyer</button></div>
+    <div class="drop" id="drop">
+      <p class="big"><b>Déposez des photos, des vidéos ou un dossier ici</b></p>
+      <p class="muted"><span class="more">Glissez d'autres fichiers ici, ou</span><span class="less">ou</span> <button class="lnk" id="pickFiles">choisir des fichiers</button> · <button class="lnk" id="pickFolder">un dossier</button></p>
+    </div>
+    <div class="up-list" id="queue"></div>
+    <div class="up-ft"><span class="up-sum" id="upSum"></span><button class="b" id="upCancel">Annuler</button><button class="b primary" id="upGo" disabled>Envoyer</button></div>
   </div>
 </div>
+<div class="tray" id="tray" hidden aria-live="polite"></div>
 <input type="file" id="fileIn" multiple accept="image/*,video/*,audio/*,application/pdf" hidden>
 <input type="file" id="dirIn" webkitdirectory multiple hidden>
 
