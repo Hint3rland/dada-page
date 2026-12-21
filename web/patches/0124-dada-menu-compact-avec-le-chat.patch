@@ -1,4 +1,4 @@
-From 404e52bd185503202c8ddf52bdc7ad7945de518e Mon Sep 17 00:00:00 2001
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 21 Dec 2026 09:57:28 +0000
 Subject: [PATCH] Dada: with the agent's chat open, the menu turns compact,
@@ -14,10 +14,10 @@ Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
  2 files changed, 27 insertions(+), 2 deletions(-)
 
 diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
-index 8f13daf..8be2cf8 100644
+index 6bc9ec3..2907460 100644
 --- a/apps/web/src/dada/dada-shell.tsx
 +++ b/apps/web/src/dada/dada-shell.tsx
-@@ -130,6 +130,14 @@ export function DadaShell({
+@@ -131,6 +131,14 @@ export function DadaShell({
    readonly theme: "dawn" | "moon";
  }) {
    const agent = useAgentPanel();
@@ -32,7 +32,7 @@ index 8f13daf..8be2cf8 100644
    const [route, setRoute] = useState<Route>(readRoute);
    // Pages kept alive while one moves between pages (tabs of a set): at most ALIVE_MAX, in a stable order (moving an
    // iframe in the document would reload it); the one used longest ago leaves first. Back in the library, all go.
-@@ -439,9 +447,10 @@ export function DadaShell({
+@@ -440,9 +448,10 @@ export function DadaShell({
  
    return (
      <div className="dada-split">
@@ -46,13 +46,13 @@ index 8f13daf..8be2cf8 100644
        <div className="dada-main">
          {editing !== null ? (
 diff --git a/apps/web/src/dada/dada.css b/apps/web/src/dada/dada.css
-index 1b5d145..352cf68 100644
+index 19de978..3cb754a 100644
 --- a/apps/web/src/dada/dada.css
 +++ b/apps/web/src/dada/dada.css
-@@ -377,3 +377,19 @@
- .dada-agent-tab { align-items: center; background: var(--d-bg-side); border: 0; border-right: 1px solid var(--d-line); color: var(--d-ink-2); cursor: pointer; display: flex; flex: none; justify-content: center; padding: 14px 0 0; align-self: stretch; width: 40px; }
- .dada-agent-tab:hover { color: var(--d-ink); background: var(--d-hover); }
- @media (max-width: 760px) { .dada-agent, .dada-agent-tab { display: none; } }
+@@ -385,3 +385,19 @@
+ :root:not([data-motion="reduce"]) .d-here.is-writing .d-here__dot { animation: d-here-pulse 1.4s ease-in-out infinite; }
+ @keyframes d-here-pulse { 50% { opacity: 0.35; transform: scale(0.8); } }
+ @media (max-width: 640px) { .d-here { max-width: 140px; } }
 +
 +/* Agent chat open: the menu turns compact (icons only), then the chat, then the pages (owner, 21 Dec). */
 +.dada-app.has-agent { grid-template-columns: 52px auto minmax(0, 1fr); }
@@ -69,6 +69,3 @@ index 1b5d145..352cf68 100644
 +/* The Agent entry of the menu opens and closes the chat: no second close button over the chat's header. */
 +.dada-app.has-agent .dada-agent__close, .dada-app.has-agent .dada-who { display: none; }
 +@media (max-width: 760px) { .dada-app.has-agent, .dada-app.has-agent.is-closed { grid-template-columns: 0 0 minmax(0, 1fr); } }
--- 
-2.43.0
-
