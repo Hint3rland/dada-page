@@ -62,6 +62,10 @@ describe("agent panel", () => {
     expect(res.status).toBe(200);
     expect(seen.at(-1)!.body).toBe('{"kind":"pack","id":"p1"}');
     expect((await fetch(`${base}/id/agent/api/billing/portal`, { method: "POST", headers: { "x-test-user": "1" } })).status).toBe(200);
+    // « Changer » opens the agent's own plan page.
+    expect((await fetch(`${base}/id/agent/plans`, { headers: { "x-test-user": "1" } })).status).toBe(200);
+    expect(seen.at(-1)!.url).toBe("https://agent.example/plans");
+    expect((await fetch(`${base}/id/agent/plansx`, { headers: { "x-test-user": "1" } })).status).toBe(404);
   });
 
   it("passes the request on, signed for the person, and streams the answer back without cookies", async () => {
