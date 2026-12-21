@@ -121,9 +121,11 @@ async function createDocument(title: string, folderId?: string): Promise<string>
   return id;
 }
 
-const app = createMcpExpressApp({ host: "0.0.0.0" });
+// Long documents sent by an agent are well over Express's 100 kB default.
+const bodyLimit = process.env.WRITE_BODY_LIMIT?.trim() || "16mb";
+const app = createMcpExpressApp({ host: "0.0.0.0", jsonLimit: bodyLimit });
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: bodyLimit }));
 
 app.get("/healthz", (_req, res) => res.json({ ok: true }));
 

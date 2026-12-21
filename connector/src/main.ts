@@ -42,6 +42,7 @@ import { UsageMeter } from "./usage.js";
  *   DECK_EDITOR_BASE        optional: where people edit a deck's text (default <OAUTH_ISSUER>/deck/)
  *   FRAME_DOMAINS           optional, comma-separated origins the page card may frame
  *   DADA_ORG_NAME           optional, hosted offer: the organisation's name, told to the agent
+ *   CONNECTOR_BODY_LIMIT    optional: the biggest request an agent may send (default 16mb; Express's own default is 100kb)
  *   PORT                    default 3001
  */
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -69,7 +70,9 @@ meter.start();
 const writeUrl = env("WRITE_MCP_URL");
 const write = writeUrl ? new WriteBridge(new URL(writeUrl)) : undefined;
 
-const app = createMcpExpressApp({ host: "0.0.0.0" });
+// A page with pictures inlined, a long deck or a big sheet is well over Express's 100 kB default.
+// 16 MB matches what core accepts for a proposal (12 MB of content, plus JSON around it).
+const app = createMcpExpressApp({ host: "0.0.0.0", jsonLimit: env("CONNECTOR_BODY_LIMIT") ?? "16mb" });
 app.use(cors({ exposedHeaders: ["WWW-Authenticate", "Mcp-Session-Id"] }));
 app.get("/healthz", (_req: Request, res: Response) => {
   res.json({ ok: true });
