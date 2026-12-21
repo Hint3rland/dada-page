@@ -24,6 +24,11 @@ export const MEDIA_TYPES: Record<string, string> = {
   "image/gif": "gif",
   "image/avif": "avif",
   "image/svg+xml": "svg",
+  // Photos from phones and scanners. The server makes a JPEG preview of them.
+  "image/heic": "heic",
+  "image/heif": "heif",
+  "image/tiff": "tif",
+  "image/bmp": "bmp",
   "video/mp4": "mp4",
   "video/webm": "webm",
   "video/quicktime": "mov",
@@ -35,7 +40,7 @@ export const MEDIA_TYPES: Record<string, string> = {
   "audio/flac": "flac",
   "application/pdf": "pdf",
 };
-const EXT_TYPES: Record<string, string> = { ...Object.fromEntries(Object.entries(MEDIA_TYPES).map(([m, e]) => [e, m])), jpeg: "image/jpeg", m4v: "video/mp4", oga: "audio/ogg", opus: "audio/ogg" };
+const EXT_TYPES: Record<string, string> = { ...Object.fromEntries(Object.entries(MEDIA_TYPES).map(([m, e]) => [e, m])), jpeg: "image/jpeg", tiff: "image/tiff", hif: "image/heif", m4v: "video/mp4", oga: "audio/ogg", opus: "audio/ogg" };
 
 /** One part of an upload: small enough for any proxy (Cloudflare's free plan stops at 100 MB). */
 export const PART_BYTES = 50 * 1024 * 1024;
@@ -333,7 +338,7 @@ export function mediaType(name: string, given?: string): string {
   if (declared && MEDIA_TYPES[declared]) return declared;
   const fromExt = EXT_TYPES[name.split(".").pop()?.toLowerCase() ?? ""];
   if (fromExt) return fromExt;
-  throw new MediaError(415, `Images (PNG, JPG, WebP, GIF, AVIF, SVG), videos (MP4, WebM, MOV), sounds (MP3, M4A, WAV, OGG, FLAC) and PDF only.`);
+  throw new MediaError(415, `Images (PNG, JPG, WebP, GIF, AVIF, SVG, HEIC, TIFF, BMP), videos (MP4, WebM, MOV), sounds (MP3, M4A, WAV, OGG, FLAC) and PDF only.`);
 }
 
 /** A light check of the first bytes, so a page cannot be passed off as a picture. */

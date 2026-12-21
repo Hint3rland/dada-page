@@ -36,6 +36,9 @@ export const PREVIEW = { thumbPx: 480, imagePx: 2048, videoLines: 720 };
 
 const FFMPEG = process.env.DADA_FFMPEG ?? "ffmpeg";
 const FFPROBE = process.env.DADA_FFPROBE ?? "ffprobe";
+/** Reads iPhone photos (HEIC). Most ffmpeg builds cannot. From the libheif-examples package. */
+const HEIF_CONVERT = process.env.DADA_HEIF_CONVERT ?? "heif-convert";
+const HEIF = new Set(["image/heic", "image/heif"]);
 
 let available: boolean | null = null;
 /** Whether ffmpeg runs here. Checked once. */
@@ -66,10 +69,20 @@ export async function makePreviews(input: string, mime: string, bytes: number, w
       out.original_is_preview = true;
       return out;
     }
+    // HEIC: turn it into a JPEG first, then go on as with any photo.
+    if (HEIF.has(mime)) {
+      const jpg = join(work, "heif.jpg");
+      const ok = await run(HEIF_CONVERT, ["-q", "92", input, jpg], 120_000).then(() => existsSync(jpg), () => false);
+      if (ok) {
+        input = jpg;
+        const p = await probeFile(jpg);
+        out.probe = { ...p, taken_at: probe.taken_at ?? p.taken_at };
+      }
+    }
     const thumb = join(work, "thumb.jpg");
     await run(FFMPEG, ["-v", "error", "-y", "-i", input, "-frames:v", "1", "-vf", scale(PREVIEW.thumbPx), "-q:v", "4", thumb]);
     out.thumb = thumb;
-    const big = Math.max(probe.width ?? 0, probe.height ?? 0);
+    const big = Math.max(out.probe.width ?? 0, out.probe.height ?? 0);
     if (WEB_IMAGES.has(mime) && (big <= PREVIEW.imagePx || mime === "image/gif") && bytes < 8 * 1024 * 1024) out.original_is_preview = true;
     else {
       const prev = join(work, "preview.jpg");
