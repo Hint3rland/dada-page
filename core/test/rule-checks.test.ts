@@ -149,4 +149,22 @@ describe("rule checks: agents answer each rule, a person decides when one blocks
     const h = (await (await call("/id/api/rule-checks", { moment: "publish", project: projectId, title: "Affiche v2", checks: [{ rule: list.rules[0]!.id, status: "blocked", note: "Pas d'accès au logiciel." }] })).json()) as Result;
     expect((await member.post(`/id/rules/questions/${h.question!.id}/refuse`, {})).status).toBe(302);
   });
+
+  it("holds a page Dada Page found off the theme, for the admins only, even when members may decide", async () => {
+    const list = (await (await call(`/id/api/rule-checks?moment=publish&project=${projectId}`)).json()) as Result;
+    const checks = [{ rule: list.rules[0]!.id, status: "ok" }];
+    const found = [{ rule: "d-theme", note: "Polices EB Garamond, 4 couleurs." }, { rule: "d-unknown", note: "x" }];
+    const held = await call("/id/api/rule-checks", { moment: "publish", project: projectId, title: "Découpage", checks, found });
+    expect(held.status).toBe(409);
+    const h = (await held.json()) as Result & { question: { blocked: { id: string; source: string }[] } };
+    expect(h.question.blocked.map((r) => [r.id, r.source])).toEqual([["d-theme", "dada"]]);
+    const pageText = await (await owner.get(`/id/rules/questions/${h.question.id}`)).text();
+    expect(pageText).toContain("Mettre à jour le thème du projet");
+    expect(pageText).toContain("Vérifié par Dada Page");
+    // The project lets everyone decide its own rules, but Dada Page's checks stay with the admins.
+    expect((await member.post(`/id/rules/questions/${h.question.id}/allow`, {})).status).toBe(403);
+    expect((await owner.post(`/id/rules/questions/${h.question.id}/allow`, { note: "Page de présentation client." })).status).toBe(302);
+    const go = (await (await call("/id/api/rule-checks", { moment: "publish", project: projectId, title: "Découpage", checks, found, question_id: h.question.id })).json()) as Result & { out_of_rule: boolean };
+    expect(go).toMatchObject({ result: "pass", out_of_rule: true });
+  });
 });

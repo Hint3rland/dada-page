@@ -145,7 +145,8 @@ export function previewOf(kind: string, content: string, label: string): string 
     const title = s.body.match(/^#\s+(.+)$/m)?.[1] ?? "";
     return `<div class="paper text"><div class="doc">${title ? `<h2>${esc(title)}</h2>` : ""}${s.description ? `<p class="vw-muted">${esc(s.description)}</p>` : ""}${skillHtml(s.body) || `<p class="vw-muted">Vide.</p>`}</div></div>`;
   }
-  if (kind === "page") return `<div class="paper"><iframe sandbox title="${esc(label)}" srcdoc="${esc(content)}"></iframe></div>`;
+  // Scripts run (many pages draw their content with them), still with no access to Dada (no same-origin).
+  if (kind === "page") return `<div class="paper"><iframe sandbox="allow-scripts" title="${esc(label)}" srcdoc="${esc(content)}"></iframe></div>`;
   const lines = readableText(kind, content);
   return `<div class="paper text"><div class="doc">${lines.length ? lines.map((l) => (/^#{1,3}\s/.test(l) ? `<h3>${esc(l.replace(/^#+\s*/, ""))}</h3>` : `<p>${esc(l)}</p>`)).join("") : `<p class="vw-muted">Vide.</p>`}</div></div>`;
 }

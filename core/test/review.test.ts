@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deckReview, pageReview, reviewOf, textReview, wordDiff } from "../src/review.ts";
+import { deckReview, mediaOf, pageReview, reviewOf, scriptText, textReview, wordDiff } from "../src/review.ts";
 
 const doc = (lines: string[]) => lines.join("\n");
 
@@ -95,5 +95,47 @@ describe("reviewing a proposal change by change", () => {
     const r = textReview("a\nb", "a\nc", { unit: "ligne", units: "lignes", partial: true });
     expect(r.changes).toHaveLength(1);
     expect(r.partial).toBe(false);
+  });
+
+  it("finds the changes of a page that draws its text with scripts", () => {
+    const page = (plans: string) => `<html><body><nav><button>Lecteur</button></nav><div id="s"></div><script>const P=${plans};let t=0;function go(){document.getElementById("s").textContent=P[t].text}go();</script></body></html>`;
+    const A = page(`[{"text":"La maison est seule dans la lande.","img":"bix4_plan_I.jpg"},{"text":"La rue s'allonge, les lampes s'allument.","img":"bix4_plan_II.jpg"}]`);
+    const B = page(`[{"text":"La maison est seule dans la lande.","img":"bix4_plan_I.jpg"},{"text":"La maison reste fixe pendant que la ville change autour d'elle.","img":"bix4_plan_II_v2.jpg"}]`);
+    expect(scriptText(A)).toEqual(["La maison est seule dans la lande.", "Image : bix4_plan_I.jpg", "La rue s'allonge, les lampes s'allument.", "Image : bix4_plan_II.jpg"]);
+    const r = pageReview(A, B);
+    expect(r.changes.length).toBeGreaterThan(0);
+    expect(r.partial).toBe(false);
+    expect(r.body).toContain("rv-code");
+    expect(r.body).toContain("ville change");
+    expect(r.merge(new Set())).toBe(B);
+  });
+
+  it("says so when only the code of a page changes", () => {
+    const r = pageReview("<html><body><p>Programme</p><script>var a=1</script></body></html>", "<html><body><p>Programme</p><script>var a=2</script></body></html>");
+    expect(r.changes.map((c) => c.label)).toEqual(["Code de la page"]);
+    expect(r.body).toContain('sandbox="allow-scripts"');
+  });
+
+  it("shows changed pictures as thumbnails and opens rich pages side by side", () => {
+    const page = (o: string) => `<html><body><div id="s"></div><script>const U=(function(){var B="https://dada.example/id/media/med_",o=${o},r={};for(var k in o)r[k]=B+o[k][0]+"/"+o[k][1];return r})();</script></body></html>`;
+    const A = page(`{"A":["${"a".repeat(32)}","plan_A.jpg"],"B":["${"b".repeat(32)}","plan_B.jpg"]}`);
+    const B = page(`{"A":["${"a".repeat(32)}","plan_A.jpg"],"C":["${"c".repeat(32)}","plan_C.mp4"]}`);
+    expect(mediaOf(A)).toEqual([
+      { name: "plan_A.jpg", url: `/id/media/med_${"a".repeat(32)}/plan_A.jpg` },
+      { name: "plan_B.jpg", url: `/id/media/med_${"b".repeat(32)}/plan_B.jpg` },
+    ]);
+    const r = pageReview(A, B);
+    expect(r.visual).toBe(true);
+    expect(r.changes.map((c) => c.label)).toContain("Images et vidéos");
+    expect(r.body).toContain(`<img src="/id/media/med_${"b".repeat(32)}/plan_B.jpg"`);
+    expect(r.body).toContain(`<video src="/id/media/med_${"c".repeat(32)}/plan_C.mp4"`);
+    expect(r.body).not.toContain("plan_A.jpg");
+  });
+
+  it("shows a swapped picture in a plain page", () => {
+    const r = pageReview('<html><body><h1>Affiche</h1><img src="https://cdn.example/a.jpg"></body></html>', '<html><body><h1>Affiche</h1><img src="https://cdn.example/b.jpg"></body></html>');
+    expect(r.visual).toBe(true);
+    expect(r.body).toContain('class="rv-media-it add"');
+    expect(r.body).toContain('class="rv-media-it del"');
   });
 });
