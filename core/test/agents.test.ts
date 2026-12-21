@@ -301,9 +301,12 @@ describe("an agent connects, acts and is cut", () => {
       res = await owner.get(loc);
       loc = res.headers.get("location") ?? "";
     }
-    // Back to Codex with a code: no consent page was shown.
-    expect(loc.startsWith(local)).toBe(true);
-    expect(new URL(loc).searchParams.get("code")).toBeTruthy();
+    // Back to Codex with a code, through the Dada Page screen "C'est fait": no consent page was shown.
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain("C'est fait");
+    const back = /\)\("(http:\/\/127\.0\.0\.1:4567\/callback\?[^"]+)"\)/.exec(html)?.[1];
+    expect(new URL(back!).searchParams.get("code")).toBeTruthy();
     expect(store.agentFor(ws.id, before[0]!.owner_user_id, id)!.id).toBe(before[0]!.id);
 
     // The same name from a website still needs the person's click.
