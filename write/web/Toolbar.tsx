@@ -6,6 +6,10 @@ import {
   TextAlignButton,
   BlockTypeSelect,
   CreateLinkButton,
+  FileCaptionButton,
+  FileDeleteButton,
+  FileDownloadButton,
+  FileReplaceButton,
   FloatingComposer,
   FormattingToolbar,
   FormattingToolbarController,
@@ -53,6 +57,8 @@ const LISTS: (Choice & { type: string })[] = [
 const MEDIA: Choice[] = [
   { id: "image", label: "Image…", icon: "image" },
   { id: "video", label: "Vidéo…", icon: "play" },
+  { id: "audio", label: "Son…", icon: "play" },
+  { id: "file", label: "Fichier…", icon: "download" },
 ];
 
 const INSERTS: Choice[] = [
@@ -137,10 +143,24 @@ export function Dropdown({
   );
 }
 
+/** Counts the words of the text itself (not the placeholder or the footnote markers). */
 function countWords(editor: Editor) {
-  const text = editor.domElement?.innerText ?? "";
+  const parts: string[] = [];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const walk = (blocks: any[]) => {
+    for (const b of blocks) {
+      const content = b.content?.type === "tableContent" ? b.content.rows.flatMap((r: { cells: unknown[] }) => r.cells.flatMap((c) => (Array.isArray(c) ? c : ((c as { content?: unknown[] }).content ?? [])))) : b.content;
+      if (Array.isArray(content)) for (const c of content) parts.push(c.text ?? c.props?.title ?? (Array.isArray(c.content) ? c.content.map((x: { text?: string }) => x.text ?? "").join("") : ""));
+      parts.push("\n");
+      walk(b.children ?? []);
+    }
+  };
+  walk(editor.document);
+  const text = parts.join(" ");
   return { words: (text.match(/\S+/g) ?? []).length, chars: text.replace(/\s/g, "").length };
 }
+
+const plural = (n: number, one: string, many: string) => `${n.toLocaleString("fr-FR")} ${n > 1 ? many : one}`;
 
 /** The floating toolbar at the bottom of the page, like Claude's documents. */
 export function BottomBar({
@@ -214,8 +234,12 @@ export function BottomBar({
     put({ type: id });
   };
 
-  const table = () =>
+  const table = () => {
     put({ type: "table", content: { type: "tableContent", rows: [0, 1, 2].map(() => ({ cells: ["", "", ""] })) } }, true);
+    // put() leaves the caret at the end, which for a table is the last cell: start in the first one.
+    const block = here();
+    if (block.type === "table") editor.setTextCursorPosition(block, "start");
+  };
 
   return (
     <div className="dw-tools" role="toolbar" aria-label="Outils" onMouseDown={(e) => e.preventDefault()}>
@@ -237,7 +261,7 @@ export function BottomBar({
             icon="dots"
             title="Plus"
             onOpen={() => setCounts(countWords(editor))}
-            header={`${counts.words.toLocaleString("fr-FR")} mots dans cet onglet · ${counts.chars.toLocaleString("fr-FR")} caractères`}
+            header={`${plural(counts.words, "mot", "mots")} sur cette page · ${plural(counts.chars, "caractère", "caractères")}`}
             choices={[
               { id: "font", label: "Polices…", icon: "type", hint: fontLabel },
               { id: "undo", label: "Annuler", icon: "undo", hint: "⌘Z" },
@@ -292,6 +316,10 @@ function EditBubble() {
       <TextAlignButton key="left" textAlignment="left" />
       <TextAlignButton key="center" textAlignment="center" />
       <TextAlignButton key="right" textAlignment="right" />
+      <FileCaptionButton key="caption" />
+      <FileReplaceButton key="replace" />
+      <FileDownloadButton key="download" />
+      <FileDeleteButton key="delete" />
       <CreateLinkButton key="link" />
       <CommentButton key="comment" />
     </FormattingToolbar>

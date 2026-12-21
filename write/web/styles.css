@@ -1233,3 +1233,13 @@ button.status[data-tip]:hover::after { opacity: 1; transition-delay: 250ms; }
 .bn-suggestion-menu-item [class*="Badge"] {
   display: none;
 }
+/* Audit fixes (2026-12-21) */
+.topbar { z-index: 16; } /* above the tabs pill, so the « … » menu is not covered by it */
+.docs-menu .menu-item { justify-content: flex-start; }
+.docs-menu .menu-item .doc-title { flex: 1; min-width: 0; }
+.panel { z-index: 43; }
+.panel-copy { display: flex; align-items: center; gap: 8px; }
+.panel-copy code { flex: 1; min-width: 0; overflow-x: auto; }
+.tab-rename { flex: 1; min-width: 0; font: inherit; color: inherit; background: var(--d-bg-raised); border: 1px solid var(--d-line, #ccc); border-radius: 6px; padding: 2px 6px; }
+.dw-tag-menu { position: static; width: auto; margin: 0 8px 8px; box-shadow: none; border: 1px solid var(--d-line); } /* in the box, under the hint: it never covers « Envoyer » */
+.docs-menu { max-height: calc(100vh - 70px); overflow-y: auto; } /* a long list of documents scrolls instead of hiding the actions */

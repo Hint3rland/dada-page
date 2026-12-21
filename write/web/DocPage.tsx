@@ -1,11 +1,12 @@
 import { fr } from "@blocknote/core/locales";
 import { withCollaboration } from "@blocknote/core/yjs";
 import { BlockNoteView } from "@blocknote/mantine";
-import { FloatingComposerController, FloatingThreadController, SuggestionMenuController, useCreateBlockNote, usePrefersColorScheme, type DefaultReactSuggestionItem } from "@blocknote/react";
+import { FloatingComposerController, FloatingThreadController, SuggestionMenuController, getDefaultReactSlashMenuItems, useCreateBlockNote, usePrefersColorScheme, type DefaultReactSuggestionItem } from "@blocknote/react";
+import { filterSuggestionItems } from "@blocknote/core/extensions";
 import { CommentsExtension, DefaultThreadStoreAuth } from "@blocknote/core/comments";
 import { YjsThreadStore } from "@blocknote/core/yjs";
 import { BottomBar, Dropdown, makeComposer, Outline, SelectionBubble, type Mode } from "./Toolbar.js";
-import { Footnotes } from "./Footnotes.js";
+import { Footnotes, insertFootnote } from "./Footnotes.js";
 import { BlockMenu } from "./BlockMenu.js";
 import { HistoryPanel } from "./History.js";
 import { FontPicker, fontVars, loadFont, useThemeSheet, type DocFonts } from "./Fonts.js";
@@ -45,8 +46,11 @@ const FILE_PANEL = {
     },
     upload_error: "L'envoi n'a pas marché. Réessayez.",
   },
-  embed: { ...fr.file_panel.embed, title: "Lien", url_placeholder: "Coller l'adresse de l'image" },
+  embed: { ...fr.file_panel.embed, title: "Lien", url_placeholder: "Coller l'adresse (https://…)" },
 };
+
+// Levels 4 to 6 exist for documents written elsewhere; the menu offers the three a page needs.
+const HIDDEN_SLASH = new Set(["heading_4", "heading_5", "heading_6"]);
 
 const FILE_BLOCKS = {
   add_button_text: {
@@ -84,10 +88,10 @@ const SLASH_MENU = {
   toggle_list: { ...fr.slash_menu.toggle_list, title: "Liste dépliable", subtext: "Du contenu qu'on ouvre et ferme" },
   paragraph: { ...fr.slash_menu.paragraph, title: "Texte", subtext: "Un paragraphe" },
   table: { ...fr.slash_menu.table, subtext: "Lignes et colonnes" },
-  image: { ...fr.slash_menu.image, subtext: "Importer, glisser ou coller une image" },
-  video: { ...fr.slash_menu.video, subtext: "Importer ou glisser une vidéo" },
-  audio: { ...fr.slash_menu.audio, title: "Son", subtext: "Importer ou glisser un son" },
-  file: { ...fr.slash_menu.file, subtext: "Importer ou glisser un fichier (PDF…)" },
+  image: { ...fr.slash_menu.image, group: "Médias", subtext: "Importer, glisser ou coller une image" },
+  video: { ...fr.slash_menu.video, group: "Médias", subtext: "Importer ou glisser une vidéo" },
+  audio: { ...fr.slash_menu.audio, group: "Médias", title: "Son", subtext: "Importer ou glisser un son" },
+  file: { ...fr.slash_menu.file, group: "Médias", subtext: "Importer ou glisser un fichier (PDF…)" },
   emoji: { ...fr.slash_menu.emoji, subtext: "Insérer un emoji" },
   code_block: { ...fr.slash_menu.code_block, subtext: "Du code, en police à chasse fixe" },
   divider: { ...fr.slash_menu.divider, title: "Séparateur", subtext: "Une ligne entre deux parties" },
@@ -175,15 +179,15 @@ export function DocPage({
   const pageActions: PageActions = {
     go: goTo,
     add: () => {
-      const page = { id: crypto.randomUUID().slice(0, 8), title: `Onglet ${pages.length + 1}` };
+      const page = { id: crypto.randomUUID().slice(0, 8), title: `Page ${pages.length + 1}` };
       pagesArray(doc).push([page]);
       goTo(page.id);
+      return page.id;
     },
-    rename: (pid) => {
+    rename: (pid, next) => {
       const arr = pagesArray(doc);
       const i = arr.toArray().findIndex((p) => p.id === pid);
-      const next = i >= 0 ? prompt("Nom de l'onglet :", arr.get(i).title) : null;
-      if (next?.trim()) {
+      if (i >= 0 && next.trim() && next.trim() !== arr.get(i).title) {
         doc.transact(() => {
           arr.delete(i, 1);
           arr.insert(i, [{ id: pid, title: next.trim() }]);
@@ -194,7 +198,7 @@ export function DocPage({
       const arr = pagesArray(doc);
       const i = arr.toArray().findIndex((p) => p.id === pid);
       if (i < 0 || arr.length < 2) return;
-      if (!confirm(`Supprimer l'onglet « ${arr.get(i).title} » et son contenu ?`)) return;
+      if (!confirm(`Supprimer la page « ${arr.get(i).title} » et tout son contenu ?`)) return;
       doc.transact(() => {
         arr.delete(i, 1);
         const f = doc.getXmlFragment(fragmentName(pid));
@@ -272,7 +276,7 @@ export function DocPage({
     const open = () => setKeysOpen(true);
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === "/") (e.preventDefault(), setKeysOpen((v) => !v));
-      if (e.key === "Escape") setKeysOpen(false);
+      if (e.key === "Escape") (setKeysOpen(false), setPanel(null));
     };
     addEventListener("dw-shortcuts", open);
     addEventListener("keydown", onKey);
@@ -537,20 +541,29 @@ export function DocPage({
       </header>
 
       {panel === "agent" && (
-        <div className="panel">
+        <>
+        {/* A click beside the panel closes it, like the menus. */}
+        <div className="menu-backdrop" onClick={() => setPanel(null)} />
+        <div className="panel" role="dialog" aria-label="Inviter un agent">
           <div className="panel-title">Faire écrire ton agent dans ce document</div>
           <ol>
             <li>
-              Ajoutez Dada Write comme connecteur, avec cette adresse :
-              <code>{agentUrl}</code>
+              Ajoute Dada Write comme connecteur, avec cette adresse :
+              <span className="panel-copy">
+                <code>{agentUrl}</code>
+                <button type="button" className="link" onClick={(e) => { void navigator.clipboard?.writeText(agentUrl); e.currentTarget.textContent = "Copié"; }}>
+                  Copier
+                </button>
+              </span>
             </li>
-            <li>Dans la conversation, demandez par exemple : « Relis le document {title ? `“${title}”` : ""} et propose une conclusion ».</li>
+            <li>Dans la conversation, demande par exemple : « Relis le document {title ? `“${title}”` : ""} et propose une conclusion ».</li>
             <li>Ses modifications apparaissent ici en direct, avec son nom.</li>
           </ol>
           <button className="link" onClick={() => setPanel(null)}>
             Fermer
           </button>
         </div>
+        </>
       )}
 
       <div className={`doc-body ${tabsPinned ? "tabs-pinned" : ""}`} style={fontVars(fonts)}>
@@ -672,8 +685,9 @@ function collectMentions(doc: Y.Doc): string[] {
 
 interface PageActions {
   go(id: string): void;
-  add(): void;
-  rename(id: string): void;
+  /** Adds a page, shows it, and returns its id. */
+  add(): string;
+  rename(id: string, title: string): void;
   remove(id: string): void;
 }
 
@@ -711,11 +725,14 @@ function Tabs({
   onPin: (value: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
+  // The page whose name is being typed, in place (a new page starts like this).
+  const [editing, setEditing] = useState<string | null>(null);
+  const addPage = () => setEditing(actions.add());
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !editing && setOpen(false);
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, []);
+  }, [editing]);
   const currentTitle = pages.find((p) => p.id === current)?.title ?? "";
 
   const list = (onPick?: () => void) => (
@@ -724,13 +741,30 @@ function Tabs({
         <div
           key={p.id}
           className={`tab-item ${p.id === current ? "current" : ""}`}
-          onClick={() => (actions.go(p.id), onPick?.())}
-          onDoubleClick={() => actions.rename(p.id)}
+          onClick={() => editing !== p.id && (actions.go(p.id), onPick?.())}
+          onDoubleClick={() => setEditing(p.id)}
         >
           <span className="tab-mark">{p.id === current ? "›" : ""}</span>
-          <span className="doc-title">{p.title}</span>
+          {editing === p.id ? (
+            <input
+              className="tab-rename"
+              aria-label="Nom de la page"
+              defaultValue={p.title}
+              autoFocus
+              onFocus={(e) => e.currentTarget.select()}
+              onClick={(e) => e.stopPropagation()}
+              onBlur={(e) => (actions.rename(p.id, e.currentTarget.value), setEditing(null))}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === "Enter") e.currentTarget.blur();
+                if (e.key === "Escape") (e.currentTarget.value = p.title, e.currentTarget.blur());
+              }}
+            />
+          ) : (
+            <span className="doc-title">{p.title}</span>
+          )}
           <span className="page-tools">
-            <button title="Renommer" aria-label="Renommer" onClick={(e) => (e.stopPropagation(), actions.rename(p.id))}>
+            <button title="Renommer" aria-label="Renommer" onClick={(e) => (e.stopPropagation(), setEditing(p.id))}>
               ✎
             </button>
             {pages.length > 1 && (
@@ -747,12 +781,12 @@ function Tabs({
   if (pinned) {
     return (
       <nav className="tabs-column">
-        <button className="tabs-head" onClick={() => onPin(false)} title="Replier les onglets">
-          <LinesIcon /> Onglets <Chevron />
+        <button className="tabs-head" onClick={() => onPin(false)} title="Replier les pages">
+          <LinesIcon /> Pages <Chevron />
         </button>
         {list()}
-        <button className="tab-item add" onClick={actions.add}>
-          <span className="tab-mark">＋</span> Nouvel onglet…
+        <button className="tab-item add" onClick={addPage}>
+          <span className="tab-mark">＋</span> Nouvelle page
         </button>
       </nav>
     );
@@ -771,8 +805,8 @@ function Tabs({
           <div className="menu-backdrop" onClick={() => setOpen(false)} />
           <div className="menu tabs-menu">
             {list(() => setOpen(false))}
-            <button className="tab-item add muted-item" onClick={() => (actions.add(), setOpen(false))}>
-              <span className="tab-mark" /> Nouvel onglet…
+            <button className="tab-item add muted-item" onClick={addPage}>
+              <span className="tab-mark" /> Nouvelle page
             </button>
             <div className="menu-sep" />
             <label className="menu-item toggle-row">
@@ -831,7 +865,7 @@ function PageEditor({
       // A HEIC or TIFF dropped in Chrome lands as a plain file block: show it as an image.
       return { type: "image", props: { url: address, name: file.name } };
     } catch (error) {
-      setUploadNote({ text: error instanceof ImageError ? error.message : "L'envoi n'a pas marché. Réessayez.", busy: false });
+      setUploadNote({ text: `« ${file.name} » : ${error instanceof ImageError ? error.message : "l'envoi n'a pas marché. Réessayez."}`, busy: false });
       setTimeout(() => setUploadNote((n) => (n && !n.busy ? null : n)), 5000);
       uploadsRef.current -= 1;
       throw error;
@@ -942,13 +976,14 @@ function PageEditor({
       setDragging(true);
       leaveTimer = setTimeout(() => setDragging(false), 150);
     };
-    const fill = async (blockId: string, file: File) => {
+    /** Sends a file into a box. If it fails, a box made for this drop goes away (the note says why). */
+    const fill = async (blockId: string, file: File, made = true) => {
       try {
         const out = await sendFileRef.current(file);
         if (!editor.getBlock(blockId)) return;
         editor.updateBlock(blockId, typeof out === "string" ? { props: { url: out, name: file.name } } : out);
       } catch {
-        /* the note says why */
+        if (made && editor.getBlock(blockId)) editor.removeBlocks([blockId]);
       }
     };
     const drop = (e: DragEvent) => {
@@ -964,7 +999,7 @@ function PageEditor({
         e.preventDefault();
         e.stopPropagation();
         const [first, ...rest] = files;
-        void fill(holder!.dataset.id!, first!);
+        void fill(holder!.dataset.id!, first!, false);
         let after = holder!.dataset.id!;
         for (const f of rest) {
           const [b] = editor.insertBlocks([{ type: isImageFile(f) ? "image" : "file", props: { name: f.name } }], after, "after");
@@ -1021,10 +1056,48 @@ function PageEditor({
     }));
   };
 
+  // "/": BlockNote's blocks, plus what the bottom bar's "+" offers (date, footnote, link to a page).
+  const getSlashItems = async (query: string): Promise<DefaultReactSuggestionItem[]> => {
+    const base = getDefaultReactSlashMenuItems(editor).filter((i) => !HIDDEN_SLASH.has((i as { key?: string }).key ?? ""));
+    const extra: DefaultReactSuggestionItem[] = [
+      {
+        title: "Date du jour",
+        subtext: "Écrit la date d'aujourd'hui",
+        aliases: ["date", "aujourd'hui", "jour"],
+        group: "Insérer",
+        icon: <Icon name="clock" size={18} />,
+        onItemClick: () => editor.insertInlineContent(new Date().toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" }) + " "),
+      },
+      {
+        title: "Note de bas de page",
+        subtext: "Une précision en bas de la page",
+        aliases: ["note", "footnote", "bas de page"],
+        group: "Insérer",
+        icon: <Icon name="footnote" size={18} />,
+        onItemClick: () => insertFootnote(editor),
+      },
+      {
+        title: "Lien vers une page",
+        subtext: "Un document, un projet ou un dossier (ou tapez @)",
+        aliases: ["lien", "mention", "page", "@"],
+        group: "Insérer",
+        icon: <Icon name="link" size={18} />,
+        onItemClick: () => {
+          const ext = editor.getExtension("suggestionMenu") as { openSuggestionMenu?: (c: string) => void } | undefined;
+          setTimeout(() => (ext?.openSuggestionMenu ? ext.openSuggestionMenu("@") : editor.insertInlineContent("@")), 0);
+        },
+      },
+    ];
+    // Items of one group must sit together: put ours just before the last group (Others).
+    const last = base.findIndex((i) => i.group === base[base.length - 1]!.group);
+    return filterSuggestionItems([...base.slice(0, last), ...extra, ...base.slice(last)], query);
+  };
+
   return (
     <div ref={wrapRef} className={`editor-wrap mode-${mode}${dragging ? " is-dropping" : ""}`}>
-      <BlockNoteView editor={editor} theme={dark ? "dark" : "light"} formattingToolbar={false} comments={false} sideMenu={false}>
+      <BlockNoteView editor={editor} theme={dark ? "dark" : "light"} formattingToolbar={false} comments={false} slashMenu={false} sideMenu={false}>
         <BlockMenu />
+        <SuggestionMenuController triggerCharacter="/" getItems={getSlashItems} />
         <SelectionBubble mode={mode} />
         <FloatingComposerController floatingComposer={Composer} />
         <FloatingThreadController />
