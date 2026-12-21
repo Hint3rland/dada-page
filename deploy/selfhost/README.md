@@ -52,6 +52,9 @@ messages are described at the top of the tab bar's code, in `core/src/nav-script
 
 **Backups.** `./backup.sh` takes a consistent copy of accounts and library while running (keeps 14). Run it
 nightly with cron, and set `BACKUP_RCLONE_REMOTE` to copy it off the server (e.g. Cloudflare R2).
+Or, with Google Drive set up (DADA_DRIVE_*), an admin opens Réglages > Outils reliés, links their Drive and ticks
+« Sauvegarde complète » : each new archive goes to "Dada Page/Sauvegardes du serveur", encrypted. Keep the recovery
+key shown there; `./decrypt-backup.sh file.dadaenc` opens a copy with openssl alone. Then `BACKUP_KEEP=2` is enough here.
 Open the library once, then invite your team from **Équipe**.
 
 To connect Claude or ChatGPT, start the agents too:

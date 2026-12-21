@@ -1,0 +1,92 @@
+From 9c9f378aead8d71340e98e1f0ec775066cb7f0ec Mon Sep 17 00:00:00 2001
+From: christophedbr <88616489+christophedbr@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 17:36:16 +0000
+Subject: [PATCH] =?UTF-8?q?Dada:=20rubrique=20=C2=AB=20Outils=20reli=C3=A9?=
+ =?UTF-8?q?s=20=C2=BB=20dans=20les=20R=C3=A9glages=20(Google=20Drive=20et?=
+ =?UTF-8?q?=20Obsidian,=20page=20de=20core)=20;=20les=20liens=20vers=20un?=
+ =?UTF-8?q?=20autre=20site=20restent=20=C3=A0=20c=C3=B4t=C3=A9=20de=20l'ap?=
+ =?UTF-8?q?p?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/web/src/dada/i18n.ts      |  3 +++
+ apps/web/src/dada/settings.tsx | 12 +++++++++---
+ 2 files changed, 12 insertions(+), 3 deletions(-)
+
+diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
+index adc4c6f..73f488f 100644
+--- a/apps/web/src/dada/i18n.ts
++++ b/apps/web/src/dada/i18n.ts
+@@ -68,6 +68,9 @@ const EN: Readonly<Record<string, string>> = {
+   "Ouvrir {name}": "Open {name}",
+   "Fermer {name}": "Close {name}",
+   "{name} ne répond pas pour le moment.": "{name} is not answering right now.",
++  // Réglages > Outils reliés
++  "Google Drive et Obsidian : ranger les fichiers lourds, sauvegarder les projets, retrouver vos fichiers et vos notes.": "Google Drive and Obsidian: keep heavy files, back up projects, find your files and notes.",
++  "Outils reliés": "Linked tools",
+   // Réglages > Compte Dada Page (self-host linked to an account)
+   "Compte Dada Page": "Dada Page account",
+   "Retrouver cette Dada Page avec vos autres organisations, et choisir ce qui part.": "Find this Dada Page with your other organisations, and choose what is sent.",
+diff --git a/apps/web/src/dada/settings.tsx b/apps/web/src/dada/settings.tsx
+index b9d0b99..52f3d1b 100644
+--- a/apps/web/src/dada/settings.tsx
++++ b/apps/web/src/dada/settings.tsx
+@@ -16,7 +16,7 @@ import { AgentsScreen } from "./settings-agents.tsx";
+ import { agentContext, CopyForAgent } from "./agent-copy.tsx";
+ import { setThemeMode, themeMode, type ThemeMode } from "./theme-mode.ts";
+ 
+-type SectionId = "account" | "billing" | "profile" | "team" | "agents" | "members" | "public" | "projects" | "mcp" | "apiKeys" | "themes";
++type SectionId = "account" | "billing" | "connections" | "profile" | "team" | "agents" | "members" | "public" | "projects" | "mcp" | "apiKeys" | "themes";
+ interface Section {
+   readonly id: SectionId;
+   readonly href: string;
+@@ -36,6 +36,7 @@ const SECTIONS: readonly Section[] = [
+   { description: t("Couleurs, polices et logos partagés par l'équipe."), group: t("Espace"), href: "/review/settings/themes", icon: "image", id: "themes", label: t("Thèmes") },
+   { description: t("Les dossiers de l'espace."), group: t("Espace"), href: "/review/settings/projects", icon: "folder", id: "projects", label: t("Dossiers") },
+   { description: t("Relier un agent pour qu'il publie et lise les commentaires ici."), group: t("Connexions"), href: "/review/settings/mcp", icon: "link", id: "mcp", label: t("Relier un agent") },
++  { description: t("Google Drive et Obsidian : ranger les fichiers lourds, sauvegarder les projets, retrouver vos fichiers et vos notes."), group: t("Connexions"), href: "/review/settings/connections", icon: "archive", id: "connections", label: t("Outils reliés") },
+   { description: t("Pour les scripts et les outils. Une clé ne s'affiche qu'une fois."), group: t("Connexions"), href: "/review/settings/api-keys", icon: "key", id: "apiKeys", label: t("Clés d'accès") },
+   { description: t("Retrouver cette Dada Page avec vos autres organisations, et choisir ce qui part."), group: t("Connexions"), href: "/review/settings/account", icon: "globe", id: "account", label: t("Compte Dada Page") },
+ ];
+@@ -44,6 +45,7 @@ function sectionOf(path: string): SectionId {
+   if (path.endsWith("/profile")) return "profile";
+   if (path.endsWith("/billing")) return "billing";
+   if (path.endsWith("/account")) return "account";
++  if (path.endsWith("/connections")) return "connections";
+   if (path.endsWith("/team")) return "team";
+   if (path.endsWith("/agents")) return "agents";
+   if (path.endsWith("/members")) return "members";
+@@ -96,7 +98,7 @@ export function DadaSettings({
+   const visible = SECTIONS.filter((section) => {
+     if (section.id === "billing") return plan !== null || agentBilling !== null;
+     if (section.id === "account") return hubLink !== null;
+-    if (section.id === "team" || section.id === "themes" || section.id === "agents") return hasCore;
++    if (section.id === "team" || section.id === "themes" || section.id === "agents" || section.id === "connections") return hasCore;
+     if (section.id === "members") return !hasCore && administrator;
+     if (section.id === "projects") return !hasCore && canManageProjects;
+     if (section.id === "apiKeys" || section.id === "public") return administrator || section.id === "public";
+@@ -184,6 +186,8 @@ export function DadaSettings({
+               <AgentsScreen openSection={open} />
+             ) : current.id === "themes" ? (
+               <CoreFrame open={open} src="/id/settings/themes" title={t("Thèmes")} />
++            ) : current.id === "connections" ? (
++              <CoreFrame open={open} src={`/id/connections${window.location.search}`} title={t("Outils reliés")} />
+             ) : current.id === "mcp" ? (
+               <ConnectorScreen hasCore={hasCore} open={open} />
+             ) : current.id === "apiKeys" ? (
+@@ -492,7 +496,9 @@ function CoreFrame({ open, src, title }: { readonly open: (path: string) => void
+       const link = (event.target as Element | null)?.closest?.("a[href]");
+       if (link === null || link === undefined) return;
+       const href = link.getAttribute("href") ?? "";
+-      if (href.startsWith("/id/team") || href.startsWith("/id/settings/") || href.startsWith("#")) return;
++      if (href.startsWith("/id/team") || href.startsWith("/id/settings/") || href.startsWith("/id/connections") || href.startsWith("#")) return;
++      // A link to another site (a Drive file, a guide) opens beside the app.
++      if ((link as HTMLAnchorElement).target === "_blank") return;
+       event.preventDefault();
+       // Places that have their own spot in the app open there, never as a bare core page.
+       const path = href.split("?")[0] ?? "";
+-- 
+2.43.0
+

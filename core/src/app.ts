@@ -15,7 +15,7 @@ import { inviteMail, mailerFromEnv, projectInviteMail, type Mailer } from "./mai
 import { teamRank } from "./project-access.ts";
 import { signInRoutes } from "./signin.ts";
 import { socialFromEnv, type SocialProvider } from "./social.ts";
-import { Library } from "./library.ts";
+import { Library, type Folder } from "./library.ts";
 import { mountLibrary } from "./library-routes.ts";
 import { agentLabel, mountAgents } from "./agents.ts";
 import { mountVersions, VersionStore } from "./versions.ts";
@@ -51,6 +51,11 @@ import { Support, supportGuard, supportRoutes } from "./support.ts";
 import { Usage, usageRoutes } from "./usage.ts";
 import { hubButton, hubCellRoutes, hubFromEnv, type HubSide } from "./hub.ts";
 import { HubLink, hubLinkRoutes, linkHubUrl } from "./hub-link.ts";
+import { CloudJobs } from "./cloud-jobs.ts";
+import { Connections, driveAppFromEnv, SecretBox, type DriveApp } from "./connections.ts";
+import { mountConnections } from "./connections-routes.ts";
+import { Drive, googleUrls, type GoogleUrls } from "./drive.ts";
+import { InstallBackup } from "./install-backup.ts";
 import { finishOnDadaPage } from "./agent-done.ts";
 import { authPage, copyField, errorBox, esc, icons, logoSvg, navExtras, page, pageScope, PRODUCT, roleLabel } from "./views.ts";
 
@@ -98,6 +103,8 @@ export interface CoreApp {
   updates: Updates;
   /** Null when DADA_MEDIA_INDEX=off. */
   mediaIndex: MediaIndexer | null;
+  /** Null when no Google client is set (no Drive). */
+  cloudJobs: CloudJobs | null;
 }
 
 /** What core's page routes share; extensions use it too. */
@@ -115,7 +122,7 @@ export interface PageContext {
 export async function createApp(
   config: Config,
   store: Store,
-  opts: { bridge?: ArtifactServerBridge; extensions?: CoreExtension[]; mailer?: Mailer | null; social?: SocialProvider[]; versions?: VersionStore; ai?: AiComplete | null; reports?: Reports; updates?: Updates; support?: Support; usage?: Usage; hub?: HubSide | null; linkHub?: string | null; agentPanel?: AgentPanelConfig | null } = {},
+  opts: { bridge?: ArtifactServerBridge; extensions?: CoreExtension[]; mailer?: Mailer | null; social?: SocialProvider[]; versions?: VersionStore; ai?: AiComplete | null; reports?: Reports; updates?: Updates; support?: Support; usage?: Usage; hub?: HubSide | null; linkHub?: string | null; agentPanel?: AgentPanelConfig | null; driveApp?: DriveApp | null; googleUrls?: GoogleUrls } = {},
 ): Promise<CoreApp> {
   const provider = await createProvider(config, store);
   // Agents on the person's computer: end their sign-in on a Dada Page screen, not on a bare local page.
@@ -221,12 +228,12 @@ export async function createApp(
   app.use((req, _res, next) => pageScope.run({ embed: req.query.embed === "1" || req.get("sec-fetch-dest") === "iframe" }, next));
   // Opened on their own in a browser tab (often from a link an agent gave), these pages go to their place inside the app, so nobody
   // lands on an older-looking page without the app's sidebar. ?classic=1 keeps the page alone (a core without the app).
-  app.get(/^\/id\/(team|connect|roles|reports|updates|usage|support|hub\/settings|settings\/themes|settings\/skills|agents\/agt_[a-f0-9]+|proposals\/[\w-]+|tasks\/[\w-]+|rules\/questions\/[\w-]+|projects(\/[\w-]+(\/[\w-]+)?)?|versions\/[\w-]+\/[\w.:-]+)$/i, (req, res, next) => {
+  app.get(/^\/id\/(team|connect|connections|roles|reports|updates|usage|support|hub\/settings|settings\/themes|settings\/skills|agents\/agt_[a-f0-9]+|proposals\/[\w-]+|tasks\/[\w-]+|rules\/questions\/[\w-]+|projects(\/[\w-]+(\/[\w-]+)?)?|versions\/[\w-]+\/[\w.:-]+)$/i, (req, res, next) => {
     if (req.get("sec-fetch-dest") !== "document" || req.query.embed === "1" || req.query.classic === "1") return next();
     const query = new URLSearchParams(req.query as Record<string, string>).toString();
     const path = `${req.path}${query ? `?${query}` : ""}`;
-    const section: Record<string, string> = { "/id/team": "team", "/id/connect": "mcp", "/id/settings/themes": "themes", "/id/hub/settings": "account" };
-    const to = section[req.path] ? `/review/settings/${section[req.path]}` : `/review/projets?p=${encodeURIComponent(path)}`;
+    const section: Record<string, string> = { "/id/team": "team", "/id/connect": "mcp", "/id/settings/themes": "themes", "/id/hub/settings": "account", "/id/connections": "connections" };
+    const to = section[req.path] ? `/review/settings/${section[req.path]}${req.path === "/id/connections" && query ? `?${query}` : ""}` : `/review/projets?p=${encodeURIComponent(path)}`;
     res.redirect(to);
   });
 
@@ -1084,7 +1091,9 @@ export async function createApp(
     store.touchAgent(agent.id);
     return { user, workspaceId: agent.workspace_id, role: member.role, agent };
   };
-  mountWork(app, { store, library, work, versions, actor, keyActor, publicUrl: config.publicUrl, form, sameOrigin, notifier, setup: new Setup(store.db), themes, invite: inviteToProject });
+  // A project's Google Drive block in Réglages du projet > Stockage (set below, once connections exist).
+  let cloudBlock: ((a: Actor, p: Folder, req: Request) => string) | null = null;
+  mountWork(app, { store, library, work, versions, actor, keyActor, publicUrl: config.publicUrl, form, sameOrigin, notifier, setup: new Setup(store.db), themes, invite: inviteToProject, cloud: (a, p, req) => cloudBlock?.(a, p, req) ?? "" });
   // Comment statuses, intents, priorities, roles and the event feed (artifact-server keeps the comments).
   mountComments(app, { comments: new Comments(store.db), actor, notifier });
   mountInbox(app, { store, notifier, actor, form, sameOrigin });
@@ -1139,9 +1148,7 @@ export async function createApp(
     const r = await toConnector(path, a.user, { signal: AbortSignal.timeout(20_000) });
     return r.ok ? ((await r.json()) as T) : null;
   };
-  mountExport(app, {
-    actor,
-    exporter: new Exporter({
+  const exporter = new Exporter({
       library,
       store,
       sheets,
@@ -1153,8 +1160,19 @@ export async function createApp(
         page: (a, ref) => fromConnector(a, `/internal/export/page/${encodeURIComponent(ref)}`),
         write: (a, ref) => fromConnector(a, `/internal/export/write/${encodeURIComponent(ref)}`),
       },
-    }),
   });
+  mountExport(app, { actor, exporter });
+
+  // ---------- connections: Google Drive and Obsidian (Réglages > Outils reliés) ----------
+  const secretBox = SecretBox.fromEnv(config.dataDir);
+  const connections = new Connections(store.db, secretBox);
+  const driveApp = opts.driveApp !== undefined ? opts.driveApp : driveAppFromEnv(process.env);
+  const drive = driveApp ? new Drive(driveApp, connections, opts.googleUrls ?? googleUrls()) : null;
+  // The whole install's backup: backup.sh's folder, read-only (deploy/selfhost mounts it on /backups).
+  const installBackup = new InstallBackup(store.db, secretBox, connections, drive, process.env.DADA_INSTALL_BACKUPS?.trim() || null);
+  const cloudJobs = drive ? new CloudJobs({ store, library, connections, drive, mediatheque, exporter, installBackup }) : null;
+  if (cloudJobs && process.env.DADA_CLOUD_JOBS !== "off") cloudJobs.start();
+  cloudBlock = mountConnections(app, { store, library, connections, drive, jobs: cloudJobs, installBackup, mediatheque, exporter, actor, form, sameOrigin, publicUrl: config.publicUrl }).cloudBlock;
   // Sending a project or folder to another organisation, whole (copy or move), or as a .dada file.
   const toConnectorBody = async <T>(a: Actor, path: string, body: Uint8Array | string, headers: Record<string, string>): Promise<T> => {
     const r = await toConnector(path, a.user, { method: "POST", headers, body: typeof body === "string" ? body : new Blob([body as Uint8Array<ArrayBuffer>]), signal: AbortSignal.timeout(10 * 60_000) });
@@ -1259,7 +1277,7 @@ export async function createApp(
     res.status(500).send(page({ title: "Erreur", narrow: true, body: `<h1>Un problème est survenu</h1><p class="lead">Réessaie. Si ça continue, regarde les journaux du serveur.</p>` }));
   });
 
-  return { app, provider, bridge, mailer, updates, mediaIndex };
+  return { app, provider, bridge, mailer, updates, mediaIndex, cloudJobs };
 }
 
 function teamSwitcher(store: Store, user: User, currentId: string, hosted: boolean): string {

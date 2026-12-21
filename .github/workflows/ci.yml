@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [core, connector, deck, write]
+        package: [core, connector, deck, write, obsidian]
     defaults:
       run:
         working-directory: ${{ matrix.package }}
@@ -27,8 +27,8 @@ jobs:
           cache-dependency-path: |
             ${{ matrix.package }}/package-lock.json
             core/package-lock.json
-      - name: Install core too (connector tests run core in-process)
-        if: matrix.package == 'connector'
+      - name: Install core too (connector and obsidian tests run core in-process)
+        if: matrix.package == 'connector' || matrix.package == 'obsidian'
         run: npm ci --prefix ../core
       - run: npm ci
       - run: npm run typecheck
