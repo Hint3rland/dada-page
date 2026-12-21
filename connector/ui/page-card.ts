@@ -79,6 +79,9 @@ app.ontoolresult = (result) => {
   openBtn.disabled = false;
   copyBtn.disabled = false;
   const meta = (result._meta?.["dada/chat"] ?? null) as ChatMeta | null;
+  // Through the door to several organisations, the buttons must say which one.
+  const org = result._meta?.["dada/organisation"];
+  organisation = typeof org === "string" ? org : null;
   if (r.proposal_id && r.status === "open") return showProposal(r, meta);
   if (r.status === "published") return showDone(`Publié · version ${r.version_number}`);
   if (r.status === "refused") return showDone("Refusé");
@@ -117,13 +120,16 @@ function showDone(text: string) {
   statusEl.className = "status done";
 }
 
+/** The organisation the door named, when the agent reaches several. */
+let organisation: string | null = null;
+
 async function answer(decision: "keep" | "refuse") {
   if (!chat) return;
   keepBtn.disabled = refuseBtn.disabled = true;
   statusEl.className = "status";
   statusEl.textContent = decision === "keep" ? "Publication…" : "Refus…";
   try {
-    const res = await app.callServerTool({ name: "answer_proposal_card", arguments: { proposal_id: chat.proposal_id, ticket: chat.ticket, decision } });
+    const res = await app.callServerTool({ name: "answer_proposal_card", arguments: { proposal_id: chat.proposal_id, ticket: chat.ticket, decision, ...(organisation ? { organisation } : {}) } });
     if (res.isError) throw new Error(res.content?.map((c: any) => c.text).join(" ") || "Erreur");
     const done = res.structuredContent as { status: string; version_number?: number; review_link?: string };
     if (done.review_link) {
