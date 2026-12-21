@@ -1,4 +1,4 @@
-From 8fb22771ad036e47974275caaa67c8201febe1f5 Mon Sep 17 00:00:00 2001
+From 694ee64a246aae0c3927ae49496391e2be2d91d9 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Mon, 21 Dec 2026 11:26:26 +0000
 Subject: [PATCH] =?UTF-8?q?Dada:=20un=20seul=20menu=20(ouvert=20ou=20compa?=
@@ -16,12 +16,12 @@ Content-Transfer-Encoding: 8bit
 - Squelette affiché tout de suite, avant que le script de l'agent réponde.
 - Rechercher, Nouvelle page, la ligne Agent, Tâches et Médias quittent le menu (leurs pages restent ouvertes par lien).
 ---
- apps/web/src/dada/agent-panel.tsx | 117 ++++++++++++-----
+ apps/web/src/dada/agent-panel.tsx | 117 ++++++++++++----
  apps/web/src/dada/core-pages.tsx  |   2 +
- apps/web/src/dada/dada-shell.tsx  | 201 ++++++++++++++----------------
+ apps/web/src/dada/dada-shell.tsx  | 213 +++++++++++++++---------------
  apps/web/src/dada/dada.css        |  76 ++++++++---
  apps/web/src/dada/settings.tsx    |   2 +
- 5 files changed, 242 insertions(+), 156 deletions(-)
+ 5 files changed, 254 insertions(+), 156 deletions(-)
 
 diff --git a/apps/web/src/dada/agent-panel.tsx b/apps/web/src/dada/agent-panel.tsx
 index d54afe8..32b0105 100644
@@ -214,7 +214,7 @@ index 06a69ae..9c0913f 100644
        <iframe className="dada-core-frame" key={path} onLoad={onLoad} ref={ref} src={src} title={title} />
      </>
 diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
-index 233673d..f02348d 100644
+index 233673d..b645ee7 100644
 --- a/apps/web/src/dada/dada-shell.tsx
 +++ b/apps/web/src/dada/dada-shell.tsx
 @@ -43,7 +43,7 @@ import "./pond.css";
@@ -523,7 +523,7 @@ index 233673d..f02348d 100644
        {isOld && selected !== null ? (
          <div className="dada-banner dada-banner--bar">
            <Icon name="clock" />
-@@ -1921,3 +1874,33 @@ function FeedList({ hereId, items, now, onOpen, tree, writeDocs }: {
+@@ -1921,3 +1874,45 @@ function FeedList({ hereId, items, now, onOpen, tree, writeDocs }: {
      </div>
    );
  }
@@ -532,33 +532,45 @@ index 233673d..f02348d 100644
 +function WhoMenu({ name }: { readonly name: string }) {
 +  const [open, setOpen] = useState(false);
 +  const box = useRef<HTMLDivElement>(null);
++  const menu = useRef<HTMLDivElement>(null);
 +  useEffect(() => {
 +    if (!open) return;
-+    const away = (event: PointerEvent): void => { if (!box.current?.contains(event.target as Node)) setOpen(false); };
++    const away = (event: PointerEvent): void => {
++      const target = event.target as Node;
++      if (!box.current?.contains(target) && !menu.current?.contains(target)) setOpen(false);
++    };
 +    const key = (event: KeyboardEvent): void => { if (event.key === "Escape") setOpen(false); };
 +    window.addEventListener("pointerdown", away);
 +    window.addEventListener("keydown", key);
 +    return () => { window.removeEventListener("pointerdown", away); window.removeEventListener("keydown", key); };
 +  }, [open]);
 +  const initial = name.trim().charAt(0).toUpperCase() || "?";
++  // Above everything, placed from the button: the compact strip and the chat would hide what sticks out of it.
++  const [at, setAt] = useState<{ left: number; bottom: number } | null>(null);
++  const toggle = (event: React.MouseEvent<HTMLButtonElement>): void => {
++    const r = event.currentTarget.getBoundingClientRect();
++    setAt({ left: r.left, bottom: window.innerHeight - r.top + 6 });
++    setOpen(!open);
++  };
 +  return (
 +    <div className="dada-who" ref={box}>
-+      <button aria-expanded={open} aria-haspopup="menu" className="dada-si dada-who__btn" onClick={() => setOpen(!open)} type="button">
++      <button aria-expanded={open} aria-haspopup="menu" className="dada-si dada-who__btn" onClick={toggle} type="button">
 +        <span aria-hidden className="dada-who__av">{initial}</span><span>{name}</span>
 +      </button>
-+      {open ? (
-+        <div className="dada-who__menu" role="menu">
++      {open ? createPortal(
++        <div className="dada-who__menu" ref={menu} role="menu" style={at ? { bottom: at.bottom, left: at.left } : undefined}>
 +          <div className="dada-who__name">{name}</div>
 +          <button className="dada-si" onClick={() => void api.logout().finally(() => window.location.assign("/review"))} role="menuitem" type="button">
 +            <Icon name="out" /><span>{t("Se déconnecter")}</span>
 +          </button>
-+        </div>
++        </div>,
++        document.body,
 +      ) : null}
 +    </div>
 +  );
 +}
 diff --git a/apps/web/src/dada/dada.css b/apps/web/src/dada/dada.css
-index e5bd029..ad2095f 100644
+index e5bd029..578866b 100644
 --- a/apps/web/src/dada/dada.css
 +++ b/apps/web/src/dada/dada.css
 @@ -386,22 +386,60 @@
@@ -616,7 +628,7 @@ index e5bd029..ad2095f 100644
 +.dada-app--3col .dada-who { padding: 0; position: relative; }
 +.dada-who__btn { color: var(--d-ink-2); }
 +.dada-who__btn > .dada-who__av { align-items: center; background: var(--d-press); border-radius: 50%; color: var(--d-ink); display: inline-flex; flex: 0 0 18px; font: 600 10px/1 var(--d-font); height: 18px; justify-content: center; width: 18px; }
-+.dada-who__menu { background: var(--d-bg-raised, var(--d-bg)); border-radius: 10px; bottom: 34px; box-shadow: var(--d-shadow-menu); left: 0; min-width: 200px; padding: 6px; position: absolute; z-index: 20; }
++.dada-who__menu { background: var(--d-bg-raised, var(--d-bg)); border-radius: 10px; bottom: 34px; box-shadow: var(--d-shadow-menu); left: 0; min-width: 200px; padding: 6px; position: fixed; z-index: 40; }
 +.dada-who__name { color: var(--d-ink); font-weight: 600; overflow: hidden; padding: 6px 8px 8px; text-overflow: ellipsis; white-space: nowrap; }
 +/* The chat: Dada draws its header (the place's name, ⋯, ✕); the agent's script draws the thread and the field. */
 +.dada-agent__head { align-items: center; border-bottom: 1px solid var(--d-line); display: flex; flex: none; gap: 2px; height: 48px; padding: 0 8px 0 16px; }

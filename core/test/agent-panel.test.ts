@@ -46,8 +46,22 @@ describe("agent panel", () => {
 
   it("refuses someone signed out, and paths outside the contract", async () => {
     expect((await fetch(`${base}/id/agent/api/chat`, { method: "POST", body: "{}" })).status).toBe(401);
-    expect((await fetch(`${base}/id/agent/api/billing`, { headers: { "x-test-user": "1" } })).status).toBe(404);
+    expect((await fetch(`${base}/id/agent/api/settings`, { headers: { "x-test-user": "1" } })).status).toBe(404);
+    expect((await fetch(`${base}/id/agent/api/billing/refund`, { method: "POST", headers: { "x-test-user": "1" } })).status).toBe(404);
     expect(seen).toHaveLength(0);
+  });
+
+  it("lets the subscription screen read the agent's plans and open a payment", async () => {
+    expect((await fetch(`${base}/id/agent/api/billing`, { headers: { "x-test-user": "1" } })).status).toBe(200);
+    expect(seen.at(-1)!.url).toBe("https://agent.example/api/billing");
+    const res = await fetch(`${base}/id/agent/api/billing/checkout`, {
+      method: "POST",
+      headers: { "x-test-user": "1", "content-type": "application/json" },
+      body: '{"kind":"pack","id":"p1"}',
+    });
+    expect(res.status).toBe(200);
+    expect(seen.at(-1)!.body).toBe('{"kind":"pack","id":"p1"}');
+    expect((await fetch(`${base}/id/agent/api/billing/portal`, { method: "POST", headers: { "x-test-user": "1" } })).status).toBe(200);
   });
 
   it("passes the request on, signed for the person, and streams the answer back without cookies", async () => {
