@@ -2,7 +2,7 @@
 // (test/fake-google.ts), a linked Drive, sent originals, a nightly copy, picked files and Obsidian notes.
 // Run: DADA_CLOUD_JOBS=off node --import tsx test/dev-connections.ts  (writes /tmp/devc/info.json)
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { createApp } from "../src/app.ts";
 import { loadConfig } from "../src/config.ts";
 import { Store } from "../src/db.ts";
@@ -17,6 +17,12 @@ mkdirSync(dir, { recursive: true });
 const g = await fakeGoogle();
 const config = loadConfig({ DADA_PUBLIC_URL: base, DADA_DATA_DIR: `${dir}/data`, DADA_INTERNAL_SECRET: "s3cret" });
 const store = new Store(":memory:");
+// backup.sh's folder, with last night's archive: the whole install's backup card shows.
+const backups = `${process.env.TMPDIR ?? "/tmp"}/dada-dev-backups`;
+mkdirSync(backups, { recursive: true });
+writeFileSync(`${backups}/dada-20261221-0330.tar.gz`, Buffer.alloc(2_000_000, 1));
+utimesSync(`${backups}/dada-20261221-0330.tar.gz`, new Date(Date.now() - 3600_000), new Date(Date.now() - 3600_000));
+process.env.DADA_INSTALL_BACKUPS = backups;
 const { app, cloudJobs } = await createApp(config, store, { ai: null, driveApp: { clientId: "cid", clientSecret: "cs", apiKey: "key", appId: "123" }, googleUrls: g.urls });
 app.listen(PORT);
 const ws = store.createWorkspace("Studio", "selfhost");
@@ -63,6 +69,9 @@ await json("POST", `/id/api/connections/${cx}/sources`, { ids: picked.map((f) =>
 const made = await (await form("/id/connections/obsidian", { name: "Notes de Camille" })).text();
 const key = /value="(dpo_[^"]+)"/.exec(made)![1]!;
 await json("POST", "/id/api/obsidian/notes", { vault: "Coffre", notes: [{ path: "Le Lac/Repérages.md", content: "Ponton nord #lieu", mtime: Date.now() }, { path: "Le Lac/Casting.md", content: "Inès #casting", mtime: Date.now() }] }, { authorization: `Bearer ${key}` });
+
+await form("/id/connections/install-backup", { connection_id: cx, enabled: "1", keep: "7" });
+await cloudJobs!.tick();
 
 writeFileSync(`${dir}/info.json`, JSON.stringify({ base, cookie, project: project.id, key }, null, 2));
 console.log(`ready on ${base}`);

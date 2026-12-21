@@ -44,6 +44,12 @@ const FIELDS = "id,name,mimeType,size,modifiedTime,webViewLink,parents,trashed";
 /** Big files go up in pieces of this size (a multiple of 256 KiB, as Google asks). */
 export const CHUNK = 16 * 1024 * 1024;
 
+/** Bytes made on the fly (an encrypted backup), read piece by piece as Drive takes them. */
+export interface UploadSource {
+  size: number;
+  read(offset: number, length: number): Promise<Uint8Array>;
+}
+
 const b64url = (b: Buffer) => b.toString("base64url");
 
 export class Drive {
@@ -198,8 +204,8 @@ export class Drive {
   }
 
   /** Send a file: small ones at once, big ones in resumable pieces read from disk. */
-  async upload(connectionId: string, input: { name: string; mime: string; parentId: string; path?: string; body?: Uint8Array }): Promise<DriveFile> {
-    const size = input.body ? input.body.byteLength : (await stat(input.path!)).size;
+  async upload(connectionId: string, input: { name: string; mime: string; parentId: string; path?: string; body?: Uint8Array; source?: UploadSource }): Promise<DriveFile> {
+    const size = input.body ? input.body.byteLength : input.source ? input.source.size : (await stat(input.path!)).size;
     const start = await this.call(connectionId, `${this.urls.api}/upload/drive/v3/files?uploadType=resumable&fields=${FIELDS}`, {
       method: "POST",
       headers: { "content-type": "application/json; charset=UTF-8", "x-upload-content-type": input.mime, "x-upload-content-length": String(size) },
@@ -211,6 +217,15 @@ export class Drive {
       const r = await this.put(connectionId, session, input.body ?? new Uint8Array(0), 0, size, input.mime);
       if (!("id" in r)) throw new ConnectionError(502, "Drive n'a pas tout reçu.");
       return r;
+    }
+    if (input.source) {
+      let offset = 0;
+      for (;;) {
+        const buf = await input.source.read(offset, Math.min(CHUNK, size - offset));
+        const r = await this.put(connectionId, session, buf, offset, size, input.mime);
+        if ("id" in r) return r;
+        offset = r.next;
+      }
     }
     const fh = await open(input.path!, "r");
     try {

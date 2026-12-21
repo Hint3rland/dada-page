@@ -7,6 +7,7 @@ import type { Store } from "./db.ts";
 import type { Drive } from "./drive.ts";
 import { safeName, type Exporter } from "./export.ts";
 import type { Folder, Item, Library, Viewer } from "./library.ts";
+import { KEEP_CHOICES, type InstallBackup } from "./install-backup.ts";
 import type { Mediatheque } from "./mediatheque.ts";
 import { esc, page } from "./views.ts";
 import type { Actor } from "./work-routes.ts";
@@ -39,6 +40,8 @@ export interface ConnectionRouteDeps {
   /** Null when no Google client is set on this install. */
   drive: Drive | null;
   jobs: CloudJobs | null;
+  /** The whole install's nightly backup, sent to a Drive an admin chose. */
+  installBackup?: InstallBackup | null;
   mediatheque: Mediatheque;
   exporter: Exporter;
   actor: (req: Request) => Promise<Actor | null>;
@@ -175,6 +178,38 @@ ${tip}<div class="cx-dlg-foot">${all}<span style="flex:1"></span>${pick}</div></
   const DIALOG_JS = `<script>(()=>{document.querySelectorAll("[data-open]").forEach(b=>b.addEventListener("click",()=>document.getElementById(b.dataset.open)?.showModal()));
 document.querySelectorAll(".cx-dlg").forEach(d=>{d.addEventListener("click",e=>{if(e.target===d||e.target.closest("[data-close]"))d.close()});});})();</script>`;
 
+  const ib = d.installBackup ?? null;
+  const isAdmin = (a: Actor) => !a.agent && (a.role === "owner" || a.role === "admin");
+
+  /**
+   * Réglages > Outils reliés, for admins: the whole install's nightly backup on their Drive.
+   * Link the Drive, tick the box, done. Only when backup.sh's folder is visible to core.
+   */
+  const installCard = (a: Actor, req: Request, mineDrive: Connection[]) => {
+    if (!ib?.dir || !drive || !isAdmin(a)) return "";
+    const s = ib.state();
+    const active = mineDrive.filter((c) => c.status === "active");
+    const chosen = s.connection_id ? connections.get(s.connection_id) : null;
+    const other = chosen && chosen.user_id !== a.user.id ? d.store.userById(chosen.user_id) : null;
+    let status: string;
+    if (s.enabled && s.error) status = `<i class="cx-dot bad"></i>${esc(s.error)}`;
+    else if (s.enabled && s.asked) status = `<i class="cx-dot"></i>Envoi en cours ou au prochain passage (quelques minutes)…`;
+    else if (s.enabled && s.last_at) status = `<i class="cx-dot"></i>Dernière envoyée ${esc(ago(s.last_at))}${s.last_url ? ` · <a href="${esc(s.last_url)}" target="_blank" rel="noopener">Voir sur le Drive</a>` : ""}`;
+    else if (s.enabled) status = `<i class="cx-dot"></i>Activée. La première partira dans quelques minutes.`;
+    else status = "Pas encore activée.";
+    const who = other && chosen ? `<p class="cx-note">Réglée par ${esc(other.name || other.email)} sur ${esc(chosen.account)}. En enregistrant, vous la passez sur votre Drive.</p>` : "";
+    const body = active.length
+      ? `<form class="cl-form" method="post" action="/id/connections/install-backup${q(req)}">
+<label><input type="checkbox" name="enabled" value="1"${s.enabled ? " checked" : ""}> Chaque nuit, envoyer la sauvegarde complète</label>
+<label>sur <select name="connection_id">${active.map((c) => `<option value="${esc(c.id)}"${c.id === s.connection_id ? " selected" : ""}>${esc(c.account)}</option>`).join("")}</select></label>
+<label>garder <select name="keep">${KEEP_CHOICES.map((n) => `<option value="${n}"${n === s.keep ? " selected" : ""}>les ${n} dernières</option>`).join("")}</select></label>
+<button class="btn sm primary">Enregistrer</button></form>
+<div class="cl-rows"><div class="cl-row"><b>État</b><span>${status}</span>${s.enabled ? `<form method="post" action="/id/connections/install-backup/now${q(req)}"><button class="btn sm">Envoyer maintenant</button></form>` : ""}</div>
+<div class="cl-row"><b>Clé de secours</b><span>Les copies sont chiffrées. Sans cette clé, personne ne peut les ouvrir, vous non plus : gardez-la dans votre gestionnaire de mots de passe.</span><form method="post" action="/id/connections/install-backup/key${q(req)}"><button class="btn sm">Afficher la clé</button></form></div></div>${who}`
+      : `<p class="cx-note">Reliez d'abord Google Drive ci-dessus, puis revenez cocher la sauvegarde.</p>`;
+    return `<section class="cx-card"><div class="cx-head"><span class="cx-ic">${DRIVE_ICON}</span><div class="t"><h2>Sauvegarde complète de ce Dada Page</h2><p>Tout ce qu'il faut pour le remonter ailleurs : comptes, équipes, réglages, pages, versions et médias. Chiffrée, dans « Dada Page / Sauvegardes du serveur » de votre Drive. On garde aussi la première de chaque mois, sur un an.</p></div></div>${body}</section>`;
+  };
+
   const connectionsPage = (a: Actor, req: Request, extra = "") => {
     const mineDrive = connections.mine(a.workspaceId, a.user.id, "google-drive");
     const mineObs = connections.mine(a.workspaceId, a.user.id, "obsidian");
@@ -221,6 +256,7 @@ if(o.errors&&o.errors.length)alert(o.errors.join("\\n"));location.reload();}).bu
       embed: embedded(req),
       body: `${CSS}${embedded(req) ? "" : `<h1>Outils reliés</h1>`}<p class="cx-desc">Reliez vos outils une fois. Dada s'en sert pour ranger les fichiers lourds, sauvegarder les projets et retrouver vos fichiers sans les déplacer.</p>${linked}${err}${extra}
 <section class="cx-card"><div class="cx-head"><span class="cx-ic">${DRIVE_ICON}</span><div class="t"><h2>Google Drive</h2><p>Originaux lourds des médias, copie de chaque projet la nuit, et fichiers choisis retrouvables dans Dada et par vos agents.</p></div></div>${driveBody}</section>
+${installCard(a, req, mineDrive)}
 <section class="cx-card"><div class="cx-head"><span class="cx-ic">${OBSIDIAN_ICON}</span><div class="t"><h2>Obsidian</h2><p>Vos notes retrouvables dans Dada et par vos agents, et une copie Markdown de vos Docs dans votre coffre. Marche où que soit le coffre : ordinateur, serveur, Obsidian Sync ou stockage privé.</p></div></div>${obsBody}</section>${DIALOG_JS}${pickerJs}`,
     });
   };
@@ -229,6 +265,48 @@ if(o.errors&&o.errors.length)alert(o.errors.join("\\n"));location.reload();}).bu
     const a = await need(req, res);
     if (!a) return;
     res.send(connectionsPage(a, req));
+  });
+
+  // ---------- the whole install's backup (admins) ----------
+
+  const back = (req: Request, extra: string) => (embedded(req) ? `/id/connections?embed=1${extra ? `&${extra.slice(1)}` : ""}` : `/id/connections${extra}`);
+
+  app.post("/id/connections/install-backup", d.form, d.sameOrigin, async (req, res) => {
+    const a = await need(req, res);
+    if (!a) return;
+    if (!ib?.dir || !isAdmin(a)) return res.status(403).send("Réservé aux responsables de cette installation.");
+    try {
+      const id = String(req.body?.connection_id ?? "");
+      own(a, id, "google-drive");
+      ib.set({ connection_id: id, enabled: req.body?.enabled === "1", keep: Number(req.body?.keep), by: a.user.id });
+      res.redirect(303, back(req, ""));
+    } catch (error) {
+      res.redirect(303, back(req, `?error=${encodeURIComponent(error instanceof Error ? error.message : String(error))}`));
+    }
+  });
+
+  app.post("/id/connections/install-backup/now", d.form, d.sameOrigin, async (req, res) => {
+    const a = await need(req, res);
+    if (!a) return;
+    if (!ib?.dir || !isAdmin(a)) return res.status(403).send("Réservé aux responsables de cette installation.");
+    ib.ask();
+    d.jobs?.soon();
+    res.redirect(303, back(req, ""));
+  });
+
+  app.post("/id/connections/install-backup/key", d.form, d.sameOrigin, async (req, res) => {
+    const a = await need(req, res);
+    if (!a) return;
+    if (!ib?.dir || !isAdmin(a)) return res.status(403).send("Réservé aux responsables de cette installation.");
+    res.set("cache-control", "no-store");
+    const key = ib.recoveryKey().toString("hex");
+    res.send(
+      connectionsPage(
+        a,
+        req,
+        `<div class="cx-ok"><b>Clé de secours</b><br><code style="user-select:all;word-break:break-all">${esc(key)}</code><br>Copiez-la dans votre gestionnaire de mots de passe. Pour ouvrir une copie : <code>deploy/selfhost/decrypt-backup.sh fichier.dadaenc</code>, qui la demande.</div>`,
+      ),
+    );
   });
 
   // ---------- Google Drive: link and cut ----------

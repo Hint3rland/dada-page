@@ -3,6 +3,7 @@ import { SOURCE_TEXT_MAX } from "./connections.ts";
 import type { Store } from "./db.ts";
 import type { Drive, DriveFile } from "./drive.ts";
 import { safeName, type Exporter } from "./export.ts";
+import type { InstallBackup } from "./install-backup.ts";
 import type { Folder, Library } from "./library.ts";
 import type { Mediatheque } from "./mediatheque.ts";
 import type { Actor } from "./work-routes.ts";
@@ -30,6 +31,8 @@ export interface CloudJobsDeps {
   drive: Drive;
   mediatheque: Mediatheque;
   exporter: Exporter;
+  /** The whole install's nightly backup (Réglages > Outils reliés, admins). */
+  installBackup?: InstallBackup | null;
 }
 
 export class CloudJobs {
@@ -48,6 +51,12 @@ export class CloudJobs {
     this.timer.unref?.();
     const first = setTimeout(() => void this.tick(), 15_000);
     first.unref?.();
+  }
+
+  /** Someone asked for something now: run a round in a moment rather than within the minute. */
+  soon(): void {
+    const t = setTimeout(() => void this.tick(), 1000);
+    t.unref?.();
   }
 
   stop(): void {
@@ -70,6 +79,8 @@ export class CloudJobs {
         }
       }
       await this.refreshSources(now);
+      // Last: the install's backup can take a while (several GB).
+      await this.d.installBackup?.tick(now.getTime()).catch((e) => console.error("[cloud] install backup:", e instanceof Error ? e.message : e));
     } catch (error) {
       console.error("[cloud]", error);
     } finally {

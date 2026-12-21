@@ -103,10 +103,13 @@ services:
       DADA_DRIVE_CLIENT_SECRET: ${DADA_DRIVE_CLIENT_SECRET:-}
       DADA_DRIVE_API_KEY: ${DADA_DRIVE_API_KEY:-}
       DADA_DRIVE_APP_ID: ${DADA_DRIVE_APP_ID:-}
+      # backup.sh's folder, read-only: an admin can send each night's backup to their Drive (Réglages > Outils reliés).
+      DADA_INSTALL_BACKUPS: /backups
       DADA_SECRET_KEY: ${DADA_SECRET_KEY:-}
     volumes:
       - core-data:/data
       - local-ca:/local-ca:ro
+      - ${BACKUP_DIR:-./backups}:/backups:ro
     depends_on:
       caddy:
         condition: service_healthy

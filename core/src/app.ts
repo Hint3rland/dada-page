@@ -53,6 +53,7 @@ import { CloudJobs } from "./cloud-jobs.ts";
 import { Connections, driveAppFromEnv, SecretBox, type DriveApp } from "./connections.ts";
 import { mountConnections } from "./connections-routes.ts";
 import { Drive, googleUrls, type GoogleUrls } from "./drive.ts";
+import { InstallBackup } from "./install-backup.ts";
 import { finishOnDadaPage } from "./agent-done.ts";
 import { authPage, copyField, errorBox, esc, icons, logoSvg, navExtras, page, pageScope, PRODUCT, roleLabel } from "./views.ts";
 
@@ -1160,12 +1161,15 @@ export async function createApp(
   mountExport(app, { actor, exporter });
 
   // ---------- connections: Google Drive and Obsidian (Réglages > Outils reliés) ----------
-  const connections = new Connections(store.db, SecretBox.fromEnv(config.dataDir));
+  const secretBox = SecretBox.fromEnv(config.dataDir);
+  const connections = new Connections(store.db, secretBox);
   const driveApp = opts.driveApp !== undefined ? opts.driveApp : driveAppFromEnv(process.env);
   const drive = driveApp ? new Drive(driveApp, connections, opts.googleUrls ?? googleUrls()) : null;
-  const cloudJobs = drive ? new CloudJobs({ store, library, connections, drive, mediatheque, exporter }) : null;
+  // The whole install's backup: backup.sh's folder, read-only (deploy/selfhost mounts it on /backups).
+  const installBackup = new InstallBackup(store.db, secretBox, connections, drive, process.env.DADA_INSTALL_BACKUPS?.trim() || null);
+  const cloudJobs = drive ? new CloudJobs({ store, library, connections, drive, mediatheque, exporter, installBackup }) : null;
   if (cloudJobs && process.env.DADA_CLOUD_JOBS !== "off") cloudJobs.start();
-  cloudBlock = mountConnections(app, { store, library, connections, drive, jobs: cloudJobs, mediatheque, exporter, actor, form, sameOrigin, publicUrl: config.publicUrl }).cloudBlock;
+  cloudBlock = mountConnections(app, { store, library, connections, drive, jobs: cloudJobs, installBackup, mediatheque, exporter, actor, form, sameOrigin, publicUrl: config.publicUrl }).cloudBlock;
   // Agents that came back under a new sign-in before reconnections were recognised: fold them into one.
   for (const m of store.mergeDuplicateAgents()) console.log(`[agents] merged ${m.merged.join(", ")} into ${m.kept}`);
 
