@@ -3,7 +3,7 @@ import { CAPS } from "./project-access.ts";
 import express, { type Express, type NextFunction, type Request, type Response } from "express";
 import type { Role, Store, User } from "./db.ts";
 import { ITEM_KINDS, latestUrl, Library, LibraryError, type Entry, type Folder, type Item, type ItemKind, type Viewer } from "./library.ts";
-import { libraryPage, type LibraryView } from "./library-views.ts";
+import { errorBox, esc, page } from "./views.ts";
 import { mentionsRouter, type MentionDeps } from "./mentions.ts";
 import { NAV_CSS, navScript } from "./nav-script.ts";
 import { embedAnnotateScript } from "./embed-annotate.ts";
@@ -41,8 +41,8 @@ import { Covers, coversRouter } from "./covers.ts";
  * Callers: a signed-in browser (session cookie), the connector (the person's bearer token),
  * or another Dada service on the private network (x-dada-internal-secret, acting for x-dada-user).
  *
- * Pages: /id/library (projects), /id/library/f/:id (a folder), /id/library/i/:id (an item),
- * /id/library/go/:id (a stable link that opens anything by id).
+ * Pages: /id/library/go/:id (a stable link that opens anything by id), /id/folders/:id (a folder's description and access).
+ * /id/library, /id/library/f/:id and /id/library/i/:id lead to the same place in the app.
  */
 
 export interface LibraryDeps {
@@ -408,39 +408,26 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
     const ws = deps.currentWorkspace(user, req)!;
     return { user, viewer: { userId: user.id, workspaceId: ws.workspace.id, role: ws.role }, teamName: ws.workspace.name };
   };
-  const render = (req: Request, res: Response, view: LibraryView, status = 200) => {
-    const who = browserViewer(req, res);
-    if (!who) return;
-    const { folders, items } = library.tree(who.viewer);
-    res.status(status).send(
-      libraryPage({
-        user: who.user,
-        teamName: who.teamName,
-        role: who.viewer.role,
-        folders,
-        items,
-        members: store.members(who.viewer.workspaceId).filter((m) => m.status === "active"),
-        library,
-        viewer: who.viewer,
-        view,
-      }),
-    );
-  };
+  const missing = (res: Response, user: User) =>
+    res.status(404).send(page({ title: "Introuvable", user, body: `<h1>Introuvable</h1><p class="lead">Cet élément n'existe pas, ou vous n'y avez pas accès.</p>` }));
 
-  app.get("/id/library", (req, res) => render(req, res, { kind: "home", error: str(req.query.error) }));
+  // The library is the app's own. These older addresses (links kept in documents and by agents) lead to the same place there.
+  app.get("/id/library", (req, res) => {
+    if (browserViewer(req, res)) res.redirect("/");
+  });
   app.get("/id/library/f/:id", (req, res) => {
     const who = browserViewer(req, res);
     if (!who) return;
-    const folder = library.visibleFolders(who.viewer).get(String(req.params.id));
-    if (!folder) return render(req, res, { kind: "missing" }, 404);
-    render(req, res, { kind: "folder", folder, error: str(req.query.error) });
+    const id = String(req.params.id);
+    if (!library.canSeeFolder(who.viewer, id)) return missing(res, who.user);
+    res.redirect(`/review?folder=${encodeURIComponent(id)}`);
   });
   app.get("/id/library/i/:id", (req, res) => {
     const who = browserViewer(req, res);
     if (!who) return;
     const item = library.item(String(req.params.id));
-    if (!item || !library.canSeeItem(who.viewer, item)) return render(req, res, { kind: "missing" }, 404);
-    render(req, res, { kind: "item", item, error: str(req.query.error) });
+    if (!item || !library.canSeeItem(who.viewer, item)) return missing(res, who.user);
+    res.redirect(item.url ? latestUrl(item.url) : item.folder_id ? `/review?folder=${encodeURIComponent(item.folder_id)}` : "/review");
   });
   // Back from a page to the folder that holds it (any brick: ?ref=<the id the brick knows>&kind=write…).
   app.get("/id/library/back", (req, res) => {
@@ -458,97 +445,77 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
     const who = browserViewer(req, res);
     if (!who) return;
     const entry = library.resolve(who.viewer, String(req.params.id));
-    if (!entry) return render(req, res, { kind: "missing" }, 404);
+    if (!entry) return missing(res, who.user);
     res.redirect(latestUrl(entry.url));
   });
 
-  // Form posts from the pages (no JavaScript needed).
-  const formAction = (fn: (viewer: Viewer, body: Record<string, string>) => string) => (req: Request, res: Response) => {
+  // A folder's description and who sees it (the app opens this page from the folder's « … » menu).
+  // A project's people are in its Membres page; an older access list on a project can still be changed here.
+  const folderPage = (req: Request, who: { user: User; viewer: Viewer }, f: Folder, opts: { error?: string; saved?: boolean } = {}) => {
+    const edit = library.allowed(who.viewer, f.id, f.parent_id ? "edit" : "settings");
+    const manage = f.created_by === who.viewer.userId || library.allowed(who.viewer, f.id, "members");
+    const what = f.parent_id ? "dossier" : "projet";
+    const on = new Set(library.accessOf(f.id));
+    const people = store
+      .members(who.viewer.workspaceId)
+      .filter((m) => m.status === "active")
+      .map((m) => `<label class="fp-check"><input type="checkbox" name="members" value="${esc(m.user_id)}"${on.has(m.user_id) || m.user_id === who.viewer.userId ? " checked" : ""}><span>${esc(m.name)} <small>${esc(m.email)}</small></span></label>`)
+      .join("");
+    const access = !f.parent_id && !f.restricted
+      ? `<h2>Qui voit ce projet</h2><p class="hint">Dans la page <a class="link" href="/id/projects/${esc(f.id)}/members">Membres</a> du projet.</p>`
+      : manage
+        ? `<h2>Qui voit ce ${what}</h2>
+<label class="fp-check"><input type="radio" name="restricted" value="0"${f.restricted ? "" : " checked"}><span>${f.parent_id ? "Toutes les personnes du projet" : "Toute l'équipe"}</span></label>
+<label class="fp-check"><input type="radio" name="restricted" value="1"${f.restricted ? " checked" : ""}><span>Seulement les personnes cochées <small>Les admins voient tout.</small></span></label>
+<div class="fp-people">${people}</div>`
+        : `<h2>Qui voit ce ${what}</h2><p class="hint">${f.restricted ? "Seulement certaines personnes." : "Toutes les personnes du projet."}</p>`;
+    const mayAccess = manage && (!!f.parent_id || !!f.restricted);
+    return page({
+      title: "Description et accès",
+      user: who.user,
+      embed: req.query.embed === "1",
+      body: `<style>.fp-check{display:flex;gap:10px;align-items:flex-start;margin:8px 0;color:inherit;font-size:14px;font-weight:400;cursor:pointer}.fp-check input{width:16px;height:16px;margin:2px 0 0;flex:none}.fp-check small{color:var(--d-ink-2)}.fp-people{padding-left:26px}form:has([name=restricted][value="0"]:checked) .fp-people{display:none}</style>
+<h1>${esc(f.name)}</h1>${opts.saved ? `<div class="note">C'est enregistré.</div>` : ""}${errorBox(opts.error)}
+<form method="post" action="/id/folders/${esc(f.id)}${req.query.embed === "1" ? "?embed=1" : ""}">
+<label for="description">Description</label><input class="in" id="description" name="description" maxlength="500" value="${esc(f.description ?? "")}"${edit ? "" : " readonly"}>
+${access}${edit || mayAccess ? `<p style="margin-top:20px"><button class="btn primary inline">Enregistrer</button></p>` : ""}</form>`,
+    });
+  };
+  app.get("/id/folders/:id", (req, res) => {
     const who = browserViewer(req, res);
     if (!who) return;
-    const back = safeBack(String(req.body?.back ?? "/id/library"));
+    const f = library.visibleFolders(who.viewer).get(String(req.params.id));
+    if (!f) return missing(res, who.user);
+    res.send(folderPage(req, who, f, { saved: req.query.saved === "1" }));
+  });
+  app.post("/id/folders/:id", form, deps.sameOrigin, (req, res) => {
+    const who = browserViewer(req, res);
+    if (!who) return;
+    const f = library.visibleFolders(who.viewer).get(String(req.params.id));
+    if (!f) return missing(res, who.user);
+    const b = (req.body ?? {}) as Record<string, string | string[] | undefined>;
     try {
-      res.redirect(fn(who.viewer, (req.body ?? {}) as Record<string, string>) || back);
+      if (typeof b.description === "string" && b.description !== (f.description ?? "")) library.updateFolder(who.viewer, f.id, { description: b.description });
+      if (typeof b.restricted === "string") {
+        // Only people of this team can be on the list.
+        const team = new Set(store.members(who.viewer.workspaceId).map((m) => m.user_id));
+        library.setAccess(who.viewer, f.id, { restricted: b.restricted === "1", userIds: ([] as string[]).concat(b.members ?? []).filter((id) => team.has(id)) });
+      }
+      res.redirect(303, `/id/folders/${f.id}?saved=1${req.query.embed === "1" ? "&embed=1" : ""}`);
     } catch (error) {
       if (!(error instanceof LibraryError)) throw error;
-      res.redirect(`${back}${back.includes("?") ? "&" : "?"}error=${encodeURIComponent(frenchError(error.message))}`);
+      res.status(error.status).send(folderPage(req, who, f, { error: FRENCH[error.message] ?? error.message }));
     }
-  };
-  app.post(
-    "/id/library/new-folder",
-    form,
-    deps.sameOrigin,
-    formAction((viewer, b) => `/id/library/f/${library.createFolder(viewer, { name: b.name ?? "", parentId: b.parent_id || null }).id}`),
-  );
-  app.post(
-    "/id/library/f/:id/edit",
-    form,
-    deps.sameOrigin,
-    formAction((viewer, b) => {
-      return `/id/library/f/${library.updateFolder(viewer, b.id ?? "", { name: b.name, description: b.description, icon: b.icon }).id}`;
-    }),
-  );
-  app.post(
-    "/id/library/move-folder",
-    form,
-    deps.sameOrigin,
-    formAction((viewer, b) => `/id/library/f/${library.updateFolder(viewer, b.id ?? "", { parentId: b.parent_id || null }).id}`),
-  );
-  app.post(
-    "/id/library/delete-folder",
-    form,
-    deps.sameOrigin,
-    formAction((viewer, b) => {
-      const parent = library.folder(b.id ?? "")?.parent_id;
-      library.deleteFolder(viewer, b.id ?? "");
-      return parent ? `/id/library/f/${parent}` : "/id/library";
-    }),
-  );
-  app.post(
-    "/id/library/access",
-    form,
-    deps.sameOrigin,
-    (req, res, next) => {
-      // Checkboxes arrive as one value or many.
-      const raw = (req.body ?? {}) as Record<string, string | string[]>;
-      req.body = { ...raw, members: ([] as string[]).concat(raw.members ?? []).join(",") };
-      next();
-    },
-    formAction((viewer, b) => {
-      library.setAccess(viewer, b.id ?? "", { restricted: b.restricted === "1", userIds: (b.members ?? "").split(",").filter(Boolean) });
-      return `/id/library/f/${b.id}`;
-    }),
-  );
-  app.post(
-    "/id/library/move-item",
-    form,
-    deps.sameOrigin,
-    formAction((viewer, b) => {
-      const item = library.updateItem(viewer, b.id ?? "", { folderId: b.folder_id || null });
-      return safeBack(b.back ?? "") || `/id/library/i/${item.id}`;
-    }),
-  );
+  });
 }
 
 function str(v: unknown): string | undefined {
   return typeof v === "string" && v ? v.slice(0, 300) : undefined;
 }
 
-function safeBack(path: string): string {
-  return path.startsWith("/id/library") && !path.startsWith("//") ? path.split("?")[0]! : "/id/library";
-}
-
 const FRENCH: Record<string, string> = {
-  "A name is required.": "Il faut un nom.",
-  'Names cannot contain "/".': "Un nom ne peut pas contenir « / ».",
-  "A folder cannot go inside itself.": "Un dossier ne peut pas aller dans lui-même.",
-  "This folder is not empty. Move what it holds first.": "Ce dossier n'est pas vide. Déplacez d'abord ce qu'il contient.",
-  "Only its creator, owners and admins can change who sees this folder.": "Seuls son créateur, les propriétaires et les admins peuvent changer qui voit ce dossier.",
+  "Only its creator and the project's leads can change who sees this folder.": "Seuls son créateur et les responsables du projet peuvent changer qui voit ce dossier.",
   "Folder not found.": "Dossier introuvable.",
-  "Item not found.": "Élément introuvable.",
 };
-function frenchError(message: string): string {
-  return FRENCH[message] ?? message;
-}
 
 export type { Entry, Folder, Item };
