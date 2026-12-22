@@ -1,18 +1,18 @@
-From 39e5ed2c9475df25b8e9ce83ed3736b15a8cb44e Mon Sep 17 00:00:00 2001
+From 3a48523afb56f799bbcc6a50bece0de71269c80b Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Tue, 22 Dec 2026 11:16:12 +0000
 Subject: [PATCH] Dada: bottom of the menu shows the agent's credits and, with
  no plan or few credits left, a banner to its plans
 
 ---
- apps/web/src/dada/agent-billing.tsx | 48 ++++++++++++++++++++++++++++-
+ apps/web/src/dada/agent-billing.tsx | 49 ++++++++++++++++++++++++++++-
  apps/web/src/dada/dada-shell.tsx    |  2 ++
- apps/web/src/dada/dada.css          | 12 ++++++++
- apps/web/src/dada/i18n.ts           |  3 ++
- 4 files changed, 64 insertions(+), 1 deletion(-)
+ apps/web/src/dada/dada.css          | 12 +++++++
+ apps/web/src/dada/i18n.ts           |  5 +++
+ 4 files changed, 67 insertions(+), 1 deletion(-)
 
 diff --git a/apps/web/src/dada/agent-billing.tsx b/apps/web/src/dada/agent-billing.tsx
-index 52b1da2..088288b 100644
+index 52b1da2..ec173b4 100644
 --- a/apps/web/src/dada/agent-billing.tsx
 +++ b/apps/web/src/dada/agent-billing.tsx
 @@ -1,4 +1,5 @@
@@ -30,7 +30,7 @@ index 52b1da2..088288b 100644
    readonly packs: readonly { readonly id: string; readonly credits: number; readonly priceUsd: number; readonly articles: number }[];
    readonly wallet: {
      readonly planId: string | null;
-@@ -128,3 +129,48 @@ export function AgentBillingScreen({ billing, Group, Row }: {
+@@ -128,3 +129,49 @@ export function AgentBillingScreen({ billing, Group, Row }: {
      </>
    );
  }
@@ -50,16 +50,17 @@ index 52b1da2..088288b 100644
 +  const low = b.wallet.balance < b.creditsPerArticle * LOW_CREDITS_ARTICLES;
 +  // Top-ups only with a plan that opens them (owner, 21 Dec): « Ajouter » shows only then.
 +  const canTopUp = plan !== null && b.packs.length > 0;
-+  // The badge must be true: without a plan, the price of an article on the largest plan against the smallest;
-+  // with a plan, its discount on top-ups.
++  // The price of one article on a plan, and the plan where it is cheapest.
++  const perArticle = (o: AgentBilling["offers"][number]): number => o.priceUsd / Math.max(1, o.articles);
++  const best = b.offers.filter((o) => o.articles > 0).reduce<AgentBilling["offers"][number] | null>((m, o) => (m === null || perArticle(o) < perArticle(m) ? o : m), null);
++  const upgradePct = offer !== null && best !== null && best.id !== offer.id ? Math.floor((1 - perArticle(best) / perArticle(offer)) * 100) : 0;
++  // What the banner says (owner, 22 Dec): no plan yet → « S'abonner »; a smaller plan → « Passer à plus »
++  // with the true saving per article on the largest one; few credits left → its top-up discount.
++  let label: string | null = null;
 +  let badge: string | null = null;
-+  if (plan === null) {
-+    const per = b.offers.filter((o) => o.articles > 0).map((o) => o.priceUsd / o.articles);
-+    if (per.length > 1) {
-+      const pct = Math.floor((1 - Math.min(...per) / Math.max(...per)) * 100);
-+      if (pct >= 5) badge = `−${pct} %`;
-+    }
-+  } else if ((offer?.packDiscountPct ?? 0) > 0) badge = `−${offer?.packDiscountPct ?? 0} %`;
++  if (plan === null) { label = t("Choisir une formule"); badge = t("S'abonner"); }
++  else if (upgradePct >= 5) { label = t("Passer à plus"); badge = `−${upgradePct} %`; }
++  else if (low) { label = t("Plus de crédits"); badge = (offer?.packDiscountPct ?? 0) > 0 ? `−${offer?.packDiscountPct ?? 0} %` : null; }
 +  return (
 +    <div className="dada-nudge">
 +      {plan !== null || b.wallet.balance > 0 ? (
@@ -69,9 +70,9 @@ index 52b1da2..088288b 100644
 +          {canTopUp ? <a href="/id/agent/plans">{t("Ajouter")}</a> : null}
 +        </div>
 +      ) : null}
-+      {plan === null || low ? (
++      {label !== null ? (
 +        <a className="dada-nudge__plan" href="/id/agent/plans">
-+          <span>{plan === null ? t("Choisir une formule") : t("Plus de crédits")}</span>
++          <span>{label}</span>
 +          {badge !== null ? <em>{badge}</em> : null}
 +        </a>
 +      ) : null}
@@ -100,7 +101,7 @@ index 337f5d0..515db6c 100644
          <WhoMenu name={whoName} />
        </div>
 diff --git a/apps/web/src/dada/dada.css b/apps/web/src/dada/dada.css
-index bc06533..f782ac6 100644
+index bc06533..ac51c46 100644
 --- a/apps/web/src/dada/dada.css
 +++ b/apps/web/src/dada/dada.css
 @@ -473,3 +473,15 @@
@@ -110,24 +111,26 @@ index bc06533..f782ac6 100644
 +
 +/* Bottom of the menu: the agent's credits, and a banner to its plans when there is no plan or few credits. */
 +.dada-nudge { display: flex; flex-direction: column; gap: 6px; margin-bottom: 4px; }
-+.dada-nudge__credits { align-items: center; color: var(--d-ink-2); display: flex; font: 500 13px/1 var(--d-font); gap: 8px; height: 28px; padding: 0 8px; }
++.dada-nudge__credits { align-items: center; color: var(--d-ink-2); display: flex; font: 500 14px/1 var(--d-font); gap: 8px; height: 30px; padding: 0 8px; }
 +.dada-nudge__credits > span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 +.dada-nudge__credits strong { color: var(--d-ink); font-weight: 600; }
 +.dada-nudge__credits a { color: var(--d-ink); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
-+.dada-nudge__plan { align-items: center; background: var(--d-bg-raised); border: 1px solid var(--d-line); border-radius: var(--d-radius); color: var(--d-ink); display: flex; font: 600 14px/1 var(--d-font); gap: 8px; min-height: 40px; padding: 6px 8px 6px 12px; text-decoration: none; }
-+.dada-nudge__plan:hover { background: var(--d-hover); }
++.dada-nudge__plan { align-items: center; background: var(--d-press); border-radius: 12px; color: var(--d-ink); display: flex; font: 600 14px/1 var(--d-font); gap: 8px; min-height: 44px; padding: 6px 7px 6px 12px; text-decoration: none; transition: background var(--d-fast) var(--d-ease); }
++.dada-nudge__plan:hover { background: var(--d-line-strong); }
 +.dada-nudge__plan > span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-+.dada-nudge__plan > em { background: var(--d-ok); border-radius: 7px; color: #fff; flex: none; font: 600 12px/1 var(--d-font); font-style: normal; padding: 5px 7px; white-space: nowrap; }
++.dada-nudge__plan > em { background: #c6f432; border-radius: 8px; color: #1b2400; flex: none; font: 650 12.5px/1 var(--d-font); font-style: normal; padding: 7px 9px; white-space: nowrap; }
 +.dada-app--3col.is-compact .dada-nudge { display: none; }
 diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
-index 1a36482..807a02e 100644
+index 1a36482..ff0e1fa 100644
 --- a/apps/web/src/dada/i18n.ts
 +++ b/apps/web/src/dada/i18n.ts
-@@ -110,6 +110,9 @@ const EN: Readonly<Record<string, string>> = {
+@@ -110,6 +110,11 @@ const EN: Readonly<Record<string, string>> = {
    "Choisissez une formule pour continuer après l'essai.": "Choose a plan to keep going after the trial.",
    "Pas encore d'abonnement": "No subscription yet",
    "Choisir une formule": "Choose a plan",
 +  "Plus de crédits": "Get more credits",
++  "S'abonner": "Subscribe",
++  "Passer à plus": "Upgrade plan",
 +  "crédits": "credits",
 +  "Ajouter": "Add",
    "Gratuit jusqu'au": "Free until",
