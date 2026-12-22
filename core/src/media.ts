@@ -34,6 +34,13 @@ export const MEDIA_TYPES: Record<string, string> = {
   "audio/ogg": "ogg",
   "audio/flac": "flac",
   "application/pdf": "pdf",
+  // Results that other services hand back (renders, subtitles, 3D, archives). Served as downloads, no preview.
+  "image/x-exr": "exr",
+  "text/vtt": "vtt",
+  "application/x-subrip": "srt",
+  "model/gltf-binary": "glb",
+  "application/x-blender": "blend",
+  "application/zip": "zip",
 };
 const EXT_TYPES: Record<string, string> = { ...Object.fromEntries(Object.entries(MEDIA_TYPES).map(([m, e]) => [e, m])), jpeg: "image/jpeg", m4v: "video/mp4", oga: "audio/ogg", opus: "audio/ogg" };
 
@@ -333,7 +340,7 @@ export function mediaType(name: string, given?: string): string {
   if (declared && MEDIA_TYPES[declared]) return declared;
   const fromExt = EXT_TYPES[name.split(".").pop()?.toLowerCase() ?? ""];
   if (fromExt) return fromExt;
-  throw new MediaError(415, `Images (PNG, JPG, WebP, GIF, AVIF, SVG), videos (MP4, WebM, MOV), sounds (MP3, M4A, WAV, OGG, FLAC) and PDF only.`);
+  throw new MediaError(415, `Images (PNG, JPG, WebP, GIF, AVIF, SVG, EXR), videos (MP4, WebM, MOV), sounds (MP3, M4A, WAV, OGG, FLAC), PDF, subtitles (VTT, SRT), 3D (GLB, BLEND) and ZIP only.`);
 }
 
 /** A light check of the first bytes, so a page cannot be passed off as a picture. */

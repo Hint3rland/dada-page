@@ -1,10 +1,14 @@
 import express, { type Express, type Request, type Response } from "express";
 import type { User } from "./db.ts";
 import type { Viewer } from "./library.ts";
-import { Media, MediaError, PART_BYTES } from "./media.ts";
+import { Media, MediaError, PART_BYTES, cleanName, mediaType } from "./media.ts";
 import { isPrivateAddress } from "./themes-routes.ts";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
+import { createReadStream, createWriteStream } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 /**
  * HTTP for media files (images, videos, sounds a page shows).
@@ -121,17 +125,20 @@ export function mountMedia(app: Express, deps: MediaDeps): void {
         return media.put(v(res), { name: String(b.name ?? ""), mime: b.mime ? String(b.mime) : undefined, bytes });
       }
       if (typeof b.url === "string") {
-        const { body, mime, size, name } = await openDownload(b.url, media.maxBytes, deps.allowPrivateFetch);
+        const given = { name: b.name ? String(b.name) : undefined, mime: b.mime ? String(b.mime) : undefined };
+        const got = await openDownload(b.url, media.maxBytes, deps.allowPrivateFetch, (found) => {
+          mediaType(cleanName(given.name ?? found.name), given.mime ?? found.mime);
+          if (found.size) deps.checkRoom?.(found.size);
+        });
         try {
-          deps.checkRoom?.(size);
+          const up = media.start(v(res), { name: given.name ?? got.name, size: got.size, mime: given.mime ?? got.mime });
+          const token = new URL(up.upload_url).searchParams.get("t")!;
+          res.status(201);
+          return await media.receive(up.id, token, 0, got.body);
         } catch (error) {
-          await (body as unknown as ReadableStream).cancel?.().catch(() => {});
+          await got.discard();
           throw error;
         }
-        const up = media.start(v(res), { name: b.name ? String(b.name) : name, size, mime: b.mime ? String(b.mime) : mime });
-        const token = new URL(up.upload_url).searchParams.get("t")!;
-        res.status(201);
-        return media.receive(up.id, token, 0, body);
       }
       throw new MediaError(400, "Send url (https) or data_base64. For big files, open an upload (POST /uploads) and send the bytes in parts.");
     }),
@@ -149,8 +156,53 @@ function reply(res: Response, error: unknown) {
   res.status(500).json({ error: "Something went wrong." });
 }
 
-/** Opens a download from a public https address, for a file whose size the server says. */
-async function openDownload(raw: string, max: number, allowPrivate = false) {
+/** How many redirects a download may follow (signed links of render farms and storage often redirect once). */
+const MAX_REDIRECTS = 5;
+
+/**
+ * Opens a download from a public https address: a file an agent points to, often the result of another
+ * service (a render, a transcript, a video). Redirects are followed by hand, so every hop is checked
+ * against private addresses. When the server does not say the size, the file is first saved to a
+ * temporary file (up to `max` bytes), then handed over with its real size.
+ */
+export async function openDownload(raw: string, max: number, allowPrivate = false, check?: (found: { name: string; mime?: string; size: number }) => void) {
+  let url = await checkAddress(raw, allowPrivate);
+  let res: globalThis.Response | null = null;
+  for (let hop = 0; ; hop++) {
+    res = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(10 * 60_000) }).catch((e: unknown) => {
+      throw new MediaError(502, `Could not download the file: ${e instanceof Error ? e.message : e}`);
+    });
+    const to = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
+    if (!to) break;
+    await res.body?.cancel().catch(() => {});
+    if (hop >= MAX_REDIRECTS) throw new MediaError(502, "Could not download the file: too many redirects.");
+    url = await checkAddress(new URL(to, url).toString(), allowPrivate);
+  }
+  if (!res.ok || !res.body) throw new MediaError(502, `Could not download the file (${res.status}).`);
+  const name = nameFrom(res.headers.get("content-disposition")) ?? (decodeURIComponent(url.pathname.split("/").pop() || "") || "file");
+  const mime = res.headers.get("content-type") ?? undefined;
+  const said = Number(res.headers.get("content-length") ?? 0);
+  try {
+    if (said > max) throw new MediaError(413, "The file is too big.");
+    // Checked before the bytes come: a wrong type or a full storage costs no download.
+    check?.({ name, mime, size: said });
+  } catch (error) {
+    await res.body.cancel().catch(() => {});
+    throw error;
+  }
+  if (said) return { body: res.body as unknown as AsyncIterable<Uint8Array>, mime, size: said, name, discard: async () => {} };
+  const spooled = await spool(res.body as unknown as AsyncIterable<Uint8Array>, max);
+  try {
+    check?.({ name, mime, size: spooled.size });
+  } catch (error) {
+    await spooled.discard();
+    throw error;
+  }
+  return { ...spooled, mime, name };
+}
+
+/** A web address an agent gave: https only, and not on a private network (unless allowed, for tests). */
+async function checkAddress(raw: string, allowPrivate: boolean): Promise<URL> {
   let url: URL;
   try {
     url = new URL(raw);
@@ -164,15 +216,55 @@ async function openDownload(raw: string, max: number, allowPrivate = false) {
     if (!addresses.length) throw new MediaError(400, `Could not find ${url.hostname}.`);
     if (addresses.some(isPrivateAddress)) throw new MediaError(400, "That address is on a private network.");
   }
-  const res = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(10 * 60_000) }).catch((e: unknown) => {
-    throw new MediaError(502, `Could not download the file: ${e instanceof Error ? e.message : e}`);
-  });
-  if (!res.ok || !res.body) throw new MediaError(502, `Could not download the file (${res.status}).`);
-  const size = Number(res.headers.get("content-length") ?? 0);
-  if (!size) throw new MediaError(400, "That server does not say the file's size. Download it and send it in parts instead.");
-  if (size > max) throw new MediaError(413, "The file is too big.");
-  const name = decodeURIComponent(url.pathname.split("/").pop() || "file");
-  return { body: res.body as unknown as AsyncIterable<Uint8Array>, mime: res.headers.get("content-type") ?? undefined, size, name };
+  return url;
+}
+
+/** The file name a server gives in Content-Disposition, if any. */
+export function nameFrom(header: string | null): string | null {
+  if (!header) return null;
+  const star = /filename\*\s*=\s*(?:[\w-]+)?'[^']*'([^;]+)/i.exec(header);
+  if (star) {
+    try {
+      return decodeURIComponent(star[1]!.trim().replace(/^"|"$/g, "")) || null;
+    } catch {
+      /* fall back to filename= */
+    }
+  }
+  const plain = /filename\s*=\s*("([^"]*)"|[^;]+)/i.exec(header);
+  const value = (plain?.[2] ?? plain?.[1] ?? "").trim();
+  return value || null;
+}
+
+/** Saves a download of unknown size to a temporary file, then reads it back once its size is known. */
+async function spool(body: AsyncIterable<Uint8Array>, max: number): Promise<{ body: AsyncIterable<Uint8Array>; size: number; discard: () => Promise<void> }> {
+  const dir = await mkdtemp(join(tmpdir(), "dada-download-"));
+  const path = join(dir, "file");
+  const out = createWriteStream(path);
+  let size = 0;
+  try {
+    for await (const chunk of body) {
+      size += chunk.length;
+      if (size > max) throw new MediaError(413, "The file is too big.");
+      if (!out.write(chunk)) await new Promise<void>((r) => out.once("drain", () => r()));
+    }
+    await new Promise<void>((resolve, reject) => out.end((e?: Error | null) => (e ? reject(e) : resolve())));
+  } catch (error) {
+    out.destroy();
+    await rm(dir, { recursive: true, force: true });
+    throw error;
+  }
+  if (!size) {
+    await rm(dir, { recursive: true, force: true });
+    throw new MediaError(400, "The file is empty.");
+  }
+  async function* read() {
+    try {
+      yield* createReadStream(path) as AsyncIterable<Uint8Array>;
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }
+  return { body: read(), size, discard: () => rm(dir, { recursive: true, force: true }) };
 }
 
 export { PART_BYTES };
