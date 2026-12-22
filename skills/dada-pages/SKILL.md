@@ -9,7 +9,7 @@ Dada Page keeps what you make with people, so they can open it by link, comment 
 
 | The person wants | Brick | Tools | Read next |
 | --- | --- | --- | --- |
-| A visual page: moodboard, one-pager, mockup, poster, small tool, dashboard | Web | `publish_page` | `dada-web` |
+| A visual page: moodboard, one-pager, mockup, poster, small tool, dashboard | Web | `publish_page` | `dada-web`, then `dada-design` for the look |
 | Slides, a deck, a pitch, a presentation | Deck | `create_deck`, `read_deck`, `edit_deck` | `dada-deck` |
 | A text to write together: notes, brief, script, plan, letter | Doc | `create_document`, `read_document`, `add_content`... | `dada-doc` |
 | A board to lay things side by side: brainstorm, UI iterations, rounds of work, several pages together | Canvas | `create_canvas`, `read_canvas`, `claim_area`, `edit_canvas`, `place_page`, `finish_area` | `dada-canvas` |

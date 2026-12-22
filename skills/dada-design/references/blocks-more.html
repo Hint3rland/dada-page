@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Autres blocs</title>
+<!-- More blocks. They need the "Base" and "Buttons" styles of blocks.html first: copy those, then the style of each block you use from here. -->
+<style>
+/* Key numbers: two by two on a phone, one line on a computer. */
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(46%, 160px), 1fr)); gap: 24px 16px; margin: 0; }
+.facts div { display: grid; align-content: start; gap: 4px; } .facts dt { order: 1; color: var(--theme-muted); font-size: 14px; }
+.facts dd { margin: 0; font: var(--theme-title-weight) 28px/1.15 var(--theme-font-titles); letter-spacing: var(--theme-title-tracking); font-variant-numeric: tabular-nums; }
+
+/* Choice between 2 to 4 views. Radio buttons: the arrow keys work by themselves. */
+.choice { display: inline-flex; max-width: 100%; margin: 0; padding: 3px; border: 0; border-radius: calc(var(--r) + 3px); background: var(--press); }
+.choice label { position: relative; display: grid; place-items: center; flex: 1; min-height: var(--tap); padding: 0 16px; border-radius: var(--r); font-size: 15px; white-space: nowrap; cursor: pointer; }
+.choice input { position: absolute; opacity: 0; pointer-events: none; }
+.choice label:has(:checked) { background: var(--theme-bg); font-weight: 600; box-shadow: 0 0 0 1px var(--theme-line); } .choice label:has(:focus-visible) { outline: 2px solid var(--theme-text); }
+@media (min-width: 768px) { .choice { justify-self: start; } } @media (min-width: 768px) and (pointer: fine) { .choice label { min-height: calc(var(--tap) - 6px); } }
+
+/* Gallery: images with their caption under them. Add .wide to one figure to give a rhythm. */
+.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(46%, 220px), 1fr)); gap: 16px; }
+.gallery figure { margin: 0; min-width: 0; } .gallery figcaption { margin-top: 8px; color: var(--theme-muted); font-size: 14px; }
+.gallery .pic { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--r); background: var(--press); outline: 1px solid var(--theme-line); outline-offset: -1px; }
+.gallery .wide { grid-column: 1 / -1; } .gallery .wide .pic { aspect-ratio: 16 / 9; }
+@media (min-width: 768px) { .gallery .wide { grid-column: span 2; } .gallery .wide .pic { aspect-ratio: auto; height: calc(100% - 30px); } }
+
+/* Steps: dates, or the order of things. aria-current marks today's step. */
+.steps { display: grid; padding: 0; list-style: none; }
+.steps li { position: relative; display: grid; gap: 2px; padding: 0 0 24px 28px; }
+.steps li::before { content: ""; position: absolute; left: 3px; top: 7px; width: 10px; height: 10px; border: 2px solid var(--edge); border-radius: 50%; background: var(--theme-bg); }
+.steps li:not(:last-child)::after { content: ""; position: absolute; left: 8.5px; top: 24px; bottom: 0; width: 1px; background: var(--theme-line); }
+.steps [aria-current]::before { border-color: var(--theme-text); background: var(--theme-text); }
+
+/* Bars: compare a few values. --v is the value in % of the biggest one. */
+.bars { display: grid; gap: 12px; padding: 0; list-style: none; font-size: 15px; }
+.bars li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; } .bars b { font-weight: 500; font-variant-numeric: tabular-nums; }
+.bars li::after { content: ""; grid-column: 1 / -1; width: var(--v); height: 8px; border-radius: 4px; background: var(--edge); } .bars .main::after { background: var(--main); }
+@media (min-width: 768px) { .bars li { grid-template-columns: 160px minmax(0, 1fr) 80px; align-items: center; } .bars li::after { grid-column: 2; grid-row: 1; } .bars b { grid-column: 3; text-align: right; } }
+
+/* Folding parts: details people need sometimes. */
+.fold { border-top: 1px solid var(--theme-line); } .fold:last-of-type { border-bottom: 1px solid var(--theme-line); }
+.fold summary { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 52px; font-weight: 500; list-style: none; cursor: pointer; } .fold summary::-webkit-details-marker { display: none; }
+.fold summary::after { content: ""; flex: none; width: 8px; height: 8px; margin-right: 4px; border: solid var(--theme-muted); border-width: 0 2px 2px 0; transform: translateY(-2px) rotate(45deg); } .fold[open] summary::after { transform: translateY(2px) rotate(-135deg); }
+.fold > :not(summary) { max-width: 68ch; padding-bottom: 16px; }
+
+/* Dialog: a sheet at the bottom on a phone, in the middle on a computer. */
+.dialog { width: 100%; max-width: none; margin: auto 0 0; padding: 24px 16px max(16px, env(safe-area-inset-bottom)); border: 0; border-radius: 16px 16px 0 0; background: var(--theme-bg); color: var(--theme-text); overscroll-behavior: contain; }
+.dialog::backdrop { background: rgba(0, 0, 0, .4); } .dialog p { margin-top: 8px; color: var(--theme-muted); }
+.dialog .actions { flex-direction: column-reverse; margin-top: 24px; }
+@media (min-width: 768px) { .dialog { width: 420px; margin: auto; padding: 24px; border-radius: 16px; box-shadow: 0 16px 48px rgba(0, 0, 0, .24); } .dialog .actions { flex-direction: row; justify-content: flex-end; } }
+
+/* Message after an action, with a way back. It leaves by itself. */
+.note { position: fixed; inset: auto 16px max(16px, env(safe-area-inset-bottom)); z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 16px; max-width: 420px; min-height: 48px; margin: 0 auto; padding: 4px 4px 4px 16px; border-radius: var(--r); background: var(--theme-text); color: var(--theme-bg); }
+.note .btn { background: none; border-color: transparent; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+
+/* The parts of a long page: at the top on a phone, on the side and always in view on a computer. */
+.parts ul { display: grid; padding: 0; list-style: none; } .parts a { display: flex; align-items: center; min-height: var(--tap); text-decoration: none; } @media (hover: hover) { .parts a:hover { text-decoration: underline; } }
+.long, .long > div { display: grid; gap: 40px; } .long > * { min-width: 0; } .long [id] { scroll-margin-top: 24px; }
+@media (min-width: 1024px) { .long { grid-template-columns: 200px minmax(0, 1fr); gap: 56px; } .parts { position: sticky; top: 24px; align-self: start; } }
+</style>
+</head>
+<body>
+<main class="page">
+
+  <!-- block: key numbers. Three to five, each with its unit and its period. -->
+  <dl class="facts">
+    <div><dt>lieux trouvés, 4 de plus que lundi</dt><dd>12</dd></div>
+    <div><dt>visites avant le 15 janvier</dt><dd>3</dd></div>
+    <div><dt>dépensés sur 6 000 €</dt><dd>1 570 €</dd></div>
+  </dl>
+
+  <!-- block: choice. The same content, seen another way. -->
+  <section class="section">
+    <h2>Images des lieux</h2>
+    <fieldset class="choice" aria-label="Affichage">
+      <label><input type="radio" name="view" value="images" checked>Images</label><label><input type="radio" name="view" value="dates">Dates</label><label><input type="radio" name="view" value="budget">Budget</label>
+    </fieldset>
+
+    <!-- block: gallery. Use <img class="pic" alt="…" loading="lazy">; the empty boxes hold the place of images to come. -->
+    <div class="gallery" data-view="images">
+      <figure class="wide"><div class="pic"></div><figcaption>Quai de Seine, au lever du jour</figcaption></figure>
+      <figure><div class="pic"></div><figcaption>Le toit, côté cour</figcaption></figure>
+      <figure><div class="pic"></div><figcaption>La halle, entrée des camions</figcaption></figure>
+    </div>
+
+    <!-- block: steps -->
+    <ol class="steps" data-view="dates" hidden>
+      <li><b>Quai de Seine</b><span class="muted">8 janvier, fait</span></li>
+      <li aria-current="step"><b>Toit de l'ancienne imprimerie municipale</b><span class="muted">12 janvier, aujourd'hui</span></li>
+      <li><b>Halle aux grains</b><span class="muted">14 janvier, clés à demander</span></li>
+    </ol>
+
+    <!-- block: bars. Sorted, the names on the chart, one bar in the strong colour. -->
+    <ul class="bars" data-view="budget" hidden>
+      <li class="main" style="--v: 100%"><span>Toit de l'imprimerie</span><b>1 450 €</b></li>
+      <li style="--v: 14%"><span>Halle aux grains</span><b>200 €</b></li>
+      <li style="--v: 8%"><span>Quai de Seine</span><b>120 €</b></li>
+    </ul>
+  </section>
+
+  <!-- block: long page. The list of the parts, then the parts. -->
+  <div class="long">
+    <aside class="parts" aria-label="Sur cette page"><p class="muted">Sur cette page</p><ul><li><a href="#acces">Accès</a></li><li><a href="#regles">Règles du lieu</a></li></ul></aside>
+    <div>
+      <section class="section read" id="acces"><h2>Accès</h2><p>Les camions entrent par le quai, avant sept heures. Après, il faut porter le matériel depuis la rue.</p></section>
+      <section class="section" id="regles"><h2>Règles du lieu</h2><div>
+        <!-- block: folding parts -->
+        <details class="fold" open><summary>Peut-on tourner la nuit ?</summary><p>Oui, jusqu'à deux heures, sans groupe électrogène.</p></details>
+        <details class="fold"><summary>Qui a les clés ?</summary><p>Le gardien, joignable le matin.</p></details>
+      </div></section>
+      <div class="actions"><button class="btn" id="ask">Archiver ce lieu…</button></div>
+    </div>
+  </div>
+</main>
+
+<!-- block: dialog. The title asks, the buttons answer. -->
+<dialog class="dialog" id="archive" aria-labelledby="archive-title">
+  <h2 id="archive-title">Archiver ce lieu ?</h2><p>Il quitte la liste. Ses photos et ses notes sont gardées.</p>
+  <div class="actions"><button class="btn" data-close>Annuler</button><button class="btn primary" id="archive-yes">Archiver</button></div>
+</dialog>
+
+<!-- block: message. role="status" must be in the page from the start, or it is not announced. -->
+<div role="status"><div class="note" id="note" hidden><span>Lieu archivé.</span><button class="btn" id="undo">Annuler</button></div></div>
+
+<script>
+// Choice: shows the view that has the same name.
+document.querySelectorAll(".choice").forEach((c) => c.addEventListener("change", (e) => {
+  c.closest("section").querySelectorAll("[data-view]").forEach((v) => { v.hidden = v.dataset.view !== e.target.value; });
+}));
+// Dialog: showModal() keeps the keyboard inside and gives the focus back. A click outside closes it.
+const dialog = document.getElementById("archive"), note = document.getElementById("note");
+let timer;
+document.getElementById("ask").addEventListener("click", () => dialog.showModal());
+dialog.addEventListener("click", (e) => {
+  const r = dialog.getBoundingClientRect(), outside = e.clientY < r.top || e.clientY > r.bottom || e.clientX < r.left || e.clientX > r.right;
+  if (e.target.closest("[data-close]") || (e.target === dialog && outside)) dialog.close();
+});
+// Message: stays 6 seconds, or until people take the action back.
+document.getElementById("archive-yes").addEventListener("click", () => { dialog.close(); note.hidden = false; clearTimeout(timer); timer = setTimeout(() => { note.hidden = true; }, 6000); });
+document.getElementById("undo").addEventListener("click", () => { clearTimeout(timer); note.hidden = true; });
+</script>
+</body>
+</html>

@@ -36,54 +36,14 @@ hr, .card { border-color: var(--theme-line); }
 ```
 
 - Call `read_theme` for the theme's guidance (tone, what the accent is for) and follow it.
-- One accent colour, used sparingly. Big titles, short paragraphs, lots of space.
-- The main button is in the text colour (black on a white page). Give it the accent colour only with a theme the team chose for its brand, never with the default one (`read_theme` says "applies from: default").
+- One accent colour, used sparingly. The main button is in the text colour (black on a white page). Give it the accent colour only with a theme the team chose for its brand, never with the default one (`read_theme` says "applies from: default").
 - Do not write your own `dada-theme` block: it is replaced. To publish outside the brand (the person asked for it), add `<meta name="dada-theme" content="none">`.
 
-## Phone and computer: a kit to start from
+## How it looks: read `dada-design`
 
-This kit is a start, for people who have no style of their own here yet. In order: what the person clearly asks, then the project's skill, then the team's (`read_skills`), then this kit.
+Before you draw or restyle a page, read the guide `dada-design` (`read_guide`, name "dada-design"). It has ready blocks (head, menus, buttons, filters, cards, table, fields, gallery, dialog…) that follow the theme and work on a phone and on a computer, and one short file per subject. It also says how to follow the person's own style, and how to turn it into their own templates.
 
-**With none of these, follow this section.** Leave it only when the person clearly asks for something else, not because you feel like it: "a maximalist style", "cyberpunk", "my own menu at the bottom", "only for a big screen".
-
-- **A clear request wins, fully.** Never refuse it, water it down or ask them to justify it. For a maximalist page, go for it: big type, dense layers, many colours.
-- It changes what it names, not the rest. A maximalist page still reads on a phone and its buttons still work, unless they said otherwise.
-- **A vague request uses the kit.** "Make it nice", "modern", "with more life", or nothing said about the look: start from the kit. If you see another direction, offer it in one sentence after.
-
-`references/blocks.html` (read_guide, file "references/blocks.html") holds ready blocks: page head, buttons, menu of actions, filters, cards, table, fields, two columns, side menu. They follow the theme and work at every width. Copy the styles, keep the blocks you need, change the content.
-
-**Layout**
-- Write for 375px first, then add columns from 768px and 1024px. On a phone, things stack, fold or scroll in their own box: a page that only shrinks is hard to read.
-- Avoid a page that scrolls sideways. In a grid or a flex row, give the parts that hold text `min-width: 0`. A table reads better as a list on a phone.
-- On a computer, use the width: cards in columns, or a main part with a side part. Text lines read best under 70 characters.
-
-**Menus**
-- For pages that go together, `make_set` draws the same tabs on each one, so a page rarely needs its own menu.
-- Filters and choices read best on one line that scrolls, rather than wrapped on two or three lines.
-- Put actions used less in one "..." menu instead of a long row of buttons. The side menu block is for the mockup of an app.
-
-**Buttons**
-- One primary button per area: what most people came to do. The others are plain or text buttons.
-- "Selected" is not "primary": give a chosen filter a border and a grey fill, and keep the solid fill for the main action.
-- Keep the same height, corners and text size, with 44px to touch on a phone. Say what happens ("Ajouter un lieu" rather than "OK"). An icon alone needs an `aria-label`.
-
-**Details**
-- Space out with 4, 8, 12, 16, 24, 40, 64px: tight inside a group, wide between groups. Space separates better than boxes in boxes.
-- Text of 14px or more, 16px in fields and for reading. Show what matters without a hover.
-- Unless the person asked for that style, skip what makes a page look generated: small capitals above titles, gradient text, glows, a coloured bar on the side of a box.
-
-**Look before you publish.** If you can run a browser, open the page at 375, 768 and 1440px and fix what overflows, wraps badly or is too small. If you cannot, reread the CSS for fixed widths and tell the person you did not see the page. Try a very long name, an empty list and a big number.
-
-## Their own style: learn it and make it theirs
-
-A science fiction project, a brand with strong codes: our kit does not fit, and that is normal. When the person clearly asks for their own style, make this page in that style first. Once they like it, or when more pages will follow, turn it into **their** kit, so that the next page starts from it and not from ours. Decide yourself what is worth keeping, and tell the person in one sentence.
-
-1. **Colours and fonts: a theme.** Create it with `save_theme`. It is a draft until an admin approves it and chooses it for the project. Until then, set the same variables in the page's own CSS (`:root { --theme-bg: #0b0b14; --theme-accent: #00f0ff; … }`) and keep using `var(--theme-…)` everywhere.
-2. **Templates: a document "Modèles".** Copy `references/blocks.html`, change it to their style (shapes, type, density, menus, effects), add the blocks they need and drop the others. Keep each block as HTML in a code block, with one line on when to use it, in a document of the project (`create_document`). The next agent reads it with `read_document`.
-3. **Rules: the skill.** With `propose_skill`, add a few lines on the style (what makes it theirs, what to avoid) and the link to "Modèles". A lead confirms it.
-
-- One project's style goes in that project. Put it at the team's level only when the person says it is the company's.
-- **Keep learning.** When they correct the look, or you find a better block, update "Modèles" and send the lesson with your next skill proposal. Do not come back to our kit for what they have already decided.
+In short: what the person clearly asks wins, then their project's skill and templates, then our blocks. Write for a phone first, use the width of a computer, one main button per area, and look at the page before you publish.
 
 ## Good pages
 
