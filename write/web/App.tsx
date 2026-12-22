@@ -23,7 +23,7 @@ export function App() {
   const [docId, setDocId] = useState(currentDocId());
   const [docs, setDocs] = useState<DocSummary[]>([]);
   const [name, setName] = useState(me().name);
-  // On a document, the page belongs to the text: the documents list moves into the top bar.
+  // On a document, the page belongs to the text. The list of documents is one click away: the folder, or this home.
   const showSidebar = !docId;
 
   const refresh = useCallback(async () => {
@@ -34,13 +34,16 @@ export function App() {
   useEffect(() => {
     const onPop = () => setDocId(currentDocId());
     addEventListener("popstate", onPop);
+    return () => removeEventListener("popstate", onPop);
+  }, []);
+
+  // Only the home shows the list, so only the home keeps it fresh.
+  useEffect(() => {
+    if (docId) return;
     refresh();
     const timer = setInterval(refresh, 5000);
-    return () => {
-      removeEventListener("popstate", onPop);
-      clearInterval(timer);
-    };
-  }, [refresh]);
+    return () => clearInterval(timer);
+  }, [docId, refresh]);
 
   const createDoc = async () => {
     const r = await fetch(url("/api/docs"), {
@@ -50,7 +53,6 @@ export function App() {
     });
     if (!r.ok) return alert("Ton rôle ne permet pas de créer un document ici.");
     const { id } = await r.json();
-    await refresh();
     navigate(`/d/${id}`);
   };
 
@@ -101,7 +103,7 @@ export function App() {
       )}
       <main className="main">
         {docId ? (
-          <DocPage key={docId} id={docId} docs={docs} onCreateDoc={createDoc} onTitleChange={refresh} />
+          <DocPage key={docId} id={docId} />
         ) : (
           <Home docs={docs} onCreate={createDoc} />
         )}

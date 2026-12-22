@@ -16,7 +16,7 @@ import { HocuspocusProvider } from "@hocuspocus/provider";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as Y from "yjs";
 import { url } from "./base.js";
-import { initials, navigate, type DocSummary } from "./App.js";
+import { initials, navigate } from "./App.js";
 import { me } from "./identity.js";
 import { whoIsHere, type Person } from "./presence.js";
 import { TopMenu } from "./TopMenu.js";
@@ -57,17 +57,7 @@ interface Activity {
   at: number;
 }
 
-export function DocPage({
-  id,
-  docs,
-  onCreateDoc,
-  onTitleChange,
-}: {
-  id: string;
-  docs: DocSummary[];
-  onCreateDoc: () => void;
-  onTitleChange: () => void;
-}) {
+export function DocPage({ id }: { id: string }) {
   const { doc, provider } = useMemo(() => {
     const doc = new Y.Doc();
     const wsUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${url("/collab")}`;
@@ -353,66 +343,6 @@ export function DocPage({
           <span className="crumb-title" data-dada-nav-title="">{title || "Sans titre"}</span>
           {/* The tabs of the set this document belongs to (core's /id/nav.js draws them here). */}
           <div data-dada-nav-slot="" />
-          <TopMenu
-            className="docs-menu"
-            label="Menu du document"
-            button={(open, toggle) => (
-              <button className={`icon-btn ${open ? "on" : ""}`} onClick={toggle} title="Menu du document" aria-label="Menu du document" aria-expanded={open} type="button">
-                <Icon name="dots" />
-              </button>
-            )}
-          >
-            {(close) => (
-              <>
-                <div className="dw-menu__head">Tous les documents</div>
-                <div className="menu-docs">
-                  {docs.map((d) => (
-                    <a key={d.id} href={url(`/d/${d.id}`)} className="menu-item" onClick={(e) => (e.preventDefault(), close(), navigate(`/d/${d.id}`))}>
-                      <Icon name="doc" />
-                      <span className="doc-title">{d.title || "Sans titre"}</span>
-                      {d.id === id && <span className="check">✓</span>}
-                    </a>
-                  ))}
-                </div>
-                <button className="menu-item" onClick={() => (close(), onCreateDoc())}>
-                  <Icon name="plus" />
-                  <span>Nouveau document</span>
-                </button>
-                <div className="menu-sep" />
-                <button className="menu-item" onClick={() => (close(), setPanel("agent"))}>
-                  <Icon name="link" />
-                  <span>Inviter un agent</span>
-                </button>
-                <button className="menu-item" onClick={() => (close(), setHistoryOpen(true))}>
-                  <Icon name="history" />
-                  <span>Historique des versions</span>
-                </button>
-                {libraryAvailable() && (
-                  <>
-                    <div className="menu-sep" />
-                    <div className="dw-menu__head">Exporter</div>
-                    {EXPORTS.map((f) => (
-                      <a
-                        key={f.format}
-                        className="menu-item"
-                        href={`/id/export/${encodeURIComponent(id)}/${f.format}`}
-                        {...(f.format === "pdf" ? { target: "_blank", rel: "noopener" } : { download: "" })}
-                        onClick={() => close()}
-                      >
-                        <Icon name="download" />
-                        <span>{f.label}</span>
-                      </a>
-                    ))}
-                  </>
-                )}
-                <button className="menu-item" onClick={() => (close(), dispatchEvent(new CustomEvent("dw-shortcuts")))}>
-                  <Icon name="text" />
-                  <span>Raccourcis clavier</span>
-                  <kbd>⌘/</kbd>
-                </button>
-              </>
-            )}
-          </TopMenu>
           <button className={`status ${synced ? "ok" : ""}`} data-dada-nav-extra={synced && !reading && !refused ? "" : undefined} onClick={() => setHistoryOpen(true)} data-tip="Voir l'historique des versions">
             {refused ? "Accès retiré" : reading ? "Lecture seule" : synced ? "Enregistré" : "Connexion…"}
           </button>
@@ -468,12 +398,56 @@ export function DocPage({
               </>
             )}
           </TopMenu>
-          <button className="ghost" data-dada-nav-extra="" title="Inviter un agent" onClick={() => setPanel(panel ? null : "agent")}>
-            <Icon name="link" /> Inviter un agent
-          </button>
           <button className="ghost share" title="Partager" onClick={share}>
             <Icon name="share" /> {copied ? "Lien copié" : "Partager"}
           </button>
+          {/* Always the last button on the right: everything that can be done with this document. */}
+          <TopMenu
+            className="docs-menu"
+            label="Menu du document"
+            button={(open, toggle) => (
+              <button className={`icon-btn ${open ? "on" : ""}`} onClick={toggle} title="Menu du document" aria-label="Menu du document" aria-expanded={open} type="button">
+                <Icon name="dots" />
+              </button>
+            )}
+          >
+            {(close) => (
+              <>
+                <button className="menu-item" onClick={() => (close(), setPanel("agent"))}>
+                  <Icon name="link" />
+                  <span>Inviter un agent</span>
+                </button>
+                <button className="menu-item" onClick={() => (close(), setHistoryOpen(true))}>
+                  <Icon name="history" />
+                  <span>Historique des versions</span>
+                </button>
+                {libraryAvailable() && (
+                  <>
+                    <div className="menu-sep" />
+                    <div className="dw-menu__head">Exporter</div>
+                    {EXPORTS.map((f) => (
+                      <a
+                        key={f.format}
+                        className="menu-item"
+                        href={`/id/export/${encodeURIComponent(id)}/${f.format}`}
+                        {...(f.format === "pdf" ? { target: "_blank", rel: "noopener" } : { download: "" })}
+                        onClick={() => close()}
+                      >
+                        <Icon name="download" />
+                        <span>{f.label}</span>
+                      </a>
+                    ))}
+                    <div className="menu-sep" />
+                  </>
+                )}
+                <button className="menu-item" onClick={() => (close(), dispatchEvent(new CustomEvent("dw-shortcuts")))}>
+                  <Icon name="text" />
+                  <span>Raccourcis clavier</span>
+                  <kbd>⌘/</kbd>
+                </button>
+              </>
+            )}
+          </TopMenu>
         </div>
       </header>
 
@@ -505,7 +479,6 @@ export function DocPage({
           value={title}
           readOnly={reading || refused}
           onChange={(e) => changeTitle(e.target.value)}
-          onBlur={onTitleChange}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
