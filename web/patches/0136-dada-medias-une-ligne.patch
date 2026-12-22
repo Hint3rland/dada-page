@@ -1,4 +1,4 @@
-From 3338bbd19a80051c63105cdcf285112e04bc896e Mon Sep 17 00:00:00 2001
+From fcb3802a7c43dd211984d0ea595d6b583626f9ac Mon Sep 17 00:00:00 2001
 From: christophedbr <88616489+christophedbr@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 15:38:29 +0000
 Subject: [PATCH] =?UTF-8?q?Dada:=20=C2=AB=20M=C3=A9dias=20=C2=BB,=20un=20l?=
@@ -216,7 +216,7 @@ index 009398e..5d8d0d3 100644
              onNew={(event) => openNew(event, "right")}
              onSearch={() => focusSearchRef.current()}
 diff --git a/apps/web/src/dada/motion.css b/apps/web/src/dada/motion.css
-index 108b668..5e8fd63 100644
+index 108b668..83ff162 100644
 --- a/apps/web/src/dada/motion.css
 +++ b/apps/web/src/dada/motion.css
 @@ -585,3 +585,9 @@
@@ -228,7 +228,7 @@ index 108b668..5e8fd63 100644
 +.dada-main:has(> .dada-top--over) { position: relative; }
 +.dada-top--over { background: none; border: 0; left: 0; position: absolute; top: 0; z-index: 2; padding-right: 0; }
 +.dada-top--over[hidden] { display: none; }
-+.dada-top--over .dada-pagename { font-size: 13px; line-height: 20px; max-width: none; }
++.dada-top--over .dada-pagename { font-size: 13px; font-weight: 500; line-height: 20px; max-width: none; }
 -- 
 2.43.0
 

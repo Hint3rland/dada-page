@@ -145,7 +145,7 @@ if (EMBED) $("back").hidden = $("themeBtn").hidden = $("crumb").hidden = true;
 $("projLbl").textContent = BOOT.path[0]?.name || "Tous les projets";
 $("projBtn").classList.toggle("active", !!here);
 $("q").value = S.q;
-// On a narrow bar the search is a magnifying glass that opens on click, and stays open while it holds words.
+// The search is a magnifying glass that opens on click, and stays open while it holds words.
 const drawSearch = () => $("search").classList.toggle("open", !!$("q").value || document.activeElement === $("q"));
 $("q").onfocus = $("q").onblur = drawSearch;
 drawSearch();
@@ -167,19 +167,23 @@ const pop = $("pop");
 let popFor = null;
 function openPop(anchor, html, bind) {
   if (popFor === anchor && pop.classList.contains("on")) return closePop();
+  closePop();
   pop.innerHTML = html;
   paintIcons(pop);
   pop.classList.add("on");
   const r = anchor.getBoundingClientRect();
   const w = pop.offsetWidth;
   const h = pop.offsetHeight;
-  pop.style.left = `${Math.max(8, Math.min(r.left, innerWidth - w - 8))}px`;
+  // A button on the right half opens its menu along its right edge.
+  const left = r.left > innerWidth / 2 ? r.right - w : r.left;
+  pop.style.left = `${Math.max(8, Math.min(left, innerWidth - w - 8))}px`;
   pop.style.top = `${r.bottom + h + 8 > innerHeight ? Math.max(8, r.top - h - 4) : r.bottom + 4}px`;
   popFor = anchor;
+  anchor.classList.add("open");
   bind?.(pop);
   pop.querySelector("input")?.focus();
 }
-function closePop() { pop.classList.remove("on"); popFor = null; }
+function closePop() { pop.classList.remove("on"); popFor?.classList.remove("open"); popFor = null; }
 document.addEventListener("mousedown", (e) => { if (pop.classList.contains("on") && !pop.contains(e.target) && e.target !== popFor && !popFor?.contains(e.target)) closePop(); });
 // A click in the app around the frame closes the menu too.
 window.addEventListener("blur", () => { if (EMBED) closePop(); });
@@ -331,7 +335,7 @@ function tile(m) {
     ? `<img loading="lazy" decoding="async" src="${esc(t)}" alt="">`
     : `<div class="ph">${m.preview_state === "pending" || m.preview_state === "working" ? "Aperçu en cours…" : ic(m.kind === "audio" ? "sound" : m.kind === "image" ? "image" : "file")}</div>`;
   const badge = m.kind === "video" ? `<span class="badge">${ic("play")}${m.duration ? dur(m.duration) : ""}</span>` : m.kind === "audio" ? `<span class="badge">${ic("sound")}${m.duration ? dur(m.duration) : ""}</span>` : "";
-  return `<div class="tile${SEL.has(m.id) ? " sel" : ""}" tabindex="0" data-id="${esc(m.id)}" title="${esc(m.name)}">${inner}<span class="ck" role="checkbox" aria-label="Sélectionner">${ic("check")}</span><span class="nm">${esc(m.name)}</span>${m.status ? `<span class="st">${pill(m.status)}</span>` : ""}${badge}${m.dup_of ? '<span class="dup">Doublon</span>' : ""}</div>`;
+  return `<div class="tile${SEL.has(m.id) ? " sel" : ""}" tabindex="0" data-id="${esc(m.id)}" title="${esc(m.name)}">${inner}<span class="ck" role="checkbox" aria-label="Sélectionner">${ic("check")}</span><span class="nm">${esc(m.name)}</span>${m.status ? `<span class="st">${esc(m.status.name)}</span>` : ""}${badge}${m.dup_of ? '<span class="dup">Doublon</span>' : ""}</div>`;
 }
 
 /* ---------- views ---------- */
@@ -373,7 +377,7 @@ async function renderCards(seq) {
   // Where the media come from: sent by hand, or found in the pages, decks, docs and canvases.
   if (o.sources && o.sources.page) secs.push(`<section class="sec"><div class="sh"><h2>Provenance</h2></div><div class="statuses">${["upload", "page"].filter((k) => o.sources[k]).map((k) => `<button class="stat" data-source="${k}">${SOURCE[k]}<span>${o.sources[k]}</span></button>`).join("")}</div></section>`);
   const st = o.statuses.filter((s) => s.count);
-  secs.push(`<section class="sec"><div class="sh"><h2>Statut</h2></div><div class="statuses">${st.map((s) => `<button class="stat" data-status="${esc(s.id)}">${pill(s)}<span>${s.count}</span></button>`).join("")}${o.untagged ? `<button class="stat dashed" data-untagged="1">À trier, sans étiquette<span>${o.untagged}</span></button>` : ""}</div></section>`);
+  secs.push(`<section class="sec"><div class="sh"><h2>Statut</h2></div><div class="statuses">${st.map((s) => `<button class="stat" data-status="${esc(s.id)}">${esc(s.name)}<span>${s.count}</span></button>`).join("")}${o.untagged ? `<button class="stat" data-untagged="1">À trier, sans étiquette<span>${o.untagged}</span></button>` : ""}</div></section>`);
   const kinds = Object.entries(o.kinds).filter(([, n]) => n);
   if (kinds.length > 1) secs.push(`<section class="sec"><div class="sh"><h2>Type</h2></div><div class="statuses">${kinds.map(([k, n]) => `<button class="stat" data-kind="${k}">${KIND[k] || k}<span>${n}</span></button>`).join("")}</div></section>`);
   ITEMS = o.recent;
