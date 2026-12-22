@@ -1,0 +1,138 @@
+From 39e5ed2c9475df25b8e9ce83ed3736b15a8cb44e Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 11:16:12 +0000
+Subject: [PATCH] Dada: bottom of the menu shows the agent's credits and, with
+ no plan or few credits left, a banner to its plans
+
+---
+ apps/web/src/dada/agent-billing.tsx | 48 ++++++++++++++++++++++++++++-
+ apps/web/src/dada/dada-shell.tsx    |  2 ++
+ apps/web/src/dada/dada.css          | 12 ++++++++
+ apps/web/src/dada/i18n.ts           |  3 ++
+ 4 files changed, 64 insertions(+), 1 deletion(-)
+
+diff --git a/apps/web/src/dada/agent-billing.tsx b/apps/web/src/dada/agent-billing.tsx
+index 52b1da2..088288b 100644
+--- a/apps/web/src/dada/agent-billing.tsx
++++ b/apps/web/src/dada/agent-billing.tsx
+@@ -1,4 +1,5 @@
+ import { useEffect, useState } from "react";
++import { Icon } from "./icons.tsx";
+ import { lang, t } from "./i18n.ts";
+ 
+ /**
+@@ -11,7 +12,7 @@ export interface AgentBilling {
+   readonly currency: string;
+   readonly indicative: { readonly currency: string; readonly perUnit: number } | null;
+   readonly creditsPerArticle: number;
+-  readonly offers: readonly { readonly id: string; readonly name: Names; readonly monthlyCredits: number; readonly priceUsd: number; readonly articles: number; readonly savingUsd: number }[];
++  readonly offers: readonly { readonly id: string; readonly name: Names; readonly monthlyCredits: number; readonly priceUsd: number; readonly articles: number; readonly savingUsd: number; readonly packDiscountPct?: number }[];
+   readonly packs: readonly { readonly id: string; readonly credits: number; readonly priceUsd: number; readonly articles: number }[];
+   readonly wallet: {
+     readonly planId: string | null;
+@@ -128,3 +129,48 @@ export function AgentBillingScreen({ billing, Group, Row }: {
+     </>
+   );
+ }
++
++/** Below this many credits, the menu shows the plan banner again: half an article's worth. */
++export const LOW_CREDITS_ARTICLES = 0.5;
++
++/**
++ * Bottom of the menu, above Réglages: the agent's credits and, when there is no plan yet or few credits
++ * are left, a banner to the plans page. Nothing shows when the agent sells nothing.
++ */
++export function AgentPlanNudge({ enabled }: { readonly enabled: boolean }) {
++  const b = useAgentBilling(enabled);
++  if (b === null || b.offers.length === 0) return null;
++  const plan = b.wallet.planId;
++  const offer = plan === null ? null : b.offers.find((o) => o.id === plan) ?? null;
++  const low = b.wallet.balance < b.creditsPerArticle * LOW_CREDITS_ARTICLES;
++  // Top-ups only with a plan that opens them (owner, 21 Dec): « Ajouter » shows only then.
++  const canTopUp = plan !== null && b.packs.length > 0;
++  // The badge must be true: without a plan, the price of an article on the largest plan against the smallest;
++  // with a plan, its discount on top-ups.
++  let badge: string | null = null;
++  if (plan === null) {
++    const per = b.offers.filter((o) => o.articles > 0).map((o) => o.priceUsd / o.articles);
++    if (per.length > 1) {
++      const pct = Math.floor((1 - Math.min(...per) / Math.max(...per)) * 100);
++      if (pct >= 5) badge = `−${pct} %`;
++    }
++  } else if ((offer?.packDiscountPct ?? 0) > 0) badge = `−${offer?.packDiscountPct ?? 0} %`;
++  return (
++    <div className="dada-nudge">
++      {plan !== null || b.wallet.balance > 0 ? (
++        <div className="dada-nudge__credits">
++          <Icon name="spark" />
++          <span><strong>{num(b.wallet.balance)}</strong> {t("crédits")}</span>
++          {canTopUp ? <a href="/id/agent/plans">{t("Ajouter")}</a> : null}
++        </div>
++      ) : null}
++      {plan === null || low ? (
++        <a className="dada-nudge__plan" href="/id/agent/plans">
++          <span>{plan === null ? t("Choisir une formule") : t("Plus de crédits")}</span>
++          {badge !== null ? <em>{badge}</em> : null}
++        </a>
++      ) : null}
++    </div>
++  );
++}
++
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index 337f5d0..515db6c 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -22,6 +22,7 @@ import { setTabIcon } from "./favicon.ts";
+ import { CoreView, coreHref, readCorePath, useCore, useInboxCount, useOpenProposals, usePresence } from "./core-pages.tsx";
+ import { AgentsHere, DraftFrame, publishKept } from "./live-draft.tsx";
+ import { Icon, type IconName } from "./icons.tsx";
++import { AgentPlanNudge } from "./agent-billing.tsx";
+ import { notifyMentions } from "./mentions.ts";
+ import { DadaSettings } from "./settings.tsx";
+ import { DadaShare } from "./share.tsx";
+@@ -480,6 +481,7 @@ export function DadaShell({
+         />
+       ) : <div className="dada-sh4">{t("Projets")}</div>}
+       <div className="dada-side__foot">
++        <AgentPlanNudge enabled={agent.enabled} />
+         <button className={`dada-si ${settingsPath !== null ? "is-sel" : ""}`} onClick={() => openSettings("/review/settings/profile")} type="button"><Icon name="gear" /><span>{t("Réglages")}</span></button>
+         <WhoMenu name={whoName} />
+       </div>
+diff --git a/apps/web/src/dada/dada.css b/apps/web/src/dada/dada.css
+index bc06533..f782ac6 100644
+--- a/apps/web/src/dada/dada.css
++++ b/apps/web/src/dada/dada.css
+@@ -473,3 +473,15 @@
+ /* A Doc, Sheet or Canvas in the pages column (owner, 21 Dec: never full screen). */
+ .dada-docframe { background: var(--d-bg); border: 0; display: block; flex: 1; min-height: 0; width: 100%; }
+ /* Réglages > Abonnement, sold by the team's agent: plan tiles and top-ups (same look as the hosted plan page). */
++
++/* Bottom of the menu: the agent's credits, and a banner to its plans when there is no plan or few credits. */
++.dada-nudge { display: flex; flex-direction: column; gap: 6px; margin-bottom: 4px; }
++.dada-nudge__credits { align-items: center; color: var(--d-ink-2); display: flex; font: 500 13px/1 var(--d-font); gap: 8px; height: 28px; padding: 0 8px; }
++.dada-nudge__credits > span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.dada-nudge__credits strong { color: var(--d-ink); font-weight: 600; }
++.dada-nudge__credits a { color: var(--d-ink); font-size: 13px; text-decoration: underline; text-underline-offset: 3px; }
++.dada-nudge__plan { align-items: center; background: var(--d-bg-raised); border: 1px solid var(--d-line); border-radius: var(--d-radius); color: var(--d-ink); display: flex; font: 600 14px/1 var(--d-font); gap: 8px; min-height: 40px; padding: 6px 8px 6px 12px; text-decoration: none; }
++.dada-nudge__plan:hover { background: var(--d-hover); }
++.dada-nudge__plan > span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.dada-nudge__plan > em { background: var(--d-ok); border-radius: 7px; color: #fff; flex: none; font: 600 12px/1 var(--d-font); font-style: normal; padding: 5px 7px; white-space: nowrap; }
++.dada-app--3col.is-compact .dada-nudge { display: none; }
+diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
+index 1a36482..807a02e 100644
+--- a/apps/web/src/dada/i18n.ts
++++ b/apps/web/src/dada/i18n.ts
+@@ -110,6 +110,9 @@ const EN: Readonly<Record<string, string>> = {
+   "Choisissez une formule pour continuer après l'essai.": "Choose a plan to keep going after the trial.",
+   "Pas encore d'abonnement": "No subscription yet",
+   "Choisir une formule": "Choose a plan",
++  "Plus de crédits": "Get more credits",
++  "crédits": "credits",
++  "Ajouter": "Add",
+   "Gratuit jusqu'au": "Free until",
+   "Payé tous les 6 mois": "Paid every 6 months",
+   "Payé au mois, sans engagement": "Paid monthly, cancel anytime",
+-- 
+2.43.0
+
