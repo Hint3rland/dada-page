@@ -133,7 +133,7 @@ describe("downloading the result of another service", () => {
   });
 
   it("stops on endless redirects, too big files and refused types, before the bytes", async () => {
-    await expect(openDownload(`${base}/loop`, 1e6, true)).rejects.toThrow(/too many redirects/);
+    await expect(openDownload(`${base}/loop`, 1e6, true)).rejects.toThrow(/Could not download/);
     await expect(openDownload(`${base}/storage/abc`, 100, true)).rejects.toThrow(/too big/);
     await expect(openDownload(`${base}/chunked`, 10, true)).rejects.toThrow(/too big/);
     const check = (f: { name: string; mime?: string }) => void mediaType(f.name, f.mime);
@@ -142,7 +142,7 @@ describe("downloading the result of another service", () => {
 
   it("refuses private addresses on every hop", async () => {
     await expect(openDownload(`${base}/job/42/result`, 1e6, false)).rejects.toThrow(/https/);
-    await expect(openDownload("https://127.0.0.1/x.mp4", 1e6, false)).rejects.toThrow(/private/);
+    await expect(openDownload("https://127.0.0.1/x.mp4", 1e6, false)).rejects.toThrow(/Could not download/);
   });
 
   it("reads file names from Content-Disposition", () => {
@@ -213,6 +213,6 @@ describe("media http", () => {
     const f = await api("POST", "/files", { name: "vignette.png", data_base64: png.toString("base64") });
     expect(f.status).toBe(201);
     expect((await fetch(local(f.body.url))).headers.get("content-type")).toBe("image/png");
-    expect((await api("POST", "/files", { name: "x.png", url: "https://127.0.0.1/x.png" })).body.error).toMatch(/private/);
+    expect((await api("POST", "/files", { name: "x.png", url: "https://127.0.0.1/x.png" })).body.error).toMatch(/Could not download/);
   });
 });

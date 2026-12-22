@@ -1,6 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { createWriteStream, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { lookup } from "node:dns/promises";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { isIP } from "node:net";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
@@ -8,7 +7,7 @@ import type { Canvases } from "./canvas.ts";
 import type { Library, Viewer } from "./library.ts";
 import type { Media } from "./media.ts";
 import type { Mediatheque } from "./mediatheque.ts";
-import { isPrivateAddress } from "./themes-routes.ts";
+import { publicFetch, saveTo } from "./public-fetch.ts";
 import type { VersionStore } from "./versions.ts";
 
 /**
@@ -263,41 +262,37 @@ export class MediaIndexer {
   /** Downloads a public https file to disk, refusing private addresses and anything too big. */
   private async download(raw: string, path: string): Promise<{ path: string; mime: string; bytes: number } | null> {
     const max = this.deps.maxWebBytes ?? 200 * 1024 * 1024;
-    let url = new URL(raw);
-    for (let hop = 0; hop < 4; hop++) {
-      if (url.protocol !== "https:" && !(this.deps.allowPrivateFetch && url.protocol === "http:")) return null;
-      if (!this.deps.allowPrivateFetch) {
-        const host = url.hostname.replace(/^\[|\]$/g, "");
-        const addresses = isIP(host) ? [host] : (await lookup(host, { all: true }).catch(() => [])).map((a) => a.address);
-        if (!addresses.length || addresses.some(isPrivateAddress)) return null;
-      }
-      const res = await (this.deps.fetch ?? fetch)(url, { redirect: "manual", signal: AbortSignal.timeout(5 * 60_000) }).catch(() => null);
+    let url: URL;
+    let res: Response | null;
+    try {
+      url = new URL(raw);
+    } catch {
+      return null;
+    }
+    if (this.deps.fetch) {
+      // Tests give their own fetch (no network): one hop, same checks on the answer.
+      res = await this.deps.fetch(url, { redirect: "error", signal: AbortSignal.timeout(5 * 60_000) }).catch(() => null);
+    } else {
+      // Public addresses only, checked at each connection and each redirect.
+      const got = await publicFetch(raw, { allowPrivate: this.deps.allowPrivateFetch, timeoutMs: 5 * 60_000, maxRedirects: 3 }).catch(() => null);
+      url = got?.finalUrl ?? url;
+      res = got;
+    }
+    {
       if (!res) return null;
-      if (res.status >= 300 && res.status < 400 && res.headers.get("location")) {
-        url = new URL(res.headers.get("location")!, url);
-        continue;
-      }
       if (!res.ok || !res.body) return null;
       if (Number(res.headers.get("content-length") ?? 0) > max) return null;
       const ext = url.pathname.split(".").pop()?.toLowerCase() ?? "";
       const mime = (res.headers.get("content-type") ?? "").split(";")[0]!.trim() || EXT_MIME[ext] || "application/octet-stream";
       if (!/^(image|video|audio)\//.test(mime)) return null;
-      const out = createWriteStream(path);
-      let bytes = 0;
+      let bytes: number;
       try {
-        for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
-          bytes += chunk.byteLength;
-          if (bytes > max) throw new Error("too big");
-          if (!out.write(chunk)) await new Promise<void>((r) => out.once("drain", () => r()));
-        }
+        bytes = await saveTo(res.body as unknown as AsyncIterable<Uint8Array>, path, max);
       } catch {
-        out.destroy();
         return null;
       }
-      await new Promise<void>((r) => out.end(r));
       return { path, mime, bytes };
     }
-    return null;
   }
 
   private anyMember(workspaceId: string): string | null {

@@ -2,16 +2,9 @@ import express, { type Express, type Request, type Response } from "express";
 import type { User } from "./db.ts";
 import type { Viewer } from "./library.ts";
 import { Media, MediaError, PART_BYTES, cleanName, mediaType } from "./media.ts";
-import { isPrivateAddress } from "./themes-routes.ts";
-import { lookup } from "node:dns/promises";
-import { lookup as dnsLookup, type LookupAddress } from "node:dns";
-import type { IncomingMessage } from "node:http";
-import { get as httpGet } from "node:http";
-import { get as httpsGet } from "node:https";
-import type { LookupFunction } from "node:net";
-import { isIP } from "node:net";
-import { createReadStream, createWriteStream } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { createReadStream } from "node:fs";
+import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
+import { DOWNLOAD_FAILED, DownloadError, publicFetch, saveTo, TooBig } from "./public-fetch.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -151,7 +144,11 @@ export function mountMedia(app: Express, deps: MediaDeps): void {
   app.use("/id/api/media", api);
 
   // Unfinished uploads go away once their address expired.
-  const sweep = setInterval(() => media.sweep(), 3600_000);
+  void sweepSpools();
+  const sweep = setInterval(() => {
+    media.sweep();
+    void sweepSpools();
+  }, 3600_000);
   sweep.unref();
 }
 
@@ -163,99 +160,37 @@ function reply(res: Response, error: unknown) {
 
 /** How many redirects a download may follow (signed links of render farms and storage often redirect once). */
 const MAX_REDIRECTS = 5;
+/** A file whose size the server does not say is kept on disk first: at most this much. */
+export const UNSIZED_MAX = 2 * 1024 ** 3;
+/** The longest a download may take, start to end. */
+const DOWNLOAD_HOURS = 2;
+const SPOOL_PREFIX = "dada-download-";
 
 /**
  * Opens a download from a public https address: a file an agent points to, often the result of another
- * service (a render, a transcript, a video). Redirects are followed by hand, so every hop is checked
- * against private addresses. When the server does not say the size, the file is first saved to a
- * temporary file (up to `max` bytes), then handed over with its real size.
+ * service (a render, a transcript, a video). Only public addresses are reached, at each redirect too
+ * (see public-fetch.ts). When the server does not say the size, the file is first saved to a
+ * temporary file (up to UNSIZED_MAX), then handed over with its real size.
  */
 export async function openDownload(raw: string, max: number, allowPrivate = false, check?: (found: { name: string; mime?: string; size: number }) => void) {
-  let url = await checkAddress(raw, allowPrivate);
-  let res: IncomingMessage;
-  for (let hop = 0; ; hop++) {
-    res = await request(url, allowPrivate);
-    const status = res.statusCode ?? 0;
-    const to = status >= 300 && status < 400 ? res.headers.location : undefined;
-    if (!to) break;
-    res.destroy();
-    if (hop >= MAX_REDIRECTS) throw new MediaError(502, "Could not download the file: too many redirects.");
-    url = await checkAddress(new URL(to, url).toString(), allowPrivate);
-  }
-  const status = res.statusCode ?? 0;
-  if (status < 200 || status >= 300) {
-    res.destroy();
-    throw new MediaError(502, `Could not download the file (${status}).`);
-  }
-  const header = (key: string) => {
-    const value = res.headers[key];
-    return Array.isArray(value) ? value[0] : value;
-  };
-  const name = nameFrom(header("content-disposition") ?? null) ?? (decodeURIComponent(url.pathname.split("/").pop() || "") || "file");
-  const mime = header("content-type");
-  const said = Number(header("content-length") ?? 0);
+  const res = await publicFetch(raw, { allowPrivate, timeoutMs: 60_000, maxRedirects: MAX_REDIRECTS }).catch((e: unknown) => {
+    throw e instanceof DownloadError && e.kind === "address" ? new MediaError(400, e.message) : new MediaError(502, DOWNLOAD_FAILED);
+  });
+  const body = res.body as unknown as ReadableStream<Uint8Array> & AsyncIterable<Uint8Array>;
+  const name = nameFrom(res.headers.get("content-disposition")) ?? (safeDecode(res.finalUrl.pathname.split("/").pop() ?? "") || "file");
+  const mime = res.headers.get("content-type") ?? undefined;
+  const said = Number(res.headers.get("content-length") ?? 0);
   try {
     if (said > max) throw new MediaError(413, "The file is too big.");
     // Checked before the bytes come: a wrong type or a full storage costs no download.
     check?.({ name, mime, size: said });
   } catch (error) {
-    res.destroy();
+    await body.cancel().catch(() => {});
     throw error;
   }
-  if (said) return { body: res as AsyncIterable<Uint8Array>, mime, size: said, name, discard: async () => void res.destroy() };
-  const spooled = await spool(res, max);
-  try {
-    check?.({ name, mime, size: spooled.size });
-  } catch (error) {
-    await spooled.discard();
-    throw error;
-  }
+  if (said) return { body: body as AsyncIterable<Uint8Array>, mime, size: said, name, discard: () => body.cancel().catch(() => {}) };
+  const spooled = await spool(body, Math.min(max, UNSIZED_MAX), (bytes) => check?.({ name, mime, size: bytes }));
   return { ...spooled, mime, name };
-}
-
-/**
- * One GET, without following redirects. The address is checked again when the connection is made
- * (custom DNS lookup), so a name that answers a public address first and a private one next cannot
- * reach the private network.
- */
-function request(url: URL, allowPrivate: boolean): Promise<IncomingMessage> {
-  const lookupPublic: LookupFunction = (host, options, done) => {
-    dnsLookup(host, { ...options, all: true }, (error, addresses) => {
-      if (error) return done(error, "", 0);
-      const list = addresses as LookupAddress[];
-      if (!allowPrivate && (!list.length || list.some((a) => isPrivateAddress(a.address)))) {
-        return done(Object.assign(new Error("That address is on a private network."), { code: "EPRIVATE" }), "", 0);
-      }
-      if (options.all) return (done as unknown as (e: null, a: LookupAddress[]) => void)(null, list);
-      done(null, list[0]!.address, list[0]!.family);
-    });
-  };
-  const get = url.protocol === "https:" ? httpsGet : httpGet;
-  return new Promise((resolve, reject) => {
-    const req = get(url, { lookup: lookupPublic, timeout: 10 * 60_000, headers: { "user-agent": "DadaPage" } }, resolve);
-    req.on("timeout", () => req.destroy(new Error("timed out")));
-    req.on("error", (e: Error & { code?: string }) =>
-      reject(e.code === "EPRIVATE" ? new MediaError(400, e.message) : new MediaError(502, `Could not download the file: ${e.message}`)),
-    );
-  });
-}
-
-/** A web address an agent gave: https only, and not on a private network (unless allowed, for tests). */
-async function checkAddress(raw: string, allowPrivate: boolean): Promise<URL> {
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    throw new MediaError(400, "url is not a web address.");
-  }
-  if (url.protocol !== "https:" && !(allowPrivate && url.protocol === "http:")) throw new MediaError(400, "url must start with https://.");
-  if (!allowPrivate) {
-    const host = url.hostname.replace(/^\[|\]$/g, "");
-    const addresses = isIP(host) ? [host] : (await lookup(host, { all: true }).catch(() => [])).map((a) => a.address);
-    if (!addresses.length) throw new MediaError(400, `Could not find ${url.hostname}.`);
-    if (addresses.some(isPrivateAddress)) throw new MediaError(400, "That address is on a private network.");
-  }
-  return url;
 }
 
 /** The file name a server gives in Content-Disposition, if any. */
@@ -263,47 +198,77 @@ export function nameFrom(header: string | null): string | null {
   if (!header) return null;
   const star = /filename\*\s*=\s*(?:[\w-]+)?'[^']*'([^;]+)/i.exec(header);
   if (star) {
-    try {
-      return decodeURIComponent(star[1]!.trim().replace(/^"|"$/g, "")) || null;
-    } catch {
-      /* fall back to filename= */
-    }
+    const decoded = safeDecode(star[1]!.trim().replace(/^"|"$/g, ""));
+    if (decoded) return decoded;
   }
   const plain = /filename\s*=\s*("([^"]*)"|[^;]+)/i.exec(header);
   const value = (plain?.[2] ?? plain?.[1] ?? "").trim();
   return value || null;
 }
 
-/** Saves a download of unknown size to a temporary file, then reads it back once its size is known. */
-async function spool(body: AsyncIterable<Uint8Array>, max: number): Promise<{ body: AsyncIterable<Uint8Array>; size: number; discard: () => Promise<void> }> {
-  const dir = await mkdtemp(join(tmpdir(), "dada-download-"));
-  const path = join(dir, "file");
-  const out = createWriteStream(path);
-  let size = 0;
+/** decodeURIComponent that keeps the text as it is when a "%" is malformed. */
+function safeDecode(text: string): string {
   try {
-    for await (const chunk of body) {
-      size += chunk.length;
-      if (size > max) throw new MediaError(413, "The file is too big.");
-      if (!out.write(chunk)) await new Promise<void>((r) => out.once("drain", () => r()));
-    }
-    await new Promise<void>((resolve, reject) => out.end((e?: Error | null) => (e ? reject(e) : resolve())));
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
+/**
+ * Saves a download of unknown size to a temporary file, then reads it back once its size is known.
+ * `check` sees the size as it grows (the storage quota), so a full storage stops the download early.
+ */
+async function spool(body: AsyncIterable<Uint8Array>, max: number, check: (bytesSoFar: number) => void): Promise<{ body: AsyncIterable<Uint8Array>; size: number; discard: () => Promise<void> }> {
+  const dir = await mkdtemp(join(tmpdir(), SPOOL_PREFIX));
+  const discard = () => rm(dir, { recursive: true, force: true });
+  const path = join(dir, "file");
+  const deadline = Date.now() + DOWNLOAD_HOURS * 3600_000;
+  let size: number;
+  let asked = 0;
+  try {
+    size = await saveTo(body, path, max, (bytes) => {
+      if (Date.now() > deadline) throw new MediaError(504, DOWNLOAD_FAILED);
+      // The quota is asked every 8 MB, not at every chunk.
+      if (bytes - asked >= 8 * 1024 * 1024) {
+        asked = bytes;
+        check(bytes);
+      }
+    });
+    check(size);
   } catch (error) {
-    out.destroy();
-    await rm(dir, { recursive: true, force: true });
-    throw error;
+    await discard();
+    if (error instanceof TooBig) throw new MediaError(413, "The file is too big.");
+    if (error instanceof MediaError) throw error;
+    throw new MediaError(502, DOWNLOAD_FAILED);
   }
   if (!size) {
-    await rm(dir, { recursive: true, force: true });
+    await discard();
     throw new MediaError(400, "The file is empty.");
   }
   async function* read() {
     try {
       yield* createReadStream(path) as AsyncIterable<Uint8Array>;
     } finally {
-      await rm(dir, { recursive: true, force: true });
+      await discard();
     }
   }
-  return { body: read(), size, discard: () => rm(dir, { recursive: true, force: true }) };
+  return { body: read(), size, discard };
+}
+
+/** Removes temporary downloads left by a stop in the middle (older than a day). */
+export async function sweepSpools(now = Date.now()): Promise<number> {
+  let removed = 0;
+  for (const entry of await readdir(tmpdir()).catch(() => [] as string[])) {
+    if (!entry.startsWith(SPOOL_PREFIX)) continue;
+    const path = join(tmpdir(), entry);
+    const info = await stat(path).catch(() => null);
+    if (info && now - info.mtimeMs > 24 * 3600_000) {
+      await rm(path, { recursive: true, force: true });
+      removed++;
+    }
+  }
+  return removed;
 }
 
 export { PART_BYTES };
