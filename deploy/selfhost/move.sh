@@ -29,9 +29,10 @@ env_set() {
   awk -v k="$1" -v v="$2" 'BEGIN{done=0} $0 ~ "^"k"=" {print k"="v; done=1; next} {print} END{if(!done) print k"="v}' .env > "$tmp"
   chmod 600 "$tmp"; mv "$tmp" .env
 }
-# "…-core:" from the registry, "…/core:" when the images are built on this server.
-core_image=$(docker compose config --images | grep -E -- '[-/]core:' | head -1)
-[ -n "$core_image" ] || { echo "No core image found." >&2; exit 1; }
+# The core this install runs, whatever its image is called (an own build may have another name), else the one it would start.
+core_image=$(docker compose images -q core 2>/dev/null | head -1)
+[ -n "$core_image" ] || core_image=$(docker compose config --images 2>/dev/null | grep -E -- '[-/]core:' | head -1)
+[ -n "$core_image" ] || { echo "No core image found: start Dada Page first (docker compose up -d)." >&2; exit 1; }
 # The commands of core/src/move-cli.ts, on this install's data.
 cli() { docker run --rm -v "${project}_core-data:/data" ${extra:-} -e DADA_DATA_DIR=/data -e "DADA_PUBLIC_URL=https://$(env_get DADA_DOMAIN)" --entrypoint node "$core_image" --disable-warning=ExperimentalWarning --import tsx src/move-cli.ts "$@"; }
 work="$PWD/backups/move"

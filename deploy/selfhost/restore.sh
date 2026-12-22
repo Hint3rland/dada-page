@@ -28,7 +28,6 @@ export COMPOSE_PROJECT_NAME="$project"
 setting() { eval "v=\${$1:-}"; [ -n "$v" ] || v=$(sed -n "s/^$1=//p" .env 2>/dev/null | tail -1 | tr -d "\"'"); echo "$v"; }
 domain=$(setting DADA_DOMAIN); content=$(setting DADA_CONTENT_DOMAIN); version=$(setting DADA_VERSION)
 [ -n "$domain" ] && [ -n "$content" ] || { echo "No DADA_DOMAIN here: install first with ./setup.sh" >&2; exit 1; }
-# "…-core:" from the registry, "…/core:" when the images are built on this server.
 image() { docker compose --profile agents config --images | grep -E -- "[-/]$1:" | head -1; }
 core_image=$(image core); write_image=$(image write)
 [ -n "$core_image" ] || { echo "No core image found." >&2; exit 1; }
