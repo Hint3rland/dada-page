@@ -84,15 +84,15 @@ function absorb(nodes) {
 /** Sends changes; the screen already shows them. On error, reload the truth from the server. */
 async function send(ops) {
   if (!ops.length) return;
-  inflight++; syncDot.className = "sync busy";
+  inflight++;
   try {
     const out = await call("POST", "/ops", { ops });
     absorb(out.nodes);
     if (out.canvas) seq = Math.max(seq, out.canvas.seq);
     markWhen();
-    syncDot.className = "sync"; syncDot.title = "Enregistré";
+    syncDot.className = "sync"; delete syncDot.dataset.tip;
   } catch (e) {
-    syncDot.className = "sync err"; syncDot.title = e.message;
+    syncDot.className = "sync err"; syncDot.dataset.tip = `Pas enregistré : ${e.message}`;
     toast(`Pas enregistré : ${e.message}`, false);
     await reload();
   } finally { inflight--; }

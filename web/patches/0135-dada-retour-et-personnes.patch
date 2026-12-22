@@ -1,4 +1,4 @@
-From 2aa0fad3a66c0a8e38921f6ba3b02d9a949387c9 Mon Sep 17 00:00:00 2001
+From 287666b37bbf702b5b345ad324ed529e971fcc82 Mon Sep 17 00:00:00 2001
 From: christophedbr <88616489+christophedbr@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 12:32:36 +0000
 Subject: [PATCH] Dada: one way back, who is here, small share button
@@ -11,14 +11,14 @@ Content-Transfer-Encoding: 8bit
 - A page kept open behind another no longer counts its reader as here.
 - « Partager » is the word alone; small black tips replace the browser's own.
 ---
- apps/web/src/dada/dada-shell.tsx | 16 ++++-----
- apps/web/src/dada/dada.css       | 29 ++++++++++-------
- apps/web/src/dada/here.tsx       | 56 +++++++++++++++++++++++---------
+ apps/web/src/dada/dada-shell.tsx | 16 ++++----
+ apps/web/src/dada/dada.css       | 36 ++++++++++--------
+ apps/web/src/dada/here.tsx       | 63 +++++++++++++++++++++++---------
  apps/web/src/dada/i18n.ts        |  1 +
  apps/web/src/dada/icons.tsx      |  2 +-
- apps/web/src/dada/live-draft.tsx | 16 ---------
- apps/web/src/dada/share.tsx      |  4 +--
- 7 files changed, 68 insertions(+), 56 deletions(-)
+ apps/web/src/dada/live-draft.tsx | 16 --------
+ apps/web/src/dada/share.tsx      |  4 +-
+ 7 files changed, 77 insertions(+), 61 deletions(-)
 
 diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
 index b739104..009398e 100644
@@ -77,7 +77,7 @@ index b739104..009398e 100644
        {isOld && selected !== null ? (
          <div className="dada-banner dada-banner--bar">
 diff --git a/apps/web/src/dada/dada.css b/apps/web/src/dada/dada.css
-index f7d4187..5f149bc 100644
+index f7d4187..64c2031 100644
 --- a/apps/web/src/dada/dada.css
 +++ b/apps/web/src/dada/dada.css
 @@ -380,11 +380,8 @@
@@ -92,9 +92,13 @@ index f7d4187..5f149bc 100644
  
  /* Menu, chat, pages (owner, 21 Dec). One menu, open (248 px, names) or compact (56 px, icons): it is never hidden.
     Icons sit at the same place in both states; only the names fade. The chat column sits between menu and pages. */
-@@ -450,16 +447,21 @@
+@@ -448,18 +445,24 @@
+ .dada-pagepath__sep { background: var(--d-line); font-size: 0; height: 18px; flex: none; margin: 0 6px 0 4px; width: 1px; }
+ .dada-pagepath__up { color: var(--d-ink-2); flex: none; max-width: 240px; padding: 0 8px; }
  .dada-pagepath__up > span { line-height: 20px; overflow: hidden; text-overflow: ellipsis; }
- .dada-pagepath__up:hover { color: var(--d-ink); }
+-.dada-pagepath__up:hover { color: var(--d-ink); }
++/* Leaving the page: the accent colour, unlike the grey of the tabs, which stay in the page (owner, 22 Dec). */
++.dada-top--page .dada-pagepath__up:is(:hover, :focus-visible) { background: var(--d-accent-soft); color: var(--d-accent-text, var(--d-accent)); }
  /* What a click does, under the button at once (a browser's own tooltip comes late and small). */
 -.dada-pagepath [data-tip] { position: relative; }
 -.dada-pagepath [data-tip]::after { background: var(--d-ink); border-radius: 7px; color: var(--d-bg); content: attr(data-tip); font: 500 12px var(--d-font); left: 0; opacity: 0; padding: 5px 9px; pointer-events: none; position: absolute; top: calc(100% + 8px); transition: opacity 120ms; visibility: hidden; white-space: nowrap; z-index: 30; }
@@ -118,27 +122,31 @@ index f7d4187..5f149bc 100644
  /* A Doc, Sheet or Canvas: our bar and the brick's tools share one line. */
  .dada-doc { display: flex; flex: 1; flex-direction: column; min-height: 0; position: relative; }
  /* « Ouvrir dans un nouvel onglet » would sit right beside « + »: on one line, Cmd or Ctrl + click on the tab does it. */
-@@ -499,10 +501,13 @@
+@@ -497,12 +500,15 @@
+ .d-writing { align-items: center; background: var(--d-bg-raised, var(--d-bg)); border-radius: 999px; box-shadow: var(--d-shadow-menu, 0 4px 16px rgb(0 0 0 / 0.12)); color: var(--d-ink-2); display: inline-flex; font: 500 12px/1 var(--d-font); gap: 6px; left: 12px; padding: 7px 11px; position: absolute; top: 12px; z-index: 2; }
+ :root:not([data-motion="reduce"]) .d-writing .d-here__dot { animation: d-here-pulse 1.4s ease-in-out infinite; }
  
- /* Who is on this page: faces in the top bar (here.tsx). People are round, agents square-ish. */
+-/* Who is on this page: faces in the top bar (here.tsx). People are round, agents square-ish. */
++/* Who is on this page: faces in the top bar (here.tsx). People show initials, agents their own avatar, all round. */
  .d-avs { align-items: center; display: inline-flex; flex: none; margin-right: 6px; }
 -.d-av { align-items: center; border: 2px solid var(--d-bg); border-radius: 50%; color: #fff; cursor: pointer; display: grid; font: 600 10.5px/1 var(--d-font); height: 26px; justify-content: center; margin-left: -6px; padding: 0; position: relative; width: 26px; }
 +.d-av { align-items: center; border: 2px solid var(--d-bg); border-radius: 50%; color: #fff; cursor: pointer; display: grid; font: 600 10px/1 var(--d-font); height: 26px; justify-content: center; margin-left: -3px; padding: 0; position: relative; width: 26px; }
  .d-av:first-child { margin-left: 0; }
 -.d-av:hover { transform: translateY(-1px); z-index: 1; }
-+.d-av.is-busy { z-index: 1; }
-+.d-av:hover { z-index: 2; }
- .d-av--agent { border-radius: 8px; }
+-.d-av--agent { border-radius: 8px; }
 -.d-av.is-busy::after { background: #ff9b85; border: 2px solid var(--d-bg); border-radius: 50%; bottom: -3px; content: ""; height: 9px; position: absolute; right: -3px; width: 9px; }
 -:root:not([data-motion="reduce"]) .d-av.is-busy::after { animation: d-here-pulse 1.4s ease-in-out infinite; }
 -.d-avs__more { color: var(--d-ink-3); font: 500 11.5px/1 var(--d-font); margin-left: 4px; }
++.d-av.is-busy { z-index: 1; }
++.d-av:hover { z-index: 2; }
++.d-av > img { border-radius: 50%; height: 100%; inset: 0; position: absolute; width: 100%; }
 +.d-av--more { background: var(--d-bg-soft); color: var(--d-ink-2); cursor: default; }
 +.d-av--all { display: none; }
 +@container dada-main (max-width: 460px) { .d-av { display: none; } .d-av--all { display: grid; margin: 0; } }
 +.d-av.is-busy::before { background: #ff9b85; border: 2px solid var(--d-bg); border-radius: 50%; bottom: -3px; box-sizing: border-box; content: ""; height: 9px; position: absolute; right: -3px; width: 9px; }
 +:root:not([data-motion="reduce"]) .d-av.is-busy::before { animation: d-here-pulse 1.4s ease-in-out infinite; }
 diff --git a/apps/web/src/dada/here.tsx b/apps/web/src/dada/here.tsx
-index 145420a..e9eb378 100644
+index 145420a..62b859e 100644
 --- a/apps/web/src/dada/here.tsx
 +++ b/apps/web/src/dada/here.tsx
 @@ -6,7 +6,7 @@
@@ -150,7 +158,24 @@ index 145420a..e9eb378 100644
  import { z } from "zod";
  import { t } from "./i18n.ts";
  
-@@ -80,13 +80,19 @@ function open(ref: string): Room {
+@@ -14,6 +14,7 @@ const personSchema = z.object({
+   color: z.string().regex(/^#[0-9a-f]{6}$/u),
+   cursor: z.unknown(),
+   doing: z.string().nullable(),
++  face: z.string().regex(/^\/id\/avatars\/agt_[a-f0-9]{16}\.svg$/u).nullable().optional(),
+   id: z.string().max(200),
+   kind: z.enum(["person", "agent"]),
+   name: z.string().max(200),
+@@ -28,6 +29,8 @@ export interface HerePerson {
+   readonly name: string;
+   readonly kind: "person" | "agent";
+   readonly color: string;
++  /** An agent's own avatar, the same as in Réglages > Agents. */
++  readonly face?: string | null | undefined;
+   readonly cursor: unknown;
+   readonly doing: string | null;
+ }
+@@ -80,13 +83,19 @@ function open(ref: string): Room {
    return room;
  }
  
@@ -175,7 +200,7 @@ index 145420a..e9eb378 100644
      room.watchers.add(update);
      update();
      return () => {
-@@ -99,14 +105,21 @@ export function useHere(enabled: boolean, ref: string): readonly HerePerson[] {
+@@ -99,14 +108,21 @@ export function useHere(enabled: boolean, ref: string): readonly HerePerson[] {
        }
      };
    }, [enabled, ref]);
@@ -199,7 +224,7 @@ index 145420a..e9eb378 100644
    const people = useHere(enabled, ref);
    useEffect(() => {
      frameRef.current?.contentWindow?.postMessage({ payload: { __dada: 1, event: "here", people }, type: "dada-live", v: 1 }, window.location.origin);
-@@ -131,30 +144,41 @@ export function useHereRelay(enabled: boolean, ref: string, frameRef: RefObject<
+@@ -131,30 +147,41 @@ export function useHereRelay(enabled: boolean, ref: string, frameRef: RefObject<
  const initials = (name: string): string =>
    name.split(/[\s·.@_-]+/u).filter(Boolean).slice(0, 2).map((w) => w.charAt(0).toUpperCase()).join("") || "?";
  
@@ -229,8 +254,9 @@ index 145420a..e9eb378 100644
          return (
            <button
 -            aria-label={title}
+-            className={`d-av ${p.kind === "agent" ? "d-av--agent" : ""} ${busy ? "is-busy" : ""}`}
 +            aria-label={label}
-             className={`d-av ${p.kind === "agent" ? "d-av--agent" : ""} ${busy ? "is-busy" : ""}`}
++            className={`d-av ${busy ? "is-busy" : ""}`}
 +            data-tip={label}
              key={p.id}
              onClick={() => onFollow?.(p)}
@@ -238,7 +264,8 @@ index 145420a..e9eb378 100644
 -            title={title}
              type="button"
            >
-             {initials(p.name)}
+-            {initials(p.name)}
++            {initials(p.name)}{p.face ? <img alt="" src={p.face} /> : null}
            </button>
          );
        })}

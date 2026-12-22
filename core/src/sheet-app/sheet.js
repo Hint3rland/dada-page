@@ -144,17 +144,17 @@ async function send(ops, undo) {
   if (!ops.length) return;
   ops.forEach(localApply);
   render();
-  inflight++; syncDot.className = "sync busy";
+  inflight++;
   try {
     const out = await call("POST", "/ops", { ops });
     absorbItems(out.items);
     if (out.sheet) seq = Math.max(seq, out.sheet.seq);
     lastBy = { name: BOOT.me.name, at: new Date().toISOString() };
-    syncDot.className = "sync"; syncDot.title = "Enregistré";
+    syncDot.className = "sync"; delete syncDot.dataset.tip;
     paintWhen();
     if (undo) toast(undo.text, undo.ops);
   } catch (e) {
-    syncDot.className = "sync err"; syncDot.title = e.message;
+    syncDot.className = "sync err"; syncDot.dataset.tip = `Pas enregistré : ${e.message}`;
     toast(`Pas enregistré : ${e.message}`);
     await reload();
   } finally { inflight--; }

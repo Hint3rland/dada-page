@@ -175,7 +175,7 @@ export function mountSheets(app: Express, deps: SheetDeps): void {
   /** An agent's changes: everyone on the sheet sees the cell (or line) it changed last. */
   const agentAt = (a: Actor, id: string, ops: Op[]) => {
     if (!a.agent || !deps.here) return;
-    deps.here.agent(a.workspaceId, id, a.agent.name, "writing", agentSpot(ops));
+    deps.here.agent(a.workspaceId, id, a.agent, "writing", agentSpot(ops));
   };
   app.post("/id/api/sheet/:id/ops", json, api((a, req) => {
     const ops = (req.body?.ops ?? []) as Op[];

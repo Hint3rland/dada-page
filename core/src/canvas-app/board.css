@@ -249,8 +249,9 @@ a.b{text-decoration:none}
 .ly .del{display:none;width:18px;height:18px;border:0;background:none;color:var(--d-ink-3);border-radius:4px;padding:0}
 .ly.pg:hover .del{display:grid;place-items:center}.ly .del:hover{background:var(--d-press);color:var(--d-ink)}
 .ly .del svg{width:12px;height:12px}
-.sync{width:8px;height:8px;border-radius:50%;background:var(--d-line-strong);margin:0 6px;transition:background 200ms}
-.sync.busy{background:#e3a008}.sync.err{background:var(--d-accent)}
+/* Saving is silent: a dot only when a change could not be saved (owner, 22 Dec: a grey dot beside « Partager » said nothing). */
+.sync{display:none;width:8px;height:8px;border-radius:50%;background:var(--d-accent);margin:0 6px;flex:none}
+.sync.err{display:block}
 .handle{position:absolute;right:-7px;bottom:-7px;width:14px;height:14px;border-radius:3px;background:#fff;border:2px solid var(--d-accent);cursor:nwse-resize;display:none;z-index:2}
 .el.sel>.handle{display:block}
 .frame .blank{position:absolute;inset:0;display:grid;place-items:center;color:var(--d-ink-3);font-size:16px;background:#fafaf9;text-align:center;padding:20px}

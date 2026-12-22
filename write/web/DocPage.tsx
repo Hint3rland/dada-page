@@ -52,6 +52,8 @@ interface Person {
   name: string;
   color: string;
   agent: boolean;
+  /** An agent's own avatar, the same as in Réglages > Agents. */
+  face?: string;
   me: boolean;
   since: number;
 }
@@ -270,7 +272,7 @@ export function DocPage({
     const update = () => {
       const list: Person[] = [];
       awareness.getStates().forEach((state, clientId) => {
-        const u = state.user as { name?: string; color?: string; agent?: string } | undefined;
+        const u = state.user as { name?: string; color?: string; agent?: string; id?: string } | undefined;
         if (!u?.name) return;
         if (!firstSeen.current.has(clientId)) firstSeen.current.set(clientId, Date.now());
         list.push({
@@ -278,6 +280,7 @@ export function DocPage({
           name: u.name,
           color: u.color ?? "#999",
           agent: u.agent === "true" || clientId !== awareness.clientID && isAgentName(u.name),
+          face: u.agent === "true" && /^agt_[a-f0-9]{16}$/.test(u.id ?? "") ? `/id/avatars/${u.id}.svg` : undefined,
           me: clientId === awareness.clientID,
           since: firstSeen.current.get(clientId)!,
         });
@@ -289,6 +292,8 @@ export function DocPage({
     awareness.on("change", update);
     return () => awareness.off("change", update);
   }, [provider]);
+
+  const activityFace = activity ? people.find((p) => p.agent && p.name === activity.who)?.face : undefined;
 
   // In the bar: the others first, then me, the same as on every page.
   const others = [...people.filter((p) => !p.me), ...people.filter((p) => p.me)];
@@ -425,7 +430,7 @@ export function DocPage({
         <div className="actions">
           {activity && (
             <span className="live-chip" key={activity.at}>
-              <span className="live-chip__av">{initials(activity.who)}</span>
+              <span className="live-chip__av">{initials(activity.who)}{activityFace && <img alt="" src={activityFace} />}</span>
               <span className="live-chip__text">
                 {activity.who} {activity.action}
               </span>
@@ -440,7 +445,7 @@ export function DocPage({
             <button className="presence" onClick={() => setWhoOpen(!whoOpen)} aria-label="Qui est là" aria-expanded={whoOpen} type="button">
               {(people.length > 4 ? others.slice(0, 3) : others).map((p) => (
                 <span key={p.clientId} className={`avatar ${p.agent ? "agent" : ""}`} style={{ background: p.agent ? undefined : p.color }}>
-                  {initials(p.name)}
+                  {initials(p.name)}{p.face && <img alt="" src={p.face} />}
                 </span>
               ))}
               {people.length > 4 && <span className="avatar more">+{people.length - 3}</span>}
@@ -453,7 +458,7 @@ export function DocPage({
                   {people.map((p) => (
                     <div key={p.clientId} className="who-row">
                       <span className={`avatar ${p.agent ? "agent" : ""}`} style={{ background: p.agent ? undefined : p.color }}>
-                        {initials(p.name)}
+                        {initials(p.name)}{p.face && <img alt="" src={p.face} />}
                       </span>
                       <span className="who-name">
                         {p.name}

@@ -17,6 +17,7 @@
  */
 import express, { type Express, type Request, type Response } from "express";
 import type { Library } from "./library.ts";
+import { agentFaceUrl } from "./viewer.ts";
 import type { Actor } from "./work-routes.ts";
 
 export interface HereMember {
@@ -24,6 +25,8 @@ export interface HereMember {
   name: string;
   kind: "person" | "agent";
   color: string;
+  /** An agent's own avatar (the robot face it has in Réglages > Agents); null for a person. */
+  face: string | null;
   cursor: unknown;
   doing: string | null;
 }
@@ -36,6 +39,7 @@ interface Member extends HereMember {
 /** Soft, readable colours, one per person (the same on every page). */
 const COLORS = ["#2f6fe0", "#0f9d76", "#b4579b", "#d08a12", "#7a5af5", "#c2412d", "#1d8fb0", "#5f7d1f"];
 const AGENT_COLOR = "#37352f";
+const faceOf = (agentId: string): string | null => (/^agt_[a-f0-9]{16}$/.test(agentId) ? agentFaceUrl(agentId) : null);
 const colorOf = (id: string): string => {
   let h = 0;
   for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
@@ -78,7 +82,7 @@ export class Here {
   /** A person opens the page (a stream). Returns what to call when the stream closes. */
   join(workspaceId: string, ref: string, who: { id: string; name: string }): () => void {
     const key = `${workspaceId}/${ref}`;
-    const m = this.upsert(key, who.id, () => ({ id: who.id, name: who.name, kind: "person", color: colorOf(who.id), cursor: null, doing: null, seen: 0, conns: 0 }));
+    const m = this.upsert(key, who.id, () => ({ id: who.id, name: who.name, kind: "person", color: colorOf(who.id), face: null, cursor: null, doing: null, seen: 0, conns: 0 }));
     if (!m) return () => {};
     m.conns += 1;
     this.changed(key);
@@ -92,7 +96,7 @@ export class Here {
   }
 
   /** A person or an agent moves. False when the cursor is too big to keep. */
-  move(workspaceId: string, ref: string, who: { id: string; name: string; agent: boolean }, cursor: unknown, doing?: string | null): boolean {
+  move(workspaceId: string, ref: string, who: { id: string; name: string; agent: boolean; face?: string | null }, cursor: unknown, doing?: string | null): boolean {
     const text = cursor === undefined || cursor === null ? "" : JSON.stringify(cursor);
     if (text.length > MAX_CURSOR) return false;
     const key = `${workspaceId}/${ref}`;
@@ -101,6 +105,7 @@ export class Here {
       name: who.name,
       kind: who.agent ? "agent" : "person",
       color: who.agent ? AGENT_COLOR : colorOf(who.id),
+      face: who.face ?? null,
       cursor: null,
       doing: null,
       seen: 0,
@@ -114,10 +119,10 @@ export class Here {
   }
 
   /** An agent works on the page (it publishes, proposes, writes a cell…). Keeps its last place unless given one. */
-  agent(workspaceId: string, ref: string, name: string, doing: string, cursor?: unknown): void {
+  agent(workspaceId: string, ref: string, who: { id: string; name: string }, doing: string, cursor?: unknown): void {
     const key = `${workspaceId}/${ref}`;
-    const id = `agent:${name}`;
-    const m = this.upsert(key, id, () => ({ id, name, kind: "agent", color: AGENT_COLOR, cursor: null, doing: null, seen: 0, conns: 0 }));
+    const id = `agent:${who.id}`;
+    const m = this.upsert(key, id, () => ({ id, name: who.name, kind: "agent", color: AGENT_COLOR, face: faceOf(who.id), cursor: null, doing: null, seen: 0, conns: 0 }));
     if (!m) return;
     m.doing = doing;
     if (cursor !== undefined) {
@@ -148,7 +153,7 @@ export class Here {
         r.delete(id);
         continue;
       }
-      out.push({ id: m.id, name: m.name, kind: m.kind, color: m.color, cursor: m.cursor, doing: m.doing });
+      out.push({ id: m.id, name: m.name, kind: m.kind, color: m.color, face: m.face, cursor: m.cursor, doing: m.doing });
     }
     if (r.size === 0 && !this.listeners.get(`${workspaceId}/${ref}`)?.size) this.rooms.delete(`${workspaceId}/${ref}`);
     return out;
@@ -183,7 +188,7 @@ export class Here {
 
 /** The name others see: the person's name, never their e-mail address. */
 const nameOf = (a: Actor): string => (a.agent ? a.agent.name : a.user.name?.trim() || (a.user.email ?? "").split("@")[0] || "Quelqu'un");
-const idOf = (a: Actor): string => (a.agent ? `agent:${a.agent.name}` : a.user.id);
+const idOf = (a: Actor): string => (a.agent ? `agent:${a.agent.id}` : a.user.id);
 const REF = /^[A-Za-z0-9_-]{1,128}$/;
 
 export interface HereDeps {
@@ -219,7 +224,7 @@ export function mountHere(app: Express, deps: HereDeps): void {
 
   app.post("/id/api/here", json, withActor((a, req) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
-    const ok = here.move(a.workspaceId, String(b.ref), { id: idOf(a), name: nameOf(a), agent: a.agent !== null }, b.cursor ?? null, a.agent ? (typeof b.doing === "string" ? b.doing.slice(0, 60) : "reading") : undefined);
+    const ok = here.move(a.workspaceId, String(b.ref), { id: idOf(a), name: nameOf(a), agent: a.agent !== null, face: a.agent ? faceOf(a.agent.id) : null }, b.cursor ?? null, a.agent ? (typeof b.doing === "string" ? b.doing.slice(0, 60) : "reading") : undefined);
     return { ok };
   }));
 
@@ -291,7 +296,7 @@ export const HERE_SCRIPT = String.raw`(() => {
 .av { width: 26px; height: 26px; margin-left: -3px; border-radius: 50%; border: 2px solid var(--ring, #fff); display: grid; place-items: center; color: #fff; cursor: pointer; padding: 0;
   font: 600 10px/1 "Inter Variable", Inter, ui-sans-serif, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; position: relative; }
 .av:first-child { margin-left: 0; }
-.av.agent { border-radius: 8px; }
+.av img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; }
 .av.agent.busy::after { content: ""; box-sizing: border-box; position: absolute; right: -3px; bottom: -3px; width: 9px; height: 9px; border-radius: 50%; background: #ff9b85; border: 2px solid var(--ring, #fff); animation: blink 1s steps(2) infinite; }
 .av.busy { z-index: 1; }
 .av:hover { z-index: 2; }
@@ -345,7 +350,7 @@ ${"`"};
       avs.style.display = list.length && (others().length || !avs.classList.contains("float")) ? "" : "none";
       const shown = list.length > 4 ? list.slice(0, 3) : list, rest = list.slice(shown.length);
       avs.innerHTML = shown.map((p) => "<button type='button' class='av " + (p.kind === "agent" ? "agent" + (p.doing === "writing" ? " busy" : "") : "") +
-        "' data-id='" + esc(p.id) + "' style='background:" + esc(p.color) + "' data-tip='" + esc(p.name + (p.id === me ? " (toi)" : "") + (p.kind === "agent" ? (p.doing === "writing" ? " · modifie la page" : " · agent") : "")) + "'>" + esc(initials(p.name)) + "</button>").join("") +
+        "' data-id='" + esc(p.id) + "' style='background:" + esc(p.color) + "' data-tip='" + esc(p.name + (p.id === me ? " (toi)" : "") + (p.kind === "agent" ? (p.doing === "writing" ? " · modifie la page" : " · agent") : "")) + "'>" + esc(initials(p.name)) + (p.face ? "<img alt='' src='" + esc(p.face) + "'>" : "") + "</button>").join("") +
         (rest.length ? "<span class='av more' data-tip='" + esc(rest.map((p) => p.name).join(", ")) + "'>+" + rest.length + "</span>" : "") +
         "<span class='av all' data-tip='" + esc(list.map((p) => p.name).join(", ")) + "'>" + list.length + "</span>";
     }

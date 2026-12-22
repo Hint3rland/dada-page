@@ -111,13 +111,14 @@ class Presence {
   constructor(private readonly here?: Here) {}
   private readonly at_ = new Map<string, Map<string, { name: string; doing: "reading" | "writing"; since: number; seen: number }>>();
   private static readonly TTL = 120_000;
-  mark(workspaceId: string, ref: string, name: string, doing: "reading" | "writing"): void {
+  mark(workspaceId: string, ref: string, agent: { id: string; name: string }, doing: "reading" | "writing"): void {
+    const { name } = agent;
     const key = `${workspaceId}/${ref}`;
     const here = this.at_.get(key) ?? new Map();
     const prev = here.get(name);
     here.set(name, { name, doing: doing === "writing" || prev?.doing !== "writing" || Date.now() - prev.seen > 30_000 ? doing : prev.doing, since: prev?.since ?? Date.now(), seen: Date.now() });
     this.at_.set(key, here);
-    this.here?.agent(workspaceId, ref, name, here.get(name)!.doing);
+    this.here?.agent(workspaceId, ref, agent, here.get(name)!.doing);
     if (this.at_.size > 5000) for (const [k, m] of this.at_) if ([...m.values()].every((v) => Date.now() - v.seen > Presence.TTL)) this.at_.delete(k);
   }
   /** The work on this page is over (kept and published, or set aside). */
@@ -598,13 +599,13 @@ export function mountWork(app: Express, deps: WorkDeps): void {
         extraTrailers: [`Proposal: ${id}`],
       });
     }
-    if (a.agent) presence.mark(a.workspaceId, ref, a.agent.name, "writing");
+    if (a.agent) presence.mark(a.workspaceId, ref, a.agent, "writing");
     // The page is sent for good: what the card streamed is now the proposal.
     liveDrafts.clear(a.workspaceId, ref);
     if (typeof b.focus === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(b.focus)) {
       focusOf.set(id, b.focus);
       // Everyone on the deck sees which slide the agent changes.
-      if (a.agent) deps.here?.agent(a.workspaceId, ref, a.agent.name, "writing", { slide: b.focus });
+      if (a.agent) deps.here?.agent(a.workspaceId, ref, a.agent, "writing", { slide: b.focus });
     }
     let p: Proposal;
     if (existing) {
@@ -712,7 +713,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const ref = String(b.ref ?? "");
     if (!a.agent || !/^[A-Za-z0-9_-]{1,128}$/.test(ref)) return { ok: false };
-    presence.mark(a.workspaceId, ref, a.agent.name, b.doing === "writing" ? "writing" : "reading");
+    presence.mark(a.workspaceId, ref, a.agent, b.doing === "writing" ? "writing" : "reading");
     return { ok: true };
   }));
   /** The agents working on a page now, for the page view. */
@@ -728,7 +729,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
     if (b.html.length > 4_000_000) throw new WorkError(413, "Too big.");
     const item = projectOfItem(a.workspaceId, "page", ref) ?? projectOfItem(a.workspaceId, "deck", ref);
     if (item && !library.canSeeFolder(viewerOf(a), item.id)) throw new WorkError(404, "No such item.");
-    presence.mark(a.workspaceId, ref, a.agent.name, "writing");
+    presence.mark(a.workspaceId, ref, a.agent, "writing");
     return { seq: liveDrafts.put(a.workspaceId, ref, b.html, a.agent.name, b.done === true) };
   }));
   /** The page view asks for the newest state; `since` avoids sending the same HTML again. */

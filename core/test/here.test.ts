@@ -21,10 +21,10 @@ describe("who is on a page", () => {
   it("gives each person one colour, and shows agents until their work is over", () => {
     const here = new Here();
     here.move("ws", "art_1", { id: "usr_camille", name: "Camille", agent: false }, { p: { e: "0", fx: 0, fy: 0 } });
-    here.agent("ws", "art_1", "Claude", "writing", { slide: "intro" });
-    here.agent("ws", "art_1", "Claude", "writing");
+    here.agent("ws", "art_1", { id: "agt_0123456789abcdef", name: "Claude" }, "writing", { slide: "intro" });
+    here.agent("ws", "art_1", { id: "agt_0123456789abcdef", name: "Claude" }, "writing");
     const list = here.list("ws", "art_1");
-    expect(list.find((p) => p.kind === "agent")).toMatchObject({ name: "Claude", cursor: { slide: "intro" }, doing: "writing" });
+    expect(list.find((p) => p.kind === "agent")).toMatchObject({ name: "Claude", face: "/id/avatars/agt_0123456789abcdef.svg", cursor: { slide: "intro" }, doing: "writing" });
     const other = new Here();
     other.move("ws", "x", { id: "usr_camille", name: "Camille", agent: false }, null);
     expect(other.list("ws", "x")[0]!.color).toBe(list.find((p) => p.kind === "person")!.color);
@@ -38,7 +38,7 @@ describe("who is on a page", () => {
     here.subscribe("ws", "art_1", (list) => seen.push(list.length));
     here.move("ws", "art_1", { id: "usr_camille", name: "Camille", agent: false }, { p: 1 });
     here.move("ws", "art_1", { id: "usr_camille", name: "Camille", agent: false }, { p: 2 });
-    here.agent("ws", "art_1", "Claude", "reading");
+    here.agent("ws", "art_1", { id: "agt_0123456789abcdef", name: "Claude" }, "reading");
     await new Promise((r) => setTimeout(r, 80));
     expect(seen).toEqual([2]);
   });

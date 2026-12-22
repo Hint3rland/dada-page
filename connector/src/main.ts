@@ -171,6 +171,7 @@ const mcp = createMcpHandler(
       userAgent,
       // The agent's own name from its token ("Juliette"), else guessed from the client.
       agent: user?.agent ?? agentName(userAgent),
+      agentId: user?.agentId,
       user: user?.email ?? user?.sub,
       workspace: user?.ws,
     };

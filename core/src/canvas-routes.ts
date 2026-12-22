@@ -114,7 +114,7 @@ export function mountCanvas(app: Express, deps: CanvasDeps): void {
   app.get("/id/api/canvas/:id/changes", api((a, req) => canvases.changes(a, String(req.params.id), Number(req.query.since) || 0)));
   /** An agent at work shows on the board's avatars (its zone is drawn by the board itself, from its claim). */
   const agentAt = (a: Actor, id: string) => {
-    if (a.agent) deps.here?.agent(a.workspaceId, id, a.agent.name, "writing");
+    if (a.agent) deps.here?.agent(a.workspaceId, id, a.agent, "writing");
   };
   app.post("/id/api/canvas/:id/ops", json, api((a, req) => {
     agentAt(a, String(req.params.id));
