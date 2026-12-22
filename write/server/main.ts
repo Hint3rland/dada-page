@@ -3,6 +3,7 @@ import { createMcpExpressApp } from "@modelcontextprotocol/express";
 import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
 import cors from "cors";
 import express, { type Request, type Response } from "express";
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import { timingSafeEqual } from "node:crypto";
 import path from "node:path";
@@ -213,6 +214,61 @@ app.use("/api/docs/:id", async (req, res, next) => {
     return res.status(403).json({ error: "Your role in this project lets you read this document, not change it." });
   }
   next();
+});
+
+// Pictures and files added to a document. They are kept with the document and follow its rights:
+// the check above lets only people who may edit the document add one (POST), and only people who
+// may read it see one (GET). Files of a document live in DATA_DIR/files/<document id>/.
+const FILE_TYPES: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/webp": "webp",
+  "image/gif": "gif",
+  "image/avif": "avif",
+  "image/svg+xml": "svg",
+  "video/mp4": "mp4",
+  "video/webm": "webm",
+  "video/quicktime": "mov",
+  "audio/mpeg": "mp3",
+  "audio/mp4": "m4a",
+  "audio/wav": "wav",
+  "application/pdf": "pdf",
+};
+const MIME_OF = Object.fromEntries(Object.entries(FILE_TYPES).map(([mime, ext]) => [ext, mime]));
+const filesDir = (id: string) => path.join(dataDir, "files", id);
+app.post("/api/docs/:id/files", express.raw({ type: () => true, limit: process.env.WRITE_FILE_LIMIT ?? "100mb" }), async (req, res) => {
+  const id = String(req.params.id);
+  if (!isValidId(id) || !(await store.exists(id))) return res.status(404).json({ error: "No such document." });
+  const type = String(req.headers["content-type"] ?? "").split(";")[0]!.trim().toLowerCase();
+  const ext = FILE_TYPES[type];
+  if (!ext) return res.status(415).json({ error: "Images (PNG, JPG, WebP, GIF, AVIF, SVG), vidéos (MP4, WebM, MOV), sons et PDF seulement." });
+  const body = req.body as Buffer;
+  if (!Buffer.isBuffer(body) || body.length === 0) return res.status(400).json({ error: "Le fichier est vide." });
+  const head = body.subarray(0, 512).toString("latin1").trimStart().toLowerCase();
+  const looksLikePage = head.startsWith("<!doctype") || head.startsWith("<html") || head.startsWith("<script");
+  if (looksLikePage || (ext === "svg" && !(head.startsWith("<svg") || head.startsWith("<?xml")))) {
+    return res.status(415).json({ error: "Ce fichier n'est pas une image." });
+  }
+  await fs.promises.mkdir(filesDir(id), { recursive: true });
+  const name = `${randomBytes(16).toString("hex")}.${ext}`;
+  await fs.promises.writeFile(path.join(filesDir(id), name), body);
+  res.status(201).json({ url: `${publicUrl}/api/docs/${id}/files/${name}` });
+});
+app.get("/api/docs/:id/files/:name", (req, res) => {
+  const id = String(req.params.id);
+  const name = String(req.params.name);
+  const ext = /^[a-f0-9]{32}\.([a-z0-9]{2,4})$/.exec(name)?.[1];
+  if (!isValidId(id) || !ext || !MIME_OF[ext]) return res.status(404).end();
+  res.set({
+    // Private: the person's rights were checked, so no shared cache may keep it.
+    "Cache-Control": "private, max-age=3600",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+    "Content-Type": MIME_OF[ext]!,
+  });
+  res.sendFile(path.join(filesDir(id), name), { headers: { "Content-Type": MIME_OF[ext]! } }, (error) => {
+    if (error && !res.headersSent) res.status(404).end();
+  });
 });
 
 // Fonts: every Google Font, served from here (see server/fonts.ts).
