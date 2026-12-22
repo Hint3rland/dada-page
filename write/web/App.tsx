@@ -90,7 +90,7 @@ export function App() {
             </a>
           ))}
         </nav>
-        <button className="me" onClick={rename} title="Changer de nom">
+        <button className="me" onClick={rename} disabled={!!me().id} title={me().id ? undefined : "Changer de nom"}>
           <span className="avatar" style={{ background: me().color }}>
             {initials(name)}
           </span>
