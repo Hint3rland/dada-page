@@ -160,6 +160,10 @@ export class Library {
     );
   }
 
+  itemInAnyTeam(kind: ItemKind, ref: string): Item | null {
+    return (this.db.prepare("SELECT * FROM lib_items WHERE kind = ? AND ref = ? LIMIT 1").get(kind, ref) as Item | undefined) ?? null;
+  }
+
   allFolders(workspaceId: string): Folder[] {
     const rows = this.db.prepare("SELECT * FROM lib_folders WHERE workspace_id = ?").all(workspaceId) as unknown as Folder[];
     return rows.sort((a, b) => a.name.localeCompare(b.name, "fr", { sensitivity: "base", numeric: true }));

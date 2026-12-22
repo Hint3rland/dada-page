@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import { CAPS } from "./project-access.ts";
 import express, { type Express, type NextFunction, type Request, type Response } from "express";
 import type { Role, Store, User } from "./db.ts";
-import { latestUrl, Library, LibraryError, type Entry, type Folder, type Item, type Viewer } from "./library.ts";
+import { ITEM_KINDS, latestUrl, Library, LibraryError, type Entry, type Folder, type Item, type ItemKind, type Viewer } from "./library.ts";
 import { errorBox, esc, page } from "./views.ts";
 import { mentionsRouter, type MentionDeps } from "./mentions.ts";
 import { NAV_CSS, navScript } from "./nav-script.ts";
@@ -14,6 +14,7 @@ import { Covers, coversRouter } from "./covers.ts";
  *
  * JSON API under /id/api/library, for the web app, the connector and Dada Write:
  *   GET    /tree                         every folder and item the caller may see
+ *   GET    /rights?kind=&ref=            what the caller may do with one page
  *   GET    /search?q=                    projects, folders and items by name (the @ menu)
  *   GET    /resolve/:id                  one project, folder or item
  *   POST   /folders                      {name, parent_id?} or {path: "Projet/Dossier"} (creates missing parents)
@@ -161,6 +162,29 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
       const role = folder ? library.roleAt(viewer, at) : raw ? (viewer.role === "guest" ? null : "lead") : library.roleAt(viewer, null);
       const caps = folder || !raw ? library.capsAt(viewer, at) : new Set(role ? CAPS : []);
       return { role, rights: [...caps], can: Object.fromEntries(CAPS.map((c) => [c, caps.has(c)])) };
+    }),
+  );
+  /**
+   * What the person may do with one page, by kind and ref: { filed, rights }. No rights: they may not open it.
+   * A page not filed anywhere yet belongs to the team. Dada Write asks before it opens a document.
+   */
+  api.get(
+    "/rights",
+    handle((req, res) => {
+      res.set("cache-control", "no-store");
+      const viewer = v(res);
+      const kind = String(req.query.kind ?? "") as ItemKind;
+      const ref = String(req.query.ref ?? "");
+      if (!(ITEM_KINDS as readonly string[]).includes(kind) || !ref) throw new LibraryError(400, "Give kind and ref.");
+      const item = library.itemByRef(viewer.workspaceId, kind, ref) ?? library.itemInAnyTeam(kind, ref);
+      if (!item) return { filed: false, rights: [...library.capsAt(viewer, null)] };
+      // Filed in another team of the same install: what counts is the person's place in that team.
+      let at: Viewer | null = viewer;
+      if (item.workspace_id !== viewer.workspaceId) {
+        const m = store.membership(item.workspace_id, viewer.userId);
+        at = m?.status === "active" ? { userId: viewer.userId, workspaceId: item.workspace_id, role: m.role } : null;
+      }
+      return { filed: true, rights: at && library.canSeeItem(at, item) ? [...library.capsAt(at, item.folder_id)] : [] };
     }),
   );
   api.get(

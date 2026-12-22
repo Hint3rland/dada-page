@@ -11,7 +11,7 @@ import * as Y from "yjs";
 import { documentCover, getTitle, prepareInsert, setTitle } from "./doc-ops.js";
 import { createMcpServer } from "./mcp.js";
 import { FileStore, isValidId } from "./store.js";
-import { Access } from "./access.js";
+import { Access, type Right } from "./access.js";
 import { History } from "./history.js";
 import { FontStore, SUGGESTED, findFont, searchFonts } from "./fonts.js";
 import { importedState, replaceAll, unpackDoc } from "./transfer.js";
@@ -34,8 +34,8 @@ const publicUrl = (process.env.PUBLIC_URL ?? `http://localhost:${port}`).replace
 const secret = process.env.WRITE_SECRET?.trim();
 const store = new FileStore(process.env.DATA_DIR ?? path.join(HERE, "..", "data"));
 await store.init();
-const access = new Access(process.env.CORE_URL?.trim().replace(/\/$/, "") || null);
 const internalSecret = process.env.DADA_INTERNAL_SECRET?.trim() || null;
+const access = new Access(process.env.CORE_URL?.trim().replace(/\/$/, "") || null, internalSecret);
 const libraryUrl = process.env.LIBRARY_URL?.trim().replace(/\/$/, "") || null;
 
 /** Files a document the agent created in the library, as the person the connector names. */
@@ -81,13 +81,20 @@ function authorsOf(update: Uint8Array, doc: { awareness?: { getStates(): Map<num
   return out;
 }
 
+/** Comments and suggestions live in the document too: whoever may write one keeps a writing connection. */
+const readOnly = (rights: Set<Right>) => !rights.has("edit") && !rights.has("comment") && !rights.has("propose");
+
 collab = new Server({
   quiet: true,
   // We stop ourselves, so the pending versions are written first.
   stopOnSignals: false,
   debounce: 1000,
-  async onConnect({ requestHeaders }) {
-    if (!(await access.allowed(requestHeaders.get("cookie")))) throw new Error("Sign in first.");
+  async onConnect({ requestHeaders, documentName, connectionConfig }) {
+    const cookie = requestHeaders.get("cookie");
+    const rights = await access.rights({ cookie }, documentName);
+    if (!rights.has("view")) throw new Error("No such document.");
+    connectionConfig.readOnly = readOnly(rights);
+    return { cookie };
   },
   async onLoadDocument({ documentName, document }) {
     if (!isValidId(documentName)) throw new Error("Invalid document id");
@@ -112,8 +119,7 @@ collab = new Server({
   },
 });
 
-async function createDocument(title: string, folderId?: string): Promise<string> {
-  const id = crypto.randomUUID().slice(0, 13);
+async function createDocument(title: string, folderId?: string, id = crypto.randomUUID().slice(0, 13)): Promise<string> {
   const doc = new Y.Doc();
   setTitle(doc, title);
   doc.getMap("meta").set("created_at", new Date().toISOString());
@@ -180,13 +186,33 @@ app.use("/api", async (req, res, next) => {
   if (await access.allowed(req.headers.cookie)) return next();
   res.status(401).json({ error: "Sign in first." });
 });
-app.get("/api/docs", async (_req, res) => res.json(await store.list()));
+app.get("/api/docs", async (req, res) => {
+  const docs = await store.list();
+  if (!access.required) return res.json(docs);
+  // In a full install: only the documents this person may see in the library, each with its project.
+  const places = await access.visibleDocs({ cookie: req.headers.cookie });
+  res.json(docs.filter((d) => places?.has(d.id)).map((d) => ({ ...d, projectId: places!.get(d.id)!.projectId })));
+});
 app.post("/api/docs", async (req, res) => {
   if (access.required && !req.is("application/json")) return res.status(415).json({ error: "Send JSON." });
   const title = typeof req.body?.title === "string" ? req.body.title.slice(0, 200) : "";
   const folderId = typeof req.body?.folder_id === "string" ? req.body.folder_id.slice(0, 80) : undefined;
-  const id = await createDocument(title, folderId);
-  res.json({ id, url: `${publicUrl}/d/${id}` });
+  const id = crypto.randomUUID().slice(0, 13);
+  const url = `${publicUrl}/d/${id}`;
+  const filed = await access.file(req.headers.cookie, { id, title, url, folderId });
+  if (filed >= 400) return res.status(filed).json({ error: "Your role does not let you add a document here." });
+  await createDocument(title, folderId, id);
+  res.json({ id, url });
+});
+
+// One document: the person's rights there. Without the right to see it, it does not exist.
+app.use("/api/docs/:id", async (req, res, next) => {
+  const caller = { cookie: req.headers.cookie };
+  if (!(await access.may(caller, req.params.id, "view"))) return res.status(404).json({ error: "No such document." });
+  if (req.method !== "GET" && !(await access.may(caller, req.params.id, "edit"))) {
+    return res.status(403).json({ error: "Your role in this project lets you read this document, not change it." });
+  }
+  next();
 });
 
 // Fonts: every Google Font, served from here (see server/fonts.ts).
@@ -255,6 +281,14 @@ app.all(mcpPath, async (req: Request, res: Response) => {
     publicUrl,
     agentName,
     agentId,
+    // Without a person named, the call comes from another Dada service, which has checked by itself (exports).
+    may: async (id, right) => (access.required && user ? access.may({ user }, id, right) : true),
+    listDocuments: async () => {
+      const docs = await store.list();
+      if (!access.required) return docs;
+      const places = await access.visibleDocs({ user });
+      return docs.filter((d) => places?.has(d.id));
+    },
     beforeAgentEdit: (id) => history.beforeAgentEdit(id),
     createDocument: async (title) => {
       const id = await createDocument(title);
@@ -276,6 +310,10 @@ app.all(mcpPath, async (req: Request, res: Response) => {
   }
 });
 
+const NOT_FOUND = `<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Document introuvable</title>
+<style>:root{color-scheme:light dark}body{font:15px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:90vh;margin:0;padding:24px;text-align:center}h1{font-size:20px;font-weight:500;margin:0 0 6px}p{margin:0;opacity:.65}</style>
+<div><h1>Ce document est introuvable</h1><p>Il n'existe pas, ou il est dans un projet auquel tu n'as pas accès.</p></div></html>`;
+
 // The editor (built by `npm run build`).
 const web = path.join(HERE, "..", "dist", "web");
 if (fs.existsSync(web)) {
@@ -291,6 +329,10 @@ if (fs.existsSync(web)) {
     if (!(await access.allowed(req.headers.cookie))) {
       return res.redirect(`/id/login?next=${encodeURIComponent(basePath + req.originalUrl)}`);
     }
+    const id = /^\/d\/([^/?#]+)/.exec(req.path)?.[1];
+    if (id && !(await access.may({ cookie: req.headers.cookie }, decodeURIComponent(id), "view"))) {
+      return res.status(404).type("html").send(NOT_FOUND);
+    }
     res.type("html").send(indexHtml);
   });
 }
@@ -301,5 +343,19 @@ collab.httpServer.on("request", app);
 await collab.listen(port);
 for (const sig of ["SIGTERM", "SIGINT"] as const) {
   process.once(sig, () => void history.flushAll().finally(() => collab.destroy().finally(() => process.exit(0))));
+}
+// Someone may lose their rights, or sign out, while a document is open: look again now and then.
+if (access.required) {
+  setInterval(async () => {
+    for (const document of collab.hocuspocus.documents.values()) {
+      for (const connection of document.getConnections()) {
+        const cookie = (connection.context as { cookie?: string } | undefined)?.cookie;
+        // Core not answering is not a refusal: people keep writing.
+        const rights = await access.rights({ cookie }, document.name).catch(() => null);
+        if (rights && !rights.has("view")) connection.close({ code: 4403, reason: "permission-denied" });
+        else if (rights) connection.readOnly = readOnly(rights);
+      }
+    }
+  }, 60_000).unref();
 }
 console.log(`Dada Write on ${publicUrl}  (agent endpoint: ${publicUrl}${secret ? "/mcp/<secret>" : "/mcp"})`);
