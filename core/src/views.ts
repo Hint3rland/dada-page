@@ -563,7 +563,7 @@ if(ins.every(x=>x.value))box.closest('form').requestSubmit();});
 i.addEventListener('keydown',e=>{if(e.key==='Backspace'&&!i.value&&ins[n-1])ins[n-1].focus();});});});
 </script>`;
 
-/** Extra navigation links (the hosted offer adds "Abonnement"). */
+/** Extra links of the old top menu, now gone. The hosted offer still fills it; nothing shows it. */
 export const navExtras: { href: string; label: string }[] = [];
 
 function head(title: string): string {
@@ -579,9 +579,9 @@ export function logoSvg(style = ""): string {
 /** The browser tab icon: the same logo, as a data URL so it does not depend on another service. */
 export const FAVICON = `<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,${encodeURIComponent(logoSvg().replace(' class="logo"', ' xmlns="http://www.w3.org/2000/svg"').replace(' aria-hidden="true"', ""))}">`;
 
-const brand = `<a class="brand" href="/id">${logoSvg()}${esc(PRODUCT)}</a>`;
+const brand = `<a class="brand" href="/">${logoSvg()}${esc(PRODUCT)}</a>`;
 
-/** App pages (home, team, connect, billing). */
+/** App pages (team, connect, billing). They show inside the app; alone, they have the logo and one link to the app. */
 export function page(opts: { title: string; body: string; user?: { name: string } | null; narrow?: boolean; wide?: boolean; embed?: boolean; viewer?: boolean; full?: boolean; up?: string }): string {
   if (opts.narrow) return authPage({ title: opts.title, body: opts.body });
   if (!opts.embed && pageScope.getStore()?.embed) opts = { ...opts, embed: true };
@@ -591,7 +591,7 @@ export function page(opts: { title: string; body: string; user?: { name: string 
   const up = opts.up ? `<link rel="up" href="${esc(opts.up)}">` : "";
   if (opts.embed) return `${head(opts.title)}${up}<main class="${main}">${opts.body}</main>${SCRIPT}</body></html>`;
   const nav = opts.user
-    ? `<nav><a href="/">Bibliothèque</a><a href="/id/projects">Projets</a><a href="/id/team">Équipe</a><a href="/id/agents">Agents</a><a href="/id/settings/themes">Thèmes</a><a href="/id/settings/skills">Skills</a><a href="/id/connect">Relier Claude</a><a href="/id/reports">Signalements</a>${navExtras.map((l) => `<a href="${esc(l.href)}">${esc(l.label)}</a>`).join("")}<a href="/id/logout">Se déconnecter</a></nav>`
+    ? `<nav><a href="/">Ouvrir Dada Page</a></nav>`
     : "";
   return `${head(opts.title)}${up}<div class="wrap"><header class="top">${brand}${nav}</header>
 <main class="${main}">${opts.body}</main></div>${SCRIPT}</body></html>`;

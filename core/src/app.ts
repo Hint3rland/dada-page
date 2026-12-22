@@ -47,7 +47,7 @@ import { mountSkills } from "./skills.ts";
 import { mountRuleChecks, RuleChecks } from "./rule-checks.ts";
 import { aiConfigFromEnv, anthropicComplete, mountLive, type AiComplete } from "./live-routes.ts";
 import { reportRoutes, Reports } from "./reports.ts";
-import { updateBanner, updateRoutes, Updates } from "./updates.ts";
+import { updateRoutes, Updates } from "./updates.ts";
 import { Support, supportGuard, supportRoutes } from "./support.ts";
 import { Usage, usageRoutes } from "./usage.ts";
 import { hubButton, hubCellRoutes, hubFromEnv, type HubSide } from "./hub.ts";
@@ -58,7 +58,7 @@ import { mountConnections } from "./connections-routes.ts";
 import { Drive, googleUrls, type GoogleUrls } from "./drive.ts";
 import { InstallBackup } from "./install-backup.ts";
 import { finishOnDadaPage } from "./agent-done.ts";
-import { authPage, copyField, errorBox, esc, icons, logoSvg, navExtras, page, pageScope, PRODUCT, roleLabel } from "./views.ts";
+import { authPage, copyField, errorBox, esc, icons, logoSvg, page, pageScope, PRODUCT, roleLabel } from "./views.ts";
 
 const SESSION_COOKIE = "dada_session";
 /** Which team the person is looking at, when they belong to several (hosted). */
@@ -229,11 +229,22 @@ export async function createApp(
   app.use((req, _res, next) => pageScope.run({ embed: req.query.embed === "1" || req.get("sec-fetch-dest") === "iframe" }, next));
   // Opened on their own in a browser tab (often from a link an agent gave), these pages go to their place inside the app, so nobody
   // lands on an older-looking page without the app's sidebar. ?classic=1 keeps the page alone (a core without the app).
-  app.get(/^\/id\/(team|connect|connections|roles|reports|updates|usage|support|hub\/settings|settings\/themes|settings\/skills|agents\/agt_[a-f0-9]+|proposals\/[\w-]+|tasks\/[\w-]+|rules\/questions\/[\w-]+|projects(\/[\w-]+(\/[\w-]+)?)?|versions\/[\w-]+\/[\w.:-]+)$/i, (req, res, next) => {
+  app.get(/^\/id\/(team|connect|connections|roles|reports|updates|usage|support|inbox|transfers|transfer\/(import|(send|in)\/[\w-]+)|folders\/[\w-]+|hub\/settings|settings\/themes|settings\/skills|skills\/[\w-]+\/edit|agents\/agt_[a-f0-9]+|proposals\/[\w-]+|tasks\/[\w-]+|rules\/questions\/[\w-]+|projects(\/[\w-]+(\/[\w-]+)?)?|versions\/[\w-]+\/[\w.:-]+)$/i, (req, res, next) => {
     if (req.get("sec-fetch-dest") !== "document" || req.query.embed === "1" || req.query.classic === "1") return next();
     const query = new URLSearchParams(req.query as Record<string, string>).toString();
     const path = `${req.path}${query ? `?${query}` : ""}`;
-    const section: Record<string, string> = { "/id/team": "team", "/id/connect": "mcp", "/id/settings/themes": "themes", "/id/hub/settings": "account", "/id/connections": "connections" };
+    const section: Record<string, string> = {
+      "/id/team": "team",
+      "/id/connect": "mcp",
+      "/id/settings/themes": "themes",
+      "/id/hub/settings": "account",
+      "/id/connections": "connections",
+      "/id/transfers": "transfers",
+      "/id/reports": "reports",
+      "/id/usage": "usage",
+      "/id/support": "support",
+      "/id/updates": "updates",
+    };
     const to = section[req.path] ? `/review/settings/${section[req.path]}${req.path === "/id/connections" && query ? `?${query}` : ""}` : `/review/projets?p=${encodeURIComponent(path)}`;
     res.redirect(to);
   });
@@ -259,11 +270,6 @@ export async function createApp(
     : undefined;
   // A hosted organisation: one sign-in for all organisations, through the hub (the hosted site).
   const hub = config.mode === "selfhost" ? (opts.hub !== undefined ? opts.hub : hubFromEnv(process.env)) : null;
-  // A hosted organisation: its subscription is managed on the hosted site.
-  if (hub) {
-    const href = "/review/settings/billing"; // Réglages > Abonnement, inside the app
-    if (!navExtras.some((l) => l.href === href)) navExtras.push({ href, label: "Abonnement" });
-  }
   // A self-host its owner may link to a Dada Page account (the hub), while it runs. Hosted organisations already are.
   const hubLink = config.mode === "selfhost" && !hub ? new HubLink(store, opts.linkHub !== undefined ? opts.linkHub : linkHubUrl(process.env)) : null;
   const linkedButton = hubLink ? (next: string) => (hubLink.get() ? hubButton(next) : "") : undefined;
@@ -301,39 +307,10 @@ export async function createApp(
   });
 
   // ---------- home ----------
+  // Home is the app. /id stays as the place sign-in, invitations and team changes come back to: it checks the person
+  // is signed in and has a team, then opens the app.
   app.get("/id", (req, res) => {
-    const user = requireUser(req, res);
-    if (!user) return;
-    const { workspace, role } = currentWorkspace(req, user)!;
-    const welcome = req.query.welcome
-      ? `<div class="note">Tu fais maintenant partie de l'espace. Ouvre la bibliothèque pour voir ses pages.</div>`
-      : "";
-    res.send(
-      page({
-        title: workspace.name,
-        user,
-        body: `<h1>${esc(workspace.name)}</h1><p class="lead">Bonjour ${esc(user.name)} · ${esc(roleLabel[role])}</p>${welcome}${
-          config.mode === "selfhost" && canManage(role) ? updateBanner(updates) : ""
-        }
-<div class="cards">
-  <a class="card" href="/"><b>Bibliothèque</b><span>Les pages, decks et documents de l'équipe et de ses agents.</span></a>
-  <a class="card" href="/id/projects"><b>Projets</b><span>Les tâches, les propositions à confirmer et les règles de chaque projet.</span></a>
-  <a class="card" href="/id/library"><b>Ranger</b><span>Ranger les pages dans des projets, des dossiers et des sous-dossiers.</span></a>
-  <a class="card" href="/id/team"><b>Équipe</b><span>Inviter des personnes, gérer les accès.</span></a>
-  <a class="card" href="/review/settings/agents"><b>Agents</b><span>Tes agents et ceux de l'équipe, chacun avec son identifiant.</span></a>
-  <a class="card" href="/id/connect"><b>Relier Claude ou ChatGPT</b><span>L'adresse à ajouter comme connecteur.</span></a>
-  <a class="card" href="/id/transfers"><b>Envois</b><span>Copier ou déplacer un projet vers une autre organisation, importer un fichier .dada.</span></a>${
-    role === "owner" || role === "admin" ? `\n  <a class="card" href="/id/reports"><b>Signalements</b><span>Les bugs que les agents ont rencontrés.</span></a>
-  <a class="card" href="/id/usage"><b>Utilisation</b><span>Ce que font les agents, en chiffres. Jamais le contenu.</span></a>
-  <a class="card" href="/id/support"><b>Accès support</b><span>Laisser entrer le support, pour un temps limité, avec un journal.</span></a>` : ""
-  }${
-    hubLink?.hubUrl && role === "owner" ? `\n  <a class="card" href="/id/hub/settings"><b>Compte ${PRODUCT}</b><span>${hubLink.get() ? "Reliée à votre compte. Ce qui part, et le réglage de partage." : "Retrouver cette Dada Page avec vos autres organisations."}</span></a>` : ""
-  }${
-    config.mode === "selfhost" && canManage(role) ? `\n  <a class="card" href="/id/updates"><b>Mises à jour</b><span>Version ${esc(updates.current)}. Nouveautés et mise à jour automatique.</span></a>` : ""
-  }
-</div>${teamSwitcher(store, user, workspace.id, config.mode === "hosted")}`,
-      }),
-    );
+    if (requireUser(req, res)) res.redirect("/");
   });
 
   app.get("/id/connect", (req, res) => {
@@ -375,7 +352,7 @@ export async function createApp(
         page({
           title: "Mes projets",
           user,
-          body: `<h1>${esc(workspace.name)}</h1><p class="lead">Tu es invité dans ${mine.length > 1 ? "ces projets" : "ce projet"}.</p>${cards ? `<div class="cards">${cards}</div>` : `<p class="lead">Aucun projet pour l'instant.</p>`}`,
+          body: `<h1>${esc(workspace.name)}</h1><p class="lead">Tu es invité dans ${mine.length > 1 ? "ces projets" : "ce projet"}.</p>${cards ? `<div class="cards">${cards}</div>` : `<p class="lead">Aucun projet pour l'instant.</p>`}${teamSwitcher(store, user, workspace.id, config.mode === "hosted")}`,
         }),
       );
     }
@@ -482,7 +459,7 @@ export async function createApp(
     }
     store.markInviteAccepted(invite.id);
     res.cookie(WORKSPACE_COOKIE, invite.workspace_id, { httpOnly: true, secure, sameSite: "lax", path: "/id", maxAge: 365 * 86400_000 });
-    res.redirect(303, signIn.afterSignIn(user, project ? `/id/projects/${project.id}` : "/id?welcome=1"));
+    res.redirect(303, signIn.afterSignIn(user, project ? `/id/projects/${project.id}` : "/id"));
   });
 
   const invitePage = (req: Request, invite: NonNullable<ReturnType<Store["inviteByToken"]>>, error?: string) => {
@@ -1410,7 +1387,7 @@ ${choice}
 
 function teamPage(
   store: Store,
-  _config: Config,
+  config: Config,
   user: User,
   workspaceId: string,
   role: Role,
@@ -1481,6 +1458,6 @@ function teamPage(
     title: "Équipe",
     user,
     body: `<h1>Équipe</h1><p class="lead">Les personnes qui ont accès à cet espace.${openNote} <a class="link" href="/id/roles">Rôles de l'équipe</a></p>${errorBox(opts.error)}${inviteForm}
-<h2>Membres</h2><table><tr><th>Nom</th><th>Email</th><th>Rôle</th><th></th></tr>${rows}</table>${agentsTable}${pending}`,
+<h2>Membres</h2><table><tr><th>Nom</th><th>Email</th><th>Rôle</th><th></th></tr>${rows}</table>${agentsTable}${pending}${teamSwitcher(store, user, workspaceId, config.mode === "hosted")}`,
   });
 }

@@ -238,17 +238,6 @@ export function renderNotes(markdown: string): string {
   return out.join("\n");
 }
 
-/** The banner on the home page, for owners and admins. Empty when there is nothing new. */
-export function updateBanner(updates: Updates): string {
-  const status = updates.status();
-  if (status?.state === "running") {
-    return `<div class="note">Mise à jour vers ${esc(status.version ?? "")} en cours. <a href="/id/updates">Suivre</a></div>`;
-  }
-  const next = updates.available();
-  if (!next) return "";
-  return `<div class="note"><b>Nouvelle version disponible : ${esc(next.version)}</b> (tu as ${esc(updates.current)}). <a href="/id/updates">Voir les nouveautés et mettre à jour</a></div>`;
-}
-
 const when = (iso: string | undefined) => {
   if (!iso) return "";
   const d = new Date(iso);
@@ -330,8 +319,10 @@ ${
     const user = ctx.currentUser(req);
     if (!user) return res.status(401).json({ error: "sign in" });
     const role = currentWorkspace(req, user)?.role;
-    const next = !hosted && (role === "owner" || role === "admin") ? updates.available() : null;
-    res.set("cache-control", "no-store").json({ version: next?.version ?? null });
+    // `manage`: this person has the updates page in the settings.
+    const manage = !hosted && (role === "owner" || role === "admin");
+    const next = manage ? updates.available() : null;
+    res.set("cache-control", "no-store").json({ version: next?.version ?? null, manage });
   });
 
   router.get("/id/updates", async (req, res) => {

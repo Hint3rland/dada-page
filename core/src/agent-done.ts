@@ -66,7 +66,7 @@ export function agentDonePage(opts: { callback: string; clientName: string; work
       ? `<span class="w">On prévient ${agent}.</span><span class="ask">Ton navigateur va te demander, une seule fois, si Dada Page peut parler à ${agent} sur cet ordinateur. Accepte, et la connexion se terminera ici.</span><span class="d">${agent} est relié${where}. Tu peux fermer cet onglet et retourner dans ${agent}.</span>`
       : `${agent} n'a pas accès à Dada Page. Tu peux fermer cet onglet.`
   }</p>
-<a class="btn done-lib d" href="/id/library">Ouvrir la bibliothèque</a>
+<a class="btn done-lib d" href="/">Ouvrir la bibliothèque</a>
 <p class="legal d">Tu peux couper son accès à tout moment dans Agents.</p>
 </div>
 <style>

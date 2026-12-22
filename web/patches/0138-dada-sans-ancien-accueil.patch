@@ -1,0 +1,242 @@
+From 7089793702391d34f7e32aec4f90af4fa4b7cdfc Mon Sep 17 00:00:00 2001
+From: christophedbr <88616489+christophedbr@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 16:51:30 +0000
+Subject: [PATCH] Dada: every core page has its place in the app, no old home
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- Réglages gets Envois for everyone, and Utilisation, Signalements, Accès support and Mises à jour for admins.
+- A folder's « … » menu opens its description and who sees it.
+- Sending, receiving and importing a project open inside the app.
+---
+ apps/web/src/dada/core-pages.tsx  |  2 +-
+ apps/web/src/dada/dada-shell.tsx  |  4 +--
+ apps/web/src/dada/folder-tree.tsx |  5 ++-
+ apps/web/src/dada/i18n.ts         | 13 +++++++-
+ apps/web/src/dada/settings.tsx    | 51 ++++++++++++++++++++++++++-----
+ 5 files changed, 63 insertions(+), 12 deletions(-)
+
+diff --git a/apps/web/src/dada/core-pages.tsx b/apps/web/src/dada/core-pages.tsx
+index 787bcfc..cd913bc 100644
+--- a/apps/web/src/dada/core-pages.tsx
++++ b/apps/web/src/dada/core-pages.tsx
+@@ -35,7 +35,7 @@ export function withoutEmbed(path: string): string {
+ }
+ 
+ function isCorePage(path: string): boolean {
+-  return /^\/id\/(projects|tasks|proposals|versions|inbox|agents|roles|reports|updates|settings\/skills|rules\/questions)(\/|$|\?)/.test(path);
++  return /^\/id\/(projects|tasks|proposals|versions|inbox|agents|roles|folders|transfer\/(send|in|import)|skills|settings\/skills|rules\/questions)(\/|$|\?)/.test(path);
+ }
+ 
+ /** Unread notifications in the inbox, refreshed every minute and when the window comes back. */
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index 009398e..3a8b40b 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -490,7 +490,7 @@ export function DadaShell({
+           tree={tree}
+         />
+       ) : <div className="dada-sh4">{t("Projets")}</div>}
+-      <SideFoot compact={!sideOpen && !mobileSide} hasCore={hasCore} onBilling={() => openSettings("/review/settings/billing")} onUpdates={() => openCore("/id/updates")} usage={usage}>
++      <SideFoot compact={!sideOpen && !mobileSide} hasCore={hasCore} onBilling={() => openSettings("/review/settings/billing")} onUpdates={() => openSettings("/review/settings/updates")} usage={usage}>
+         <WhoMenu here={settingsPath} name={whoName} onSettings={openSettings} plan={footPlanLabel(usage)} sections={quickSettings(hasCore, usage.plan !== null || usage.agent !== null)} />
+       </SideFoot>
+     </aside>
+@@ -1825,7 +1825,7 @@ function NewPageMenu({ anchor, folderId, onClose, onConnector, onCreated, onFold
+         <Icon name="upload" /><span>{busy === "import" ? t("Import…") : t("Importer")}</span><kbd>HTML, image, PDF</kbd>
+       </button>
+       {/* A whole project from another Dada Page (.dada file): core makes it again here. */}
+-      <button className="dada-newmenu__it" disabled={busy !== null} onClick={() => window.location.assign("/id/transfer/import")} role="menuitem" type="button">
++      <button className="dada-newmenu__it" disabled={busy !== null} onClick={() => window.location.assign(coreHref("/id/transfer/import"))} role="menuitem" type="button">
+         <Icon name="folder" /><span>{t("Importer un projet")}</span><kbd>.dada</kbd>
+       </button>
+       <input accept=".html,.htm,text/html,image/*,application/pdf" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file !== undefined) void importFile(file); event.target.value = ""; }} ref={fileRef} type="file" />
+diff --git a/apps/web/src/dada/folder-tree.tsx b/apps/web/src/dada/folder-tree.tsx
+index d2f7978..a06a494 100644
+--- a/apps/web/src/dada/folder-tree.tsx
++++ b/apps/web/src/dada/folder-tree.tsx
+@@ -1,5 +1,6 @@
+ import { useEffect, useRef, useState } from "react";
+ 
++import { coreHref } from "./core-pages.tsx";
+ import { ProjectIcon, ProjectLookPicker } from "./project-icons.tsx";
+ import { Icon } from "./icons.tsx";
+ import {
+@@ -201,10 +202,12 @@ export function FolderTree({
+                 }} type="button">{folder.archived === true ? t("Restaurer le projet") : t("Archiver le projet")}</button>
+               ) : null}
+               {flat ? null : <button onClick={() => { setMenu(null); setCreatingIn(folder.id); toggle(folder.id, true); }} type="button">{t("Nouveau sous-dossier")}</button>}
++              {/* What the folder is for, and who sees it (core: /id/folders). */}
++              <button onClick={() => { setMenu(null); window.location.assign(coreHref(`/id/folders/${encodeURIComponent(folder.id)}`)); }} type="button">{t("Description et accès")}</button>
+               {/* Every page of the folder in its format (Word, Excel, PowerPoint, Markdown…), as one .zip made by core. */}
+               <button onClick={() => { setMenu(null); window.location.assign(`/id/export/${encodeURIComponent(folder.id)}/zip`); }} type="button">{isProject ? t("Exporter le projet (.zip)") : t("Exporter le dossier (.zip)")}</button>
+               {/* Copy or move it, whole, to another organisation of the same person (core: /id/transfer). */}
+-              <button onClick={() => { setMenu(null); window.location.assign(`/id/transfer/send/${encodeURIComponent(folder.id)}`); }} type="button">{t("Envoyer vers une organisation…")}</button>
++              <button onClick={() => { setMenu(null); window.location.assign(coreHref(`/id/transfer/send/${encodeURIComponent(folder.id)}`)); }} type="button">{t("Envoyer vers une organisation…")}</button>
+               <button className="is-danger" onClick={() => { setMenu(null); void run(() => deleteFolder(folder.id), t("Dossier « {title} » supprimé.", { title: folder.title }), () => createFolder(folder.title, folder.parent_id)); }} type="button">{t("Supprimer (si vide)")}</button>
+             </Menu>
+           ) : null}
+diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
+index 451fc1e..7568dc4 100644
+--- a/apps/web/src/dada/i18n.ts
++++ b/apps/web/src/dada/i18n.ts
+@@ -627,5 +627,16 @@ const EN: Readonly<Record<string, string>> = {
+   "L'aperçu n'a pas pu être fait.": "The view could not be made.",
+   "La couverture n'a pas pu être retirée.": "The cover could not be removed.",
+   "Ce fichier n'est pas une image.": "This file is not a picture.",
+-
++  "Description et accès": "Description and access",
++  "Envois": "Transfers",
++  "Les projets copiés ou déplacés entre vos organisations, et l'import d'un fichier .dada.": "Projects copied or moved between your organisations, and importing a .dada file.",
++  "Administration": "Administration",
++  "Utilisation": "Usage",
++  "Ce que font les agents dans cet espace, sur 30 jours. Que des compteurs, jamais le contenu.": "What agents do in this space, over 30 days. Only counts, never the content.",
++  "Signalements": "Bug reports",
++  "Les bugs que les agents de l'espace ont rencontrés.": "The bugs this space's agents ran into.",
++  "Accès support": "Support access",
++  "Laisser entrer le support Dada Page pour un temps limité. Tout ce qu'il fait est noté, et l'accès se coupe à tout moment.": "Let Dada Page support in for a limited time. Everything it does is logged, and you can end the access at any time.",
++  "Mises à jour": "Updates",
++  "La version installée, les nouveautés et la mise à jour automatique.": "The installed version, what is new, and automatic updates.",
+ };
+diff --git a/apps/web/src/dada/settings.tsx b/apps/web/src/dada/settings.tsx
+index 699bdfa..8d60857 100644
+--- a/apps/web/src/dada/settings.tsx
++++ b/apps/web/src/dada/settings.tsx
+@@ -16,7 +16,7 @@ import { AgentsScreen } from "./settings-agents.tsx";
+ import { agentContext, CopyForAgent } from "./agent-copy.tsx";
+ import { setThemeMode, themeMode, type ThemeMode } from "./theme-mode.ts";
+ 
+-type SectionId = "account" | "billing" | "connections" | "profile" | "team" | "agents" | "members" | "public" | "projects" | "mcp" | "apiKeys" | "themes";
++type SectionId = "account" | "billing" | "connections" | "profile" | "team" | "agents" | "members" | "public" | "projects" | "mcp" | "apiKeys" | "themes" | "transfers" | "reports" | "usage" | "support" | "updates";
+ export interface Section {
+   readonly id: SectionId;
+   readonly href: string;
+@@ -39,8 +39,22 @@ const SECTIONS: readonly Section[] = [
+   { description: t("Google Drive et Obsidian : ranger les fichiers lourds, sauvegarder les projets, retrouver vos fichiers et vos notes."), group: t("Connexions"), href: "/review/settings/connections", icon: "archive", id: "connections", label: t("Outils reliés") },
+   { description: t("Pour les scripts et les outils. Une clé ne s'affiche qu'une fois."), group: t("Connexions"), href: "/review/settings/api-keys", icon: "key", id: "apiKeys", label: t("Clés d'accès") },
+   { description: t("Retrouver cette Dada Page avec vos autres organisations, et choisir ce qui part."), group: t("Connexions"), href: "/review/settings/account", icon: "globe", id: "account", label: t("Compte Dada Page") },
++  { description: t("Les projets copiés ou déplacés entre vos organisations, et l'import d'un fichier .dada."), group: t("Connexions"), href: "/review/settings/transfers", icon: "share", id: "transfers", label: t("Envois") },
++  { description: t("Ce que font les agents dans cet espace, sur 30 jours. Que des compteurs, jamais le contenu."), group: t("Administration"), href: "/review/settings/usage", icon: "pulse", id: "usage", label: t("Utilisation") },
++  { description: t("Les bugs que les agents de l'espace ont rencontrés."), group: t("Administration"), href: "/review/settings/reports", icon: "inbox", id: "reports", label: t("Signalements") },
++  { description: t("Laisser entrer le support Dada Page pour un temps limité. Tout ce qu'il fait est noté, et l'accès se coupe à tout moment."), group: t("Administration"), href: "/review/settings/support", icon: "lock", id: "support", label: t("Accès support") },
++  { description: t("La version installée, les nouveautés et la mise à jour automatique."), group: t("Administration"), href: "/review/settings/updates", icon: "dl", id: "updates", label: t("Mises à jour") },
+ ];
+ 
++/** Sections that are one of core's pages, as it is, in the settings column. */
++const CORE_SCREENS: Partial<Record<SectionId, string>> = {
++  reports: "/id/reports",
++  support: "/id/support",
++  transfers: "/id/transfers",
++  updates: "/id/updates",
++  usage: "/id/usage",
++};
++
+ /** The settings one opens most, straight from the account's menu (owner, 22 Dec). The first one is there on every install. */
+ export function quickSettings(hasCore: boolean, billing: boolean): readonly Section[] {
+   const ids: readonly SectionId[] = ["profile", ...(hasCore ? (["team", "agents", "connections", "themes"] as const) : []), ...(billing ? (["billing"] as const) : [])];
+@@ -56,6 +70,7 @@ export function sectionOf(path: string): SectionId {
+   if (path.endsWith("/agents")) return "agents";
+   if (path.endsWith("/members")) return "members";
+   if (path.endsWith("/themes")) return "themes";
++  for (const id of ["transfers", "reports", "usage", "support", "updates"] as const) if (path.endsWith(`/${id}`)) return id;
+   if (path.includes("/public-links")) return "public";
+   if (path.endsWith("/mcp") || path.endsWith("/webmcp")) return "mcp";
+   if (path.includes("/api-keys")) return "apiKeys";
+@@ -97,6 +112,7 @@ export function DadaSettings({
+   // The team's agent may sell its own credits: then « Abonnement » shows its plans (owner, 21 Dec).
+   const agentBilling = useAgentBilling(hasCore);
+   const [hubLink, setHubLink] = useHubLink(hasCore);
++  const updatable = useCanUpdate(hasCore);
+   const principal = session.principal;
+   const directHuman = principal.kind === "human" && principal.authorizedByPrincipalId === null;
+   const canManageProjects = directHuman || principal.capabilities.includes("project:manage");
+@@ -104,7 +120,9 @@ export function DadaSettings({
+   const visible = SECTIONS.filter((section) => {
+     if (section.id === "billing") return plan !== null || agentBilling !== null;
+     if (section.id === "account") return hubLink !== null;
+-    if (section.id === "team" || section.id === "themes" || section.id === "agents" || section.id === "connections") return hasCore;
++    if (section.id === "team" || section.id === "themes" || section.id === "agents" || section.id === "connections" || section.id === "transfers") return hasCore;
++    if (section.id === "reports" || section.id === "usage" || section.id === "support") return hasCore && administrator;
++    if (section.id === "updates") return updatable;
+     if (section.id === "members") return !hasCore && administrator;
+     if (section.id === "projects") return !hasCore && canManageProjects;
+     if (section.id === "apiKeys" || section.id === "public") return administrator || section.id === "public";
+@@ -174,7 +192,7 @@ export function DadaSettings({
+                 <h1>{current.label}</h1>
+                 <p>{current.description}</p>
+               </div>
+-              {current.id === "members" || current.id === "billing" || current.id === "account" ? null : (
++              {current.id === "members" || current.id === "billing" || current.id === "account" || current.id in CORE_SCREENS ? null : (
+                 <CopyForAgent build={() => agentContext({ id: current.id, label: current.label, person: personOf(session), projects, theme })} />
+               )}
+             </header>
+@@ -198,6 +216,8 @@ export function DadaSettings({
+               <CoreFrame open={open} src="/id/settings/themes" title={t("Thèmes")} />
+             ) : current.id === "connections" ? (
+               <CoreFrame open={open} src={`/id/connections${window.location.search}`} title={t("Outils reliés")} />
++            ) : CORE_SCREENS[current.id] !== undefined ? (
++              <CoreFrame open={open} src={CORE_SCREENS[current.id]!} title={current.label} />
+             ) : current.id === "mcp" ? (
+               <ConnectorScreen hasCore={hasCore} open={open} />
+             ) : current.id === "apiKeys" ? (
+@@ -400,6 +420,21 @@ function useCore(): boolean {
+   return present;
+ }
+ 
++/** True for an owner or admin of an install they update themselves (core says so). */
++function useCanUpdate(hasCore: boolean): boolean {
++  const [can, setCan] = useState(false);
++  useEffect(() => {
++    if (!hasCore) return;
++    let current = true;
++    fetch("/id/api/updates", { cache: "no-store", credentials: "same-origin" })
++      .then((r) => (r.ok ? (r.json() as Promise<{ manage?: unknown }>) : null))
++      .then((b) => { if (current) setCan(b?.manage === true); })
++      .catch(() => undefined);
++    return () => { current = false; };
++  }, [hasCore]);
++  return can;
++}
++
+ function ConnectorScreen({ hasCore, open }: { readonly hasCore: boolean; readonly open: (path: string) => void }) {
+   const address = `${window.location.origin}${hasCore ? "/connect/mcp" : "/mcp"}`;
+   const [copied, setCopied] = useState(false);
+@@ -452,7 +487,8 @@ html,body{background:transparent!important;height:auto!important}
+ body{font:14px/1.5 var(--d-font)!important}
+ .wrap{max-width:none!important;padding:0!important;margin:0!important;min-height:0!important;display:block!important}
+ main.col{width:auto!important;max-width:none!important;padding:2px 2px 24px!important;margin:0!important}
+-main.col>h1:first-child,main.col>h1:first-child+p.lead{display:none!important}
++main.col>h1:first-child,main.col>h1:first-child+p.lead,main.col>style:first-child+h1{display:none!important}
++.tr{max-width:none!important}.tr>h1,.tr>h1+p.sub{display:none!important}
+ [data-copy="agent-all"]{display:none!important}
+ .th>.thead,.th>.thead+p.lead{display:none!important}
+ h1{font:600 18px/1.3 var(--d-font)!important;letter-spacing:0!important}
+@@ -460,7 +496,7 @@ h2{font:500 13px/1 var(--d-font)!important;color:var(--d-ink-2)!important;margin
+ main.col>h2:first-child,main.col>p.lead+h2{margin-top:4px!important}
+ .lead{font-size:13px!important}
+ label{font-size:12.5px!important;margin:8px 0 4px!important}
+-.in,input[type=email],input[type=text],select{height:34px!important;font-size:14px!important;border-radius:8px!important;background:var(--d-bg-soft)!important;box-shadow:none!important}
++.in,input[type=email],input[type=text],input:not([type]),select{height:34px!important;font-size:14px!important;border-radius:8px!important;background:var(--d-bg-soft)!important;box-shadow:none!important}
+ .in:focus,input:focus,select:focus{box-shadow:inset 0 0 0 1.5px var(--d-ink)!important}
+ .btn,button.btn{height:34px!important;font-size:13px!important;border-radius:8px!important}
+ .note{background:light-dark(#fff,#202020)!important;box-shadow:0 0 0 1px var(--d-line),0 1px 2px rgb(0 0 0 / .04);border-radius:12px!important;font-size:13px}
+@@ -506,7 +542,7 @@ function CoreFrame({ open, src, title }: { readonly open: (path: string) => void
+       const link = (event.target as Element | null)?.closest?.("a[href]");
+       if (link === null || link === undefined) return;
+       const href = link.getAttribute("href") ?? "";
+-      if (href.startsWith("/id/team") || href.startsWith("/id/settings/") || href.startsWith("/id/connections") || href.startsWith("#")) return;
++      if (/^(#|\/id\/(team|settings\/|connections|reports|usage|support|transfers|updates))/.test(href)) return;
+       // A link to another site (a Drive file, a guide) opens beside the app.
+       if ((link as HTMLAnchorElement).target === "_blank") return;
+       event.preventDefault();
+@@ -515,7 +551,8 @@ function CoreFrame({ open, src, title }: { readonly open: (path: string) => void
+       if (path.startsWith("/review/settings")) open(path);
+       else if (path === "/id/agents") open("/review/settings/agents");
+       else if (path === "/id/connect") open("/review/settings/mcp");
+-      else if (/^\/id\/(roles|reports|updates|agents\/|projects|tasks|proposals|versions|inbox)/.test(path)) window.location.assign(`/review/projets?p=${encodeURIComponent(href)}`);
++      else if (path === "/id/hub/settings") open("/review/settings/account");
++      else if (/^\/id\/(roles|transfer\/(in|import)|agents\/|projects|tasks|proposals|versions|inbox)/.test(path)) window.location.assign(`/review/projets?p=${encodeURIComponent(href)}`);
+       else window.location.assign(href);
+     });
+     const fit = (): void => setHeight(Math.max(320, doc.documentElement.scrollHeight));
