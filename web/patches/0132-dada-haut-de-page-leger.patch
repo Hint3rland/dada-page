@@ -1,4 +1,4 @@
-From 0942810a99772c9cd815f8f3f9da6d8ce286d580 Mon Sep 17 00:00:00 2001
+From d030cbfe979003dc66fb629ff609f4e06b28ee76 Mon Sep 17 00:00:00 2001
 From: christophedbr <88616489+christophedbr@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 11:36:44 +0000
 Subject: [PATCH] Dada: one light line at the top of a page
@@ -13,13 +13,13 @@ Content-Transfer-Encoding: 8bit
 - On a phone, the hidden menu no longer pushes an open page down the screen.
 ---
  apps/web/src/dada/dada-shell.tsx | 84 +++++++++++++++++++++++++-------
- apps/web/src/dada/dada.css       | 36 ++++++++++----
- apps/web/src/dada/i18n.ts        |  1 +
+ apps/web/src/dada/dada.css       | 39 +++++++++++----
+ apps/web/src/dada/i18n.ts        |  3 ++
  apps/web/src/dada/share.tsx      |  2 +-
- 4 files changed, 95 insertions(+), 28 deletions(-)
+ 4 files changed, 100 insertions(+), 28 deletions(-)
 
 diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
-index 337f5d0..9a64732 100644
+index 337f5d0..f692069 100644
 --- a/apps/web/src/dada/dada-shell.tsx
 +++ b/apps/web/src/dada/dada-shell.tsx
 @@ -537,6 +537,7 @@ export function DadaShell({
@@ -60,7 +60,7 @@ index 337f5d0..9a64732 100644
          <ChatButton />
 -        <button aria-label={t("Retour à {folder}", { folder })} className="dada-b dada-b--icon" onClick={goBack} title={t("Retour à {folder}", { folder })} type="button"><Icon name="back" /></button>
 -        {/* Where the page is, then the page: « Magazine / article · v3 ». The folder name goes up one level (owner, 21 Dec). */}
-+        {/* One line (22 Dec): « ⌂ Magazine / article », or « ⌂ Magazine | » then the set's tabs, since the open tab
++        {/* One line (22 Dec): « ⌂ Magazine | article », or « ⌂ Magazine | » then the set's tabs, since the open tab
 +            already names the page. Core's /id/nav.js draws the tabs and « + » in the slot and hides the name. */}
          <span className="dada-pagepath">
 -          <button className="dada-pagepath__up" onClick={goBack} type="button">{folder}</button>
@@ -108,11 +108,11 @@ index 337f5d0..9a64732 100644
 +  readonly inProject: { readonly id: string; readonly title: string } | null;
 +  readonly navigate: (route: Route) => void;
 +}) {
-+  const house = inProject === null ? t("Accueil") : t("Projet {name}", { name: inProject.title });
++  const house = inProject === null ? t("Aller à l'accueil") : t("Aller au projet « {name} »", { name: inProject.title });
 +  return (
 +    <>
-+      <button aria-label={house} className="dada-b dada-b--icon dada-pagepath__home" onClick={() => navigate({ artifactId: null, folderId: inProject?.id ?? null, projectId: null, versionId: null })} title={house} type="button"><Icon name="home" /></button>
-+      <button className="dada-b dada-pagepath__up" onClick={goBack} title={t("Retour à {folder}", { folder })} type="button"><span>{folder}</span></button>
++      <button aria-label={house} className="dada-b dada-b--icon dada-pagepath__home" onClick={() => navigate({ artifactId: null, folderId: inProject?.id ?? null, projectId: null, versionId: null })} data-tip={house} type="button"><Icon name="home" /></button>
++      <button className="dada-b dada-pagepath__up" onClick={goBack} data-tip={t("Ouvrir « {folder} »", { folder })} type="button"><span>{folder}</span></button>
 +    </>
 +  );
 +}
@@ -185,10 +185,10 @@ index 337f5d0..9a64732 100644
    );
  }
 diff --git a/apps/web/src/dada/dada.css b/apps/web/src/dada/dada.css
-index bc06533..6524529 100644
+index bc06533..9ead004 100644
 --- a/apps/web/src/dada/dada.css
 +++ b/apps/web/src/dada/dada.css
-@@ -439,15 +439,31 @@
+@@ -439,15 +439,34 @@
  .dada-agent__field { border-radius: 10px; box-shadow: 0 0 0 1px var(--d-line-strong); color: var(--d-ink-3); margin-top: auto; padding: 12px; }
  /* « Conversation », in the pages' bar, brings the chat back. */
  .dada-chat-reopen { flex: none; gap: 6px; }
@@ -205,22 +205,25 @@ index bc06533..6524529 100644
 +.dada-pagepath { align-items: center; display: inline-flex; gap: 4px; min-width: 0; }
 +.dada-top--page > .dada-pagepath { flex: 0 1 auto; }
 +/* With tabs in place of the name: the way back on the left, a thin line, then the tabs (22 Dec: « / » before the tabs
-+   read as one long sentence). */
++   read as one long sentence). The same line before the name of a page alone. */
 +.dada-top--page > .dada-pagepath:has(> .dada-pagename[style*="none"]) { flex: none; }
-+.dada-pagepath:has(> .dada-pagename[style*="none"]) > .dada-pagepath__sep { background: var(--d-line); font-size: 0; height: 18px; margin: 0 6px 0 4px; width: 1px; }
++.dada-pagepath__sep { background: var(--d-line); font-size: 0; height: 18px; flex: none; margin: 0 6px 0 4px; width: 1px; }
 +.dada-pagepath__home { color: var(--d-ink-2); flex: none; }
 +.dada-pagepath__home:hover { color: var(--d-ink); }
 +.dada-pagepath__up { color: var(--d-ink-2); flex: none; margin-left: -4px; max-width: 220px; padding: 0 6px; }
 +.dada-pagepath__up > span { line-height: 20px; overflow: hidden; text-overflow: ellipsis; }
 +.dada-pagepath__up:hover { color: var(--d-ink); }
-+.dada-pagepath__sep { color: var(--d-ink-3); flex: none; }
++/* What a click does, under the button at once (a browser's own tooltip comes late and small). */
++.dada-pagepath [data-tip] { position: relative; }
++.dada-pagepath [data-tip]::after { background: var(--d-ink); border-radius: 7px; color: var(--d-bg); content: attr(data-tip); font: 500 12px var(--d-font); left: 0; opacity: 0; padding: 5px 9px; pointer-events: none; position: absolute; top: calc(100% + 8px); transition: opacity 120ms; visibility: hidden; white-space: nowrap; z-index: 30; }
++.dada-pagepath [data-tip]:is(:hover, :focus-visible)::after { opacity: 1; transition-delay: 200ms; visibility: visible; }
 +.dada-pagepath .dada-pagename { font-weight: 500; line-height: 20px; max-width: none; padding: 0 4px; }
 +.dada-top--page > .dada-navslot { flex: none; }
-+.dada-b--share { color: var(--d-ink); }
++.dada-top--page > .dada-b--share + .dada-b--icon { color: var(--d-ink); }
 +.dada-main { container: dada-main / inline-size; }
 +/* A narrow column (the chat is open, a phone): the house is enough to go back, the room goes to the name or the tabs. */
 +@container dada-main (max-width: 640px) { .dada-pagepath__up, .dada-pagepath__sep { display: none; } }
-+@container dada-main (max-width: 460px) { .dada-b--share { font-size: 0; gap: 0; width: 30px; justify-content: center; } }
++@container dada-main (max-width: 460px) { .dada-b--share { font-size: 0; gap: 0; padding: 0; width: 30px; justify-content: center; } }
 +/* A Doc, Sheet or Canvas: our bar and the brick's tools share one line. */
 +.dada-doc { display: flex; flex: 1; flex-direction: column; min-height: 0; position: relative; }
 +/* « Ouvrir dans un nouvel onglet » would sit right beside « + »: on one line, Cmd or Ctrl + click on the tab does it. */
@@ -229,26 +232,28 @@ index bc06533..6524529 100644
  .dada-top--page > .dada-sp { flex: 1 1 auto; }
  /* The agent's face: where the chat is (owner, 21 Dec: « la tête avec les yeux »). */
  .dada-face { flex: none; overflow: visible; }
-@@ -473,3 +489,5 @@
+@@ -473,3 +492,5 @@
  /* A Doc, Sheet or Canvas in the pages column (owner, 21 Dec: never full screen). */
  .dada-docframe { background: var(--d-bg); border: 0; display: block; flex: 1; min-height: 0; width: 100%; }
  /* Réglages > Abonnement, sold by the team's agent: plan tiles and top-ups (same look as the hosted plan page). */
 +/* On a phone the menu is out of the page's flow: it took a row of its own and pushed an open page down the screen. */
 +@media (max-width: 760px) { .dada-app.is-page:not(.is-mobile-open) > .dada-side { display: none; } }
 diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
-index 1a36482..685cb47 100644
+index 1a36482..769e59c 100644
 --- a/apps/web/src/dada/i18n.ts
 +++ b/apps/web/src/dada/i18n.ts
-@@ -559,6 +559,7 @@ const EN: Readonly<Record<string, string>> = {
+@@ -559,6 +559,9 @@ const EN: Readonly<Record<string, string>> = {
    "{count} textes modifiés": "{count} texts edited",
    "Version {n} rétablie. L'ancienne reste dans l'historique.": "Version {n} restored. The old one stays in the history.",
    "Retour à {folder}": "Back to {folder}",
-+  "Projet {name}": "Project {name}",
++  "Aller au projet « {name} »": "Go to the project “{name}”",
++  "Aller à l'accueil": "Go to the home page",
++  "Ouvrir « {folder} »": "Open “{folder}”",
    "Version {n} · actuelle": "Version {n} · current",
    "« {title} » rangée dans {name}.": "“{title}” filed in {name}.",
    "Dossier déplacé dans {name}.": "Folder moved to {name}.",
 diff --git a/apps/web/src/dada/share.tsx b/apps/web/src/dada/share.tsx
-index 5e04b59..f9d7feb 100644
+index 5e04b59..9a9675d 100644
 --- a/apps/web/src/dada/share.tsx
 +++ b/apps/web/src/dada/share.tsx
 @@ -84,7 +84,7 @@ export function DadaShare({
@@ -256,7 +261,7 @@ index 5e04b59..f9d7feb 100644
    return (
      <>
 -      <button className="dada-b dada-b--primary" disabled={details === null} onClick={() => { setOpen(true); setMore(false); setMessage(null); }} type="button">
-+      <button className="dada-b dada-b--share" disabled={details === null} onClick={() => { setOpen(true); setMore(false); setMessage(null); }} type="button">
++      <button className="dada-b dada-b--primary dada-b--share" disabled={details === null} onClick={() => { setOpen(true); setMore(false); setMessage(null); }} type="button">
          <Icon name="share" />Partager
        </button>
        {open && details !== null ? (

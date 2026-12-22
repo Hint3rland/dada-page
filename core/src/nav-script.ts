@@ -111,29 +111,30 @@ export const NAV_SCRIPT = String.raw`(() => {
 .set svg { flex: none; width: 15px; height: 15px; }
 .sep { display: none; }
 /* Tabs drawn like a browser's (17 Dec: underlined links did not read as tabs): an icon of the page's kind and
-   its name, thin lines between the tabs, the open one a filled rounded block. */
-.tabs { display: flex; align-items: center; align-self: center; height: 32px; margin-left: 4px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
+   its name, thin lines between the tabs. One filled block at most: the open tab. Under the pointer, a tab only gets
+   darker and shows its × (22 Dec: two grey blocks side by side did not say which one was open). */
+.tabs { display: flex; align-items: center; align-self: center; gap: 6px; height: 32px; margin-left: 4px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
 .tabs::-webkit-scrollbar { display: none; }
 .tab { display: flex; flex: none; align-items: center; gap: 7px; height: 30px; padding: 0 12px; border-radius: 8px; color: var(--mut); text-decoration: none;
   white-space: nowrap; font-size: 13px; font-weight: 500; position: relative; transition: background-color .12s, color .12s; }
 .tab svg { flex: none; width: 14px; height: 14px; opacity: .85; }
-.tab + .tab::before { content: ""; position: absolute; left: -1px; top: 8px; bottom: 8px; width: 1px; background: var(--line); }
-.tab:hover { color: var(--tx); background: var(--hov); }
+.tab + .tab::before { content: ""; position: absolute; left: -4px; top: 8px; bottom: 8px; width: 1px; background: var(--line); }
+.tab:hover { color: var(--tx); }
 .tab[aria-current="page"] { color: var(--tx); background: var(--on); }
-.tab:hover::before, .tab:hover + .tab::before, .tab[aria-current="page"]::before, .tab[aria-current="page"] + .tab::before { opacity: 0; }
+.tab[aria-current="page"]::before, .tab[aria-current="page"] + .tab::before { opacity: 0; }
 .bar { --on: rgba(55,53,47,.08); }
 .bar.dark { --on: rgba(255,255,255,.1); }
 .bar.docked { --on: color-mix(in srgb, var(--dn-tx, #37352f) 10%, transparent); }
 a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 6px; }
 .add:focus:not(:focus-visible) { outline: 0; }
 /* « Fermer » (×) on a tab, and « + » after the tabs, for people who may change the set. */
-/* Its place is kept when hidden, so a tab never changes size under the pointer (18 Dec). */
+/* The open tab always shows it. On the others its place is kept when hidden, so a tab never changes size under the pointer (18 Dec). */
 .unlink { display: flex; visibility: hidden; align-items: center; justify-content: center; width: 18px; height: 18px; margin: 0 -6px 0 -2px; border-radius: 4px; color: var(--mut); cursor: pointer; }
 .unlink svg { width: 13px; height: 13px; opacity: 1; }
-.tab:hover .unlink, .tab:focus-visible .unlink { visibility: visible; }
+.tab:hover .unlink, .tab:focus-visible .unlink, .tab[aria-current="page"] .unlink { visibility: visible; }
 .unlink:hover { background: var(--hov); color: var(--tx); }
 .add { flex: none; align-self: center; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin-left: 2px;
-  border: 0; border-radius: 7px; background: none; color: var(--mut); cursor: pointer; }
+  border: 0; border-radius: 7px; background: none; color: var(--tx); cursor: pointer; }
 .add:hover, .add[aria-expanded="true"] { background: var(--hov); color: var(--tx); }
 .add svg { width: 15px; height: 15px; }
 .pop { position: fixed; z-index: 2147483001; width: 380px; max-width: calc(100vw - 16px); box-sizing: border-box; padding: 10px;
@@ -163,12 +164,22 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outlin
 /* In a brick's bar the « ← » next to the tabs already goes back to the folder: no folder name there (17 Dec). */
 .bar.docked .set { display: none; }
 .bar.docked .tabs { margin-left: 0; }
-/* The tabs take the room up to Partager, then scroll sideways (trackpad, or the mouse wheel); a fade says there is more. */
-.tabs { flex: 0 1 auto; position: relative; }
+/* The tabs take the room up to Partager, then scroll sideways (trackpad, or the mouse wheel); the names fade out before
+   the edge and an arrow there says there is more; it also moves the tabs. */
+.strip { display: flex; align-items: center; flex: 0 1 auto; min-width: 0; position: relative; }
+.tabs { --f0: 24px; --f1: 60px; flex: 0 1 auto; position: relative; }
+.go { position: absolute; top: 50%; width: 24px; height: 24px; margin-top: -12px; display: none; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--tx); cursor: pointer; }
+.go:hover { background: var(--hov); }
+.go svg { width: 14px; height: 14px; }
+.go.l { left: 2px; }
+.go.r { right: 0; }
+.tabs.more-l ~ .go.l, .tabs.more-r ~ .go.r { display: flex; }
+/* A phone: a finger swipes the tabs, the room goes to the open one. */
+@media (max-width: 760px) { .tabs { --f0: 0px; --f1: 16px; } .tabs ~ .go { display: none !important; } }
 .bar.docked { width: 100%; }
-.tabs.more-r { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); }
-.tabs.more-l { -webkit-mask-image: linear-gradient(to right, transparent, #000 32px); mask-image: linear-gradient(to right, transparent, #000 32px); }
-.tabs.more-l.more-r { -webkit-mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent); }
+.tabs.more-r { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - var(--f1)), transparent calc(100% - var(--f0))); mask-image: linear-gradient(to right, #000 calc(100% - var(--f1)), transparent calc(100% - var(--f0))); }
+.tabs.more-l { -webkit-mask-image: linear-gradient(to right, transparent var(--f0), #000 var(--f1)); mask-image: linear-gradient(to right, transparent var(--f0), #000 var(--f1)); }
+.tabs.more-l.more-r { -webkit-mask-image: linear-gradient(to right, transparent var(--f0), #000 var(--f1), #000 calc(100% - var(--f1)), transparent calc(100% - var(--f0))); mask-image: linear-gradient(to right, transparent var(--f0), #000 var(--f1), #000 calc(100% - var(--f1)), transparent calc(100% - var(--f0))); }
 @media (max-width: 760px) { .set, .sep { display: none; } }
 @media print { .bar { display: none; } }
 ${"`"};
@@ -207,6 +218,7 @@ ${"`"};
   const icon = (kind) => '<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">' + (PATHS[kind] || PATHS.page) + "</svg>";
   const SVG = (d) => '<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">' + d + "</svg>";
   const PLUS = SVG('<path d="M9 3.5v11M3.5 9h11"/>');
+  const LEFT = SVG('<path d="M11 4.5L6.5 9l4.5 4.5"/>'), RIGHT = SVG('<path d="M7 4.5L11.5 9 7 13.5"/>');
   // « Fermer » a tab, like a browser's (20 Dec: the broken-link icon did not read).
   const CLOSE = SVG('<path d="M5 5l8 8M13 5l-8 8"/>');
   const SEARCH = SVG('<circle cx="8" cy="8" r="5"/><path d="m15 15-3.4-3.4"/>');
@@ -513,7 +525,7 @@ ${"`"};
       '<a class="set" href="' + folderLink + '" title="' + esc((set.project ? set.project.title + " · " : "") + set.folder.title) + '">' +
       '<svg width="15" height="15" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5.5a1.5 1.5 0 0 1 1.5-1.5h3l1.5 1.5H14a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 13Z"/></svg>' +
       "<span>" + esc(set.folder.title) + '</span></a><span class="sep" aria-hidden="true">/</span>' +
-      '<div class="tabs">' + tabs + "</div>" +
+      '<div class="strip"><div class="tabs">' + tabs + '</div><button class="go l" type="button" tabindex="-1" aria-hidden="true">' + LEFT + '</button><button class="go r" type="button" tabindex="-1" aria-hidden="true">' + RIGHT + "</button></div>" +
       (set.can_edit ? '<button class="add" type="button" aria-haspopup="dialog" aria-expanded="false" title="' + (set.starting ? "Regrouper avec d\'autres pages, en onglets" : "Ajouter un onglet") + '" aria-label="Ajouter un onglet">' + PLUS + "</button>" : "") +
       "</nav>";
     if (!host.dataset.wired) {
@@ -549,11 +561,15 @@ ${"`"};
     const reveal = () => {
       const current = strip.querySelector('[aria-current="page"]');
       if (!current) return edges();
-      const left = current.offsetLeft - 40, right = current.offsetLeft + current.offsetWidth + 40;
+      const clear = Math.max(0, Math.min(60, (strip.clientWidth - current.offsetWidth) / 2));
+      const left = current.offsetLeft - clear, right = current.offsetLeft + current.offsetWidth + clear;
       if (left < strip.scrollLeft) strip.scrollLeft = Math.max(0, left);
       else if (right > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = right - strip.clientWidth;
       edges();
     };
+    for (const [side, way] of [[".go.l", -1], [".go.r", 1]]) host.shadowRoot.querySelector(side).addEventListener("click", () => {
+      strip.scrollBy({ left: way * strip.clientWidth * 0.6, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    });
     strip.scrollLeft = scrolled;
     if (fitter) fitter.disconnect();
     fitter = new ResizeObserver(reveal);

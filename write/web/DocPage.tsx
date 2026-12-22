@@ -467,7 +467,7 @@ export function DocPage({
           <button className="ghost" data-dada-nav-extra="" title="Inviter un agent" onClick={() => setPanel(panel ? null : "agent")}>
             <Icon name="link" /> Inviter un agent
           </button>
-          <button className="ghost" title="Partager" onClick={share}>
+          <button className="ghost share" title="Partager" onClick={share}>
             <Icon name="share" /> {copied ? "Lien copié" : "Partager"}
           </button>
         </div>
