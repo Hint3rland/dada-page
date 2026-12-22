@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -9,6 +9,12 @@ import { Media } from "../src/media.ts";
 import { Mediatheque } from "../src/mediatheque.ts";
 import { Sheets } from "../src/sheet.ts";
 
+let hasHeif = true;
+try {
+  execFileSync("heif-convert", ["--version"], { stdio: "ignore" });
+} catch {
+  hasHeif = false;
+}
 let hasFfmpeg = true;
 try {
   execFileSync("ffmpeg", ["-version"], { stdio: "ignore" });
@@ -23,6 +29,18 @@ beforeAll(() => {
   const ff = (...args: string[]) => execFileSync("ffmpeg", ["-v", "error", "-y", ...args]);
   ff("-f", "lavfi", "-i", "testsrc=size=3000x2000:rate=1", "-frames:v", "1", join(dir, "big.jpg"));
   ff("-f", "lavfi", "-i", "testsrc=size=640x360:rate=1", "-frames:v", "1", join(dir, "small.png"));
+  ff("-f", "lavfi", "-i", "testsrc=size=2600x1800:rate=1", "-frames:v", "1", "-compression_algo", "lzw", join(dir, "scan.tif"));
+  try {
+    execFileSync("tiffcp", ["-t", "-w", "256", "-l", "256", join(dir, "scan.tif"), join(dir, "tiled.tif")], { stdio: "ignore" });
+  } catch {
+    /* no libtiff-tools: the tiled test is skipped */
+  }
+  // An HEIC needs an HEVC encoder (libheif-plugin-x265); without one, the HEIC test is skipped.
+  try {
+    execFileSync("heif-enc", ["-q", "60", "-o", join(dir, "iphone.heic"), join(dir, "big.jpg")], { stdio: "ignore" });
+  } catch {
+    hasHeif = false;
+  }
   ff("-f", "lavfi", "-i", "testsrc=size=1280x720:rate=25", "-f", "lavfi", "-i", "sine=frequency=440", "-t", "2", "-c:v", "mpeg4", "-c:a", "aac", join(dir, "clip.mov"));
 });
 
@@ -64,6 +82,45 @@ describe.skipIf(!hasFfmpeg)("mediatheque", () => {
     // The project sees it, its sub-folder too, another project does not.
     expect(mtq.list(v, { folder: aube.id }).total).toBe(1);
     expect(mtq.list(v, { folder: aube.id, deep: false }).total).toBe(0);
+  });
+
+  it("an iPhone photo (HEIC) gets a JPEG thumbnail and preview; its original stays as it is", async () => {
+    if (!hasHeif) return;
+    const { mtq, v, actor, scenes, send } = setup();
+    const f = await send("IMG_0245.HEIC", fx("iphone.heic"));
+    expect(f.mime).toBe("image/heic");
+    const item = mtq.add(v, actor, { file_id: f.id, folder_id: scenes.id });
+    await mtq.idle();
+    const done = mtq.get(v, item.id);
+    expect(done).toMatchObject({ preview_state: "ready", width: 3000, height: 2000 });
+    expect(done.thumb_url).toMatch(/IMG_0245-thumb\.jpg$/);
+    expect(done.preview_url).toMatch(/IMG_0245-preview\.jpg$/);
+    expect(done.original.download_url).toMatch(/IMG_0245\.HEIC$/);
+  });
+
+  it("a TIFF scan gets a JPEG preview", async () => {
+    const { mtq, v, actor, scenes, send } = setup();
+    const f = await send("Plan 1870.tif", fx("scan.tif"));
+    expect(f.mime).toBe("image/tiff");
+    const item = mtq.add(v, actor, { file_id: f.id, folder_id: scenes.id });
+    await mtq.idle();
+    expect(mtq.get(v, item.id)).toMatchObject({ preview_state: "ready", width: 2600, height: 1800 });
+    expect(mtq.get(v, item.id).preview_url).toMatch(/Plan%201870-preview\.jpg$/);
+  });
+
+  it("a tiled TIFF (as macOS writes them) gets a preview that is not black", async () => {
+    if (!existsSync(join(dir, "tiled.tif"))) return;
+    const { mtq, media, v, actor, scenes, send } = setup();
+    const f = await send("Mac.tiff", fx("tiled.tif"));
+    const item = mtq.add(v, actor, { file_id: f.id, folder_id: scenes.id });
+    await mtq.idle();
+    const done = mtq.get(v, item.id);
+    expect(done.preview_state).toBe("ready");
+    // ffmpeg alone gives a black picture here, with no error: look at the pixels.
+    const thumbId = done.thumb_url!.split("/")[3];
+    const jpg = readFileSync(media.localPath(v.workspaceId, thumbId)!);
+    const mean = Number(execFileSync("ffmpeg", ["-v", "error", "-i", "pipe:0", "-vf", "scale=1:1,format=gray", "-f", "rawvideo", "pipe:1"], { input: jpg })[0]);
+    expect(mean).toBeGreaterThan(40);
   });
 
   it("a small web image is its own preview; a video gets a poster and a 720p H.264 copy", async () => {
