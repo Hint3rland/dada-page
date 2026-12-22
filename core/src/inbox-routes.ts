@@ -569,6 +569,7 @@ function backTo(req: Request): string {
 
 const ICONS: Record<string, string> = {
   mention: `<circle cx="8" cy="8" r="2.6"/><path d="M10.6 8v1.2a1.8 1.8 0 0 0 3.4.6A6 6 0 1 0 11 13.2"/>`,
+  more: `<circle cx="3.5" cy="8" r=".6"/><circle cx="8" cy="8" r=".6"/><circle cx="12.5" cy="8" r=".6"/>`,
   archive: `<path d="M2.5 3h11v3h-11zM3.5 6v6.5a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1V6M6.5 9h3"/>`,
   confirm: `<path d="m3.5 8.5 3 3 6-7"/>`,
   task: `<rect x="3" y="3" width="10" height="10" rx="2.5"/><path d="m6 8 1.5 1.5L10.5 6.5"/>`,
@@ -620,29 +621,23 @@ main.col.full.embed{padding:0}
 .ibx-empty{padding:60px 28px;text-align:center;color:var(--d-ink-3)}
 .ibx-empty .ic{width:28px;height:28px;margin-bottom:10px}
 .ibx-det{flex:1;display:flex;flex-direction:column;min-width:0}
-.ibx-dh{display:flex;align-items:center;gap:8px;height:48px;padding:0 12px 0 28px;border-bottom:1px solid var(--d-line);color:var(--d-ink-2);font-size:13px;flex:none}
-.ibx-dh .sp{margin-left:auto}
-.ibx-dh form{margin:0}
 .ibx-btn{display:inline-flex;align-items:center;gap:6px;font:500 12.5px/1 inherit;font-family:inherit;padding:7px 10px;border-radius:7px;border:1px solid var(--d-line);background:var(--d-bg);color:var(--d-ink);text-decoration:none;cursor:pointer;white-space:nowrap}
 .ibx-btn:hover{background:var(--d-hover)}
 .ibx-btn.dk{background:var(--d-primary);color:var(--d-on-primary);border-color:var(--d-primary)}
 .ibx-kb{font-size:10.5px;color:var(--d-ink-3);border:1px solid var(--d-line);border-radius:4px;padding:1px 4px;font-weight:500;line-height:1.2}
 .ibx-btn.dk .ibx-kb{color:inherit;opacity:.6;border-color:currentColor}
-.ibx-dc{padding:28px;max-width:760px;overflow:auto;flex:1}
-.ibx-why{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--d-ink-2);margin-bottom:10px}
-.ibx-dc h2{font:600 24px/1.2 "Source Serif 4",Georgia,serif;margin:0 0 4px;letter-spacing:-.01em;color:var(--d-ink)}
-.ibx-sub{font-size:13px;color:var(--d-ink-3);margin-bottom:22px}
-.ibx-msg{display:flex;gap:10px;padding:14px 16px;border:1px solid var(--d-line);border-radius:10px;margin-bottom:16px}
-.ibx-msg .who{font-size:13px;color:var(--d-ink-3)}.ibx-msg .who b{font-weight:600;color:var(--d-ink);margin-right:6px}
-.ibx-msg .tx{margin-top:3px;font-size:14px;color:var(--d-ink);white-space:pre-wrap;overflow-wrap:anywhere}
+.ibx-dc{padding:20px 24px 18px;flex:none;max-height:60%;overflow:auto}
+.ibx-dc:has(.ibx-menu[open]){overflow:visible}
+.ibx-top{display:flex;align-items:center;gap:12px}
+.ibx-top h2{font:600 16px/1.3 var(--d-font);margin:0;color:var(--d-ink);overflow-wrap:anywhere}
+.ibx-top p{margin:2px 0 0;font-size:13px;color:var(--d-ink-2)}
+.ibx-ex{margin:14px 0 0;max-width:760px;font-size:14px;line-height:1.5;color:var(--d-ink);white-space:pre-wrap;overflow-wrap:anywhere}
 .ibx-at{color:#4a6cf7;font-weight:500}
-.ibx-acts{display:flex;gap:8px;flex-wrap:wrap}
-.ibx-dc.pv{flex:none;max-width:none;max-height:38%;padding:14px 28px}
-.ibx-dc.pv .ibx-why{margin:0}
-.ibx-dc.pv .ibx-ex{margin:6px 0 0;font-size:13.5px;color:var(--d-ink);white-space:pre-wrap;overflow-wrap:anywhere}
-.ibx-dc.pv .ibx-msg{margin:12px 0 0}
-.ibx-act{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:14px}.ibx-act form{margin:0}
-.ibx-ans{display:contents}.ibx-ch{display:flex;gap:8px;margin-right:8px}.ibx-ch[hidden],.ibx-fb[hidden]{display:none}
+.ibx-act{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:16px}.ibx-open{margin-left:auto}
+/* A question answered in the page below: only "open" and the menu are left, on the title's line. */
+.ibx-dc.solo{display:flex;align-items:center;justify-content:space-between;gap:12px}.ibx-dc.solo .ibx-top{min-width:0}
+.ibx-dc.solo .ibx-act{flex:none;margin:0}.ibx-dc.solo .ibx-menu{order:1}.ibx-dc.solo .ibx-menu>div{left:auto;right:0}.ibx-act form{margin:0}
+.ibx-ans{display:contents}.ibx-ch{display:flex;gap:8px}.ibx-ch[hidden],.ibx-fb[hidden]{display:none}
 /* Writing a note takes the whole row: one box, its buttons inside; the other actions step aside. */
 .ibx-act.fb>:not(.ibx-ans){display:none}
 .ibx-fb{flex:1 1 100%;max-width:680px;border:1px solid var(--d-line-strong);border-radius:10px;background:var(--d-bg);padding:10px 10px 10px 14px}
@@ -651,7 +646,11 @@ main.col.full.embed{padding:0}
 .ibx-fb textarea::placeholder{color:var(--d-ink-3)}
 .ibx-fbb{display:flex;justify-content:flex-end;gap:6px;margin-top:8px}
 .ibx-fbb .ibx-btn:not(.dk){border-color:transparent;color:var(--d-ink-2)}
-.ibx-note{display:flex;align-items:center;gap:8px;padding:9px 28px;border-bottom:1px solid var(--d-line);background:var(--d-bg-soft);font-size:13px;color:var(--d-ink-2)}
+.ibx-menu{position:relative}.ibx-menu summary{list-style:none}.ibx-menu summary::-webkit-details-marker{display:none}
+.ibx-menu>div{position:absolute;left:0;top:34px;z-index:5;padding:4px;border-radius:9px;background:var(--d-bg);box-shadow:var(--d-shadow-menu)}
+.ibx-menu>div button{display:flex;align-items:center;gap:9px;width:100%;padding:7px 12px 7px 9px;border:0;border-radius:6px;background:none;color:var(--d-ink);font:13px/1.3 var(--d-font);white-space:nowrap}
+.ibx-menu>div button:hover{background:var(--d-hover)}.ibx-menu>div .ic{color:var(--d-ink-2)}
+.ibx-note{display:flex;align-items:center;gap:8px;padding:9px 24px;border-bottom:1px solid var(--d-line);background:var(--d-bg-soft);font-size:13px;color:var(--d-ink-2)}
 .ibx-note b{font-weight:500;color:var(--d-ink)}.ibx-note .ic{color:#2f9a5a}.ibx-note a{margin-left:auto;color:var(--d-ink)}
 .ibx-pv{flex:1;min-height:0;width:100%;border:0;border-top:1px solid var(--d-line);background:var(--d-bg-side)}
 .ibx-foot{display:flex;gap:16px;padding:12px 28px;border-top:1px solid var(--d-line);font-size:12px;color:var(--d-ink-3);flex:none}
@@ -784,30 +783,29 @@ ${n.reason === "confirm" ? `<span class="ibx-l2 pl"><span>${summary}</span>${n.d
     ? ""
     : sel.done_at
       ? form("undone", `${icon("undo")}Remettre à traiter`, "ibx-btn", ` data-key="e"`)
-      : `<form method="post" action="/id/inbox/${esc(sel.id)}"${asks ? "" : ` data-key="e"`} title="${asks ? "Retirer de ta liste sans répondre. L'agent attend toujours une réponse." : "Retirer de ta liste. Rien n'est envoyé, et tu la retrouves dans Archives."}"><input type="hidden" name="action" value="done">${archiveBack}<button class="${asks ? "ibx-ib" : "ibx-btn"}" type="submit"${asks ? ` aria-label="Archiver sans répondre"` : ""}>${icon("archive")}${asks ? "" : `Archiver<span class="ibx-kb">E</span>`}</button></form>`;
-  const actions = !sel
-    ? ""
-    : `<div class="ibx-act">${reply}<a class="ibx-btn" href="${esc(sel.link)}"${sel.link.startsWith("/id/") && embed ? "" : target} data-open>${icon("open")}${openLabel}</a>${archive}${!sel.done_at ? form("unread", icon("dot"), "ibx-ib", ` data-key="u" title="Marquer non lu (U)"`) : ""}</div>`;
+      : `<form method="post" action="/id/inbox/${esc(sel.id)}"${asks ? "" : ` data-key="e"`} title="${asks ? "L'agent attend toujours une réponse." : "Archiver (E). Rien n'est envoyé, et tu la retrouves dans Archives."}"><input type="hidden" name="action" value="done">${archiveBack}<button class="${asks ? "" : "ibx-btn"}" type="submit">${icon("archive")}${asks ? "Archiver sans répondre" : "Archiver"}</button></form>`;
+  // The rare actions have words, in one small menu.
+  const unread = sel && !sel.done_at ? form("unread", `${icon("dot")}Marquer comme non lu`, "", ` data-key="u"`) : "";
+  const menu = unread ? `<details class="ibx-menu"><summary class="ibx-ib" aria-label="Autres actions" title="Autres actions">${icon("more")}</summary><div>${asks ? archive : ""}${unread}</div></details>` : "";
+  const open = sel ? `<a class="ibx-btn ibx-open" href="${esc(sel.link)}"${sel.link.startsWith("/id/") && embed ? "" : target} data-open title="${openLabel} (Entrée)">${icon("open")}${openLabel}</a>` : "";
+  const actions = !sel ? "" : `<div class="ibx-act">${reply}${asks ? "" : archive}${menu}${open}</div>`;
+  // One header: who, on what, when. No second title bar above it.
   const why = sel
-    ? `<div class="ibx-why">${face(store, sel.actor_id, sel.actor_name, 20)}<span>${esc(sel.summary)} · ${esc(ago(sel.updated_at))}${sel.count > 1 ? ` · ${sel.count} nouveautés` : ""}</span></div>`
+    ? `<div class="ibx-top">${face(store, sel.actor_id, sel.actor_name, 32)}<div><h2>${esc(sel.title)}</h2><p>${esc(sel.summary)}${sel.place ? ` · ${esc(sel.place)}` : ""} · ${esc(ago(sel.updated_at))}${sel.count > 1 ? ` · ${sel.count} nouveautés` : ""}</p></div></div>`
     : "";
   const message = sel?.excerpt
-    ? `<div class="ibx-msg">${face(store, sel.actor_id, sel.actor_name, 22)}<div><div class="who"><b>${esc(sel.actor_name)}</b>${esc(ago(sel.updated_at))}</div><div class="tx">${withMentions(sel.excerpt)}</div></div></div>`
+    ? `<p class="ibx-ex">${withMentions(sel.excerpt)}</p>`
     : "";
   // With a preview, the words stay short on top and the work takes the room. A task or a question already shows its own text.
-  const words = !sel || sel.subject_kind === "task" || sel.subject_kind === "rule" ? "" : sel.subject_kind === "proposal" ? (sel.excerpt ? `<p class="ibx-ex">${withMentions(sel.excerpt)}</p>` : "") : message;
+  const words = !sel || sel.subject_kind === "task" || sel.subject_kind === "rule" ? "" : message;
   const body = !sel
     ? ""
     : preview
-      ? `<div class="ibx-dc pv">${why}${words}${actions}</div>
+      ? `<div class="ibx-dc pv${sel.subject_kind === "rule" && asks ? " solo" : ""}">${why}${words}${actions}</div>
 <iframe class="ibx-pv" src="${esc(preview)}" data-after="${esc(qs({ n: sel.id, after: sel.id }))}" title="Aperçu : ${esc(sel.title)}"></iframe>`
-      : `<div class="ibx-dc">${why}
-<h2>${esc(sel.title)}</h2><div class="ibx-sub">${esc(reasonLabel[sel.reason])}${sel.place ? ` · ${esc(sel.place)}` : ""}</div>
-${message}${actions}</div>`;
+      : `<div class="ibx-dc">${why}${message}${actions}</div>`;
   const detail = sel
-    ? `<div class="ibx-dh">${sel.place ? `<span>${esc(sel.place)}</span><span style="color:var(--d-ink-3)">/</span>` : ""}<span style="color:var(--d-ink)">${esc(sel.title)}</span></div>
-${body}
-<div class="ibx-foot"><span><span class="ibx-kb">J</span><span class="ibx-kb">K</span>naviguer</span><span><span class="ibx-kb">↵</span>ouvrir</span>${asks ? "" : `<span><span class="ibx-kb">E</span>${sel.done_at ? "remettre à traiter" : "archiver"}</span>`}<span><span class="ibx-kb">U</span>non lu</span></div>`
+    ? body
     : `<div class="ibx-empty" style="margin:auto">${icon("inbox")}<div>Sélectionne une ligne pour la voir ici.</div></div>`;
 
   const readAll = counts.unread
@@ -823,7 +821,7 @@ ${body}
   const at = rows.findIndex((r) => r.classList.contains("sel"));
   const go = (i) => { const r = rows[Math.max(0, Math.min(rows.length - 1, i))]; if (r) location.href = r.href; };
   const onKey = (e) => {
-    if (e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA|SELECT|BUTTON|A|SUMMARY)$/.test(e.target?.tagName ?? "")) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA|SELECT|BUTTON|SUMMARY)$/.test(e.target?.tagName ?? "")) return;
     const k = e.key.toLowerCase();
     if (["j", "k", "e", "u"].includes(k)) e.stopImmediatePropagation();
     if (k === "j" || e.key === "ArrowDown") { e.preventDefault(); go(at + 1); }
@@ -846,6 +844,7 @@ ${body}
     if (e.key === "Escape") fb.querySelector('[data-fb="0"]').click();
     else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) fb.querySelector("[type=submit]").click();
   });
+  document.addEventListener("click", (e) => { const m = document.querySelector(".ibx-menu[open]"); if (m && !m.contains(e.target)) m.open = false; });
   // The notice says what just happened, once: a reload does not repeat it.
   if (/[?&]after=/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("after"); u.searchParams.delete("did"); history.replaceState(history.state, "", u); }
   // The preview: same shortcuts, no breadcrumb of its own, and its links open in full, not inside the panel.

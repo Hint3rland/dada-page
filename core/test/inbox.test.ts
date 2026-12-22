@@ -219,6 +219,7 @@ describe("people and agents get their lines", () => {
     expect(html).toContain("Faire un retour");
     expect(html).toContain("Archiver sans répondre");
     expect(html).not.toContain('data-key="e"');
+    expect(html).toContain('class="ibx-menu"');
     const back = `/id/inbox?after=${la.id}&embed=1`;
     const sent = await owner.post(`/id/proposals/${a}/refuse`, { note: "Coupe la fin", back });
     expect(sent.headers.get("location")).toBe(back);

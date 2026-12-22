@@ -108,6 +108,8 @@ const rolesProp = (await call(`/id/api/projects/${bix.id}/roles`, {
   summary: "Ajouter un rôle Étalonneur pour l'agence couleur, sans droit de confirmer.",
 })) as { proposal?: { id: string } };
 
+lib.upsertItem(viewer, { kind: "page", ref: "art_note", title: "Note d'intention", folderId: bix.id });
+lib.upsertItem(viewer, { kind: "deck", ref: "dck_point", title: "Point d'étape de décembre", folderId: bix.id });
 // A long page and a deck, to see the review screen on big documents.
 const sec = (t: string, ps: string[]) => `<h2>${t}</h2>` + ps.map((x) => `<p>${x}</p>`).join("");
 const pageA = "<h1>Note d'intention</h1>" + sec("Le film", ["Aube est un court métrage d'animation de 7 minutes.", "Le ton est doux et un peu absurde."]) + sec("Calendrier", ["Animatique : fin janvier.", "Animation : février et mars.", "Mixage : avril."]) + sec("Équipe", ["Réalisation : Sam.", "Animation : 3 personnes.", "Son : à confirmer."]) + sec("Budget", ["Le budget couvre 4 mois de production.", "Les droits musicaux sont à part."]) + sec("Diffusion", ["Festivals d'animation en priorité.", "Puis une sortie en ligne."]);
