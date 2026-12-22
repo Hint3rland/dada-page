@@ -36,6 +36,8 @@ snapshot() {
         for (const file of walk("/src")) {
           const rel = path.relative("/src", file), dest = path.join(out, rel);
           if (/-(wal|shm|journal)$/.test(file)) continue;
+          // A move under way (its own archive and secrets), and what restore.sh sets aside.
+          if (/^(moves|\.before-restore[^/]*|\.old-data)\//.test(rel)) continue;
           fs.mkdirSync(path.dirname(dest), { recursive: true });
           const head = Buffer.alloc(16); const fd = fs.openSync(file, "r"); fs.readSync(fd, head, 0, 16, 0); fs.closeSync(fd);
           if (head.toString("latin1").startsWith("SQLite format 3")) await backup(new DatabaseSync(file, { readOnly: true }), dest);

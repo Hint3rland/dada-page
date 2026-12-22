@@ -146,6 +146,8 @@ case "${1:-}" in
   --cron)
     core_up || exit 0
     date +%s | core_write heartbeat
+    # A move to the hosted offer that an owner started (Réglages > Avancé).
+    ./move.sh --cron || log "The move stopped: see Réglages > Avancé."
     # 1. Someone pressed "Mettre à jour maintenant".
     request=$(core_read request.json)
     if [ -n "$request" ]; then

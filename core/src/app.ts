@@ -50,6 +50,8 @@ import { reportRoutes, Reports } from "./reports.ts";
 import { updateRoutes, Updates } from "./updates.ts";
 import { Support, supportGuard, supportRoutes } from "./support.ts";
 import { Usage, usageRoutes } from "./usage.ts";
+import { accessRoutes } from "./access-links.ts";
+import { mountMove } from "./move-routes.ts";
 import { hubButton, hubCellRoutes, hubFromEnv, type HubSide } from "./hub.ts";
 import { HubLink, hubLinkRoutes, linkHubUrl } from "./hub-link.ts";
 import { CloudJobs } from "./cloud-jobs.ts";
@@ -229,7 +231,7 @@ export async function createApp(
   app.use((req, _res, next) => pageScope.run({ embed: req.query.embed === "1" || req.get("sec-fetch-dest") === "iframe" }, next));
   // Opened on their own in a browser tab (often from a link an agent gave), these pages go to their place inside the app, so nobody
   // lands on an older-looking page without the app's sidebar. ?classic=1 keeps the page alone (a core without the app).
-  app.get(/^\/id\/(team|connect|connections|roles|reports|updates|usage|support|inbox|transfers|transfer\/(import|(send|in)\/[\w-]+)|folders\/[\w-]+|hub\/settings|settings\/themes|settings\/skills|skills\/[\w-]+\/edit|agents\/agt_[a-f0-9]+|proposals\/[\w-]+|tasks\/[\w-]+|rules\/questions\/[\w-]+|projects(\/[\w-]+(\/[\w-]+)?)?|versions\/[\w-]+\/[\w.:-]+)$/i, (req, res, next) => {
+  app.get(/^\/id\/(team|connect|connections|roles|reports|updates|usage|support|inbox|transfers|move|transfer\/(import|(send|in)\/[\w-]+)|folders\/[\w-]+|hub\/settings|settings\/themes|settings\/skills|skills\/[\w-]+\/edit|agents\/agt_[a-f0-9]+|proposals\/[\w-]+|tasks\/[\w-]+|rules\/questions\/[\w-]+|projects(\/[\w-]+(\/[\w-]+)?)?|versions\/[\w-]+\/[\w.:-]+)$/i, (req, res, next) => {
     if (req.get("sec-fetch-dest") !== "document" || req.query.embed === "1" || req.query.classic === "1") return next();
     const query = new URLSearchParams(req.query as Record<string, string>).toString();
     const path = `${req.path}${query ? `?${query}` : ""}`;
@@ -240,6 +242,7 @@ export async function createApp(
       "/id/hub/settings": "account",
       "/id/connections": "connections",
       "/id/transfers": "transfers",
+      "/id/move": "advanced",
       "/id/reports": "reports",
       "/id/usage": "usage",
       "/id/support": "support",
@@ -1209,6 +1212,11 @@ export async function createApp(
     hub: () => hub ?? hubLink?.side() ?? null,
     orgName: () => store.firstWorkspace()?.name ?? "",
   });
+  // The whole Dada Page, to the hosted offer or to one's own server.
+  if (config.mode === "selfhost") {
+    mountMove(app, { config, store, db: store.db, version: updates.current, actor, requireUser, currentWorkspace, form, sameOrigin, hub, storage: () => quota.state(), scriptOnline: () => updates.updaterOnline() });
+    app.use(accessRoutes({ store, form, sameOrigin, enabled: !hub, signIn: setSession }));
+  }
   // Agents that came back under a new sign-in before reconnections were recognised: fold them into one.
   for (const m of store.mergeDuplicateAgents()) console.log(`[agents] merged ${m.merged.join(", ")} into ${m.kept}`);
 

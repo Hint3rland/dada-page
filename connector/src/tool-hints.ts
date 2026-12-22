@@ -60,6 +60,9 @@ export const TOOL_HINTS: Record<string, Hint> = {
   // Sends the project to another organisation of the same person (it leaves this team's space).
   send_project: { kind: "write", outside: true },
   receive_project: W,
+  check_move: R,
+  // Only asks: an owner confirms on the page. But what follows leaves this team's space.
+  start_move: { kind: "write", outside: true },
   make_set: W,
   add_tab: W,
   remove_tab: W,
