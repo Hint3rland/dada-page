@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import express from "express";
 import { rateLimit } from "express-rate-limit";
 import type { GoogleUrls } from "../src/drive.ts";
@@ -18,6 +18,8 @@ export interface FakeFile {
   trashed: boolean;
   /** Made by the app (drive.file) or picked by the person. */
   byApp: boolean;
+  /** A folder this account may only read. */
+  readOnly?: boolean;
 }
 
 export async function fakeGoogle() {
@@ -31,6 +33,8 @@ export async function fakeGoogle() {
   const revoked: string[] = [];
   const uploads = new Map<string, { name: string; parents: string[]; mime: string; size: number; got: Buffer[] }>();
   const puts: { range: string | null; bytes: number }[] = [];
+  /** Google's bad moments, one per upload request: a status to answer, "lost" (it kept the piece, the answer never came) or "damaged". */
+  const trouble: (number | "ok" | "lost" | "damaged")[] = [];
   let seq = 0;
   const id = () => `f${++seq}xxxxxxxxxxxx`;
   const now = () => new Date(Date.UTC(2026, 11, 20, 12, 0, seq)).toISOString();
@@ -44,7 +48,7 @@ export async function fakeGoogle() {
     }
     return access.get(t)!;
   };
-  const view = (f: FakeFile) => ({ id: f.id, name: f.name, mimeType: f.mimeType, size: String(f.bytes.length), modifiedTime: f.modifiedTime, parents: f.parents, trashed: f.trashed, webViewLink: `https://drive.example/${f.id}` });
+  const view = (f: FakeFile) => ({ id: f.id, name: f.name, mimeType: f.mimeType, size: String(f.bytes.length), modifiedTime: f.modifiedTime, parents: f.parents, trashed: f.trashed, ...(f.mimeType.startsWith("application/vnd.google-apps") ? {} : { md5Checksum: createHash("md5").update(f.bytes).digest("hex") }), capabilities: { canAddChildren: !f.readOnly }, webViewLink: `https://drive.example/${f.id}` });
 
   app.use(express.urlencoded({ extended: false }));
   app.post("/token", (req, res) => {
@@ -122,9 +126,15 @@ export async function fakeGoogle() {
     const u = uploads.get(req.params.u);
     if (!u) return res.status(404).end();
     const body = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    const asked = (req.get("content-range") ?? "").startsWith("bytes */");
     puts.push({ range: req.get("content-range") ?? null, bytes: body.length });
-    u.got.push(body);
+    const bad = asked ? undefined : trouble.shift();
+    if (typeof bad === "number") return res.status(bad).json({ error: { errors: [{ reason: "userRateLimitExceeded" }] } });
+    if (bad === "damaged") body[0]! ^= 1;
+    if (!asked) u.got.push(body);
     const have = u.got.reduce((n, b) => n + b.length, 0);
+    if (bad === "lost") return req.socket.destroy();
+    if (!have && u.size) return res.status(308).end();
     if (have < u.size) return res.status(308).set("range", `bytes=0-${have - 1}`).end();
     const f: FakeFile = { id: id(), name: u.name, mimeType: u.mime, parents: u.parents, bytes: Buffer.concat(u.got), modifiedTime: now(), trashed: false, byApp: true };
     files.set(f.id, f);
@@ -139,6 +149,7 @@ export async function fakeGoogle() {
     files,
     revoked,
     puts,
+    trouble,
     close: server.close,
     /** Google's consent screen said yes: the code the callback receives. */
     code(email: string, scope = "openid email https://www.googleapis.com/auth/drive.file") {

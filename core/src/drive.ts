@@ -38,9 +38,12 @@ export interface DriveFile {
   webViewLink?: string;
   parents?: string[];
   trashed?: boolean;
+  /** Google's own checksum of what it stored (files with bytes, not Google Docs). */
+  md5Checksum?: string;
+  capabilities?: { canAddChildren?: boolean };
 }
 
-const FIELDS = "id,name,mimeType,size,modifiedTime,webViewLink,parents,trashed";
+const FIELDS = "id,name,mimeType,size,modifiedTime,webViewLink,parents,trashed,md5Checksum";
 /** Big files go up in pieces of this size (a multiple of 256 KiB, as Google asks). */
 export const CHUNK = 16 * 1024 * 1024;
 
@@ -50,9 +53,21 @@ export interface UploadSource {
   read(offset: number, length: number): Promise<Uint8Array>;
 }
 
+/** Google asks to slow down (too many requests) or stumbles: worth another try. A full Drive is not. */
+function busy(status: number, body: string): boolean {
+  return status === 429 || status >= 500 || (status === 403 && /rateLimitExceeded|quotaExceeded|backendError/i.test(body) && !/storageQuotaExceeded/i.test(body));
+}
+const refused = (status: number, body: string) => (/storageQuotaExceeded/i.test(body) ? "Ce Google Drive est plein." : `Drive a coupé l'envoi (${status}).`);
+
 const b64url = (b: Buffer) => b.toString("base64url");
 
 export class Drive {
+  /** Tries again after Google asks to slow down: 1 s, 2 s, 4 s… up to a minute. Shorter in tests. */
+  retry = { tries: 9, firstMs: 1000 };
+  private pause(attempt: number): Promise<void> {
+    return new Promise((ok) => setTimeout(ok, Math.min(60_000, this.retry.firstMs * 2 ** attempt)));
+  }
+
   constructor(
     private readonly app: DriveApp,
     private readonly connections: Connections,
@@ -137,12 +152,18 @@ export class Drive {
   }
 
   private async call(connectionId: string, path: string, init: RequestInit = {}): Promise<Response> {
-    const access = await this.token(connectionId);
-    const headers = new Headers(init.headers);
-    headers.set("authorization", `Bearer ${access}`);
-    const r = await fetch(path.startsWith("http") ? path : `${this.urls.api}${path}`, { ...init, headers });
-    if (r.status === 401) this.connections.broken(connectionId, "Google a refusé l'accès.");
-    return r;
+    for (let attempt = 0; ; attempt++) {
+      const access = await this.token(connectionId);
+      const headers = new Headers(init.headers);
+      headers.set("authorization", `Bearer ${access}`);
+      const r = await fetch(path.startsWith("http") ? path : `${this.urls.api}${path}`, { ...init, headers });
+      if (r.status === 401) this.connections.broken(connectionId, "Google a refusé l'accès.");
+      // "Too many requests" was not carried out: safe to ask again. After a 5xx, only a read is.
+      const again = r.status === 429 || r.status === 403 || (r.status >= 500 && (init.method ?? "GET") === "GET");
+      if (!again || attempt >= this.retry.tries || !busy(r.status, await r.clone().text().catch(() => ""))) return r;
+      await r.body?.cancel().catch(() => undefined);
+      await this.pause(attempt);
+    }
   }
 
   private async json<T>(connectionId: string, path: string, init: RequestInit = {}): Promise<T> {
@@ -159,6 +180,14 @@ export class Drive {
     return this.json(connectionId, `/drive/v3/files/${encodeURIComponent(fileId)}?fields=${FIELDS}&supportsAllDrives=true`);
   }
 
+  /** A folder the person picked, in their Drive or a shared one, where files can be added. */
+  async pickedFolder(connectionId: string, folderId: string): Promise<DriveFile> {
+    const f = await this.json<DriveFile>(connectionId, `/drive/v3/files/${encodeURIComponent(folderId)}?fields=${FIELDS},capabilities(canAddChildren)&supportsAllDrives=true`);
+    if (f.mimeType !== FOLDER || f.trashed) throw new ConnectionError(400, "Choisissez un dossier.");
+    if (f.capabilities?.canAddChildren === false) throw new ConnectionError(403, `Ce compte ne peut pas ajouter de fichiers dans « ${f.name} ».`);
+    return f;
+  }
+
   async children(connectionId: string, parentId: string, onlyFolders = false): Promise<DriveFile[]> {
     const out: DriveFile[] = [];
     let pageToken = "";
@@ -166,7 +195,7 @@ export class Drive {
       const q = `'${parentId.replace(/'/g, "")}' in parents and trashed = false${onlyFolders ? ` and mimeType = '${FOLDER}'` : ""}`;
       const r = await this.json<{ files: DriveFile[]; nextPageToken?: string }>(
         connectionId,
-        `/drive/v3/files?q=${encodeURIComponent(q)}&fields=${encodeURIComponent(`nextPageToken,files(${FIELDS})`)}&pageSize=200&orderBy=createdTime${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ""}`,
+        `/drive/v3/files?q=${encodeURIComponent(q)}&fields=${encodeURIComponent(`nextPageToken,files(${FIELDS})`)}&pageSize=200&orderBy=createdTime&supportsAllDrives=true&includeItemsFromAllDrives=true${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ""}`,
       );
       out.push(...r.files);
       pageToken = r.nextPageToken ?? "";
@@ -175,7 +204,7 @@ export class Drive {
   }
 
   createFolder(connectionId: string, name: string, parentId?: string | null): Promise<DriveFile> {
-    return this.json(connectionId, `/drive/v3/files?fields=${FIELDS}`, {
+    return this.json(connectionId, `/drive/v3/files?fields=${FIELDS}&supportsAllDrives=true`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ name, mimeType: FOLDER, ...(parentId ? { parents: [parentId] } : {}) }),
@@ -204,72 +233,90 @@ export class Drive {
   }
 
   /** Send a file: small ones at once, big ones in resumable pieces read from disk. */
-  async upload(connectionId: string, input: { name: string; mime: string; parentId: string; path?: string; body?: Uint8Array; source?: UploadSource }): Promise<DriveFile> {
+  async upload(
+    connectionId: string,
+    input: { name: string; mime: string; parentId: string; path?: string; body?: Uint8Array; source?: UploadSource; onProgress?: (sent: number, size: number) => void },
+  ): Promise<DriveFile> {
     const size = input.body ? input.body.byteLength : input.source ? input.source.size : (await stat(input.path!)).size;
-    const start = await this.call(connectionId, `${this.urls.api}/upload/drive/v3/files?uploadType=resumable&fields=${FIELDS}`, {
+    const start = await this.call(connectionId, `${this.urls.api}/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true&fields=${FIELDS}`, {
       method: "POST",
       headers: { "content-type": "application/json; charset=UTF-8", "x-upload-content-type": input.mime, "x-upload-content-length": String(size) },
       body: JSON.stringify({ name: input.name, parents: [input.parentId] }),
     });
     const session = start.headers.get("location");
-    if (!start.ok || !session) throw new ConnectionError(502, `Drive n'accepte pas l'envoi (${start.status}).`);
-    if (size === 0 || input.body) {
-      const r = await this.put(connectionId, session, input.body ?? new Uint8Array(0), 0, size, input.mime);
-      if (!("id" in r)) throw new ConnectionError(502, "Drive n'a pas tout reçu.");
-      return r;
-    }
-    if (input.source) {
-      let offset = 0;
-      for (;;) {
-        const buf = await input.source.read(offset, Math.min(CHUNK, size - offset));
-        const r = await this.put(connectionId, session, buf, offset, size, input.mime);
-        if ("id" in r) return r;
-        offset = r.next;
-      }
-    }
-    const fh = await open(input.path!, "r");
+    if (!start.ok || !session) throw new ConnectionError(502, start.ok ? "Drive n'accepte pas l'envoi." : refused(start.status, await start.text().catch(() => "")));
+    const fh = !input.body && !input.source ? await open(input.path!, "r") : null;
+    const read = async (offset: number, length: number): Promise<Uint8Array> => {
+      if (input.body) return input.body.subarray(offset, offset + length);
+      if (input.source) return input.source.read(offset, length);
+      const buf = new Uint8Array(length);
+      const { bytesRead } = await fh!.read(buf, 0, length, offset);
+      if (bytesRead !== length) throw new ConnectionError(500, "Lecture du fichier interrompue.");
+      return buf;
+    };
     try {
       let offset = 0;
+      let stuck = 0;
       for (;;) {
-        const len = Math.min(CHUNK, size - offset);
-        const buf = new Uint8Array(len);
-        const { bytesRead } = await fh.read(buf, 0, len, offset);
-        if (bytesRead !== len) throw new ConnectionError(500, "Lecture du fichier interrompue.");
+        const buf = await read(offset, input.body ? size - offset : Math.min(CHUNK, size - offset));
         const r = await this.put(connectionId, session, buf, offset, size, input.mime);
         if ("id" in r) return r;
+        // Google answers but does not take the piece: try again a few times, never forever.
+        if (r.next > offset) stuck = 0;
+        else if (++stuck > this.retry.tries) throw new ConnectionError(502, "Google Drive n'accepte pas la suite de l'envoi.");
+        else await this.pause(stuck);
         offset = r.next;
+        input.onProgress?.(offset, size);
       }
     } finally {
-      await fh.close();
+      await fh?.close();
     }
   }
 
+  /**
+   * One piece. When Google is busy or the line drops, wait, ask Google how much it has, and go on from there:
+   * a big backup is not sent again from the start because of one refusal.
+   */
   private async put(connectionId: string, session: string, bytes: Uint8Array, offset: number, size: number, mime: string): Promise<DriveFile | { next: number }> {
-    const access = await this.token(connectionId);
     const end = offset + bytes.byteLength;
-    const headers: Record<string, string> = { authorization: `Bearer ${access}`, "content-type": mime };
-    if (size > 0) headers["content-range"] = `bytes ${offset}-${end - 1}/${size}`;
+    let asking = false;
     for (let attempt = 0; ; attempt++) {
-      const r = await fetch(session, { method: "PUT", headers, body: bytes as unknown as BodyInit });
-      if (r.status === 200 || r.status === 201) {
-        this.connections.touch(connectionId);
-        return (await r.json()) as DriveFile;
+      const headers: Record<string, string> = { authorization: `Bearer ${await this.token(connectionId)}`, "content-type": mime };
+      if (size > 0) headers["content-range"] = asking ? `bytes */${size}` : `bytes ${offset}-${end - 1}/${size}`;
+      let problem: string;
+      try {
+        const r = await fetch(session, { method: "PUT", headers, body: (asking ? new Uint8Array(0) : bytes) as unknown as BodyInit });
+        if (r.status === 200 || r.status === 201) {
+          this.connections.touch(connectionId);
+          return (await r.json()) as DriveFile;
+        }
+        if (r.status === 308) {
+          const range = r.headers.get("range");
+          // No range: Google has nothing yet (when asked), or took the whole piece.
+          return { next: range ? Number(range.split("-")[1]) + 1 : asking ? 0 : end };
+        }
+        const body = await r.text().catch(() => "");
+        problem = refused(r.status, body);
+        if (!busy(r.status, body)) throw new ConnectionError(502, problem);
+      } catch (error) {
+        if (error instanceof ConnectionError) throw error;
+        problem = "La connexion avec Google Drive a été coupée.";
       }
-      if (r.status === 308) {
-        const range = r.headers.get("range");
-        return { next: range ? Number(range.split("-")[1]) + 1 : end };
-      }
-      if ((r.status >= 500 || r.status === 429) && attempt < 3) {
-        await new Promise((ok) => setTimeout(ok, 1000 * 2 ** attempt));
-        continue;
-      }
-      throw new ConnectionError(502, `Drive a coupé l'envoi (${r.status}).`);
+      if (attempt >= this.retry.tries) throw new ConnectionError(502, problem);
+      await this.pause(attempt);
+      asking = size > 0;
     }
   }
 
   async remove(connectionId: string, fileId: string): Promise<void> {
     const r = await this.call(connectionId, `/drive/v3/files/${encodeURIComponent(fileId)}?supportsAllDrives=true`, { method: "DELETE" });
-    if (!r.ok && r.status !== 404) throw new ConnectionError(502, `Drive refuse la suppression (${r.status}).`);
+    if (r.ok || r.status === 404) return;
+    // In a shared drive, many people may only move a file to the trash.
+    if (r.status === 403) {
+      const t = await this.call(connectionId, `/drive/v3/files/${encodeURIComponent(fileId)}?supportsAllDrives=true`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ trashed: true }) });
+      if (t.ok) return;
+    }
+    throw new ConnectionError(502, `Drive refuse la suppression (${r.status}).`);
   }
 
   /** The file's bytes, as Google sends them (a stream). Range is passed on for videos. */

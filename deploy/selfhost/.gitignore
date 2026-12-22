@@ -2,3 +2,5 @@
 !.env.example
 backups/
 .artifact-server-src/
+.backup.lock/
+.backup-last-auto

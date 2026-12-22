@@ -6,14 +6,16 @@
 #   ./update.sh v1.4.0           update (or go back) to that release
 #   ./update.sh --check          only say whether a newer release exists
 #   ./update.sh --rollback       go back to the version that ran before the last update
-#   ./update.sh --install-cron   run "--cron" every 5 minutes (needed for the button in the admin page
-#                                and for nightly automatic updates)
+#   ./update.sh --install-cron   run "--cron" every 5 minutes (needed for the button in the admin page,
+#                                nightly backups and nightly automatic updates)
 #   ./update.sh --cron           what cron runs: tells core the updater is there, carries out the
-#                                "Mettre à jour maintenant" button, and the nightly update when it is on
+#                                "Mettre à jour maintenant" button, the nightly backup to Google Drive
+#                                and the nightly update when they are on
 #
 # Settings (in .env, all optional):
 #   DADA_UPDATE_REPO=Hint3rland/dada-page     where releases are published
 #   DADA_IMAGE_PREFIX=ghcr.io/hint3rland/dada-pages
+#   DADA_BACKUP_HOUR=3                        hour of the nightly backup, server time
 #   DADA_AUTO_UPDATE_HOUR=4                   hour of the nightly update, server time
 #
 # The data is not touched by going back to an older version. If a new version changed the data and you
@@ -124,6 +126,19 @@ update_to() {
   fi
 }
 
+# A backup is due: an admin asked for one, or it is time for the nightly one (Réglages > Outils reliés).
+backup_due() {
+  if [ -n "$(core_read backup-request)" ]; then core_rm backup-request; return 0; fi
+  [ "$(core_read backup-auto | tr -d '[:space:]')" = "on" ] || return 1
+  # Someone already runs backup.sh from cron for this folder: once a night is enough.
+  crontab -l 2>/dev/null | grep -v '^[[:space:]]*#' | grep -F "$here" | grep -q 'backup\.sh' && return 1
+  hour=$(env_get DADA_BACKUP_HOUR); hour=${hour:-3}
+  now=$(date +%H | sed 's/^0//')
+  [ "$now" -ge "$hour" ] || return 1
+  [ "$(cat .backup-last-auto 2>/dev/null || true)" = "$(date +%F)" ] && return 1
+  date +%F > .backup-last-auto
+}
+
 case "${1:-}" in
   --check)
     latest=$(latest_release)
@@ -154,7 +169,10 @@ case "${1:-}" in
       [ -n "$target" ] && update_to "$target"
       exit 0
     fi
-    # 2. Nightly update, when an admin turned it on.
+    # 2. The backup, and room made once its copy on the Drive is checked.
+    ./backup.sh --tidy || true
+    if backup_due; then ./backup.sh || log "The backup failed: see Réglages > Outils reliés."; fi
+    # 3. Nightly update, when an admin turned it on.
     auto=$(core_read auto | tr -d '[:space:]'); [ -n "$auto" ] || auto=$(env_get DADA_AUTO_UPDATE)
     [ "$auto" = "on" ] || exit 0
     hour=$(env_get DADA_AUTO_UPDATE_HOUR); hour=${hour:-4}
@@ -167,7 +185,7 @@ case "${1:-}" in
     exit 0
     ;;
   -h|--help)
-    sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'
     ;;
   "")
     latest=$(latest_release)

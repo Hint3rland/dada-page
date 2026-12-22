@@ -1,5 +1,6 @@
-import { createCipheriv, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { createReadStream } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { open, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
@@ -17,6 +18,15 @@ import type { Drive, DriveFile, UploadSource } from "./drive.ts";
  *   "DADAENC1" (8 bytes) | IV (16) | AES-256-CTR(archive) | HMAC-SHA256(everything before) (32)
  * Both keys come from one recovery key, shown to admins to keep somewhere safe: without it, the copies
  * on the Drive cannot be opened (that is the point if the Drive leaks, and the risk if the key is lost).
+ *
+ * Each copy is checked once it is there: Google's checksum must be the one of what was sent.
+ *
+ * Core never touches the server's own archives. It leaves small files in its data volume (update/, the folder
+ * shared with update.sh), which backup.sh and "update.sh --cron" read:
+ *   update/backup-auto      "on": update.sh makes an archive each night
+ *   update/backup-request   an admin asked for one now
+ *   update/backup-sent      "name size" lines: archives whose checked copy is on the Drive, that backup.sh may remove
+ *   update/backup-status.json  written by backup.sh: done or failed, with a message
  */
 
 export const MAGIC = Buffer.from("DADAENC1");
@@ -55,6 +65,20 @@ export interface InstallBackupState {
   error: string | null;
   error_at: string | null;
   asked: boolean;
+  /** Remove the server's archive once its copy on the Drive is checked. */
+  free_local: boolean;
+  /** An admin has seen the recovery key. Before that, nothing is removed from the server. */
+  key_seen: boolean;
+  /** The folder picked for the copies (in a Drive or a shared drive). Null: "Dada Page" in My Drive. */
+  target_id: string | null;
+  target_name: string | null;
+}
+
+/** What backup.sh said last time it ran. */
+export interface ServerBackup {
+  state: "running" | "done" | "failed";
+  at: string;
+  message: string;
 }
 
 /** enc and mac keys from the recovery key, the same way decrypt-backup.sh does with openssl. */
@@ -85,19 +109,28 @@ function encryptAt(enc: Buffer, iv: Buffer, offset: number, plain: Uint8Array): 
  * The encrypted file, without writing it to disk (the server may lack room for a second copy):
  * one pass reads the archive to compute the tag, then pieces are encrypted as the upload asks for them.
  */
-export async function encryptedSource(path: string, recovery: Buffer): Promise<UploadSource> {
+export async function encryptedSource(path: string, recovery: Buffer): Promise<UploadSource & { md5: string }> {
   const { enc, mac } = backupKeys(recovery);
   const iv = randomBytes(16);
   const size = (await stat(path)).size;
   const hmac = createHmac("sha256", mac).update(MAGIC).update(iv);
   const cipher = createCipheriv("aes-256-ctr", enc, iv);
-  for await (const chunk of createReadStream(path, { highWaterMark: 4 << 20 })) hmac.update(cipher.update(chunk as Buffer));
-  hmac.update(cipher.final());
+  const md5 = createHash("md5").update(MAGIC).update(iv);
+  let seen = 0;
+  for await (const chunk of createReadStream(path, { highWaterMark: 4 << 20 })) {
+    const part = cipher.update(chunk as Buffer);
+    seen += part.length;
+    hmac.update(part);
+    md5.update(part);
+  }
+  if (seen !== size) throw new Error("La sauvegarde a changé pendant sa lecture.");
   const tag = hmac.digest();
+  md5.update(tag);
   const head = Buffer.concat([MAGIC, iv]);
   const total = HEAD + size + TAG;
   return {
     size: total,
+    md5: md5.digest("hex"),
     async read(offset: number, length: number): Promise<Uint8Array> {
       const parts: Buffer[] = [];
       let at = offset;
@@ -151,6 +184,9 @@ export function toRemove(files: { id: string; name: string }[], keep: number): s
 }
 
 export class InstallBackup {
+  /** The copy on its way, for the settings page. */
+  progress: { name: string; sent: number; size: number } | null = null;
+
   constructor(
     private readonly db: DatabaseSync,
     private readonly box: SecretBox,
@@ -158,9 +194,65 @@ export class InstallBackup {
     private readonly drive: Drive | null,
     /** The folder backup.sh writes to, as core sees it (read-only). Null: this install cannot use it. */
     readonly dir: string | null,
+    /** The folder shared with update.sh and backup.sh, inside core's data volume. */
+    private readonly shared: string | null = null,
+    /** This install's address: names its folder when several installs send to the same place. */
+    private readonly host = "",
   ) {
     db.exec(SCHEMA);
+    const has = new Set((db.prepare("PRAGMA table_info(install_backup)").all() as { name: string }[]).map((c) => c.name));
+    for (const [name, type] of [["free_local", "INTEGER NOT NULL DEFAULT 0"], ["key_seen", "INTEGER NOT NULL DEFAULT 0"], ["target_id", "TEXT"], ["target_name", "TEXT"], ["sent", "TEXT"]] as const)
+      if (!has.has(name)) db.exec(`ALTER TABLE install_backup ADD COLUMN ${name} ${type}`);
     db.prepare("INSERT OR IGNORE INTO install_backup (id) VALUES (1)").run();
+    this.share();
+  }
+
+  // ---------- what backup.sh and update.sh read and write ----------
+
+  private leave(name: string, content: string | null): void {
+    if (!this.shared) return;
+    try {
+      const file = join(this.shared, name);
+      if (content === null) return rmSync(file, { force: true });
+      mkdirSync(this.shared, { recursive: true });
+      writeFileSync(`${file}.tmp`, content, { mode: 0o644 });
+      renameSync(`${file}.tmp`, file);
+    } catch (error) {
+      console.error("[install backup]", error instanceof Error ? error.message : error);
+    }
+  }
+
+  /** Tells the server's scripts what is wanted, and which archives are safe to remove. */
+  private share(): void {
+    const s = this.state();
+    this.leave("backup-auto", s.enabled ? "on" : "off");
+    const free = s.enabled && s.free_local && s.key_seen ? this.sent() : [];
+    this.leave("backup-sent", free.map((x) => `${x.name} ${x.size}\n`).join(""));
+  }
+
+  private sent(): { name: string; size: number }[] {
+    const r = this.db.prepare("SELECT sent FROM install_backup WHERE id = 1").get() as { sent: string | null };
+    return r.sent ? (JSON.parse(r.sent) as { name: string; size: number }[]) : [];
+  }
+
+  /** Was this copy compared with what Google holds? Copies sent by older versions were not. */
+  checked(name: string | null): boolean {
+    return this.sent().some((x) => x.name === name);
+  }
+
+  /** What backup.sh said last. */
+  server(): ServerBackup | null {
+    if (!this.shared) return null;
+    try {
+      return JSON.parse(readFileSync(join(this.shared, "backup-status.json"), "utf8")) as ServerBackup;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Asks the server for a fresh archive. It goes to the Drive once it is finished. */
+  requestArchive(): void {
+    this.leave("backup-request", new Date().toISOString());
   }
 
   state(): InstallBackupState {
@@ -176,6 +268,10 @@ export class InstallBackup {
       error: (r.error as string) ?? null,
       error_at: (r.error_at as string) ?? null,
       asked: !!r.asked,
+      free_local: !!r.free_local,
+      key_seen: !!r.key_seen,
+      target_id: (r.target_id as string) ?? null,
+      target_name: (r.target_name as string) ?? null,
     };
   }
 
@@ -188,13 +284,28 @@ export class InstallBackup {
     return key;
   }
 
-  set(input: { connection_id: string; enabled: boolean; keep: number; by: string }): void {
+  keySeen(): void {
+    this.db.prepare("UPDATE install_backup SET key_seen = 1 WHERE id = 1").run();
+    this.share();
+  }
+
+  /** Where the copies go: a folder the person picked with this account, or null for "Dada Page" in My Drive. */
+  setTarget(connectionId: string, target: { id: string; name: string } | null, by: string): void {
+    this.db
+      .prepare("UPDATE install_backup SET connection_id = ?, target_id = ?, target_name = ?, folder_id = NULL, set_by = ?, error = NULL, error_at = NULL WHERE id = 1")
+      .run(connectionId, target?.id ?? null, target?.name ?? null, by);
+  }
+
+  set(input: { connection_id: string; enabled: boolean; keep: number; free_local?: boolean; by: string }): void {
     const keep = (KEEP_CHOICES as readonly number[]).includes(input.keep) ? input.keep : 7;
     const before = this.state();
     this.recoveryKey();
+    // Another account cannot see the folder picked with the first one.
+    if (before.connection_id !== input.connection_id) this.setTarget(input.connection_id, null, input.by);
     this.db
-      .prepare("UPDATE install_backup SET connection_id = ?, enabled = ?, keep = ?, set_by = ?, folder_id = CASE WHEN connection_id = ? THEN folder_id ELSE NULL END, error = CASE WHEN ? THEN error ELSE NULL END WHERE id = 1")
-      .run(input.connection_id, input.enabled ? 1 : 0, keep, input.by, input.connection_id, input.enabled ? 1 : 0);
+      .prepare("UPDATE install_backup SET enabled = ?, keep = ?, free_local = ?, set_by = ?, error = CASE WHEN ? THEN error ELSE NULL END WHERE id = 1")
+      .run(input.enabled ? 1 : 0, keep, input.free_local ? 1 : 0, input.by, input.enabled ? 1 : 0);
+    this.share();
     // Turned on: the newest archive goes at the next round, not tomorrow.
     if (input.enabled && !before.enabled) this.ask();
   }
@@ -241,19 +352,43 @@ export class InstallBackup {
     this.db.prepare("UPDATE install_backup SET error = ?, error_at = ?, asked = 0 WHERE id = 1").run(message.slice(0, 300), new Date().toISOString());
   }
 
-  private async send(s: InstallBackupState, file: { name: string; path: string }): Promise<DriveFile> {
+  private async send(s: InstallBackupState, file: { name: string; path: string; size: number }): Promise<DriveFile> {
     const drive = this.drive!;
     const cid = s.connection_id!;
-    const root = await drive.root(cid);
-    const folder = await drive.folder(cid, FOLDER, root, s.folder_id);
+    // In a picked folder, one sub-folder per install: each removes only its own old copies.
+    const folder = s.target_id
+      ? await drive.folder(cid, `Sauvegardes ${this.host || "Dada Page"}`, (await drive.pickedFolder(cid, s.target_id)).id, s.folder_id)
+      : await drive.folder(cid, FOLDER, await drive.root(cid), s.folder_id);
     if (folder !== s.folder_id) this.db.prepare("UPDATE install_backup SET folder_id = ? WHERE id = 1").run(folder);
     const source = await encryptedSource(file.path, this.recoveryKey());
-    const up = await drive.upload(cid, { name: `${file.name}.dadaenc`, mime: "application/octet-stream", parentId: folder, source });
+    this.progress = { name: file.name, sent: 0, size: source.size };
+    let up: DriveFile;
+    try {
+      up = await drive.upload(cid, {
+        name: `${file.name}.dadaenc`,
+        mime: "application/octet-stream",
+        parentId: folder,
+        source,
+        onProgress: (sent) => {
+          if (this.progress) this.progress.sent = sent;
+        },
+      });
+    } finally {
+      this.progress = null;
+    }
+    // What Google holds must be exactly what was sent, before anything older goes.
+    const there = up.md5Checksum ? up : await drive.meta(cid, up.id);
+    if (there.md5Checksum !== source.md5 || Number(there.size) !== source.size) {
+      await drive.remove(cid, up.id).catch(() => undefined);
+      throw new Error("La copie arrivée sur le Drive n'est pas identique à la sauvegarde. Nouvel essai dans une heure.");
+    }
     const old = toRemove((await drive.children(cid, folder)).filter((x) => x.name.endsWith(".dadaenc")), s.keep);
     for (const id of old) await drive.remove(cid, id).catch(() => undefined);
+    const sent = [...this.sent().filter((x) => x.name !== file.name), { name: file.name, size: file.size }].slice(-30);
     this.db
-      .prepare("UPDATE install_backup SET last_name = ?, last_at = ?, last_url = ?, error = NULL, error_at = NULL, asked = 0 WHERE id = 1")
-      .run(file.name, new Date().toISOString(), up.webViewLink ?? null);
+      .prepare("UPDATE install_backup SET last_name = ?, last_at = ?, last_url = ?, sent = ?, error = NULL, error_at = NULL, asked = 0 WHERE id = 1")
+      .run(file.name, new Date().toISOString(), up.webViewLink ?? null, JSON.stringify(sent));
+    this.share();
     return up;
   }
 }
