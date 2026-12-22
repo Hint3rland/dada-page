@@ -42,6 +42,8 @@ export interface ConnectionRouteDeps {
   jobs: CloudJobs | null;
   /** The whole install's nightly backup, sent to a Drive an admin chose. */
   installBackup?: InstallBackup | null;
+  /** update.sh runs from cron on this server: it can make the nightly archive. */
+  updaterOnline?: () => boolean;
   mediatheque: Mediatheque;
   exporter: Exporter;
   actor: (req: Request) => Promise<Actor | null>;
@@ -62,6 +64,7 @@ const ago = (iso: string, now = Date.now()) => {
   if (h < 48) return `il y a ${h} h`;
   return `il y a ${Math.round(h / 24)} jours`;
 };
+const weight = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1).replace(".", ",")} Go` : `${Math.max(1, Math.round(n / 1e6))} Mo`);
 const driveFolderUrl = (id: string) => `https://drive.google.com/drive/folders/${encodeURIComponent(id)}`;
 
 const DRIVE_ICON = `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="#0066da" d="m3.4 19.3.9 1.6c.2.3.5.6.8.8l3.2-5.6H2c0 .4.1.7.3 1z"/><path fill="#00ac47" d="M12 8.4 8.8 2.8c-.3.2-.6.5-.8.8L2.3 13.5c-.2.3-.3.7-.3 1.1h6.3z"/><path fill="#ea4335" d="M18.9 21.7c.3-.2.6-.5.8-.8l.4-.6 1.8-3.1c.2-.3.3-.7.3-1h-6.3l1.3 2.7z"/><path fill="#00832d" d="M12 8.4 15.2 2.8c-.3-.2-.7-.3-1-.3H9.8c-.4 0-.7.1-1 .3z"/><path fill="#2684fc" d="M15.7 16.1H8.3l-3.2 5.6c.3.2.7.3 1 .3h11.8c.4 0 .7-.1 1-.3z"/><path fill="#ffba00" d="m18.9 8.9-2.9-5.1c-.2-.3-.5-.6-.8-.8L12 8.4l3.7 6.2H22c0-.4-.1-.7-.3-1.1z"/></svg>`;
@@ -70,7 +73,7 @@ const OBSIDIAN_ICON = `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidd
 const CSS = `<style>
 .cx-desc{color:var(--d-ink-2,#555);margin:0 0 22px;font-size:14px;max-width:640px}
 .cx-card{border:1px solid var(--d-line,#e6e3df);border-radius:12px;padding:16px 18px;margin:0 0 14px;max-width:720px}
-.cx-head{display:flex;gap:12px;align-items:flex-start}.cx-head .t{flex:1;min-width:0}.cx-head h2{font-size:15px;font-weight:600;margin:1px 0 2px}
+.cx-head{display:flex;gap:12px;align-items:flex-start}.cx-head .t{flex:1;min-width:0}.cx-head h2{font:600 15px/1.35 var(--d-font);margin:1px 0 2px}
 .cx-head p{margin:0;color:var(--d-ink-2,#555);font-size:13px;line-height:1.45}.cx-ic{flex:none;width:34px;height:34px;border-radius:9px;display:grid;place-items:center;background:var(--d-bg-2,#f6f4f1)}
 .cx-acc{display:flex;gap:10px;align-items:center;border-top:1px solid var(--d-line,#e6e3df);margin-top:14px;padding-top:12px;flex-wrap:wrap}
 .cx-who{flex:1;min-width:200px;font-size:14px;line-height:1.4;position:static}.cx-who b{display:block;font-weight:600}.cx-sub{display:block;color:var(--d-ink-3,#888);font-size:12px;margin-top:2px}
@@ -90,14 +93,16 @@ const CSS = `<style>
 .cx-off{font-size:13px;color:var(--d-ink-2,#555);background:var(--d-bg-2,#f6f4f1);border-radius:8px;padding:10px 12px;margin-top:12px}
 .cx-key{display:flex;gap:6px;margin:10px 0}.cx-key input{flex:1;font-family:ui-monospace,monospace;font-size:13px}
 .cx-steps{margin:8px 0 0;padding-left:20px;font-size:13px;line-height:1.6;color:var(--d-ink-2,#555)}
-.cx-new{display:flex;gap:8px;margin-top:12px;align-items:center}.cx-new input{max-width:240px}
+.cx-new{display:flex;gap:8px;margin-top:12px;align-items:center}.cx-new input{max-width:240px;height:34px;margin:0;padding-top:0;padding-bottom:0;font-size:13px}
 .cx-ok{font-size:13px;background:#eaf6ee;color:#1f6b3d;border-radius:8px;padding:9px 12px;margin:0 0 14px;max-width:720px}
 .cx-err{font-size:13px;background:var(--d-accent-soft,#fbece8);color:var(--d-accent,#b4442f);border-radius:8px;padding:9px 12px;margin:0 0 14px;max-width:720px}
 .cl-box{border:1px solid var(--d-line,#e6e3df);border-radius:12px;padding:14px 16px;margin:0 0 22px}
-.cl-box h2{font-size:14px;font-weight:600;margin:0}.cl-top{display:flex;gap:10px;align-items:center}.cl-top .t{flex:1;min-width:0}.cl-top p{margin:2px 0 0;font-size:13px;color:var(--d-ink-2,#555)}
+.cl-box h2{font:600 14px/1.35 var(--d-font);margin:0}.cl-top{display:flex;gap:10px;align-items:center}.cl-top .t{flex:1;min-width:0}.cl-top p{margin:2px 0 0;font-size:13px;color:var(--d-ink-2,#555)}
 .cl-rows{margin-top:10px;font-size:13px}.cl-row{display:flex;gap:10px;align-items:center;padding:7px 0;border-top:1px solid var(--d-line,#eee);flex-wrap:wrap}
 .cl-row b{font-weight:500;width:110px;flex:none}.cl-row span{flex:1;min-width:160px;color:var(--d-ink-2,#555)}.cl-row form{margin:0}
 .cl-row .bad{color:var(--d-accent,#b4442f)}.cl-form{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-top:10px;font-size:13px}
+.ib-form .cl-row{margin:0}.ib-form .cl-row b{color:var(--d-ink,inherit)}.ib-form .cl-row span{display:flex;gap:8px;align-items:center}.ib-form input{margin:0;flex:none;width:15px;height:15px;accent-color:var(--d-ink)}.ib-form select{margin:0;height:32px;font-size:13px;padding-top:0;padding-bottom:0;max-width:260px}.ib-save{padding:4px 0 12px 120px}
+@media (max-width:560px){.cl-row b{width:100%}.ib-save{padding-left:0}}
 .cl-form label{display:flex;gap:6px;align-items:center}.cl-form select{max-width:260px}
 </style>`;
 
@@ -185,32 +190,51 @@ document.querySelectorAll(".cx-dlg").forEach(d=>{d.addEventListener("click",e=>{
    * Réglages > Outils reliés, for admins: the whole install's nightly backup on their Drive.
    * Link the Drive, tick the box, done. Only when backup.sh's folder is visible to core.
    */
-  const installCard = (a: Actor, req: Request, mineDrive: Connection[]) => {
+  const installCard = async (a: Actor, req: Request, mineDrive: Connection[]) => {
     if (!ib?.dir || !drive || !isAdmin(a)) return "";
     const s = ib.state();
     const active = mineDrive.filter((c) => c.status === "active");
     const chosen = s.connection_id ? connections.get(s.connection_id) : null;
     const other = chosen && chosen.user_id !== a.user.id ? d.store.userById(chosen.user_id) : null;
+    const cron = !!d.updaterOnline?.();
+    const newest = await ib.newest();
+    const server = ib.server();
     let status: string;
-    if (s.enabled && s.error) status = `<i class="cx-dot bad"></i>${esc(s.error)}`;
+    if (ib.progress) status = `<i class="cx-dot"></i>Envoi en cours : ${Math.floor((ib.progress.sent / ib.progress.size) * 100)} % de ${esc(weight(ib.progress.size))}`;
+    else if (s.enabled && s.error) status = `<i class="cx-dot bad"></i>${esc(s.error)}`;
     else if (s.enabled && s.asked) status = `<i class="cx-dot"></i>Envoi en cours ou au prochain passage (quelques minutes)…`;
-    else if (s.enabled && s.last_at) status = `<i class="cx-dot"></i>Dernière envoyée ${esc(ago(s.last_at))}${s.last_url ? ` · <a href="${esc(s.last_url)}" target="_blank" rel="noopener">Voir sur le Drive</a>` : ""}`;
+    else if (s.enabled && s.last_at) status = `<i class="cx-dot"></i>Dernière envoyée ${esc(ago(s.last_at))}${ib.checked(s.last_name) ? " et vérifiée" : ""}${s.last_url ? ` · <a href="${esc(s.last_url)}" target="_blank" rel="noopener">Voir sur le Drive</a>` : ""}`;
+    else if (s.enabled && !newest) status = cron ? `<i class="cx-dot"></i>Activée. Le serveur prépare la première sauvegarde.` : "Activée, mais le serveur n'a pas encore fait de sauvegarde.";
     else if (s.enabled) status = `<i class="cx-dot"></i>Activée. La première partira dans quelques minutes.`;
     else status = "Pas encore activée.";
     const who = other && chosen ? `<p class="cx-note">Réglée par ${esc(other.name || other.email)} sur ${esc(chosen.account)}. En enregistrant, vous la passez sur votre Drive.</p>` : "";
+    // The server's side: the last archive failed, or nothing makes one at night.
+    const day = 36 * 3600_000;
+    const serverNote =
+      server?.state === "failed" && (!newest || Date.parse(server.at) > newest.mtime)
+        ? `<div class="cl-row"><b>À corriger</b><span class="bad">${esc(server.message)}</span></div>`
+        : s.enabled && !cron && (!newest || Date.now() - newest.mtime > day) && (!s.last_at || Date.now() - Date.parse(s.last_at) > day)
+          ? `<div class="cl-row"><b>À faire</b><span>Rien ne lance la sauvegarde chaque nuit. À faire une seule fois sur le serveur, dans <code>deploy/selfhost</code> : <code>./update.sh --install-cron</code></span></div>`
+          : "";
+    const mine = active.find((c) => c.id === s.connection_id) ?? active[0];
+    const place = s.target_id && s.connection_id === mine?.id ? `« ${esc(s.target_name ?? "")} », dossier choisi` : "« Dada Page », dans Mon Drive";
+    const pickFolder = mine && drive.pickerReady ? `<button type="button" class="btn sm" data-pick-folder="${esc(mine.id)}">Choisir un dossier</button>` : "";
+    const resetFolder = s.target_id && mine ? `<form method="post" action="/id/connections/install-backup/folder${q(req)}"><input type="hidden" name="connection_id" value="${esc(mine.id)}"><button class="btn sm quiet">Revenir à Mon Drive</button></form>` : "";
     const body = active.length
-      ? `<form class="cl-form" method="post" action="/id/connections/install-backup${q(req)}">
-<label><input type="checkbox" name="enabled" value="1"${s.enabled ? " checked" : ""}> Chaque nuit, envoyer la sauvegarde complète</label>
-<label>sur <select name="connection_id">${active.map((c) => `<option value="${esc(c.id)}"${c.id === s.connection_id ? " selected" : ""}>${esc(c.account)}</option>`).join("")}</select></label>
-<label>garder <select name="keep">${KEEP_CHOICES.map((n) => `<option value="${n}"${n === s.keep ? " selected" : ""}>les ${n} dernières</option>`).join("")}</select></label>
-<button class="btn sm primary">Enregistrer</button></form>
-<div class="cl-rows"><div class="cl-row"><b>État</b><span>${status}</span>${s.enabled ? `<form method="post" action="/id/connections/install-backup/now${q(req)}"><button class="btn sm">Envoyer maintenant</button></form>` : ""}</div>
-<div class="cl-row"><b>Clé de secours</b><span>Les copies sont chiffrées. Sans cette clé, personne ne peut les ouvrir, vous non plus : gardez-la dans votre gestionnaire de mots de passe.</span><form method="post" action="/id/connections/install-backup/key${q(req)}"><button class="btn sm">Afficher la clé</button></form></div></div>${who}`
+      ? `<form class="cl-rows ib-form" method="post" action="/id/connections/install-backup${q(req)}">
+<label class="cl-row"><b>Chaque nuit</b><span><input type="checkbox" name="enabled" value="1"${s.enabled ? " checked" : ""}> Envoyer la sauvegarde complète</span></label>
+<label class="cl-row"><b>Compte</b><span><select name="connection_id">${active.map((c) => `<option value="${esc(c.id)}"${c.id === s.connection_id ? " selected" : ""}>${esc(c.account)}</option>`).join("")}</select></span></label>
+<label class="cl-row"><b>À garder</b><span><select name="keep">${KEEP_CHOICES.map((n) => `<option value="${n}"${n === s.keep ? " selected" : ""}>Les ${n} dernières copies</option>`).join("")}</select></span></label>
+<label class="cl-row"><b>Serveur</b><span><input type="checkbox" name="free_local" value="1"${s.free_local || !s.connection_id ? " checked" : ""}> Libérer la place une fois la copie vérifiée</span></label>
+<div class="ib-save"><button class="btn sm primary">Enregistrer</button></div></form>
+<div class="cl-rows"><div class="cl-row"><b>État</b><span>${status}</span>${s.enabled && !ib.progress ? `<form method="post" action="/id/connections/install-backup/now${q(req)}"><button class="btn sm">Sauvegarder maintenant</button></form>` : ""}</div>${serverNote}
+<div class="cl-row"><b>Dossier</b><span>${place}</span>${pickFolder}${resetFolder}</div>
+<div class="cl-row"><b>Clé de secours</b><span>${s.enabled && s.free_local && !s.key_seen ? `<span class="bad">À enregistrer maintenant : rien n'est effacé du serveur avant.</span> ` : ""}Les copies sont chiffrées. Sans cette clé, personne ne peut les ouvrir, vous non plus : gardez-la dans votre gestionnaire de mots de passe.</span><form method="post" action="/id/connections/install-backup/key${q(req)}"><button class="btn sm">Afficher la clé</button></form></div></div>${who}`
       : `<p class="cx-note">Reliez d'abord Google Drive ci-dessus, puis revenez cocher la sauvegarde.</p>`;
-    return `<section class="cx-card"><div class="cx-head"><span class="cx-ic">${DRIVE_ICON}</span><div class="t"><h2>Sauvegarde complète de ce Dada Page</h2><p>Tout ce qu'il faut pour le remonter ailleurs : comptes, équipes, réglages, pages, versions et médias. Chiffrée, dans « Dada Page / Sauvegardes du serveur » de votre Drive. On garde aussi la première de chaque mois, sur un an.</p></div></div>${body}</section>`;
+    return `<section class="cx-card"><div class="cx-head"><span class="cx-ic">${DRIVE_ICON}</span><div class="t"><h2>Sauvegarde complète de ce Dada Page</h2><p>Tout ce qu'il faut pour le remonter ailleurs : comptes, équipes, réglages, pages, versions et médias. Chiffrée, puis vérifiée une fois sur votre Drive. On garde aussi la première de chaque mois, sur un an.</p></div></div>${body}</section>`;
   };
 
-  const connectionsPage = (a: Actor, req: Request, extra = "") => {
+  const connectionsPage = async (a: Actor, req: Request, extra = "") => {
     const mineDrive = connections.mine(a.workspaceId, a.user.id, "google-drive");
     const mineObs = connections.mine(a.workspaceId, a.user.id, "obsidian");
     const linked = req.query.linked === "1" ? `<div class="cx-ok">Google Drive est relié. Choisissez maintenant dans un projet (Réglages du projet > Stockage) ce qui va sur ce Drive.</div>` : "";
@@ -246,7 +270,11 @@ document.querySelectorAll("[data-pick]").forEach(b=>b.addEventListener("click",a
 const view=new google.picker.DocsView(google.picker.ViewId.DOCS).setIncludeFolders(true).setSelectFolderEnabled(false).setMode(google.picker.DocsViewMode.LIST);
 const picker=new google.picker.PickerBuilder().addView(view).enableFeature(google.picker.Feature.MULTISELECT_ENABLED).setOAuthToken(p.token).setDeveloperKey(p.apiKey).setAppId(p.appId).setOrigin(location.origin).setLocale("fr").setTitle("Fichiers à retrouver dans Dada")
 .setCallback(async e=>{if(e.action!==google.picker.Action.PICKED){b.disabled=false;return}const ids=e.docs.map(x=>x.id);b.textContent="Lecture…";const s=await fetch("/id/api/connections/"+id+"/sources",{method:"POST",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify({ids})});const o=await s.json().catch(()=>({}));
-if(o.errors&&o.errors.length)alert(o.errors.join("\\n"));location.reload();}).build();picker.setVisible(true);}catch(err){alert("Le sélecteur Google n'a pas pu s'ouvrir : "+err.message);b.disabled=false}}));})();</script>`
+if(o.errors&&o.errors.length)alert(o.errors.join("\\n"));location.reload();}).build();picker.setVisible(true);}catch(err){alert("Le sélecteur Google n'a pas pu s'ouvrir : "+err.message);b.disabled=false}}));
+document.querySelectorAll("[data-pick-folder]").forEach(b=>b.addEventListener("click",async()=>{const id=b.dataset.pickFolder;b.disabled=true;try{const r=await fetch("/id/api/connections/"+id+"/picker",{credentials:"same-origin"});const p=await r.json();if(!r.ok)throw new Error(p.error||r.status);await load();
+const view=shared=>new google.picker.DocsView(google.picker.ViewId.FOLDERS).setIncludeFolders(true).setSelectFolderEnabled(true).setMimeTypes("application/vnd.google-apps.folder").setEnableDrives(shared);
+new google.picker.PickerBuilder().addView(view(false)).addView(view(true)).enableFeature(google.picker.Feature.SUPPORT_DRIVES).setOAuthToken(p.token).setDeveloperKey(p.apiKey).setAppId(p.appId).setOrigin(location.origin).setLocale("fr").setTitle("Dossier des sauvegardes")
+.setCallback(async e=>{if(e.action===google.picker.Action.CANCEL){b.disabled=false;return}if(e.action!==google.picker.Action.PICKED)return;const s=await fetch("/id/connections/install-backup/folder",{method:"POST",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify({connection_id:id,folder_id:e.docs[0].id})});if(!s.ok){const o=await s.json().catch(()=>({}));alert(o.error||"Ce dossier n'a pas pu être choisi.")}location.reload();}).build().setVisible(true);}catch(err){alert("Le sélecteur Google n'a pas pu s'ouvrir : "+err.message);b.disabled=false}}));})();</script>`
       : "";
 
     return page({
@@ -256,7 +284,7 @@ if(o.errors&&o.errors.length)alert(o.errors.join("\\n"));location.reload();}).bu
       embed: embedded(req),
       body: `${CSS}${embedded(req) ? "" : `<h1>Outils reliés</h1>`}<p class="cx-desc">Reliez vos outils une fois. Dada s'en sert pour ranger les fichiers lourds, sauvegarder les projets et retrouver vos fichiers sans les déplacer.</p>${linked}${err}${extra}
 <section class="cx-card"><div class="cx-head"><span class="cx-ic">${DRIVE_ICON}</span><div class="t"><h2>Google Drive</h2><p>Originaux lourds des médias, copie de chaque projet la nuit, et fichiers choisis retrouvables dans Dada et par vos agents.</p></div></div>${driveBody}</section>
-${installCard(a, req, mineDrive)}
+${await installCard(a, req, mineDrive)}
 <section class="cx-card"><div class="cx-head"><span class="cx-ic">${OBSIDIAN_ICON}</span><div class="t"><h2>Obsidian</h2><p>Vos notes retrouvables dans Dada et par vos agents, et une copie Markdown de vos Docs dans votre coffre. Marche où que soit le coffre : ordinateur, serveur, Obsidian Sync ou stockage privé.</p></div></div>${obsBody}</section>${DIALOG_JS}${pickerJs}`,
     });
   };
@@ -264,7 +292,7 @@ ${installCard(a, req, mineDrive)}
   app.get("/id/connections", async (req, res) => {
     const a = await need(req, res);
     if (!a) return;
-    res.send(connectionsPage(a, req));
+    res.send(await connectionsPage(a, req));
   });
 
   // ---------- the whole install's backup (admins) ----------
@@ -278,7 +306,7 @@ ${installCard(a, req, mineDrive)}
     try {
       const id = String(req.body?.connection_id ?? "");
       own(a, id, "google-drive");
-      ib.set({ connection_id: id, enabled: req.body?.enabled === "1", keep: Number(req.body?.keep), by: a.user.id });
+      ib.set({ connection_id: id, enabled: req.body?.enabled === "1", keep: Number(req.body?.keep), free_local: req.body?.free_local === "1", by: a.user.id });
       res.redirect(303, back(req, ""));
     } catch (error) {
       res.redirect(303, back(req, `?error=${encodeURIComponent(error instanceof Error ? error.message : String(error))}`));
@@ -289,9 +317,29 @@ ${installCard(a, req, mineDrive)}
     const a = await need(req, res);
     if (!a) return;
     if (!ib?.dir || !isAdmin(a)) return res.status(403).send("Réservé aux responsables de cette installation.");
-    ib.ask();
-    d.jobs?.soon();
+    // A fresh archive when the server can make one, else the newest it has.
+    if (d.updaterOnline?.()) ib.requestArchive();
+    else {
+      ib.ask();
+      d.jobs?.soon();
+    }
     res.redirect(303, back(req, ""));
+  });
+
+  // The folder for the copies: picked with Google's own window (JSON), or back to My Drive (the form).
+  app.post("/id/connections/install-backup/folder", d.form, json, d.sameOrigin, async (req, res) => {
+    const a = await need(req, res);
+    if (!a) return;
+    if (!ib?.dir || !drive || !isAdmin(a)) return res.status(403).json({ error: "Réservé aux responsables de cette installation." });
+    try {
+      const c = own(a, String(req.body?.connection_id ?? ""), "google-drive");
+      const picked = req.body?.folder_id ? await drive.pickedFolder(c.id, String(req.body.folder_id)) : null;
+      ib.setTarget(c.id, picked && { id: picked.id, name: picked.name }, a.user.id);
+      if (picked) res.json({ ok: true, name: picked.name });
+      else res.redirect(303, back(req, ""));
+    } catch (error) {
+      fail(res, error);
+    }
   });
 
   app.post("/id/connections/install-backup/key", d.form, d.sameOrigin, async (req, res) => {
@@ -300,8 +348,9 @@ ${installCard(a, req, mineDrive)}
     if (!ib?.dir || !isAdmin(a)) return res.status(403).send("Réservé aux responsables de cette installation.");
     res.set("cache-control", "no-store");
     const key = ib.recoveryKey().toString("hex");
+    ib.keySeen();
     res.send(
-      connectionsPage(
+      await connectionsPage(
         a,
         req,
         `<div class="cx-ok"><b>Clé de secours</b><br><code style="user-select:all;word-break:break-all">${esc(key)}</code><br>Copiez-la dans votre gestionnaire de mots de passe. Pour ouvrir une copie : <code>deploy/selfhost/decrypt-backup.sh fichier.dadaenc</code>, qui la demande.</div>`,
@@ -379,7 +428,7 @@ ${installCard(a, req, mineDrive)}
     const shown = `<div class="cx-card" style="border-color:var(--d-accent,#d9634c)"><b>Clé pour « ${esc(connection.account)} »</b><p class="cx-note" style="margin-top:4px">Copiez-la maintenant dans le plugin Dada Page d'Obsidian : elle ne sera plus affichée.</p>
 <div class="cx-key"><input id="obs-key" class="in" readonly value="${esc(key)}"><button type="button" class="btn sm primary" data-copy="obs-key">Copier</button></div>
 <div class="cx-key"><input id="obs-url" class="in" readonly value="${esc(d.publicUrl)}"><button type="button" class="btn sm" data-copy="obs-url">Copier l'adresse</button></div></div>`;
-    res.set("Cache-Control", "no-store").send(connectionsPage(a, req, shown));
+    res.set("Cache-Control", "no-store").send(await connectionsPage(a, req, shown));
   });
 
   // ---------- API: my connections, the Picker, indexed files ----------
