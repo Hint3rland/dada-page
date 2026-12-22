@@ -12,6 +12,8 @@ const API = "/id/api/mediatheque";
 const P = {
   back: '<path d="M 14.625 9 H 3.375"/><path d="M 7.875 4.5 L 4.25 8.125 A 1.25 1.25 0 0 0 4.25 9.875 L 7.875 13.5"/>',
   left: '<path d="M 11 4 L 6 9 L 11 14"/>',
+  down: '<path d="M 5 7 L 9 11 L 13 7"/>',
+  up: '<path d="M 5 11 L 9 7 L 13 11"/>',
   right: '<path d="M 7 4 L 12 9 L 7 14"/>',
   plus: '<path d="M 9 4.375 V 13.625 M 4.375 9 H 13.625"/>',
   x: '<path d="M 4.75 4.75 L 13.25 13.25 M 13.25 4.75 L 4.75 13.25"/>',
@@ -581,76 +583,265 @@ function drawSide() {
   }));
 }
 
-/* ---------- upload ---------- */
+/* ---------- upload ----------
+ * A compact window to choose (files grouped by folder, a thumbnail each, formats we cannot take set
+ * apart), then a small panel in the corner while the files go up, so the person keeps working. */
 let FILES = [];
-function openUpload() {
-  if (!BOOT.can_edit) return;
-  const sel = $("upFolder");
+let uploading = false;
+let stopAsked = false;
+let RUN = null; // the current sending: { folder, folderName, disk, label, start, ok, failed }
+const closedGroups = new Set(["\u0000skip"]);
+const keepMb = () => Math.round(BOOT.keep_original_bytes / 1048576);
+function folderOptions() {
   const byParent = new Map();
   for (const f of BOOT.folders) byParent.set(f.parent_id || "", [...(byParent.get(f.parent_id || "") || []), f]);
   const opts = [];
   const walk = (pid, depth) => { for (const f of (byParent.get(pid) || []).sort((a, b) => a.name.localeCompare(b.name, "fr"))) { opts.push(`<option value="${esc(f.id)}">${"\u00a0\u00a0\u00a0".repeat(depth)}${esc(f.name)}</option>`); walk(f.id, depth + 1); } };
   if (here) { const r = BOOT.path[0]; opts.push(`<option value="${esc(r.id)}">${esc(r.name)}</option>`); walk(r.id, 1); }
   else { opts.push('<option value="">À ranger (sans dossier)</option>'); walk("", 0); }
-  sel.innerHTML = opts.join("");
+  return opts.join("");
+}
+function openUpload() {
+  if (!BOOT.can_edit) return;
+  if (uploading) return toast("Un envoi est en cours. Déposez vos fichiers : ils le rejoignent.");
+  const sel = $("upFolder");
+  sel.innerHTML = folderOptions();
   if (S.folder) sel.value = S.folder;
-  $("keepHelp").textContent = `Jusqu'à ${Math.round(BOOT.keep_original_bytes / 1048576)} Mo par fichier. Au-delà, seuls les aperçus vont sur Dada.`;
+  const root = here ? BOOT.path[0].name : "";
+  $("upTitle").innerHTML = root ? `Ajouter à <em>${esc(root)}</em>` : "Ajouter des médias";
+  drawKeep();
   $("up").hidden = false;
   drawQueue();
 }
-const closeUpload = () => { if (uploading) return toast("Envoi en cours, gardez la page ouverte."); $("up").hidden = true; FILES = []; };
+function drawKeep() {
+  const disk = document.querySelector('input[name="keep"]:checked').value === "disk";
+  $("keepHelp").textContent = disk ? "seuls les aperçus vont sur Dada" : `jusqu'à ${keepMb()} Mo par fichier`;
+  $("diskName").hidden = !disk;
+}
+function resetUpload() { for (const f of FILES) if (f.url) URL.revokeObjectURL(f.url); FILES = []; }
+const closeUpload = () => { $("up").hidden = true; if (!uploading) resetUpload(); };
 $("addBtn").onclick = openUpload;
 $("upClose").onclick = $("upCancel").onclick = closeUpload;
+$("up").addEventListener("mousedown", (e) => { if (e.target === $("up")) closeUpload(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("up").hidden) closeUpload(); });
 $("pickFiles").onclick = () => $("fileIn").click();
 $("pickFolder").onclick = () => $("dirIn").click();
 $("fileIn").onchange = (e) => { addFiles([...e.target.files]); e.target.value = ""; };
 $("dirIn").onchange = (e) => { addFiles([...e.target.files]); e.target.value = ""; };
-document.querySelectorAll('input[name="keep"]').forEach((r) => (r.onchange = () => { $("diskName").hidden = r.value !== "disk" || !r.checked; drawQueue(); }));
+document.querySelectorAll('input[name="keep"]').forEach((r) => (r.onchange = drawKeep));
 const MEDIA_RE = /^(image|video|audio)\/|^application\/pdf$/;
 const EXT_RE = /\.(jpe?g|png|gif|webp|heic|heif|tiff?|avif|bmp|raw|cr2|cr3|nef|arw|dng|mp4|mov|m4v|mkv|webm|avi|mxf|mp3|wav|aiff?|m4a|aac|flac|ogg|pdf)$/i;
+// What the server takes today (core/src/media.ts). The rest is listed apart and not sent.
+const SENDABLE_RE = /\.(jpe?g|png|gif|webp|heic|heif|hif|tiff?|avif|bmp|svg|mp4|m4v|mov|webm|mp3|m4a|aac|wav|ogg|oga|opus|flac|pdf)$/i;
+// Pictures every browser shows; Safari also shows HEIC, the others fall back to an icon.
+const SHOWABLE_RE = /\.(jpe?g|png|gif|webp|avif|bmp|svg|heic|heif)$/i;
+const extOf = (name) => (name.match(/\.([^.]+)$/)?.[1] || "").toUpperCase();
 function addFiles(list) {
   const ok = list.filter((f) => !f.name.startsWith(".") && (MEDIA_RE.test(f.type) || EXT_RE.test(f.name)));
   const skipped = list.length - ok.length;
-  for (const f of ok) FILES.push({ file: f, path: f.webkitRelativePath || f.name, state: "wait", done: 0, error: "" });
-  if (skipped) toast(`${skipped} fichier${skipped > 1 ? "s" : ""} ignoré${skipped > 1 ? "s" : ""} (pas une image, une vidéo ou un son)`);
-  drawQueue();
+  const seen = new Set(FILES.map((f) => `${f.path}|${f.file.size}`));
+  for (const f of ok) {
+    const path = f.webkitRelativePath || f.name;
+    if (seen.has(`${path}|${f.size}`)) continue;
+    const item = { file: f, path, state: "wait", done: 0, error: "", url: "" };
+    if (!SENDABLE_RE.test(f.name)) { item.state = "skip"; item.error = `Format ${extOf(f.name) || "inconnu"} pas encore pris en charge`; }
+    FILES.push(item);
+  }
+  if (skipped) toast(`${skipped} fichier${skipped > 1 ? "s" : ""} ignoré${skipped > 1 ? "s" : ""} : ni image, ni vidéo, ni son, ni PDF`);
+  if (uploading) { drawTray(); if (!RUN.loop) sendAll(); } else drawQueue();
+}
+/** The folder a file sits in, without the folder common to all (the one the person picked), and its name. */
+function commonRoot() {
+  const dirs = FILES.map((f) => f.path.split("/").slice(0, -1));
+  if (!dirs.length || dirs.some((d) => !d.length)) return 0;
+  let n = 0;
+  while (dirs.every((d) => d.length > n + 0 && d[n] === dirs[0][n])) n++;
+  // Keep at least one level when every file is in the same folder.
+  return dirs.every((d) => d.length === n) ? n - 1 : n;
+}
+function splitPath(p, root = commonRoot()) { const parts = p.split("/"); return [parts.slice(root, -1).join(" / "), parts[parts.length - 1]]; }
+function kindTile(f) {
+  const n = f.file.name;
+  if (/\.pdf$/i.test(n) || f.file.type === "application/pdf") return '<span class="up-th pdf">PDF</span>';
+  if (SHOWABLE_RE.test(n)) {
+    if (!f.url) f.url = URL.createObjectURL(f.file);
+    return `<span class="up-th"><img src="${esc(f.url)}" alt="" loading="lazy" decoding="async" data-fallback="1"></span>`;
+  }
+  const v = /^video\//.test(f.file.type) || /\.(mp4|m4v|mov|webm|mkv|avi|mxf)$/i.test(n);
+  const a = /^audio\//.test(f.file.type) || /\.(mp3|wav|aiff?|m4a|aac|flac|ogg|oga|opus)$/i.test(n);
+  return `<span class="up-th">${ic(v ? "play" : a ? "sound" : "image")}</span>`;
+}
+function rowHtml(f, name) {
+  const i = FILES.indexOf(f);
+  return `<div class="up-row ${f.state}" data-i="${i}">${kindTile(f)}<span class="nm" title="${esc(f.path)}">${esc(name)}</span>${f.error ? `<span class="er" title="${esc(f.error)}">${esc(f.error)}</span>` : ""}<span class="sz">${bytes(f.file.size)}</span><button class="rm" data-rm="${i}" aria-label="Retirer de l'envoi">${ic("x")}</button></div>`;
 }
 function drawQueue() {
-  const q = $("queue");
-  q.innerHTML = FILES.slice(0, 300).map((f, i) => `<div class="qi ${f.state}" data-i="${i}"><span class="nm" title="${esc(f.path)}">${esc(f.path)}</span><span class="sz">${bytes(f.file.size)}</span>${f.error ? `<span class="er">${esc(f.error)}</span>` : ""}<span class="pb"><span style="width:${Math.round((f.done / Math.max(1, f.file.size)) * 100)}%"></span></span></div>`).join("") + (FILES.length > 300 ? `<div class="qi muted">et ${FILES.length - 300} autres</div>` : "");
-  const total = FILES.reduce((s, f) => s + f.file.size, 0);
-  const left = FILES.filter((f) => f.state === "wait" || f.state === "err").length;
-  $("upSum").textContent = FILES.length ? `${FILES.length} fichier${FILES.length > 1 ? "s" : ""} · ${bytes(total)}` : "";
-  $("upGo").disabled = !left || uploading;
-  $("upGo").textContent = uploading ? "Envoi…" : left && FILES.some((f) => f.state === "done") ? "Réessayer" : "Envoyer";
-}
-let uploading = false;
-$("upGo").onclick = async () => {
-  uploading = true;
-  drawQueue();
-  const folder = $("upFolder").value || null;
-  const disk = document.querySelector('input[name="keep"]:checked').value === "disk";
-  const label = $("diskName").value.trim() || "Disque local";
-  let ok = 0;
+  const groups = new Map();
+  const root = commonRoot();
   for (const f of FILES) {
-    if (f.state === "done") continue;
+    const [g, name] = splitPath(f.path, root);
+    const key = f.state === "skip" ? "\u0000skip" : g;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push({ f, name: f.state === "skip" ? f.path : name });
+  }
+  const keys = [...groups.keys()].sort((a, b) => (a === "\u0000skip") - (b === "\u0000skip") || a.localeCompare(b, "fr", { numeric: true }));
+  const html = [];
+  for (const key of keys) {
+    const rows = groups.get(key);
+    const open = !closedGroups.has(key);
+    const size = rows.reduce((s, r) => s + r.f.file.size, 0);
+    const n = rows.length;
+    if (key === "\u0000skip") {
+      const exts = [...new Set(rows.map((r) => extOf(r.f.file.name)))].join(", ");
+      html.push(`<button class="up-grp" data-g="${esc(key)}">${ic(open ? "down" : "right")} Pas encore pris en charge <span class="n">${n} fichier${n > 1 ? "s" : ""} (${esc(exts)}), ils ne seront pas envoyés</span></button>`);
+    } else if (key || keys.length > 1) {
+      const photos = rows.every((r) => SHOWABLE_RE.test(r.f.file.name));
+      html.push(`<button class="up-grp" data-g="${esc(key)}">${ic(open ? "down" : "right")}${ic("folder")} ${esc(key || "Fichiers")} <span class="n">${n} ${photos ? `photo${n > 1 ? "s" : ""}` : `fichier${n > 1 ? "s" : ""}`} · ${bytes(size)}</span></button>`);
+    }
+    if (!open) continue;
+    for (const r of rows.slice(0, 200)) html.push(rowHtml(r.f, r.name));
+    if (rows.length > 200) html.push(`<div class="up-more">et ${rows.length - 200} autres</div>`);
+  }
+  const q = $("queue");
+  const top = q.scrollTop;
+  q.innerHTML = html.join("");
+  q.scrollTop = top;
+  q.querySelectorAll("img[data-fallback]").forEach((img) => (img.onerror = () => { img.parentElement.innerHTML = ic("image"); }));
+  const sendable = FILES.filter((f) => f.state !== "skip");
+  const skip = FILES.length - sendable.length;
+  const total = sendable.reduce((s, f) => s + f.file.size, 0);
+  const n = sendable.length;
+  $("upSum").innerHTML = FILES.length ? `<b>${n} fichier${n > 1 ? "s" : ""}</b> · ${bytes(total)}${skip ? ` <span class="w">· ${skip} non pris en charge</span>` : ""}` : "";
+  $("drop").classList.toggle("slim", FILES.length > 0);
+  $("upGo").disabled = !n;
+  $("upGo").textContent = n ? `Envoyer ${n} fichier${n > 1 ? "s" : ""}` : "Envoyer";
+  $("upCancel").textContent = FILES.length ? "Annuler" : "Fermer";
+}
+$("queue").addEventListener("click", (e) => {
+  const rm = e.target.closest("[data-rm]");
+  if (rm) { const f = FILES[Number(rm.dataset.rm)]; if (f?.url) URL.revokeObjectURL(f.url); FILES.splice(Number(rm.dataset.rm), 1); drawQueue(); return; }
+  const g = e.target.closest("[data-g]");
+  if (g) { const k = g.dataset.g; closedGroups.has(k) ? closedGroups.delete(k) : closedGroups.add(k); drawQueue(); }
+});
+
+/* ---------- sending, in the corner ---------- */
+$("upGo").onclick = () => {
+  const sel = $("upFolder");
+  const disk = document.querySelector('input[name="keep"]:checked').value === "disk";
+  RUN = {
+    folder: sel.value || null,
+    folderName: (sel.selectedOptions[0]?.textContent || "").trim() || "la médiathèque",
+    disk,
+    label: $("diskName").value.trim() || "Disque local",
+    start: Date.now(),
+    ok: 0,
+    min: false,
+    loop: false,
+  };
+  for (const f of FILES) if (f.state === "err") { f.state = "wait"; f.error = ""; f.done = 0; }
+  $("up").hidden = true;
+  sendAll();
+};
+async function sendAll() {
+  uploading = true;
+  stopAsked = false;
+  RUN.loop = true;
+  $("tray").hidden = false;
+  drawTray();
+  let sinceRefresh = 0;
+  // FILES can grow while we send (files dropped meanwhile): take the next waiting one each time.
+  for (let f = next(); f && !stopAsked; f = next()) {
     f.state = "working";
-    f.error = "";
+    drawTray();
     try {
-      await sendOne(f, folder, disk ? { kind: "disk", label, path: f.path } : null);
+      await sendOne(f, RUN.folder, RUN.disk ? { kind: "disk", label: RUN.label, path: f.path } : null);
       f.state = "done";
-      ok++;
+      RUN.ok++;
+      if (++sinceRefresh >= 10) { sinceRefresh = 0; loadLists().then(render).catch(() => {}); }
     } catch (e) {
       f.state = "err";
-      f.error = e.message;
+      f.error = frenchError(e.message);
     }
-    drawQueue();
+    drawTray();
   }
+  for (const f of FILES) if (f.state === "working") f.state = "wait";
   uploading = false;
-  drawQueue();
-  if (ok) { toast(`${ok} média${ok > 1 ? "s" : ""} ajouté${ok > 1 ? "s" : ""}. Les aperçus se font sur le serveur.`); await loadLists(); render(); }
-  if (FILES.every((f) => f.state === "done")) setTimeout(() => { if (!uploading) closeUpload(); }, 900);
-};
+  RUN.loop = false;
+  drawTray();
+  if (RUN.ok) { await loadLists(); render(); }
+  function next() { return FILES.find((f) => f.state === "wait"); }
+}
+let trayTick = 0;
+function drawTray() {
+  // Many small files: redraw at most every 150 ms.
+  const now = Date.now();
+  if (uploading && now - trayTick < 150 && FILES.some((f) => f.state === "working")) { clearTimeout(drawTray.t); drawTray.t = setTimeout(drawTray, 160); return; }
+  trayTick = now;
+  const t = $("tray");
+  const sendable = FILES.filter((f) => f.state !== "skip");
+  const done = sendable.filter((f) => f.state === "done").length;
+  const failed = sendable.filter((f) => f.state === "err");
+  const skip = FILES.length - sendable.length;
+  const total = sendable.reduce((s, f) => s + f.file.size, 0);
+  const sent = sendable.reduce((s, f) => s + (f.state === "done" ? f.file.size : f.done), 0);
+  const name = esc(RUN.folderName);
+  t.classList.toggle("min", RUN.min);
+  if (uploading) {
+    const pos = Math.min(done + failed.length + 1, sendable.length);
+    const secs = (now - RUN.start) / 1000;
+    const left = secs > 4 && sent > 0 ? ((total - sent) / (sent / secs)) : null;
+    const eta = left == null ? "" : left < 60 ? "moins d'une minute" : `environ ${Math.round(left / 60)} min`;
+    const work = FILES.find((f) => f.state === "working");
+    const recent = sendable.filter((f) => f.state === "done" || f.state === "err").slice(-2).reverse();
+    const row = (f, st) => `<div class="t-row">${kindTile(f)}<span class="nm" title="${esc(f.path)}">${esc(splitPath(f.path)[1])}</span>${st}</div>`;
+    t.innerHTML = `<div class="t-hd"><b>Envoi vers ${name} · ${pos} sur ${sendable.length}</b><button class="b icon" data-t="min" aria-label="${RUN.min ? "Déplier" : "Replier"}">${ic(RUN.min ? "up" : "down")}</button><button class="b icon" data-t="stop" aria-label="Arrêter l'envoi">${ic("x")}</button></div>
+      <div class="gbar"><span style="width:${total ? Math.round((sent / total) * 100) : 0}%"></span></div>
+      <div class="meta"><span>${bytes(sent)} sur ${bytes(total)}</span><span>${stopAsked ? "arrêt après ce fichier" : eta}</span></div>
+      ${work ? row(work, `<span class="pct">${Math.round((work.done / Math.max(1, work.file.size)) * 100)} %</span><span class="st"><span class="spin"></span></span>`) : ""}
+      ${recent.map((f) => row(f, f.state === "done" ? `<span class="st done">${ic("check")}</span>` : `<span class="st err" title="${esc(f.error)}">${ic("x")}</span>`)).join("")}
+      <div class="note">Vous pouvez continuer à travailler. Gardez juste cet onglet ouvert.</div>`;
+  } else {
+    const n = RUN.ok;
+    const lines = [];
+    if (n) lines.push(`<p>Les aperçus se font sur le serveur, ils apparaissent en quelques minutes.</p>`);
+    if (failed.length) lines.push(`<p class="er">${failed.length} fichier${failed.length > 1 ? "s" : ""} en erreur : ${esc(failed[0].error)}${failed.length > 1 ? "…" : ""}</p>`);
+    if (skip) { const exts = [...new Set(FILES.filter((f) => f.state === "skip").map((f) => extOf(f.file.name)))].join(", "); lines.push(`<p>${skip} fichier${skip > 1 ? "s" : ""} ${esc(exts)} non envoyé${skip > 1 ? "s" : ""} : format pas encore pris en charge.</p>`); }
+    if (stopAsked && FILES.some((f) => f.state === "wait")) lines.push(`<p>Envoi arrêté. ${FILES.filter((f) => f.state === "wait").length} fichiers restent à envoyer.</p>`);
+    const title = n ? `${n} fichier${n > 1 ? "s" : ""} ajouté${n > 1 ? "s" : ""} à ${name}` : "Aucun fichier envoyé";
+    const retry = failed.length || (stopAsked && FILES.some((f) => f.state === "wait"));
+    t.innerHTML = `<div class="t-hd">${n ? `<span class="ok">${ic("check")}</span>` : ""}<b>${title}</b><button class="b icon" data-t="close" aria-label="Fermer">${ic("x")}</button></div>
+      ${lines.length ? `<div class="note">${lines.join("")}</div>` : ""}
+      <div class="acts">${n ? `<button class="b primary" data-t="see">Voir les ${n} nouveau${n > 1 ? "x" : ""}</button>` : ""}${retry ? `<button class="b" data-t="retry">Réessayer</button>` : ""}<button class="b" data-t="close">Fermer</button></div>`;
+  }
+  t.querySelectorAll("img[data-fallback]").forEach((img) => (img.onerror = () => { img.parentElement.innerHTML = ic("image"); }));
+}
+$("tray").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-t]");
+  if (!b) return;
+  const what = b.dataset.t;
+  if (what === "min") { RUN.min = !RUN.min; drawTray(); }
+  else if (what === "stop") { stopAsked = true; drawTray(); }
+  else if (what === "close") { $("tray").hidden = true; RUN = null; resetUpload(); }
+  else if (what === "retry") { for (const f of FILES) if (f.state === "err") { f.state = "wait"; f.error = ""; f.done = 0; } RUN.start = Date.now(); sendAll(); }
+  else if (what === "see") {
+    const folder = RUN.folder;
+    $("tray").hidden = true;
+    RUN = null;
+    resetUpload();
+    if (folder && folder !== S.folder) { location.href = `/id/mediatheque?folder=${encodeURIComponent(folder)}&view=all${EMB}`; return; }
+    Object.assign(S, { view: "all", sort: "new", q: "", kind: "", source: "", status: "", tags: [], untagged: false, by: "" });
+    render(true);
+  }
+});
+window.addEventListener("beforeunload", (e) => { if (uploading) { e.preventDefault(); e.returnValue = ""; } });
+/** Server messages are in English, for agents. The person reads French. */
+function frenchError(msg) {
+  if (!msg) return "Envoi interrompu";
+  if (/^Images \(/.test(msg)) return "Format pas pris en charge";
+  if (/too (big|large)|larger than|over \d/i.test(msg)) return "Fichier trop lourd";
+  if (/space|quota|storage/i.test(msg)) return "Plus de place sur Dada";
+  return msg;
+}
 async function sendOne(f, folderId, origin) {
   const up = await call("/id/api/media/uploads", { method: "POST", body: { name: f.file.name, size: f.file.size, mime: f.file.type || undefined } });
   const part = up.part_bytes || BOOT.part_bytes;
@@ -669,7 +860,7 @@ async function sendOne(f, folderId, origin) {
     const out = await res.json();
     offset = out.next_offset ?? f.file.size;
     f.done = offset;
-    drawQueue();
+    drawTray();
     if (out.state === "complete") break;
   }
   const body = { file_id: up.id, folder_id: folderId, name: f.file.name };
@@ -691,7 +882,7 @@ document.addEventListener("drop", async (e) => {
   $("dropveil").classList.remove("on");
   $("drop").classList.remove("over");
   const files = await droppedFiles(e.dataTransfer);
-  if ($("up").hidden) openUpload();
+  if ($("up").hidden && !uploading) openUpload();
   addFiles(files);
 });
 /* Folders dropped from the desktop: walk them, keeping the path of each file. */

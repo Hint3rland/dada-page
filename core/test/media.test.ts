@@ -73,6 +73,8 @@ describe("media", () => {
     expect(cleanName("C:\\x\\y\\take<1>.mov")).toBe("take1.mov");
     expect(mediaType("x.bin", "video/webm")).toBe("video/webm");
     expect(mediaType("x.JPEG")).toBe("image/jpeg");
+    expect(mediaType("IMG_0245.HEIC", "")).toBe("image/heic");
+    expect(mediaType("scan.tiff")).toBe("image/tiff");
     expect(() => mediaType("x.exe", "application/octet-stream")).toThrow();
     // Results of other services: renders, subtitles, 3D, archives.
     expect(mediaType("frames.zip", "application/octet-stream")).toBe("application/zip");
