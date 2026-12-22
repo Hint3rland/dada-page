@@ -142,8 +142,10 @@ describe("install backup: an admin turns it on, it goes to their Drive", () => {
     expect(await (await get("/id/connections")).text()).toContain("Dernière envoyée");
 
     // The recovery key, shown to the admin, opens it.
-    const keyPage = await (await post("/id/connections/install-backup/key", {})).text();
-    const key = Buffer.from(/user-select:all;word-break:break-all">([0-9a-f]{64})</.exec(keyPage)![1]!, "hex");
+    const shown = ((await (await post("/id/connections/install-backup/key", {})).json()) as { key: string }).key;
+    const key = Buffer.from(shown, "hex");
+    // The page itself never carries it: masked until someone asks.
+    expect(await (await get("/id/connections")).text()).not.toContain(shown);
     expect(decryptBackup(sent[0]!.bytes, key).equals(plain)).toBe(true);
     expect((await post("/id/connections/install-backup/key", {}, sam)).status).toBe(403);
 
@@ -232,7 +234,7 @@ describe("install backup: checked copies, room on the server, a picked folder", 
 
     expect(shared("backup-sent")).toBe("");
     expect(await get("/id/connections")).toContain("rien n'est effacé du serveur avant");
-    const key = /user-select:all;word-break:break-all">([0-9a-f]{64})</.exec(await (await post("/id/connections/install-backup/key", {})).text())![1]!;
+    const key = ((await (await post("/id/connections/install-backup/key", {})).json()) as { key: string }).key;
     expect(decryptBackup(copies()[0]!.bytes, Buffer.from(key, "hex")).equals(plain)).toBe(true);
     expect(shared("backup-sent")).toBe(`dada-20261221-0330.tar.gz ${plain.length}\n`);
   });
