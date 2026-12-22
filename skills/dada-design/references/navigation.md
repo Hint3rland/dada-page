@@ -14,7 +14,7 @@ If the person asks for a menu of their own, make it. Dada Page only gives advice
 
 ## Rules for all
 
-- Where people are is always visible, with more than a colour: a weight, a line, a light fill. Keep it light: bold text does most of the work, and the current row of a side menu or a list takes `--soft`, never a dark block. Add `aria-current="page"` on a link, `aria-pressed="true"` on a filter.
+- Where people are is always visible, with more than a colour: a weight, a line, a light fill. A chosen filter is a full pill in the text colour, with its text in the background colour. The current row of a side menu or a list takes `--soft`, and bolder text. Never a mid grey: it looks dirty, and like something switched off. `--press` is only for the moment of the touch. Add `aria-current="page"` on a link, `aria-pressed="true"` on a filter.
 - One or two words for each entry, the same kind of word everywhere (all nouns, or all verbs).
 - Seven entries at most on one level. More: group them under small titles.
 - One level at a time. A menu inside a menu gets lost on a phone.

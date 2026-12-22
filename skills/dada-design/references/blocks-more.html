@@ -12,7 +12,7 @@
 .facts dd { margin: 0; font: var(--theme-title-weight) 28px/1.15 var(--theme-font-titles); letter-spacing: var(--theme-title-tracking); font-variant-numeric: tabular-nums; }
 
 /* Choice between 2 to 4 views. Radio buttons: the arrow keys work by themselves. */
-.choice { display: inline-flex; max-width: 100%; margin: 0; padding: 3px; border: 0; border-radius: calc(var(--r) + 3px); background: var(--press); }
+.choice { display: inline-flex; max-width: 100%; margin: 0; padding: 3px; border: 0; border-radius: calc(var(--r) + 3px); background: var(--soft); }
 .choice label { position: relative; display: grid; place-items: center; flex: 1; min-height: var(--tap); padding: 0 16px; border-radius: var(--r); font-size: 15px; white-space: nowrap; cursor: pointer; }
 .choice input { position: absolute; opacity: 0; pointer-events: none; }
 .choice label:has(:checked) { background: var(--theme-bg); font-weight: 600; box-shadow: 0 0 0 1px var(--theme-line); } .choice label:has(:focus-visible) { outline: 2px solid var(--theme-text); }
@@ -21,7 +21,7 @@
 /* Gallery: images with their caption under them. Add .wide to one figure to give a rhythm. */
 .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(46%, 220px), 1fr)); gap: 16px; }
 .gallery figure { margin: 0; min-width: 0; } .gallery figcaption { margin-top: 8px; color: var(--theme-muted); font-size: 14px; }
-.gallery .pic { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--r); background: var(--press); outline: 1px solid var(--theme-line); outline-offset: -1px; }
+.gallery .pic { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--r); background: var(--soft); outline: 1px solid var(--theme-line); outline-offset: -1px; }
 .gallery .wide { grid-column: 1 / -1; } .gallery .wide .pic { aspect-ratio: 16 / 9; }
 @media (min-width: 768px) { .gallery .wide { grid-column: span 2; } .gallery .wide .pic { aspect-ratio: auto; height: calc(100% - 30px); } }
 

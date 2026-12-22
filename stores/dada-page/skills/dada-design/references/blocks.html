@@ -12,7 +12,8 @@
 @layer alone { :root { --theme-bg: #fff; --theme-text: #191919; --theme-muted: #787774; --theme-accent: #2e6fd8; --theme-on-accent: #fff; --theme-line: rgba(55, 53, 47, .12);
   --theme-font-titles: Inter, system-ui, sans-serif; --theme-font-body: Inter, system-ui, sans-serif; --theme-title-weight: 700; --theme-title-tracking: -.02em; } }
 
-/* Base. Written for a phone first; wider screens add to it. Spacing: 4 8 12 16 24 40 64, nothing else. */
+/* Base. Written for a phone first; wider screens add to it. Spacing: 4 8 12 16 24 40 64, nothing else.
+   --soft: the only grey at rest. --press: only while a finger is on the button. */
 :root { --soft: color-mix(in srgb, var(--theme-text) 5%, var(--theme-bg)); --press: color-mix(in srgb, var(--theme-text) 12%, var(--theme-bg));
   --edge: color-mix(in srgb, var(--theme-text) 55%, var(--theme-bg)); --r: 10px; --tap: 44px; --side: 16px;
   /* The main button: the text colour. With a theme the team chose for its brand, use var(--theme-accent) and var(--theme-on-accent). */
@@ -70,14 +71,14 @@ a { color: inherit; text-decoration-color: var(--theme-accent); text-underline-o
 .filters { display: flex; gap: 8px; overflow-x: auto; margin: 0 calc(-1 * var(--side)); padding: 3px var(--side); scrollbar-width: none; }
 .filters button { flex: none; min-height: var(--tap); padding: 0 14px; border: 1px solid var(--theme-line); border-radius: 999px; background: none; font-size: 15px; white-space: nowrap; cursor: pointer; }
 .filters button span { margin-left: 4px; color: var(--theme-muted); font-variant-numeric: tabular-nums; }
-.filters [aria-pressed="true"] { border-color: var(--theme-text); background: var(--press); font-weight: 600; } .filters [aria-pressed="true"] span { color: inherit; }
+.filters [aria-pressed="true"] { border-color: var(--theme-text); background: var(--theme-text); color: var(--theme-bg); font-weight: 600; } .filters [aria-pressed="true"] span { color: inherit; }
 @media (hover: hover) { .filters [aria-pressed="false"]:hover { background: var(--soft); } }
 
 /* Cards: as many columns as fit. The title's link covers the whole card. */
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 256px), 1fr)); gap: 24px 16px; padding: 0; list-style: none; }
 .cards.small { grid-template-columns: repeat(auto-fill, minmax(min(46%, 180px), 1fr)); }
 .card { position: relative; display: grid; gap: 4px; align-content: start; min-width: 0; }
-.card .pic { aspect-ratio: 3 / 2; width: 100%; margin-bottom: 8px; border-radius: var(--r); object-fit: cover; background: var(--press); }
+.card .pic { aspect-ratio: 3 / 2; width: 100%; margin-bottom: 8px; border-radius: var(--r); object-fit: cover; background: var(--soft); }
 .card a { text-decoration: none; } .card a::after { content: ""; position: absolute; inset: 0; border-radius: var(--r); }
 @media (hover: hover) { .card a:hover { text-decoration: underline; } }
 
