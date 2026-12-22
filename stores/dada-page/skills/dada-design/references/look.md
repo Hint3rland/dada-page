@@ -15,14 +15,15 @@ The theme gives the colours and the fonts. This is how to use them.
 - Three sizes and two weights are enough for most pages. Make a difference with size or weight, not both at each step.
 - `text-wrap: balance` on titles, `text-wrap: pretty` on paragraphs.
 - Left aligned. Centre only a short title or an empty state.
+- A page of their own style can carry its font: `@font-face` with a `data:` address, if its licence allows it. Never a link to Google Fonts.
 - One font for titles, one for text. A third one only for code.
 - Capitals only for a word or two, with a little space between letters.
 
 ## Colour
 
 - Most of the page: background, text, grey. The accent marks one kind of thing.
-- Text on its background: a contrast of 4.5 to 1, or 3 to 1 for a big title, an icon, the edge of a field. Check `--theme-muted` on a grey fill: it is often too pale.
-- A colour means one thing on the whole page. Red is for an error or a loss.
+- Text on its background: a contrast of 4.5 to 1, or 3 to 1 for a big title, an icon, the edge of a field. `--theme-muted` on the page's background is fine, whatever a checker says at 4.48. On a grey fill it is too pale.
+- A colour means one thing on the whole page. Red is for an error, something late or refused. The theme has no red: use `var(--red)` of the kit, which fits light and dark themes. What goes well needs no colour, a word or a check is enough.
 - Never the colour alone: add a word or a sign.
 - Greys made from the theme's own colours fit any theme: `color-mix(in srgb, var(--theme-text) 5%, var(--theme-bg))`.
 

@@ -46,4 +46,5 @@
 
 - Easy to undo: do it at once, and show "Lieu archivé. Annuler" for some seconds.
 - Impossible to undo: a dialog that names the thing and what is lost, with a button that says it: "Supprimer 12 photos".
+- The message sits above the buttons or the bar at the bottom of a phone, never over them.
 - Do not ask to confirm what is harmless: people stop reading.

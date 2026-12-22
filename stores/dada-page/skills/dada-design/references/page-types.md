@@ -29,9 +29,10 @@ Find the closest kind, take its order, then adapt it. The blocks named here are 
 ## The mockup of an app
 
 - **Order**: draw the screen people use most first, with believable content.
-- **Phone**: one thing at a time: the list, then the item with a way back. The side menu becomes a drawer.
+- **Phone**: one thing at a time: the list, then the item with a way back. Two to five places: a bar at the bottom (block "dock"). More: the side menu becomes a drawer.
 - **Computer**: side menu, list, detail. The detail takes the space that is left.
-- **Blocks**: side menu, filters, menu of actions, empty state.
+- **Blocks**: side menu, dock, filters, menu of actions, empty state.
+- **What it does is played**: it reacts, nothing is kept. Say so in one line on the page. Use living data only when people will really use it.
 - **Avoid**: three columns squeezed on a phone, buttons that do nothing without saying so. Several screens: one page each, placed on a Canvas or linked with `make_set`.
 
 ## A small tool or a form: do one thing
@@ -41,6 +42,14 @@ Find the closest kind, take its order, then adapt it. The blocks named here are 
 - **Computer**: fields on one side, the result on the other, when the result changes live.
 - **Blocks**: fields, split, message.
 - **Avoid**: asking what you do not use. To keep the answers, make it a living page (guide `dada-web`).
+
+## An event or an announcement: come, or book
+
+- **Order**: what, when, where, the price and the button, all in the first screen. Then the programme, the practical details, and the button again.
+- **Phone**: the date and the button without scrolling. The programme in one column, each hour beside its title.
+- **Computer**: the whole programme in one look, not one screen for each line.
+- **Blocks**: head, steps, fields, folding parts. The look comes from the event: often `own-style.md`.
+- **Booking**: a living page works for people who have an account on this Dada Page. For the others, a link or an e-mail. Ask which one if they did not say. A page does not take payments.
 
 ## A poster or a cover: one strong image
 

@@ -82,7 +82,7 @@ export function pageIssues(html: string): PageIssue[] {
   if (tabs.length) {
     issues.push({
       rule: "tabs",
-      text: `The page has its own menu of tabs (${tabs[0]}). If these are pages that go together, publish each one as its own page in the same folder, then call make_set on that folder: Dada shows the same tab bar on each page.`,
+      text: `The page has its own menu of tabs (${tabs[0]}). If these are pages that go together, publish each one as its own page in the same folder, then call make_set on that folder: Dada shows the same tab bar on each page. If it moves inside this one page, or draws the menu of an app, leave it.`,
     });
   }
   const s = ownStyle(html);

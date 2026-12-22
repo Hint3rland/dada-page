@@ -24,13 +24,14 @@ Starting points, to push further with what the person shows or says:
 
 - Look at what they give you: an image, a site, a film. Take its colours, its type, its rhythm. Do not copy a logo or a drawing that is not theirs.
 - Keep what makes the page work, unless they said otherwise: widths, contrast, sizes to touch, keyboard.
+- In the code: give the `--theme-…` variables their values in the page's own CSS, and use them everywhere. Your values win over the theme. For a page that will stay alone (one event), add `<meta name="dada-theme" content="none">`, so that the brand never touches it.
 - Two directions are possible and you cannot choose: make the one you believe in, describe the other in one sentence.
 
 ## 2. Turn it into their kit
 
 When they like it, or when more pages will follow. Decide yourself what is worth keeping, and tell them in one sentence.
 
-1. **Colours and fonts: a theme.** `save_theme`, with a few lines of `guidance`. It is a draft until an admin approves it and chooses it for the project. Until then, set the same variables in the page's own CSS (`:root { --theme-bg: #0b0b14; --theme-accent: #00f0ff; … }`) and use `var(--theme-…)` everywhere.
+1. **Colours and fonts: a theme.** `save_theme`, with a few lines of `guidance`. It is a draft until an admin approves it and chooses it for the project. Until then, the values stay in the page (`:root { --theme-bg: #0b0b14; --theme-accent: #00f0ff; … }`).
 2. **Templates: a document "Modèles"** in the project (`create_document`). Copy `blocks.html`, change it to their style, add the blocks they need, drop the others:
 
    ````markdown

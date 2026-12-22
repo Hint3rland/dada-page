@@ -34,14 +34,15 @@ Two to four options, side by side, one always chosen (block "choice"). It change
 ## The parts of a long page
 
 - On a computer, a list in a side part that stays in view (`position: sticky; top: 24px`). On a phone, the same list at the top of the page.
+- A plain `#part` link does not work in Dada Page's frame: keep the few lines of script of the kit that scroll to the part.
 - Give each part an `id`, and `scroll-margin-top: 24px` so that its title is not stuck to the edge.
 
 ## Side menu, for the mockup of an app
 
-- On a computer, always there, about 240px. On a phone, a drawer behind a button with an `aria-label`.
+- On a computer, always there, about 240px. On a phone, a bar at the bottom when there are 2 to 5 places (below), else a drawer behind a button with an `aria-label`.
 - The drawer closes when people choose, touch outside, or press Escape. `popover` does all of it.
 - An icon helps to find an entry again. It never replaces the word.
 
 ## A bar at the bottom of a phone
 
-For an app with 3 to 5 screens of the same importance. Icon and word, 48px high at least, with `padding-bottom: env(safe-area-inset-bottom)`. No action in it, only places.
+For an app with 2 to 5 places of the same importance (block "dock"). Icon and word, 48px high at least, with `padding-bottom: env(safe-area-inset-bottom)`. No action in it, only places. Leave room for it under the page, and put messages above it.

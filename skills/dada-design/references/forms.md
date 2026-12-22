@@ -24,7 +24,7 @@ Submitting a `<form>` is blocked in a published page. Use the click of a button,
 | --- | --- |
 | Yes or no, at once | Switch, or a checkbox |
 | One of 2 to 5 | Radio buttons, all visible |
-| One of 6 or more | `<select>` |
+| One of 6 or more, or a state to change on each row of a list | `<select>` |
 | Several | Checkboxes |
 | A date | `<input type="date">` |
 | A text of more than one line | `<textarea>`, 3 lines or more |
@@ -35,7 +35,7 @@ The label of a radio button or a checkbox can be clicked too, and the pair is 44
 
 - Check when people click the button, or when they leave a field. Not at the first letter.
 - Next to the field: what is wrong and how to fix it. "Écris une date après le 8 janvier", not "Date invalide".
-- A sign or a word with the colour. Link it with `aria-describedby` and `role="alert"`.
+- In red (`var(--red)` in the kit), with a sign or a word. Link it with `aria-describedby` and `role="alert"`.
 - Go to the first error. Never erase what was written.
 
 ## Sending

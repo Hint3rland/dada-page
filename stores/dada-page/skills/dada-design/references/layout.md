@@ -17,7 +17,7 @@
 | On a computer | On a phone |
 | --- | --- |
 | Two columns | One, the most useful first |
-| Side menu | A drawer behind a button |
+| Side menu | A bar at the bottom for 2 to 5 places, a drawer for more |
 | List and detail side by side | The list, then the detail with a way back |
 | Table of 4 columns or more | A list, each value with its name |
 | Row of filters | One line that scrolls |

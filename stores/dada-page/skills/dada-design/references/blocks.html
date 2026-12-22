@@ -8,11 +8,17 @@
      Colours and fonts come from the theme (--theme-*), added when the page is published.
      More blocks (key numbers, choice, gallery, steps, bars, folding parts, dialog, message, long page): blocks-more.html. -->
 <style>
+/* Values for a page opened alone: a test, a download. The team's theme always wins over this layer. */
+@layer alone { :root { --theme-bg: #fff; --theme-text: #191919; --theme-muted: #787774; --theme-accent: #2e6fd8; --theme-on-accent: #fff; --theme-line: rgba(55, 53, 47, .12);
+  --theme-font-titles: Inter, system-ui, sans-serif; --theme-font-body: Inter, system-ui, sans-serif; --theme-title-weight: 700; --theme-title-tracking: -.02em; } }
+
 /* Base. Written for a phone first; wider screens add to it. Spacing: 4 8 12 16 24 40 64, nothing else. */
 :root { --soft: color-mix(in srgb, var(--theme-text) 5%, var(--theme-bg)); --press: color-mix(in srgb, var(--theme-text) 12%, var(--theme-bg));
   --edge: color-mix(in srgb, var(--theme-text) 55%, var(--theme-bg)); --r: 10px; --tap: 44px; --side: 16px;
   /* The main button: the text colour. With a theme the team chose for its brand, use var(--theme-accent) and var(--theme-on-accent). */
-  --main: var(--theme-text); --on-main: var(--theme-bg); }
+  --main: var(--theme-text); --on-main: var(--theme-bg);
+  /* An error, something late or refused. Always with a word. It fits a light and a dark theme. */
+  --red: color-mix(in srgb, #d92d20 82%, var(--theme-text)); }
 @media (min-width: 768px) { :root { --side: 32px; } }
 @media (min-width: 768px) and (pointer: fine) { :root { --tap: 36px; } }
 *, ::before, ::after { box-sizing: border-box; }
@@ -87,7 +93,7 @@ a { color: inherit; text-decoration-color: var(--theme-accent); text-underline-o
 /* Fields: the label above, the help or the error below. */
 .fields { display: grid; gap: 16px; max-width: 480px; } .field { display: grid; gap: 4px; } .field label { font-weight: 500; font-size: 15px; }
 .field :is(input, select, textarea) { width: 100%; min-height: var(--tap); padding: 8px 12px; border: 1px solid var(--edge); border-radius: var(--r); background: var(--theme-bg); font-size: 16px; }
-.field .error { font-size: 14px; font-weight: 500; } .field .error::before { content: "! "; } .field:has(.error:not([hidden])) :is(input, select, textarea) { border: 2px solid var(--theme-text); }
+.field .error { color: var(--red); font-size: 14px; font-weight: 500; } .field .error::before { content: "! "; } .field:has(.error:not([hidden])) :is(input, select, textarea) { border: 2px solid var(--red); }
 
 /* Two columns on a computer, one on a phone. */
 .split { display: grid; gap: 40px; } .split > * { min-width: 0; }
@@ -104,7 +110,7 @@ a { color: inherit; text-decoration-color: var(--theme-accent); text-underline-o
 .side button span { margin-left: auto; color: var(--theme-muted); font-size: 14px; font-variant-numeric: tabular-nums; }
 .side [aria-current] { background: var(--press); font-weight: 600; } @media (hover: hover) { .side button:not([aria-current]):hover { background: var(--soft); } }
 @media (min-width: 1024px) { .app { display: grid; grid-template-columns: 248px minmax(0, 1fr); } .app > .bar { display: none; }
-  .side { display: block; position: sticky; top: 0; width: auto; height: 100vh; border-right: 1px solid var(--theme-line); } }
+  .side { display: block; position: sticky; top: 0; width: auto; height: 100dvh; border-right: 1px solid var(--theme-line); } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 </style>
 </head>
@@ -178,6 +184,13 @@ a { color: inherit; text-decoration-color: var(--theme-accent); text-underline-o
 </div> -->
 
 <script>
+// Links to a part of the page. In Dada Page's frame, a plain "#part" link leaves the page: scroll instead.
+document.addEventListener("click", (e) => {
+  const link = e.target.closest?.('a[href^="#"]');
+  if (!link) return;
+  e.preventDefault();
+  document.getElementById(decodeURIComponent(link.hash.slice(1)))?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+});
 // Filters: one choice at a time, and the empty message when nothing matches.
 document.querySelectorAll(".filters").forEach((bar) => {
   const area = bar.closest("section") || document, empty = area.querySelector(".empty");
