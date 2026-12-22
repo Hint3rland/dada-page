@@ -180,7 +180,15 @@ app.use("/api", async (req, res, next) => {
   if (await access.allowed(req.headers.cookie)) return next();
   res.status(401).json({ error: "Sign in first." });
 });
-app.get("/api/docs", async (_req, res) => res.json(await store.list()));
+app.get("/api/docs", async (req, res) => {
+  const docs = await store.list();
+  if (!access.required) return res.json(docs);
+  // In a full install, list only the documents this person may see in the library,
+  // each with its project, so the editor can show the documents of the same project.
+  const places = await access.visibleDocs(req.headers.cookie);
+  if (!places) return res.json([]);
+  res.json(docs.filter((d) => places.has(d.id)).map((d) => ({ ...d, projectId: places.get(d.id)!.projectId })));
+});
 app.post("/api/docs", async (req, res) => {
   if (access.required && !req.is("application/json")) return res.status(415).json({ error: "Send JSON." });
   const title = typeof req.body?.title === "string" ? req.body.title.slice(0, 200) : "";

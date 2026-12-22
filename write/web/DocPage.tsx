@@ -77,6 +77,10 @@ export function DocPage({
   onCreateDoc: () => void;
   onTitleChange: () => void;
 }) {
+  // The menu lists the documents of this document's project, not every document of the site.
+  const projectId = docs.find((d) => d.id === id)?.projectId ?? null;
+  const sameProject = projectId !== null;
+  const menuDocs = sameProject ? docs.filter((d) => d.projectId === projectId) : docs;
   const { doc, provider } = useMemo(() => {
     const doc = new Y.Doc();
     const wsUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${url("/collab")}`;
@@ -368,15 +372,15 @@ export function DocPage({
           {/* The tabs of the set this document belongs to (core's /id/nav.js draws them here). */}
           <div data-dada-nav-slot="" />
           <div className="dw-dd">
-            <button className={`icon-btn ${docsMenu ? "on" : ""}`} onClick={() => setDocsMenu(!docsMenu)} title="Tous les documents" aria-label="Tous les documents">
+            <button className={`icon-btn ${docsMenu ? "on" : ""}`} onClick={() => setDocsMenu(!docsMenu)} title="Documents" aria-label="Documents">
               <Icon name="dots" />
             </button>
             {docsMenu && (
               <>
                 <div className="menu-backdrop" onClick={() => setDocsMenu(false)} />
                 <div className="menu docs-menu">
-                  <div className="dw-menu__head">Tous les documents</div>
-                  {docs.map((d) => (
+                  <div className="dw-menu__head">{sameProject ? "Documents du projet" : "Tous les documents"}</div>
+                  {menuDocs.map((d) => (
                     <a key={d.id} href={url(`/d/${d.id}`)} className="menu-item" onClick={(e) => (e.preventDefault(), setDocsMenu(false), navigate(`/d/${d.id}`))}>
                       <Icon name="doc" />
                       <span className="doc-title">{d.title || "Sans titre"}</span>

@@ -30,4 +30,52 @@ export class Access {
     if (this.cache.size > 5000) this.cache.clear();
     return ok;
   }
+
+  /**
+   * The documents this person may see in core's library, with the project each one sits in.
+   * null when there is no core (alone, everyone sees everything) or when core does not answer.
+   */
+  async visibleDocs(cookie: string | undefined | null): Promise<Map<string, DocPlace> | null> {
+    if (!this.coreUrl || !cookie) return null;
+    try {
+      const r = await fetch(`${this.coreUrl}/id/api/library/tree`, { headers: { cookie } });
+      if (!r.ok) return null;
+      return docPlaces((await r.json()) as LibraryTree);
+    } catch (e) {
+      console.error("Cannot read the library:", (e as Error).message);
+      return null;
+    }
+  }
+}
+
+/** Where a document sits: its folder and the project above it (null outside any project). */
+export interface DocPlace {
+  folderId: string | null;
+  projectId: string | null;
+}
+
+export interface LibraryTree {
+  folders?: { id: string; parent_id: string | null }[];
+  items?: { kind: string; ref: string; folder_id: string | null }[];
+}
+
+/** The documents in a library tree, by document id, with their project. */
+export function docPlaces(tree: LibraryTree): Map<string, DocPlace> {
+  const parent = new Map((tree.folders ?? []).map((f) => [f.id, f.parent_id]));
+  const projectOf = (id: string | null): string | null => {
+    let cur = id;
+    for (let i = 0; cur && i < 50; i++) {
+      const up = parent.get(cur);
+      if (up === undefined) return null; // a folder this person cannot see
+      if (!up) return cur;
+      cur = up;
+    }
+    return null;
+  };
+  const out = new Map<string, DocPlace>();
+  for (const it of tree.items ?? []) {
+    if (it.kind !== "write") continue;
+    out.set(it.ref, { folderId: it.folder_id, projectId: projectOf(it.folder_id) });
+  }
+  return out;
 }
