@@ -21,7 +21,8 @@ export const NAV_CSS = `@view-transition { navigation: auto; }
    menu of the brick already offers. */
 html[data-dada-column] :is([data-dada-nav-title], [data-dada-nav-slot], [data-dada-nav-extra]) { display: none !important; }
 html[data-dada-column] header:has(> [data-dada-nav-slot], > * > [data-dada-nav-slot]) { border-bottom: 1px solid var(--d-line); box-sizing: border-box; height: 44px; justify-content: flex-end; }
-html[data-dada-column] header > :has(> [data-dada-nav-slot]) { flex: 0 0 auto; }
+html[data-dada-column] header > :has(> [data-dada-nav-slot]) { flex: 0 0 auto; order: 1; }
+html[data-dada-column] header > :has(> [data-dada-nav-slot]) > .status { order: -1; }
 `;
 
 /** The script, with the sites that may drive the tab bar from around a frame (DADA_EMBED_ORIGINS, see config.ts). */
@@ -40,6 +41,19 @@ export const NAV_SCRIPT = String.raw`(() => {
   // much room the tools on the right take ({type: "dada-column", tools: px}), and again each time it changes.
   if (inDadaFrame && window.frameElement && window.frameElement.hasAttribute("data-dada-column")) {
     document.documentElement.setAttribute("data-dada-column", "");
+    // Light or dark like the app around it: the two halves of the line must match.
+    const appRoot = window.parent.document.documentElement;
+    const asApp = () => {
+      const top = window.parent.document.querySelector(".dada-doc > .dada-top");
+      const m = String(window.parent.getComputedStyle(top || window.parent.document.body).backgroundColor).match(/\d+(\.\d+)?/g) || [];
+      const dark = m.length >= 3 && 0.299 * m[0] + 0.587 * m[1] + 0.114 * m[2] < 128;
+      document.documentElement.dataset.theme = dark ? "dark" : "light";
+    };
+    asApp();
+    const themeWatch = new MutationObserver(() => setTimeout(asApp, 30));
+    themeWatch.observe(appRoot, { attributes: true, attributeFilter: ["class", "data-theme", "style"] });
+    addEventListener("pagehide", () => themeWatch.disconnect());
+    try { matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => setTimeout(asApp, 60)); } catch {}
     let last = -1;
     const measure = () => {
       const slot = document.querySelector("[data-dada-nav-slot]");
@@ -75,6 +89,7 @@ export const NAV_SCRIPT = String.raw`(() => {
   }
   const me = document.currentScript;
   const HEIGHT = 40;
+  let fitter = null, refit = null;
   let host = null, sheet = null, asked = 0, lastKey = "", lastSet = null, hidden = [];
 
   const css = ${"`"}
@@ -97,8 +112,7 @@ export const NAV_SCRIPT = String.raw`(() => {
 .sep { display: none; }
 /* Tabs: a name, the open one a filled rounded block (17 Dec: underlined links did not read as tabs). Lighter since
    22 Dec: no lines between them, and an icon only on what is not a plain Web page (Doc, Sheet, Deck, Canvas). */
-.tabs { display: flex; align-items: center; align-self: center; height: 32px; gap: 2px; margin-left: 4px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
-.tabs::-webkit-scrollbar { display: none; }
+.tabs { display: flex; align-items: center; align-self: center; height: 32px; gap: 2px; margin-left: 4px; overflow: hidden; min-width: 0; }
 .tab { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 6px; color: var(--mut); text-decoration: none;
   white-space: nowrap; font-size: 13px; font-weight: 500; position: relative; transition: background-color .12s, color .12s; }
 .tab svg { flex: none; width: 14px; height: 14px; opacity: .85; }
@@ -148,12 +162,20 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outlin
 /* In a brick's bar the « ← » next to the tabs already goes back to the folder: no folder name there (17 Dec). */
 .bar.docked .set { display: none; }
 .bar.docked .tabs { margin-left: 0; }
-/* The tabs take the room up to Partager, then scroll sideways (trackpad, or the mouse wheel); a fade says there is more. */
-.tabs { flex: 0 1 auto; position: relative; }
+/* Whole names only (22 Dec: a name cut by a fade at the edge read as noise): the tabs that do not fit wait in « N autres ». */
 .bar.docked { width: 100%; }
-.tabs.more-r { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); }
-.tabs.more-l { -webkit-mask-image: linear-gradient(to right, transparent, #000 32px); mask-image: linear-gradient(to right, transparent, #000 32px); }
-.tabs.more-l.more-r { -webkit-mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent); }
+.tabs { flex: 0 1 auto; }
+.tab { flex: none; }
+.tab[aria-current="page"] { flex: 0 1 auto; min-width: 0; }
+.tab > .name { overflow: hidden; text-overflow: ellipsis; }
+.tab.out { display: none; }
+.more { flex: none; align-self: center; display: flex; align-items: center; gap: 4px; height: 28px; margin-left: 2px; padding: 0 6px 0 8px; border: 0; border-radius: 6px;
+  background: none; color: var(--mut); font: inherit; font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; }
+.more[hidden] { display: none; }
+.more:hover, .more[aria-expanded="true"] { background: var(--hov); color: var(--tx); }
+.more svg { width: 12px; height: 12px; }
+.pop.menu { width: 260px; padding: 6px; }
+.pop.menu .list { max-height: 60vh; }
 @media (max-width: 760px) { .set, .sep { display: none; } }
 @media print { .bar { display: none; } }
 ${"`"};
@@ -191,6 +213,7 @@ ${"`"};
   };
   const icon = (kind) => '<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">' + (PATHS[kind] || PATHS.page) + "</svg>";
   const SVG = (d) => '<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">' + d + "</svg>";
+  const DOWN = SVG('<path d="M4.5 7l4.5 4.5L13.5 7"/>');
   const PLUS = SVG('<path d="M9 3.5v11M3.5 9h11"/>');
   // « Fermer » a tab, like a browser's (20 Dec: the broken-link icon did not read).
   const CLOSE = SVG('<path d="M5 5l8 8M13 5l-8 8"/>');
@@ -245,15 +268,39 @@ ${"`"};
   const closePop = () => {
     if (!pop) return;
     pop.remove(); pop = null;
-    const add = host && host.shadowRoot.querySelector(".add");
-    if (add) add.setAttribute("aria-expanded", "false");
+    if (host) for (const b of host.shadowRoot.querySelectorAll(".add, .more")) b.setAttribute("aria-expanded", "false");
     document.removeEventListener("pointerdown", outside, true);
   };
-  const outside = (e) => { if (pop && !e.composedPath().includes(pop) && !e.composedPath().some((n) => n.classList && n.classList.contains && n.classList.contains("add"))) closePop(); };
+  const outside = (e) => { if (pop && !e.composedPath().includes(pop) && !e.composedPath().some((n) => n.classList && n.classList.contains && (n.classList.contains("add") || n.classList.contains("more")))) closePop(); };
+
+  // « N autres »: the tabs that do not fit on the line.
+  const openMore = (button) => {
+    if (pop) { const mine = button.getAttribute("aria-expanded") === "true"; closePop(); if (mine) return; }
+    const r = button.getBoundingClientRect();
+    const out = [...host.shadowRoot.querySelectorAll(".tab.out")].map((a) => a.getAttribute("href"));
+    const tabs = lastSet.tabs.filter((t) => out.includes(t.url));
+    pop = document.createElement("div");
+    pop.className = "pop menu" + (darkColor(backgroundOf(host)) ? " dark" : "");
+    pop.setAttribute("role", "dialog");
+    pop.setAttribute("aria-label", "Les autres onglets");
+    pop.innerHTML = '<div class="list">' + tabs.map((t) => '<button class="row" type="button" data-go="' + esc(t.item_id) + '">' + icon(t.kind) + "<b>" + esc(t.label) + "</b></button>").join("") + "</div>";
+    host.shadowRoot.appendChild(pop);
+    pop.style.setProperty("left", Math.max(8, Math.min(r.left, innerWidth - pop.offsetWidth - 8)) + "px");
+    pop.style.setProperty("top", r.bottom + 6 + "px");
+    button.setAttribute("aria-expanded", "true");
+    document.addEventListener("pointerdown", outside, true);
+    pop.addEventListener("keydown", (e) => { if (e.key === "Escape") { closePop(); button.focus(); } });
+    pop.addEventListener("click", (e) => {
+      const row = e.target.closest("[data-go]"), tab = row && lastSet.tabs.find((t) => t.item_id === row.dataset.go);
+      if (tab) { closePop(); goTo(tab); }
+    });
+    const first = pop.querySelector(".row");
+    if (first) first.focus();
+  };
 
   // « + »: look for a page of the project to add as a tab, or make a new one in the set's folder.
   const openPop = (button) => {
-    if (pop) return closePop();
+    if (pop) { const mine = button.getAttribute("aria-expanded") === "true"; closePop(); if (mine) return; }
     const r = button.getBoundingClientRect();
     pop = document.createElement("div");
     pop.className = "pop" + (darkColor(backgroundOf(button.getRootNode().host || button)) ? " dark" : "");
@@ -315,6 +362,8 @@ ${"`"};
     }
     const add = e.target.closest(".add");
     if (add) return openPop(add);
+    const more = e.target.closest(".more");
+    if (more) return openMore(more);
     // Between two pages of the same single-page app (the Web pages, in /review), only the content changes:
     // the address moves and the app follows it (popstate), without reloading the page or the bar.
     const tab = e.target.closest("a.tab");
@@ -349,6 +398,7 @@ ${"`"};
       if (a.getAttribute("href") === tab.url) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
     }
     lastSet = { ...lastSet, current: tab.item_id };
+    if (refit) refit();
     history.pushState(null, "", to.pathname + to.search + to.hash);
     dispatchEvent(new PopStateEvent("popstate"));
     tell("changed");
@@ -461,7 +511,7 @@ ${"`"};
     }
     if (slot) {
       // Docked in the brick's own top bar: the slot stretches to the bar's height, the tabs' line sits on its border.
-      for (const [k, v] of [["display", "flex"], ["align-self", "stretch"], ["min-width", "0"], ["flex", alone ? "0 0 auto" : "1 1 auto"], ["overflow", "hidden"]]) slot.style.setProperty(k, v);
+      for (const [k, v] of [["display", "flex"], ["align-self", "stretch"], ["min-width", "0"], ["flex", alone ? "0 0 auto" : "1000 1 0px"], ["overflow", "hidden"]]) slot.style.setProperty(k, v);
       host.style.setProperty("display", "flex");
       host.style.setProperty("min-width", "0");
       host.style.setProperty("flex", "1 1 auto");
@@ -496,6 +546,7 @@ ${"`"};
       '<svg width="15" height="15" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5.5a1.5 1.5 0 0 1 1.5-1.5h3l1.5 1.5H14a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 13Z"/></svg>' +
       "<span>" + esc(set.folder.title) + '</span></a><span class="sep" aria-hidden="true">/</span>' +
       '<div class="tabs">' + tabs + "</div>" +
+      '<button class="more" type="button" hidden aria-haspopup="dialog" aria-expanded="false" title="Les autres onglets"><span></span>' + DOWN + "</button>" +
       (set.can_edit ? '<button class="add" type="button" aria-haspopup="dialog" aria-expanded="false" title="' + (set.starting ? "Regrouper avec d\'autres pages, en onglets" : "Ajouter un onglet") + '" aria-label="Ajouter un onglet">' + PLUS + "</button>" : "") +
       "</nav>";
     if (!host.dataset.wired) {
@@ -516,24 +567,35 @@ ${"`"};
     // (No view-transition-name on the bar: it would make it a stacking context, and the « + » panel would slide
     // under the brick. The whole page cross-fades instead, see /id/nav.css.)
     const strip = host.shadowRoot.querySelector(".tabs");
-    const edges = () => {
-      strip.classList.toggle("more-l", strip.scrollLeft > 2);
-      strip.classList.toggle("more-r", strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 2);
+    const more = host.shadowRoot.querySelector(".more"), add = host.shadowRoot.querySelector(".add"), bar = host.shadowRoot.querySelector(".bar");
+    // Which tabs fit: the first ones, and always the open one. The others go in « N autres ».
+    const fitTabs = () => {
+      const all = [...strip.children];
+      if (!all.length || !strip.isConnected) return;
+      for (const t of all) t.classList.remove("out");
+      more.hidden = true;
+      const GAP = 2, wide = all.map((t) => { t.style.flex = "none"; const w = t.getBoundingClientRect().width; t.style.flex = ""; return w + GAP; });
+      const end = bar.getBoundingClientRect().right - (slot ? 0 : 12) - (add ? add.offsetWidth + 2 : 0);
+      const room = end - strip.getBoundingClientRect().left;
+      const total = wide.reduce((n, w) => n + w, 0);
+      if (total <= room + GAP) return;
+      more.hidden = false;
+      more.firstChild.textContent = all.length + " autres";
+      const cur = Math.max(0, all.findIndex((t) => t.getAttribute("aria-current") === "page"));
+      let left = room - more.offsetWidth - 2 - wide[cur], full = false;
+      all.forEach((t, i) => {
+        if (i === cur) return;
+        if (!full && wide[i] <= left) left -= wide[i]; else { full = true; t.classList.add("out"); }
+      });
+      const n = all.filter((t) => t.classList.contains("out")).length;
+      more.firstChild.textContent = n + (n > 1 ? " autres" : " autre");
     };
-    strip.addEventListener("scroll", edges, { passive: true });
-    // A mouse wheel scrolls the tabs sideways too.
-    strip.addEventListener("wheel", (e) => {
-      if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && strip.scrollWidth > strip.clientWidth) { strip.scrollLeft += e.deltaY; e.preventDefault(); }
-    }, { passive: false });
-    // The open tab stays in view, also when the room changes (a brick's tools arrive, the chat opens).
-    let room = -1;
-    new ResizeObserver(() => {
-      if (strip.clientWidth === room) return;
-      room = strip.clientWidth;
-      const current = strip.querySelector('[aria-current="page"]');
-      if (current) strip.scrollLeft = Math.max(0, current.offsetLeft - (room - current.offsetWidth) / 2);
-      edges();
-    }).observe(strip);
+    if (fitter) fitter.disconnect();
+    fitter = new ResizeObserver(fitTabs);
+    fitter.observe(bar);
+    refit = fitTabs;
+    fitTabs();
+    if (document.fonts) document.fonts.ready.then(fitTabs);
     if (!slot) {
       // A strip across the top of the page: the brick starts below it.
       document.documentElement.classList.add("has-dada-nav");

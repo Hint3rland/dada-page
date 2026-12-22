@@ -12,6 +12,7 @@ const POND = {
   side: '<path d="M 4.625 3.375 L 13.375 3.375 A 2.25 2.25 0 0 1 15.625 5.625 L 15.625 12.375 A 2.25 2.25 0 0 1 13.375 14.625 L 4.625 14.625 A 2.25 2.25 0 0 1 2.375 12.375 L 2.375 5.625 A 2.25 2.25 0 0 1 4.625 3.375 Z"/><path d="M 6.625 3.375 V 14.625"/>',
   plus: '<path d="M 9 4.375 V 13.625 M 4.375 9 H 13.625"/>',
   download: '<path d="M 9 2.75 V 11.25"/><path d="M 5.5 7.75 L 9 11.25 L 12.5 7.75"/><path d="M 3 14.75 H 15"/>',
+  list: '<path d="M 2.375 4.5 A 1 1 0 1 0 4.375 4.5 A 1 1 0 1 0 2.375 4.5 Z" fill="currentColor" stroke="none"/><path d="M 6.625 4.5 H 15.625"/><path d="M 2.375 9 A 1 1 0 1 0 4.375 9 A 1 1 0 1 0 2.375 9 Z" fill="currentColor" stroke="none"/><path d="M 6.625 9 H 15.625"/><path d="M 2.375 13.5 A 1 1 0 1 0 4.375 13.5 A 1 1 0 1 0 2.375 13.5 Z" fill="currentColor" stroke="none"/><path d="M 6.625 13.5 H 15.625"/>',
   clock: '<path d="M 2.125 9 A 6.875 6.875 0 1 0 15.875 9 A 6.875 6.875 0 1 0 2.125 9 Z"/><path d="M 9 5.25 L 9 8.625 A 0.75 0.75 0 0 0 9.375 9.25 L 11.5 10.5"/>',
   cmt: '<path d="M 4.625 3 L 13.375 3 A 2.25 2.25 0 0 1 15.625 5.25 L 15.625 10.75 A 2.25 2.25 0 0 1 13.375 13 L 9 13 A 0.625 0.625 0 0 0 8.625 13.125 L 6.5 14.75 A 0.625 0.625 0 0 1 5.5 14.375 L 5.5 13 L 4 13 A 1.5 1.5 0 0 1 2.375 11.5 L 2.375 5.25 A 2.25 2.25 0 0 1 4.625 3 Z"/>',
   dots: '<g fill="currentColor" stroke="none"><path d="M 3 9 A 1.25 1.25 0 1 0 5.5 9 A 1.25 1.25 0 1 0 3 9 Z"/><path d="M 7.75 9 A 1.25 1.25 0 1 0 10.25 9 A 1.25 1.25 0 1 0 7.75 9 Z"/><path d="M 12.5 9 A 1.25 1.25 0 1 0 15 9 A 1.25 1.25 0 1 0 12.5 9 Z"/></g>',
@@ -529,7 +530,9 @@ const menu = $("menu");
 function closeMenus() { document.querySelectorAll(".menu.open,.bubble.open").forEach((m) => m.classList.remove("open")); bubbleFor = null; for (const p of onPage().filter((n) => n.type === "pin" && !n.thread?.length && !n.seq)) { NODES.delete(p.id); world.querySelector(`[data-pin="${p.id}"]`)?.remove(); } }
 function openMenu(html, btn, onClick) {
   closeMenus(); menu.innerHTML = html; paintIcons(menu);
-  const r = btn.getBoundingClientRect(); menu.style.left = `${Math.min(r.left, innerWidth - 260)}px`; menu.style.top = `${r.bottom + 6}px`; menu.classList.add("open");
+  const r = btn.getBoundingClientRect(); menu.classList.add("open"); menu.style.left = `${Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8))}px`;
+  // From the bar at the bottom, the menu opens upwards.
+  menu.style.top = r.bottom + 6 + menu.offsetHeight > innerHeight ? `${Math.max(8, r.top - 6 - menu.offsetHeight)}px` : `${r.bottom + 6}px`;
   menu.onclick = (ev) => { const a = ev.target.closest("[data-a]"); if (!a) return; closeMenus(); onClick(a.dataset.a, a); };
 }
 function openFrameMenu(e, btn) {

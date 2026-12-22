@@ -286,11 +286,11 @@ a.b{text-decoration:none}
 
 /* narrow screens: buttons become icons, the « modifié par » line goes away */
 @media (max-width:1000px){.top .when{display:none}}
-@media (max-width:900px){#verBtn,#cmtBtn,#shareBtn{font-size:0;gap:0;padding-left:8px;padding-right:8px}#verBtn i,#cmtBtn i,#shareBtn i{margin:0}}
-@media (max-width:600px){.crumb #crumbTitle,.crumb .cur>i{display:none}.crumb .cur>#curPage{max-width:none;flex-shrink:1}.top .sepv2,#playBtn{display:none}}
+@media (max-width:900px){#shareBtn{font-size:0;gap:0;padding-left:8px;padding-right:8px}#shareBtn i{margin:0}}
+@media (max-width:600px){.crumb #crumbTitle,.crumb .cur>i{display:none}.crumb .cur>#curPage{max-width:none;flex-shrink:1}#playBtn{display:none}}
 /* bottom bars on smaller screens: the hint and the zoom step out of the tool bar's way */
 @media (max-width:1600px){.hintbar{display:none}}
-@media (max-width:1100px){.zoom{top:calc(var(--d-topbar) + 10px);bottom:auto;right:12px}.tools .b.ask .lbl{display:none}.tools .b.ask{padding:0 8px}}
+@media (max-width:1400px){.zoom{top:calc(var(--d-topbar) + 10px);bottom:auto;right:12px}.tools .b.ask .lbl{display:none}.tools .b.ask{padding:0 8px}}
 @media (max-width:640px){
   .tools{left:8px;right:8px;transform:none;overflow-x:auto;scrollbar-width:none;bottom:12px}
   .tools::-webkit-scrollbar{display:none}
@@ -305,3 +305,8 @@ a.b{text-decoration:none}
 .sticky .tx{font-family:var(--theme-font-body,var(--d-font))}
 /* In the app's pages column, the app's bar runs over the top of the side panel (see /id/nav.js). */
 html[data-dada-column] .side{padding-top:calc(var(--d-topbar) + 8px)}
+.menu{max-width:min(320px,calc(100vw - 16px))}
+/* In a dark app, the bar and the side panel follow; the board itself stays a light sheet for now. */
+html[data-dada-column][data-theme=dark] :is(.top,.side){color-scheme:dark;color:var(--d-ink);
+  --d-bg:#191919;--d-bg-side:#202020;--d-hover:rgba(255,255,255,.055);--d-press:rgba(255,255,255,.09);
+  --d-ink:#ecebe8;--d-ink-2:#9b9b98;--d-ink-3:#6f6f6c;--d-line:#2f2f2f;--d-line-strong:#3d3d3d}

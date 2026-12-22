@@ -415,7 +415,7 @@ export function DocPage({
               </>
             )}
           </div>
-          <button className={`status ${synced ? "ok" : ""}`} onClick={() => setHistoryOpen(true)} data-tip="Voir l'historique des versions">
+          <button className={`status ${synced ? "ok" : ""}`} data-dada-nav-extra={synced ? "" : undefined} onClick={() => setHistoryOpen(true)} data-tip="Voir l'historique des versions">
             {synced ? "Enregistré" : "Connexion…"}
           </button>
         </div>
