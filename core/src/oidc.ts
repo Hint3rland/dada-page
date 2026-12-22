@@ -139,8 +139,22 @@ export async function createProvider(config: Config, store: Store): Promise<Prov
     findAccount: async (_ctx, sub) => claimsFor(sub),
     features: {
       devInteractions: { enabled: false },
-      // Claude and ChatGPT register themselves (RFC 7591).
+      // Claude and ChatGPT register themselves (RFC 7591). Kept for agents that do not use metadata documents yet:
+      // MCP 2026-07-28 deprecates it in favour of the documents below.
       registration: { enabled: true },
+      // Client ID Metadata Documents (MCP 2026-07-28's way): the agent's client_id is an https address
+      // (e.g. https://claude.ai/oauth/mcp-client.json) that describes it. core fetches it at sign-in.
+      // oidc-provider guards the fetch: https only, no redirects, 2.5 s, 5 kB, and the connection is cut
+      // when the name leads to a private, loopback or link-local address (checked on the socket, so a
+      // DNS answer that changes between lookups cannot get around it).
+      clientIdMetadataDocument: {
+        enabled: config.cimd?.enabled ?? true,
+        ack: "draft-03",
+        allowFetch: async (_ctx, clientId) => cimdFetchAllowed(config, clientId),
+        // Public clients only (PKCE, no secret, no key to fetch elsewhere).
+        allowClient: async (_ctx, client) => client.clientAuthMethod === "none" && !client.jwksUri,
+        cacheDuration: { min: 300, max: 86400 },
+      },
       revocation: { enabled: true },
       resourceIndicators: {
         enabled: true,
@@ -220,6 +234,8 @@ export async function createProvider(config: Config, store: Store): Promise<Prov
       RefreshToken: 30 * 24 * 60 * 60,
     },
     clientBasedCORS: () => true,
+    // Nothing core fetches for a client may be big (the metadata document's own limit is 5 kB).
+    fetchResponseBodyLimits: { "client_id metadata document": 5 * 1024, jwks_uri: 64 * 1024, sector_identifier_uri: 64 * 1024 },
     // A client that registers without naming its grants can still refresh its token.
     clientDefaults: {
       grant_types: ["authorization_code", "refresh_token"],
@@ -243,6 +259,36 @@ export async function createProvider(config: Config, store: Store): Promise<Prov
   });
   provider.on("grant.revoked", (ctx, grantId) => console.warn(`[oidc] connection cut for ${ctx.oidc?.client?.clientName ?? "?"} (grant ${grantId})`));
   return provider;
+}
+
+/** At most this many metadata documents fetched per minute, whoever asks: an address in a sign-in link cannot make core fetch at will. */
+const CIMD_FETCHES_PER_MINUTE = 30;
+let cimdWindow = { start: 0, count: 0 };
+
+/** Whether core may fetch this client's metadata document: not its own address, a host the owner allows, and not too often. */
+export function cimdFetchAllowed(config: Pick<Config, "issuer" | "publicUrl" | "cimd">, clientId: string, now = Date.now()): boolean {
+  let host: string;
+  try {
+    const url = new URL(clientId);
+    if (url.protocol !== "https:") return false;
+    host = url.hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  const own = [config.issuer, config.publicUrl].map((u) => {
+    try {
+      return new URL(u).hostname.toLowerCase();
+    } catch {
+      return "";
+    }
+  });
+  if (own.includes(host)) return false;
+  const allowed = config.cimd?.hosts ?? [];
+  if (allowed.length && !allowed.some((h) => host === h || (h.startsWith("*.") && host.endsWith(h.slice(1))))) return false;
+  if (now - cimdWindow.start > 60_000) cimdWindow = { start: now, count: 0 };
+  if (cimdWindow.count >= CIMD_FETCHES_PER_MINUTE) return false;
+  cimdWindow.count += 1;
+  return true;
 }
 
 /**

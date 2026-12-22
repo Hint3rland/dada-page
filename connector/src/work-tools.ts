@@ -73,6 +73,19 @@ interface TeamMember { id: string; name: string; kind: "person" | "agent" }
 const forLabel = (t: TaskJson, you?: Who) =>
   !t.assignee ? "" : you && (t.assignee.id === you.id || t.assignee.id === you.owner) ? " · for you" : ` · for ${t.assignee.name}`;
 
+/** A task as the agent and the chat card get it: ids, state, who holds it, a full link. */
+export const taskData = (library: LibraryClient, t: TaskJson, you?: Who) => ({
+  task_id: t.id,
+  title: t.title,
+  status: t.status,
+  status_label: t.status_label,
+  holder: t.holder?.name ?? null,
+  for: t.assignee?.name ?? null,
+  for_you: !!(t.assignee && you && (t.assignee.id === you.id || t.assignee.id === you.owner)),
+  waits_for: t.waits_for.map((w) => ({ task_id: w.id, title: w.title })),
+  link: library.link(t.link),
+});
+
 const taskLine = (t: TaskJson, you?: Who) =>
   `- [${t.status_label}] "${t.title}" [task_id ${t.id}]${forLabel(t, you)}${t.holder ? ` · held by ${t.holder.name}` : " · free"}${t.waits_for.length ? ` · waits for ${t.waits_for.map((w) => `"${w.title}"`).join(", ")}` : ""}`;
 
@@ -130,11 +143,16 @@ export function registerWorkTools(server: McpServer, client: ArtifactServerClien
       guard(async () => {
         if (!project) {
           const { projects } = await library.core<{ projects: ProjectJson[] }>("GET", "/projects");
-          return ok(projects.length ? projects.map((p) => `- ${p.name} [project_id ${p.id}] · ${p.open_tasks} open task(s), ${p.open_proposals} proposal(s) waiting`).join("\n") : "No projects yet.");
+          return ok(projects.length ? projects.map((p) => `- ${p.name} [project_id ${p.id}] · ${p.open_tasks} open task(s), ${p.open_proposals} proposal(s) waiting`).join("\n") : "No projects yet.", {
+            projects: projects.map((p) => ({ project_id: p.id, name: p.name, open_tasks: p.open_tasks, open_proposals: p.open_proposals, link: library.link(p.link) })),
+          });
         }
         const p = await findProject(library, project);
         const { tasks, you } = await library.core<{ tasks: TaskJson[]; you?: Who }>("GET", `/projects/${p.id}/tasks`);
-        return ok(`Project "${p.name}":\n${tasks.length ? tasks.map((t) => taskLine(t, you)).join("\n") : "No tasks yet."}${await readinessNote(library, p.id)}`);
+        return ok(`Project "${p.name}":\n${tasks.length ? tasks.map((t) => taskLine(t, you)).join("\n") : "No tasks yet."}${await readinessNote(library, p.id)}`, {
+          project: { project_id: p.id, name: p.name, link: library.link(p.link) },
+          tasks: tasks.map((t) => taskData(library, t, you)),
+        });
       }),
   );
 
@@ -184,7 +202,7 @@ export function registerWorkTools(server: McpServer, client: ArtifactServerClien
           assignee = found.id;
         }
         const r = await library.core<{ task: TaskJson; existed: boolean }>("POST", `/projects/${p.id}/tasks`, { ...rest, assignee });
-        return ok(`${r.existed ? "This task already exists" : "Created"}: ${taskLine(r.task).slice(2)}`);
+        return ok(`${r.existed ? "This task already exists" : "Created"}: ${taskLine(r.task).slice(2)}`, { task: taskData(library, r.task), existed: r.existed, project: p.name });
       }),
   );
 
@@ -202,7 +220,7 @@ export function registerWorkTools(server: McpServer, client: ArtifactServerClien
         // Dada Page finds the task's title and project itself.
         const ruleNote = await checkRules(library, { moment: "take", title: "", task_id, checks, question_id });
         const r = await library.core<{ task: TaskJson }>("POST", `/tasks/${id}/claim`, {});
-        return ok(`You hold this task now: ${taskLine(r.task).slice(2)}${ruleNote}`);
+        return ok(`You hold this task now: ${taskLine(r.task).slice(2)}${ruleNote}`, { task: taskData(library, r.task) });
       }),
   );
 
@@ -230,7 +248,7 @@ export function registerWorkTools(server: McpServer, client: ArtifactServerClien
         if (status) await library.core("POST", `/tasks/${id}/status`, { status, note });
         if (release) await library.core("POST", `/tasks/${id}/release`, {});
         const r = await library.core<{ task: TaskJson }>("GET", `/tasks/${id}`);
-        return ok(taskLine(r.task).slice(2) + ruleNote + (status === "done" || status === "review" ? SKILL_NUDGE : ""));
+        return ok(taskLine(r.task).slice(2) + ruleNote + (status === "done" || status === "review" ? SKILL_NUDGE : ""), { task: taskData(library, r.task) });
       }),
   );
 
@@ -244,11 +262,24 @@ export function registerWorkTools(server: McpServer, client: ArtifactServerClien
     async () =>
       guard(async () => {
         const { proposals } = await library.core<{ proposals: ProposalJson[] }>("GET", "/proposals?mine=1&status=open,confirmed,refused");
-        if (!proposals.length) return ok("No proposals waiting.");
+        if (!proposals.length) return ok("No proposals waiting.", { proposals: [] });
         return ok(
           proposals
             .map((p) => `- [${p.status_label}] "${p.title}"${p.summary ? `: ${p.summary}` : ""} [proposal_id ${p.id}]${p.status === "confirmed" ? ` · confirmed by ${p.decided_by}: call push_proposal` : ""} · ${library.link(p.link)}`)
             .join("\n"),
+          {
+            proposals: proposals.map((p) => ({
+              proposal_id: p.id,
+              kind: p.kind,
+              ref: p.ref,
+              title: p.title,
+              summary: p.summary,
+              status: p.status,
+              status_label: p.status_label,
+              decided_by: p.decided_by,
+              link: library.link(p.link),
+            })),
+          },
         );
       }),
   );
@@ -263,7 +294,15 @@ export function registerWorkTools(server: McpServer, client: ArtifactServerClien
     async ({ proposal_id }) =>
       guard(async () => {
         const { result: r, proposal } = await publishConfirmed(library, client, proposal_id, editorBase);
-        return ok(`Published "${r.name}" (version ${r.versionNumber}), confirmed by ${proposal.decided_by}. Link: ${r.links.review}`);
+        return ok(`Published "${r.name}" (version ${r.versionNumber}), confirmed by ${proposal.decided_by}. Link: ${r.links.review}`, {
+          proposal_id,
+          status: "published",
+          page_id: r.pageId,
+          name: r.name,
+          version_number: r.versionNumber,
+          review_link: r.links.review,
+          kind: proposal.kind,
+        });
       }),
   );
 }
