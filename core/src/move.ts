@@ -234,6 +234,16 @@ export async function askPlace(c: Code, allowPrivate = false): Promise<Welcome> 
   return (await res.json()) as Welcome;
 }
 
+/** Can the new place take this? Asked again just before the long work: its plan may have changed since. */
+export async function placeReady(c: Code, version: string, used: number, f: typeof fetch = fetch): Promise<void> {
+  const place = await ask<Welcome>(c.url, c.token, {}, f);
+  if (place.status !== "waiting" && place.status !== "receiving") throw new MoveError("Ce code a déjà servi. Prépares-en un autre.");
+  const old = versionProblem(version, place.version);
+  if (old) throw new MoveError(old);
+  const go = (n: number) => `${(n / 1e9).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} Go`;
+  if (place.limit !== null && used > place.limit) throw new MoveError(`Il faut ${go(used)}, et la nouvelle organisation a ${go(place.limit)}. Ajoute l'option Stockage dans son abonnement, puis réessaie.`);
+}
+
 const PART = 32 * 1024 * 1024;
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 

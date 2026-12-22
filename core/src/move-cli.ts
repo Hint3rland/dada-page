@@ -3,9 +3,10 @@ import { existsSync, rmSync } from "node:fs";
 import { loadConfig } from "./config.ts";
 import { Store } from "./db.ts";
 import { accessLink } from "./access-links.ts";
-import { fetchArchive, isEmptyInstall, Moves, readCode, sendArchive, type Sending } from "./move.ts";
+import { fetchArchive, isEmptyInstall, Moves, placeReady, readCode, sendArchive, type Sending } from "./move.ts";
 import { emailHash } from "./hub.ts";
 import { rebase } from "./move-rebase.ts";
+import { StorageQuota } from "./storage-quota.ts";
 
 /**
  * Commands for the server's scripts (deploy/selfhost/restore.sh and move.sh), run inside the core image:
@@ -16,6 +17,7 @@ import { rebase } from "./move-rebase.ts";
  *   owners prints the owners' e-mails
  *   sending         prints "<status> <redirect> <new domain> <new content domain>" of the move an owner started
  *   state <status> [message]   writes where it is
+ *   ready <version>            asks the new organisation, before the long work, whether it can take everything
  *   send <archive> <version>   sends the archive to the organisation that gave the code
  *   fetch <code> <file>        fetches an archive prepared by a hosted organisation
  */
@@ -44,14 +46,21 @@ try {
       if (!user) throw new Error(`Nobody here with this e-mail: ${args[0] ?? ""}`);
       console.log(accessLink(store, loadConfig().publicUrl, user.id));
     }
-  } else if (cmd === "sending" || cmd === "state" || cmd === "redirected" || cmd === "send") {
+  } else if (cmd === "sending" || cmd === "state" || cmd === "redirected" || cmd === "ready" || cmd === "send") {
     const moves = new Moves(dataDir);
     const m = moves.read<Sending>("send.json");
     const note = (change: Partial<Sending>) => moves.write("send.json", { ...m, ...moves.read<Sending>("send.json"), ...change });
     if (cmd === "sending") console.log(m ? `${m.status} ${m.redirect ?? "no"} ${m.to.domain} ${m.to.content}` : "none");
     else if (!m) throw new Error("No move was started. An owner starts it in Réglages > Avancé.");
     else if (cmd === "state") note({ status: args[0] as Sending["status"], message: args[1] });
-    else if (cmd === "redirected") note({ redirect: args[0] === "on" ? "on" : undefined });
+    else if (cmd === "ready") {
+      try {
+        await placeReady(readCode(m.code, "in"), args[0] ?? "dev", new StorageQuota(new Store(dataDir), dataDir, false).used());
+      } catch (error) {
+        note({ status: "failed", message: error instanceof Error ? error.message : String(error) });
+        throw error;
+      }
+    } else if (cmd === "redirected") note({ redirect: args[0] === "on" ? "on" : undefined });
     else {
       const store = new Store(dataDir);
       const ws = store.firstWorkspace();

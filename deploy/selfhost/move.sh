@@ -47,6 +47,10 @@ send() {
   case "$1" in requested | failed | backup | sending) ;; *) echo "Nothing to send. An owner starts it in Réglages > Avancé." >&2; exit 1 ;; esac
   lock
   version=$(env_get DADA_VERSION)
+  # Ask first: making the archive takes a while (about 10 minutes for 15 GB).
+  extra="${MOVE_DOCKER_ARGS:-}"
+  cli ready "${version:-dev}"
+  extra=""
   cli state backup
   # The archive says where it comes from, and nothing secret from .env.
   { grep -E '^(DADA_DOMAIN|DADA_CONTENT_DOMAIN|DADA_VERSION)=' .env; } > "$work/env"

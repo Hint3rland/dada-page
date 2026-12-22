@@ -13,7 +13,7 @@ import { loadConfig } from "../src/config.ts";
 import { Store } from "../src/db.ts";
 import { emailHash } from "../src/hub.ts";
 import { LogMailer } from "../src/mail.ts";
-import { fetchArchive, Moves, readCode, sendArchive, versionProblem, type Sending } from "../src/move.ts";
+import { fetchArchive, Moves, placeReady, readCode, sendArchive, versionProblem, type Sending } from "../src/move.ts";
 import { linkRewriter, manifestDigest, rebase } from "../src/move-rebase.ts";
 import { Updates } from "../src/updates.ts";
 import { VersionStore } from "../src/versions.ts";
@@ -224,6 +224,16 @@ describe("moving between one's own server and the hosted offer", () => {
     expect(received).toBe(size);
     expect(tail.subarray(-end.length).equals(end)).toBe(true);
   }, 60_000);
+
+  it("asks the new place before making the archive", async () => {
+    const at = (over: object) => (async () => Response.json({ status: "waiting", version: "v1.2.0", limit: 5e9, ...over })) as typeof fetch;
+    const c = { url: "https://org.example.com/id/move/in/mv_1", token: "t" } as never;
+    await placeReady(c, "v1.2.0", 4e9, at({}));
+    await placeReady(c, "v1.2.0", 9e12, at({ limit: null }));
+    await expect(placeReady(c, "v1.2.0", 15e9, at({}))).rejects.toThrow(/option Stockage/);
+    await expect(placeReady(c, "v1.3.0", 1, at({}))).rejects.toThrow(/plus récente/);
+    await expect(placeReady(c, "v1.2.0", 1, at({ status: "done" }))).rejects.toThrow(/déjà servi/);
+  });
 
   it("lets a fast server send without a limit, and stops someone who tries secrets", async () => {
     const to = await start(true, 4978);
