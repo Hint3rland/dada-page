@@ -49,11 +49,10 @@ In short: what the person clearly asks wins, then their project's skill and temp
 ## Good pages
 
 - **Readable for comments.** People comment by pinning on text and images. Use real text, not text baked into images, and give sections clear headings.
-- **Stable when edited.** Give main sections an `id` (`#concept`, `#budget`), so comments still point at the right place in the next version.
+- **Stable when edited.** Give main sections an `id` (`#concept`, `#budget`), so links and comments still point at the right place in the next version.
 - **Interactive only when useful.** A small tool (calculator, filter, quiz) is welcome. To keep answers between visits or share them with the team, make it a living page (below).
-- **Three things are blocked in the page's frame**, even if they work in a file opened alone:
+- **Two things are blocked in the page's frame**, even if they work in a file opened alone:
   - Submitting a `<form>`: use a button's click, and Enter in the field.
-  - A plain link to a part of the page (`<a href="#budget">` leaves the page): catch the click, `preventDefault()`, then `scrollIntoView()`. The blocks of `dada-design` do it.
   - `navigator.clipboard`: select the text and call `document.execCommand("copy")`.
 
 ## Living pages: shared data and questions to you

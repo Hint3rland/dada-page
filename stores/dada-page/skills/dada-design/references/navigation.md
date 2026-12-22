@@ -34,7 +34,6 @@ Two to four options, side by side, one always chosen (block "choice"). It change
 ## The parts of a long page
 
 - On a computer, a list in a side part that stays in view (`position: sticky; top: 24px`). On a phone, the same list at the top of the page.
-- A plain `#part` link does not work in Dada Page's frame: keep the few lines of script of the kit that scroll to the part.
 - Give each part an `id`, and `scroll-margin-top: 24px` so that its title is not stuck to the edge.
 
 ## Side menu, for the mockup of an app

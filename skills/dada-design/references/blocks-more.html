@@ -136,13 +136,6 @@
 <div role="status"><div class="note" id="note" hidden><span>Lieu archivé.</span><button class="btn" id="undo">Annuler</button></div></div>
 
 <script>
-// Links to a part of the page. In Dada Page's frame, a plain "#part" link leaves the page: scroll instead.
-document.addEventListener("click", (e) => {
-  const link = e.target.closest?.('a[href^="#"]');
-  if (!link) return;
-  e.preventDefault();
-  document.getElementById(decodeURIComponent(link.hash.slice(1)))?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-});
 // Choice: shows the view that has the same name.
 document.querySelectorAll(".choice").forEach((c) => c.addEventListener("change", (e) => {
   c.closest("section").querySelectorAll("[data-view]").forEach((v) => { v.hidden = v.dataset.view !== e.target.value; });

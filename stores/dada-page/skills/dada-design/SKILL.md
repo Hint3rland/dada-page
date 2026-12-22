@@ -64,6 +64,5 @@ A simple page needs two or three of them. The mockup of an app needs most.
 - Every button filled with colour: nothing stands out.
 - "Selected" drawn like the main button: people think it is an action.
 - Cards inside cards, everything in a box: space separates better.
-- A plain `#part` link leaves the page inside Dada Page: use the kit's script, which scrolls to the part.
 - `100vh` on a phone hides the bottom of the page: use `100dvh`.
 - The look of a page made in a hurry: small capitals above each title, gradient text, glows, a coloured bar on the side of a box, three identical cards with an icon. Skip them unless the person asked for that style.

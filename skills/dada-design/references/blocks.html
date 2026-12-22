@@ -184,13 +184,6 @@ a { color: inherit; text-decoration-color: var(--theme-accent); text-underline-o
 </div> -->
 
 <script>
-// Links to a part of the page. In Dada Page's frame, a plain "#part" link leaves the page: scroll instead.
-document.addEventListener("click", (e) => {
-  const link = e.target.closest?.('a[href^="#"]');
-  if (!link) return;
-  e.preventDefault();
-  document.getElementById(decodeURIComponent(link.hash.slice(1)))?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-});
 // Filters: one choice at a time, and the empty message when nothing matches.
 document.querySelectorAll(".filters").forEach((bar) => {
   const area = bar.closest("section") || document, empty = area.querySelector(".empty");

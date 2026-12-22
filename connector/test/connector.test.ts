@@ -3,6 +3,7 @@ import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import { McpServer } from "@modelcontextprotocol/server";
 import fs from "node:fs/promises";
 import os from "node:os";
+import vm from "node:vm";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -34,6 +35,8 @@ describe("skills", () => {
       expect(kit).not.toMatch(/(src|href)="https?:|@import|<form/);
       // Its colours and fonts come from the theme, and it has no menu of tabs.
       expect(pageIssues(kit)).toEqual([]);
+      // Its script can be read by a browser.
+      expect(() => new vm.Script(kit.match(/<script>([\s\S]*?)<\/script>/)![1]!)).not.toThrow();
       // Each menu button names a menu that exists.
       for (const [, id] of kit.matchAll(/popovertarget="([^"]+)"/g)) expect(kit).toContain(`id="${id}"`);
     }
