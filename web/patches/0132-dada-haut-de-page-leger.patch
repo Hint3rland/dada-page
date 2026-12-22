@@ -1,4 +1,4 @@
-From dba38461b9c7d93a0d343c4b8bc7a88d02212144 Mon Sep 17 00:00:00 2001
+From b8dddd7094c853e0c550ccd8963ede3f23953dc1 Mon Sep 17 00:00:00 2001
 From: christophedbr <88616489+christophedbr@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 11:36:44 +0000
 Subject: [PATCH] Dada: one light line at the top of a page
@@ -128,7 +128,7 @@ index 337f5d0..482560d 100644
    );
  }
 diff --git a/apps/web/src/dada/dada.css b/apps/web/src/dada/dada.css
-index bc06533..93f7cef 100644
+index bc06533..184d227 100644
 --- a/apps/web/src/dada/dada.css
 +++ b/apps/web/src/dada/dada.css
 @@ -439,15 +439,29 @@
@@ -152,7 +152,7 @@ index bc06533..93f7cef 100644
 +.dada-top--page > .dada-pagepath:has(> .dada-pagename[style*="none"]) { flex: none; }
 +.dada-pagepath:has(> .dada-pagename[style*="none"]) > .dada-pagepath__sep { background: var(--d-line); font-size: 0; height: 18px; margin: 0 6px 0 4px; width: 1px; }
 +.dada-pagepath__up { color: var(--d-ink-2); flex: none; max-width: 220px; }
-+.dada-pagepath__up > span { overflow: hidden; text-overflow: ellipsis; }
++.dada-pagepath__up > span { line-height: 20px; overflow: hidden; text-overflow: ellipsis; }
 +.dada-pagepath__up:hover { color: var(--d-ink); }
 +.dada-pagepath__sep { color: var(--d-ink-3); flex: none; }
 +.dada-pagepath .dada-pagename { font-weight: 500; line-height: 20px; max-width: none; padding: 0 4px; }

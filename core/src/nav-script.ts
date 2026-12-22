@@ -167,7 +167,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outlin
 .tabs { flex: 0 1 auto; }
 .tab { flex: none; }
 .tab[aria-current="page"] { flex: 0 1 auto; min-width: 0; }
-.tab > .name { overflow: hidden; text-overflow: ellipsis; }
+.tab > .name { line-height: 20px; overflow: hidden; text-overflow: ellipsis; }
 .tab.out { display: none; }
 .more { flex: none; align-self: center; display: flex; align-items: center; gap: 4px; height: 28px; margin-left: 2px; padding: 0 6px 0 8px; border: 0; border-radius: 6px;
   background: none; color: var(--mut); font: inherit; font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; }
