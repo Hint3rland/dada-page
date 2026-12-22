@@ -50,7 +50,8 @@ or remove one, with `postMessage` (`{type: "dada-tabs", action: "list" | "open" 
 messages are described at the top of the tab bar's code, in `core/src/nav-script.ts`. Restart core after a change:
 `docker compose up -d core caddy`.
 
-**Backups.** `./backup.sh` takes a consistent copy of accounts and library while running (keeps 14). Run it
+**Backups.** `./backup.sh` takes a consistent copy of accounts and library while running (keeps 14). Media are read
+straight from the volumes, so the disk only needs free space for one new archive. Run it
 nightly with cron, and set `BACKUP_RCLONE_REMOTE` to copy it off the server (e.g. Cloudflare R2).
 Or, with Google Drive set up (DADA_DRIVE_*), an admin opens Réglages > Outils reliés, links their Drive and ticks
 « Sauvegarde complète » : each new archive goes to "Dada Page/Sauvegardes du serveur", encrypted. Keep the recovery
