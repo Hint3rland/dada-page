@@ -36,7 +36,7 @@ describe("skills", () => {
       // Its colours and fonts come from the theme, and it has no menu of tabs.
       expect(pageIssues(kit)).toEqual([]);
       // Its script can be read by a browser.
-      expect(() => new vm.Script(kit.match(/<script>([\s\S]*?)<\/script>/)![1]!)).not.toThrow();
+      expect(() => new vm.Script(kit.split("<script>")[1]!.split("</script>")[0]!)).not.toThrow();
       // Each menu button names a menu that exists.
       for (const [, id] of kit.matchAll(/popovertarget="([^"]+)"/g)) expect(kit).toContain(`id="${id}"`);
     }
