@@ -32,9 +32,15 @@ import { MEDIA_INSTRUCTIONS, registerMediaTools, type MediaClient } from "./medi
 import { registerSetupTools, SETUP_INSTRUCTIONS, type SetupClient } from "./setup-tools.js";
 import { registerSourceTools, SOURCE_INSTRUCTIONS, type SourceClient } from "./source-tools.js";
 import { withToolHints } from "./tool-hints.js";
+import { icons, withToolIcons } from "./icons.js";
+import { withOutputSchemas } from "./output-schemas.js";
+import { withWorkCards, WORK_CARD_URI } from "./cards.js";
+import { EXPORT_INSTRUCTIONS, registerExportTools } from "./export-tools.js";
+import { tasksExtension } from "./long-work.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const UI_FILE = path.join(HERE, "..", "dist", "ui", "page-card.html");
+const WORK_UI_FILE = path.join(HERE, "..", "dist", "ui", "work-card.html");
 export const PAGE_CARD_URI = "ui://open-base/page-card.html";
 
 export interface ConnectorOptions {
@@ -65,6 +71,10 @@ export interface ConnectorOptions {
   usage?: { meter: UsageMeter; client?: string };
   /** Hosted offer: the organisation this connector belongs to. Each organisation has its own connector. */
   organisation?: { name: string; url?: string };
+  /** This connector's public address (without /mcp): icons are served under it. */
+  publicBase?: string;
+  /** The website shown next to the connector in the agent's list. */
+  websiteUrl?: string;
 }
 
 /** Tells the agent which organisation it is in, and how to choose when the person has several. */
@@ -81,8 +91,16 @@ People ask you things in comments by writing @Claude, @ChatGPT, @Agent or @IA. W
 
 export function createServer(options: ConnectorOptions): McpServer {
   const { client } = options;
+  const tasks = tasksExtension(() => options.caller?.user);
   const server = new McpServer(
-    { name: options.organisation ? `Dada Page · ${options.organisation.name}` : "Dada Page", version: "0.0.2" },
+    {
+      name: options.organisation ? `Dada Page · ${options.organisation.name}` : "Dada Page",
+      title: options.organisation ? `Dada Page · ${options.organisation.name}` : "Dada Page",
+      version: "0.0.2",
+      description: "Pages, decks, documents, sheets and canvases made with people, in your team's own space.",
+      icons: icons("logo", options.publicBase),
+      websiteUrl: options.websiteUrl ?? options.organisation?.url ?? "https://dadapage.com",
+    },
     {
       instructions: [
         options.organisation ? organisationInstructions(options.organisation) : "",
@@ -103,16 +121,26 @@ export function createServer(options: ConnectorOptions): McpServer {
         options.library ? CANVAS_INSTRUCTIONS : "",
         options.library ? SHEET_INSTRUCTIONS : "",
         options.library ? MEDIATHEQUE_INSTRUCTIONS : "",
+        options.library ? EXPORT_INSTRUCTIONS : "",
         options.write?.tools.length ? WRITE_INSTRUCTIONS : "",
         options.bugs ? BUG_INSTRUCTIONS : "",
       ]
         .filter(Boolean)
         .join("\n\n"),
+      // Long work (exports) can run as a task the app follows (MCP tasks extension).
+      // Each task belongs to the person who started it.
+      extensions: [tasks],
     },
   );
   if (options.usage) meterTools(server, options.usage.meter, options.usage.client);
   // Every tool gets its title and the read-only / destructive / open-world hints.
   withToolHints(server);
+  // Every tool shows the icon of its format (Web, Deck, Doc, Sheet, Canvas) in the agent's list.
+  withToolIcons(server, options.publicBase);
+  // Every tool says what it answers as data (output schema), and answers it.
+  withOutputSchemas(server);
+  // Sheets, canvases, documents and tasks show a card in the chat, like pages and decks.
+  withWorkCards(server);
 
   registerAppTool(
     server,
@@ -292,6 +320,7 @@ export function createServer(options: ConnectorOptions): McpServer {
     registerCanvasTools(server, options.library);
     registerSheetTools(server, options.library);
     registerMediathequeTools(server, options.library);
+    registerExportTools(server, options.library, tasks);
   }
   if (options.themes) registerThemeTools(server, options.themes);
   if (options.media) registerMediaTools(server, options.media);
@@ -329,6 +358,23 @@ export function createServer(options: ConnectorOptions): McpServer {
               prefersBorder: true,
             },
           },
+        },
+      ],
+    }),
+  );
+
+  registerAppResource(
+    server,
+    "Dada Page work card",
+    WORK_CARD_URI,
+    { description: "Shows a sheet, a canvas, a document or a project's tasks in the conversation, with a button to open it." },
+    async () => ({
+      contents: [
+        {
+          uri: WORK_CARD_URI,
+          mimeType: RESOURCE_MIME_TYPE,
+          text: await fs.readFile(WORK_UI_FILE, "utf-8"),
+          _meta: { ui: { prefersBorder: true } },
         },
       ],
     }),

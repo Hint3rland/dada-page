@@ -11,6 +11,8 @@
  * DADA_CONTENT_DOMAIN the separate domain that serves page content, e.g. dadapage.com (pages live on its subdomains)
  * DADA_EMBED_ORIGINS  optional: other sites that show Dada pages in a frame (spaces between them), e.g.
  *                     https://portal.example.com. They may turn on « annoter pour l'agent » and receive the notes.
+ * DADA_CIMD           "off" turns off sign-in by Client ID Metadata Document (MCP 2026-07-28's way for agents). On by default.
+ * DADA_CIMD_HOSTS     optional: only agents whose client_id is on these hosts (spaces or commas; "*.example.com" for subdomains)
  * PORT                default 4000
  */
 export type Mode = "selfhost" | "hosted";
@@ -32,6 +34,8 @@ export interface Config {
   devRedirects: string[];
   /** Sites (origins) that show Dada pages in a frame and may ask for annotations (DADA_EMBED_ORIGINS). */
   embedOrigins: string[];
+  /** Agents that sign in with a Client ID Metadata Document (an https client_id). Default: on, any public host. */
+  cimd?: { enabled: boolean; hosts: string[] };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
@@ -56,6 +60,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     port: parseInt(env.PORT ?? "4000", 10),
     devRedirects: (env.DADA_DEV_REDIRECTS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
     embedOrigins: parseEmbedOrigins(env.DADA_EMBED_ORIGINS),
+    cimd: {
+      enabled: (env.DADA_CIMD ?? "").trim().toLowerCase() !== "off",
+      hosts: (env.DADA_CIMD_HOSTS ?? "").split(/[\s,]+/).map((h) => h.trim().toLowerCase()).filter(Boolean),
+    },
   };
 }
 

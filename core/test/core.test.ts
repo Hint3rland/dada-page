@@ -46,6 +46,23 @@ describe("http", () => {
     expect(doc.issuer).toBe("http://localhost:4999/id");
     expect(String(doc.registration_endpoint)).toMatch(/\/id\/reg$/);
     expect(doc.code_challenge_methods_supported).toContain("S256");
+    // MCP 2026-07-28: agents may sign in with a Client ID Metadata Document, and the answer names its issuer (RFC 9207).
+    expect(doc.client_id_metadata_document_supported).toBe(true);
+    expect(doc.authorization_response_iss_parameter_supported).toBe(true);
+  });
+
+  it("never fetches a metadata document on a private address", async () => {
+    const params = new URLSearchParams({
+      client_id: "https://127.0.0.1/agent.json",
+      redirect_uri: "https://agent.example/callback",
+      response_type: "code",
+      scope: "openid mcp",
+      code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+      code_challenge_method: "S256",
+    });
+    const res = await fetch(`${base}/id/auth?${params}`, { redirect: "manual" });
+    expect(res.status).toBe(400);
+    expect(await res.text()).toMatch(/client_id metadata document fetch failed|special-use|not allowed/i);
   });
 
   it("sends the first visitor to sign in, which waits for the first-access link", async () => {

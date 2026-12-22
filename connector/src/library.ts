@@ -118,6 +118,17 @@ export class LibraryClient {
     return this.call("GET", `/links?to=${encodeURIComponent(id)}`);
   }
 
+  /** A raw answer from core (a file to download), as the same person. path starts after /id, e.g. /export/<id>/docx. */
+  raw(path: string, signal?: AbortSignal): Promise<globalThis.Response> {
+    const headers: Record<string, string> = {};
+    if (this.auth.personToken) headers.authorization = `Bearer ${this.auth.personToken}`;
+    else if (this.auth.internalSecret) {
+      headers["x-dada-internal-secret"] = this.auth.internalSecret;
+      if (this.auth.user) headers["x-dada-user"] = this.auth.user;
+    }
+    return fetch(`${this.root.replace(/\/api$/, "")}${path}`, { headers, signal, redirect: "manual" });
+  }
+
   /** Like core(), but gives back the status and the body even when the answer is an error (rule checks use 409 and 422). */
   async coreWithStatus<T>(method: string, path: string, body?: unknown): Promise<{ status: number; data: T & { error?: string } }> {
     const res = await this.send(method, path, body, this.root);
