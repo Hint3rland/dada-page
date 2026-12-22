@@ -51,11 +51,21 @@ messages are described at the top of the tab bar's code, in `core/src/nav-script
 `docker compose up -d core caddy`.
 
 **Backups.** `./backup.sh` takes a consistent copy of accounts and library while running (keeps 14). Media are read
-straight from the volumes, so the disk only needs free space for one new archive. Run it
-nightly with cron, and set `BACKUP_RCLONE_REMOTE` to copy it off the server (e.g. Cloudflare R2).
-Or, with Google Drive set up (DADA_DRIVE_*), an admin opens Réglages > Outils reliés, links their Drive and ticks
-« Sauvegarde complète » : each new archive goes to "Dada Page/Sauvegardes du serveur", encrypted. Keep the recovery
-key shown there; `./decrypt-backup.sh file.dadaenc` opens a copy with openssl alone. Then `BACKUP_KEEP=2` is enough here.
+straight from the volumes, so the disk only needs free space for one new archive. It stops
+before writing when the disk is too full. If several installs share a server, each saves the one started from its folder.
+
+*To Google Drive, from the settings.* Once, on the server: `./update.sh --install-cron` (`setup.sh` offers it) and a
+Google access in `.env` (`DADA_DRIVE_*`, see `.env.example`). Then an admin opens Réglages > Outils reliés, links
+their Drive and ticks « Sauvegarde complète ». Each night (`DADA_BACKUP_HOUR`, 3 by default) the server makes an
+archive and Dada Page sends it encrypted, then checks that Google holds exactly the same file. The copies go to
+"Dada Page/Sauvegardes du serveur", or to a folder you pick, also in a shared drive. With « Libérer la place sur le
+serveur », the archive here is removed once its copy is checked, so the disk needs room for one archive only.
+Keep the recovery key shown there: nothing is removed here before you have opened it. `./decrypt-backup.sh
+file.dadaenc` opens a copy with openssl alone.
+
+*Without Google Drive.* Run `./backup.sh` nightly with cron, and set `BACKUP_RCLONE_REMOTE` to copy it off the
+server (e.g. Cloudflare R2). If such a line is in place, the settings use its archives and do not make a second one.
+
 Open the library once, then invite your team from **Équipe**.
 
 To connect Claude or ChatGPT, start the agents too:
@@ -109,7 +119,7 @@ archive, and brings back what was there if the restored Dada Page does not answe
 server are kept. The backup may come from another address: links, page addresses and sign-ins are rewritten for
 the one in `.env`. This server's version must be the same or newer.
 
-If you set `COMPOSE_PROJECT_NAME`, export it before running these scripts, as for `./backup.sh`.
+If several installs share a server, `./restore.sh` and `./move.sh` act on the one started from their folder.
 
 ## Move the whole Dada Page
 

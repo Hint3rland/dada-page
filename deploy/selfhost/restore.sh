@@ -16,9 +16,17 @@ archive=${1:-}
 [ -f "$archive" ] || { echo "Usage: ./restore.sh <archive.tar.gz>" >&2; exit 2; }
 archive="$(cd "$(dirname "$archive")" && pwd)/$(basename "$archive")"
 cd "$(dirname "$0")"
-project=${COMPOSE_PROJECT_NAME:-dada-pages}
+here=$(pwd)
+env_get() { sed -n "s/^$1=//p" .env 2>/dev/null | tail -1 | tr -d "\"'"; }
+# Which install is this? The one started from this folder, as in backup.sh: never another one on the same server.
+project=${COMPOSE_PROJECT_NAME:-$(env_get COMPOSE_PROJECT_NAME)}
+[ -n "$project" ] || project=$(docker ps --filter label=com.docker.compose.service=core \
+  --format '{{.Label "com.docker.compose.project"}} {{.Label "com.docker.compose.project.working_dir"}}' 2>/dev/null \
+  | awk -v a="$here" -v b="$(pwd -P)" '{ p = $1; sub(/^[^ ]+ /, ""); if ($0 == a || $0 == b) { print p; exit } }')
+project=${project:-dada-pages}
+export COMPOSE_PROJECT_NAME="$project"
 setting() { eval "v=\${$1:-}"; [ -n "$v" ] || v=$(sed -n "s/^$1=//p" .env 2>/dev/null | tail -1 | tr -d "\"'"); echo "$v"; }
-domain=$(setting DADA_DOMAIN); content=$(setting DADA_CONTENT_DOMAIN); here=$(setting DADA_VERSION)
+domain=$(setting DADA_DOMAIN); content=$(setting DADA_CONTENT_DOMAIN); version=$(setting DADA_VERSION)
 [ -n "$domain" ] && [ -n "$content" ] || { echo "No DADA_DOMAIN here: install first with ./setup.sh" >&2; exit 1; }
 image() { docker compose --profile agents config --images | grep -- "-$1:" | head -1; }
 core_image=$(image core); write_image=$(image write)
@@ -42,11 +50,11 @@ old() { printf '%s\n' "$old_env" | sed -n "s/^$1=//p" | tail -1 | tr -cd 'A-Za-z
 old_domain=$(old DADA_DOMAIN); old_content=$(old DADA_CONTENT_DOMAIN); old_version=$(old DADA_VERSION)
 [ -n "$old_domain" ] && [ -n "$old_content" ] || { echo "This archive does not say which address it comes from." >&2; exit 1; }
 base() { printf '%s' "$1" | sed -n 's/^v\{0,1\}\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*/\1/p'; }
-a=$(base "$old_version"); b=$(base "$here")
+a=$(base "$old_version"); b=$(base "$version")
 if [ -n "$a" ] && [ -n "$b" ]; then
-  [ "$(printf '%s\n%s\n' "$a" "$b" | sort -V | tail -1)" = "$b" ] || { echo "The archive comes from $old_version, newer than this install ($here). Update here first: ./update.sh" >&2; exit 1; }
+  [ "$(printf '%s\n%s\n' "$a" "$b" | sort -V | tail -1)" = "$b" ] || { echo "The archive comes from $old_version, newer than this install ($version). Update here first: ./update.sh" >&2; exit 1; }
 else
-  echo "  Version not known on one side (${old_version:-?} -> ${here:-dev}). This install must not be older."
+  echo "  Version not known on one side (${old_version:-?} -> ${version:-dev}). This install must not be older."
 fi
 
 if [ "${RESTORE_BACKUP:-on}" != off ]; then
