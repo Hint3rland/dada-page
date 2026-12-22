@@ -295,7 +295,7 @@ export function DocPage({
 
   const activityFace = activity ? people.find((p) => p.agent && p.name === activity.who)?.face : undefined;
 
-  // In the bar: the others first, then me, the same as on every page.
+  // In the bar: the people (the others first, then me), then the agents, in two small groups, the same as on every page.
   const others = [...people.filter((p) => !p.me), ...people.filter((p) => p.me)];
 
   // What the agent just did: a line at the bottom and a glow on the new blocks.
@@ -443,12 +443,16 @@ export function DocPage({
           )}
           <div className="presence-wrap">
             <button className="presence" onClick={() => setWhoOpen(!whoOpen)} aria-label="Qui est là" aria-expanded={whoOpen} type="button">
-              {(people.length > 4 ? others.slice(0, 3) : others).map((p) => (
-                <span key={p.clientId} className={`avatar ${p.agent ? "agent" : ""}`} style={{ background: p.agent ? undefined : p.color }}>
-                  {initials(p.name)}{p.face && <img alt="" src={p.face} />}
+              {[others.filter((p) => !p.agent), others.filter((p) => p.agent)].map((group, i) => group.length > 0 && (
+                <span className="presence__group" key={i}>
+                  {(group.length > 4 ? group.slice(0, 3) : group).map((p) => (
+                    <span key={p.clientId} className={`avatar ${p.agent ? "agent" : ""}`} style={{ background: p.agent ? undefined : p.color }}>
+                      {initials(p.name)}{p.face && <img alt="" src={p.face} />}
+                    </span>
+                  ))}
+                  {group.length > 4 && <span className="avatar more">+{group.length - 3}</span>}
                 </span>
               ))}
-              {people.length > 4 && <span className="avatar more">+{people.length - 3}</span>}
             </button>
             {whoOpen && (
               <>

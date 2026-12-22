@@ -296,6 +296,8 @@ export const HERE_SCRIPT = String.raw`(() => {
 .av { width: 26px; height: 26px; margin-left: -3px; border-radius: 50%; border: 2px solid var(--ring, #fff); display: grid; place-items: center; color: #fff; cursor: pointer; padding: 0;
   font: 600 10px/1 "Inter Variable", Inter, ui-sans-serif, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; position: relative; }
 .av:first-child { margin-left: 0; }
+.grp { display: flex; align-items: center; }
+.grp + .grp { margin-left: 8px; }
 .av img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; }
 .av.agent.busy::after { content: ""; box-sizing: border-box; position: absolute; right: -3px; bottom: -3px; width: 9px; height: 9px; border-radius: 50%; background: #ff9b85; border: 2px solid var(--ring, #fff); animation: blink 1s steps(2) infinite; }
 .av.busy { z-index: 1; }
@@ -304,7 +306,7 @@ export const HERE_SCRIPT = String.raw`(() => {
 .av.more, .av.all { background: color-mix(in srgb, var(--tip, #1f1e1c) 9%, var(--ring, #fff)); color: var(--tip, #1f1e1c); cursor: default; }
 /* A phone: their number stands for the faces. */
 .av.all { display: none; }
-@media (max-width: 460px) { .av { display: none; } .av.all { display: grid; margin: 0; } }
+@media (max-width: 460px) { .av, .grp { display: none; } .av.all { display: grid; margin: 0; } }
 @media (prefers-reduced-motion: reduce) { .cur, .box { transition: none; } .box.agent, .box.agent .tag::before, .av.agent.busy::after { animation: none; } }
 ${"`"};
 
@@ -348,10 +350,14 @@ ${"`"};
       // The others first, then me. Alone on a page with no bar of its own, no floating face.
       const list = others().concat(people.filter((p) => p.id === me));
       avs.style.display = list.length && (others().length || !avs.classList.contains("float")) ? "" : "none";
-      const shown = list.length > 4 ? list.slice(0, 3) : list, rest = list.slice(shown.length);
-      avs.innerHTML = shown.map((p) => "<button type='button' class='av " + (p.kind === "agent" ? "agent" + (p.doing === "writing" ? " busy" : "") : "") +
+      // Two small groups, never mixed: the people, then the agents. Past four in a group, three faces and « +N ».
+      const group = (some) => {
+        const shown = some.length > 4 ? some.slice(0, 3) : some, rest = some.slice(shown.length);
+        return some.length ? "<span class='grp'>" + shown.map((p) => "<button type='button' class='av " + (p.kind === "agent" ? "agent" + (p.doing === "writing" ? " busy" : "") : "") +
         "' data-id='" + esc(p.id) + "' style='background:" + esc(p.color) + "' data-tip='" + esc(p.name + (p.id === me ? " (toi)" : "") + (p.kind === "agent" ? (p.doing === "writing" ? " · modifie la page" : " · agent") : "")) + "'>" + esc(initials(p.name)) + (p.face ? "<img alt='' src='" + esc(p.face) + "'>" : "") + "</button>").join("") +
-        (rest.length ? "<span class='av more' data-tip='" + esc(rest.map((p) => p.name).join(", ")) + "'>+" + rest.length + "</span>" : "") +
+        (rest.length ? "<span class='av more' data-tip='" + esc(rest.map((p) => p.name).join(", ")) + "'>+" + rest.length + "</span>" : "") + "</span>" : "";
+      };
+      avs.innerHTML = group(list.filter((p) => p.kind !== "agent")) + group(list.filter((p) => p.kind === "agent")) +
         "<span class='av all' data-tip='" + esc(list.map((p) => p.name).join(", ")) + "'>" + list.length + "</span>";
     }
 

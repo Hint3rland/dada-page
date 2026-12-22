@@ -209,6 +209,8 @@ button {
   display: flex;
   margin-right: 4px;
 }
+.presence__group { display: flex; align-items: center; }
+.presence__group + .presence__group { margin-left: 8px; }
 .presence .avatar + .avatar {
   margin-left: -3px;
 }

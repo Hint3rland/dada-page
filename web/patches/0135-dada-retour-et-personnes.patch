@@ -1,4 +1,4 @@
-From 287666b37bbf702b5b345ad324ed529e971fcc82 Mon Sep 17 00:00:00 2001
+From f1c7d5bbc26578e84271a70e13139af9eb793f08 Mon Sep 17 00:00:00 2001
 From: christophedbr <88616489+christophedbr@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 12:32:36 +0000
 Subject: [PATCH] Dada: one way back, who is here, small share button
@@ -11,14 +11,14 @@ Content-Transfer-Encoding: 8bit
 - A page kept open behind another no longer counts its reader as here.
 - « Partager » is the word alone; small black tips replace the browser's own.
 ---
- apps/web/src/dada/dada-shell.tsx | 16 ++++----
- apps/web/src/dada/dada.css       | 36 ++++++++++--------
- apps/web/src/dada/here.tsx       | 63 +++++++++++++++++++++++---------
+ apps/web/src/dada/dada-shell.tsx | 16 +++----
+ apps/web/src/dada/dada.css       | 44 +++++++++++--------
+ apps/web/src/dada/here.tsx       | 74 ++++++++++++++++++++++++--------
  apps/web/src/dada/i18n.ts        |  1 +
  apps/web/src/dada/icons.tsx      |  2 +-
- apps/web/src/dada/live-draft.tsx | 16 --------
+ apps/web/src/dada/live-draft.tsx | 16 -------
  apps/web/src/dada/share.tsx      |  4 +-
- 7 files changed, 77 insertions(+), 61 deletions(-)
+ 7 files changed, 94 insertions(+), 63 deletions(-)
 
 diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
 index b739104..009398e 100644
@@ -77,7 +77,7 @@ index b739104..009398e 100644
        {isOld && selected !== null ? (
          <div className="dada-banner dada-banner--bar">
 diff --git a/apps/web/src/dada/dada.css b/apps/web/src/dada/dada.css
-index f7d4187..64c2031 100644
+index f7d4187..f982859 100644
 --- a/apps/web/src/dada/dada.css
 +++ b/apps/web/src/dada/dada.css
 @@ -380,11 +380,8 @@
@@ -92,9 +92,14 @@ index f7d4187..64c2031 100644
  
  /* Menu, chat, pages (owner, 21 Dec). One menu, open (248 px, names) or compact (56 px, icons): it is never hidden.
     Icons sit at the same place in both states; only the names fade. The chat column sits between menu and pages. */
-@@ -448,18 +445,24 @@
+@@ -446,20 +443,28 @@
+    read as one long sentence). The same line before the name of a page alone. */
+ .dada-top--page > .dada-pagepath:has(> .dada-pagename[style*="none"]) { flex: none; }
  .dada-pagepath__sep { background: var(--d-line); font-size: 0; height: 18px; flex: none; margin: 0 6px 0 4px; width: 1px; }
- .dada-pagepath__up { color: var(--d-ink-2); flex: none; max-width: 240px; padding: 0 8px; }
+-.dada-pagepath__up { color: var(--d-ink-2); flex: none; max-width: 240px; padding: 0 8px; }
++/* The same text and icon size as the tabs beside it (core's nav.js). */
++.dada-top--page .dada-pagepath__up { color: var(--d-ink-2); flex: none; font-size: 13px; max-width: 240px; padding: 0 8px; }
++.dada-top--page .dada-pagepath__up > svg { height: 14px; opacity: .85; width: 14px; }
  .dada-pagepath__up > span { line-height: 20px; overflow: hidden; text-overflow: ellipsis; }
 -.dada-pagepath__up:hover { color: var(--d-ink); }
 +/* Leaving the page: the accent colour, unlike the grey of the tabs, which stay in the page (owner, 22 Dec). */
@@ -103,12 +108,13 @@ index f7d4187..64c2031 100644
 -.dada-pagepath [data-tip] { position: relative; }
 -.dada-pagepath [data-tip]::after { background: var(--d-ink); border-radius: 7px; color: var(--d-bg); content: attr(data-tip); font: 500 12px var(--d-font); left: 0; opacity: 0; padding: 5px 9px; pointer-events: none; position: absolute; top: calc(100% + 8px); transition: opacity 120ms; visibility: hidden; white-space: nowrap; z-index: 30; }
 -.dada-pagepath [data-tip]:is(:hover, :focus-visible)::after { opacity: 1; transition-delay: 200ms; visibility: visible; }
+-.dada-pagepath .dada-pagename { font-weight: 500; line-height: 20px; max-width: none; padding: 0 4px; }
 +.dada-top--page [data-tip] { position: relative; }
 +.dada-top--page [data-tip]::after { background: var(--d-ink); border-radius: 7px; color: var(--d-bg); content: attr(data-tip); font: 500 12px var(--d-font); left: 0; opacity: 0; padding: 5px 9px; pointer-events: none; position: absolute; top: calc(100% + 8px); transition: opacity 120ms; visibility: hidden; white-space: nowrap; z-index: 30; }
 +/* On the right of the bar they open to the left, inside the window. */
 +.dada-top--page > .dada-sp ~ *[data-tip]::after, .d-avs [data-tip]::after { left: auto; right: 0; }
 +.dada-top--page [data-tip]:is(:hover, :focus-visible)::after { opacity: 1; transition-delay: 200ms; visibility: visible; }
- .dada-pagepath .dada-pagename { font-weight: 500; line-height: 20px; max-width: none; padding: 0 4px; }
++.dada-pagepath .dada-pagename { font-size: 13px; font-weight: 500; line-height: 20px; max-width: none; padding: 0 4px; }
  .dada-top--page > .dada-navslot { flex: none; }
 +/* « Partager »: the word alone, small, so the people here have room; the icon only where the word does not fit. */
 +.dada-b--share { font-size: 13px; height: 28px; padding: 0 10px; }
@@ -122,7 +128,7 @@ index f7d4187..64c2031 100644
  /* A Doc, Sheet or Canvas: our bar and the brick's tools share one line. */
  .dada-doc { display: flex; flex: 1; flex-direction: column; min-height: 0; position: relative; }
  /* « Ouvrir dans un nouvel onglet » would sit right beside « + »: on one line, Cmd or Ctrl + click on the tab does it. */
-@@ -497,12 +500,15 @@
+@@ -497,12 +502,17 @@
  .d-writing { align-items: center; background: var(--d-bg-raised, var(--d-bg)); border-radius: 999px; box-shadow: var(--d-shadow-menu, 0 4px 16px rgb(0 0 0 / 0.12)); color: var(--d-ink-2); display: inline-flex; font: 500 12px/1 var(--d-font); gap: 6px; left: 12px; padding: 7px 11px; position: absolute; top: 12px; z-index: 2; }
  :root:not([data-motion="reduce"]) .d-writing .d-here__dot { animation: d-here-pulse 1.4s ease-in-out infinite; }
  
@@ -137,16 +143,18 @@ index f7d4187..64c2031 100644
 -.d-av.is-busy::after { background: #ff9b85; border: 2px solid var(--d-bg); border-radius: 50%; bottom: -3px; content: ""; height: 9px; position: absolute; right: -3px; width: 9px; }
 -:root:not([data-motion="reduce"]) .d-av.is-busy::after { animation: d-here-pulse 1.4s ease-in-out infinite; }
 -.d-avs__more { color: var(--d-ink-3); font: 500 11.5px/1 var(--d-font); margin-left: 4px; }
++.d-avs__group { align-items: center; display: inline-flex; }
++.d-avs__group + .d-avs__group { margin-left: 8px; }
 +.d-av.is-busy { z-index: 1; }
 +.d-av:hover { z-index: 2; }
 +.d-av > img { border-radius: 50%; height: 100%; inset: 0; position: absolute; width: 100%; }
 +.d-av--more { background: var(--d-bg-soft); color: var(--d-ink-2); cursor: default; }
 +.d-av--all { display: none; }
-+@container dada-main (max-width: 460px) { .d-av { display: none; } .d-av--all { display: grid; margin: 0; } }
++@container dada-main (max-width: 460px) { .d-av, .d-avs__group { display: none; } .d-av--all { display: grid; margin: 0; } }
 +.d-av.is-busy::before { background: #ff9b85; border: 2px solid var(--d-bg); border-radius: 50%; bottom: -3px; box-sizing: border-box; content: ""; height: 9px; position: absolute; right: -3px; width: 9px; }
 +:root:not([data-motion="reduce"]) .d-av.is-busy::before { animation: d-here-pulse 1.4s ease-in-out infinite; }
 diff --git a/apps/web/src/dada/here.tsx b/apps/web/src/dada/here.tsx
-index 145420a..62b859e 100644
+index 145420a..9cfbee6 100644
 --- a/apps/web/src/dada/here.tsx
 +++ b/apps/web/src/dada/here.tsx
 @@ -6,7 +6,7 @@
@@ -224,7 +232,7 @@ index 145420a..62b859e 100644
    const people = useHere(enabled, ref);
    useEffect(() => {
      frameRef.current?.contentWindow?.postMessage({ payload: { __dada: 1, event: "here", people }, type: "dada-live", v: 1 }, window.location.origin);
-@@ -131,30 +147,41 @@ export function useHereRelay(enabled: boolean, ref: string, frameRef: RefObject<
+@@ -131,30 +147,52 @@ export function useHereRelay(enabled: boolean, ref: string, frameRef: RefObject<
  const initials = (name: string): string =>
    name.split(/[\s·.@_-]+/u).filter(Boolean).slice(0, 2).map((w) => w.charAt(0).toUpperCase()).join("") || "?";
  
@@ -235,21 +243,34 @@ index 145420a..62b859e 100644
 +const SHOWN = 4;
 +
 +/**
-+ * The faces of who is here, in the page's top bar: the others first, then me (like in a Doc). Past four, three
-+ * faces and « +N ». A click shows where that person is.
++ * The faces of who is here, in the page's top bar, in two small groups that never mix (owner, 22 Dec): the people
++ * (the others first, then me), then the agents. Past four in a group, three faces and « +N ». A click shows where
++ * that person is.
 + */
 +export function HereAvatars({ room, onFollow }: { readonly room: HereRoom; readonly onFollow?: (person: HerePerson) => void }) {
 +  const mine = room.people.filter((p) => p.id === room.me);
 +  const all = [...room.people.filter((p) => p.id !== room.me), ...mine];
 +  if (all.length === 0) return null;
-+  const shown = all.length > SHOWN ? all.slice(0, SHOWN - 1) : all;
-+  const rest = all.slice(shown.length);
    return (
      <span aria-label={t("Sur cette page")} className="d-avs" role="group">
++      <Faces me={room.me} onFollow={onFollow} people={all.filter((p) => p.kind === "person")} />
++      <Faces me={room.me} onFollow={onFollow} people={all.filter((p) => p.kind === "agent")} />
++      {/* On a phone, their number stands for the faces. */}
++      <span className="d-av d-av--more d-av--all" data-tip={all.map((p) => p.name).join(", ")}>{all.length}</span>
++    </span>
++  );
++}
++
++function Faces({ me, onFollow, people }: { readonly me: string | null; readonly onFollow: ((person: HerePerson) => void) | undefined; readonly people: readonly HerePerson[] }) {
++  if (people.length === 0) return null;
++  const shown = people.length > SHOWN ? people.slice(0, SHOWN - 1) : people;
++  const rest = people.slice(shown.length);
++  return (
++    <span className="d-avs__group">
        {shown.map((p) => {
          const busy = p.kind === "agent" && p.doing === "writing";
 -        const title = p.kind === "agent" ? (busy ? t("{who} modifie la page", { who: p.name }) : t("{who} · agent", { who: p.name })) : p.name;
-+        const label = p.id === room.me ? t("{who} (toi)", { who: p.name })
++        const label = p.id === me ? t("{who} (toi)", { who: p.name })
 +          : p.kind === "agent" ? (busy ? t("{who} modifie la page", { who: p.name }) : t("{who} · agent", { who: p.name })) : p.name;
          return (
            <button
@@ -270,8 +291,6 @@ index 145420a..62b859e 100644
          );
        })}
 -      {people.length > shown.length ? <span className="d-avs__more">+{people.length - shown.length}</span> : null}
-+      {/* On a phone, their number stands for the faces. */}
-+      <span className="d-av d-av--more d-av--all" data-tip={all.map((p) => p.name).join(", ")}>{all.length}</span>
 +      {rest.length > 0 ? <span className="d-av d-av--more" data-tip={rest.map((p) => p.name).join(", ")}>+{rest.length}</span> : null}
      </span>
    );
