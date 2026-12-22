@@ -9,6 +9,7 @@ import type { LibraryClient } from "../src/library.js";
 import type { MediaClient } from "../src/media-tools.js";
 import { createServer } from "../src/server.js";
 import type { SetupClient } from "../src/setup-tools.js";
+import type { SourceClient } from "../src/source-tools.js";
 import { loadGuides } from "../src/skills.js";
 import type { ThemeClient } from "../src/themes.js";
 import { hintsFor, TOOL_HINTS } from "../src/tool-hints.js";
@@ -27,6 +28,7 @@ describe("tool hints", () => {
       themes: {} as ThemeClient,
       media: {} as MediaClient,
       setup: {} as SetupClient,
+      sources: {} as SourceClient,
       bugs: {} as BugSink,
       caller: { agent: "Claude" },
       publicBase: "https://pages.example.com/connect",

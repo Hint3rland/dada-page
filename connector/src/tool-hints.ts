@@ -30,6 +30,7 @@ export const TOOL_HINTS: Record<string, Hint> = {
   create_deck: W,
   read_deck: R,
   edit_deck: W,
+  stream_draft: W, // the card only: shows the page as it is written, saves nothing
   // Inbox and comments
   check_inbox: W, // marks what it shows as seen
   mark_comment: W,
@@ -56,6 +57,9 @@ export const TOOL_HINTS: Record<string, Hint> = {
   search_library: R,
   create_folder: W,
   move_to_folder: W,
+  // Sends the project to another organisation of the same person (it leaves this team's space).
+  send_project: { kind: "write", outside: true },
+  receive_project: W,
   make_set: W,
   add_tab: W,
   remove_tab: W,
@@ -95,6 +99,9 @@ export const TOOL_HINTS: Record<string, Hint> = {
   // Project setup
   read_setup: R,
   report_setup: W,
+  // Linked Drive files and Obsidian notes (read from Dada's index)
+  search_sources: R,
+  read_source: R,
   // Help
   report_bug: { kind: "write", outside: true }, // sends a report to the Dada Page team
   read_guide: R,

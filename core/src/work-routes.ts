@@ -17,6 +17,7 @@ import { CHECK_SCRIPT, checkAsk, setupAsk } from "./setup-check.ts";
 import { agentFaceUrl, avatar, changeList, dayLabel, previewOf, timeOf, whoLine, type Who } from "./viewer.ts";
 import { assessReadiness, readinessAsk, readinessForAgent, type Readiness, type ReadinessFacts } from "./readiness.ts";
 import type { Themes } from "./themes.ts";
+import type { Here } from "./here.ts";
 
 /**
  * Side by side, each page is drawn at a desktop width and scaled down to its half of the screen, so a rich
@@ -52,12 +53,16 @@ export interface WorkDeps {
   setup?: Setup;
   /** A machine's check script, signed with its agent's permanent key (setup reports only). */
   keyActor?: (req: Request) => Actor | null;
+  /** Who is on a page now (avatars and cursors). Optional: tests may leave it out. */
+  here?: Here;
   /** This server's address, written into what agents are asked to install. */
   publicUrl?: string;
   /** The team's themes: tells the "prêt à reprendre" check whether a project has its own. */
   themes?: Themes;
   /** Invites someone into a project by e-mail (adds a team member right away; anyone else gets a link). */
   invite?: (a: Actor, project: Folder, email: string, role: string) => Promise<ProjectInviteResult>;
+  /** The project's Google Drive block, at the top of Réglages du projet > Stockage (connections-routes.ts). */
+  cloud?: (a: Actor, project: Folder, req: Request) => string;
 }
 
 export type ProjectInviteResult =
@@ -102,19 +107,24 @@ export class ChatTickets {
 
 /** Who works on which page right now. In memory: it only matters for the next minute or two. */
 class Presence {
+  /** The live room of the page (here.ts): agents show there too, next to the people. */
+  constructor(private readonly here?: Here) {}
   private readonly at_ = new Map<string, Map<string, { name: string; doing: "reading" | "writing"; since: number; seen: number }>>();
   private static readonly TTL = 120_000;
-  mark(workspaceId: string, ref: string, name: string, doing: "reading" | "writing"): void {
+  mark(workspaceId: string, ref: string, agent: { id: string; name: string }, doing: "reading" | "writing"): void {
+    const { name } = agent;
     const key = `${workspaceId}/${ref}`;
     const here = this.at_.get(key) ?? new Map();
     const prev = here.get(name);
     here.set(name, { name, doing: doing === "writing" || prev?.doing !== "writing" || Date.now() - prev.seen > 30_000 ? doing : prev.doing, since: prev?.since ?? Date.now(), seen: Date.now() });
     this.at_.set(key, here);
+    this.here?.agent(workspaceId, ref, agent, here.get(name)!.doing);
     if (this.at_.size > 5000) for (const [k, m] of this.at_) if ([...m.values()].every((v) => Date.now() - v.seen > Presence.TTL)) this.at_.delete(k);
   }
   /** The work on this page is over (kept and published, or set aside). */
   clear(workspaceId: string, ref: string): void {
     this.at_.delete(`${workspaceId}/${ref}`);
+    this.here?.agentsDone(workspaceId, ref);
   }
   at(workspaceId: string, ref: string): { name: string; doing: string; since: string }[] {
     const here = this.at_.get(`${workspaceId}/${ref}`);
@@ -122,6 +132,65 @@ class Presence {
     return [...here.values()].filter((v) => Date.now() - v.seen < Presence.TTL).map((v) => ({ name: v.name, doing: v.doing, since: new Date(v.since).toISOString() }));
   }
 }
+
+/**
+ * What an agent is writing right now, before it sends it (20 Dec 2026). The chat card sees the page
+ * grow as the agent writes it, and passes it on here; the page view shows it as it grows. In memory:
+ * it only matters while the agent writes.
+ */
+class LiveDrafts {
+  private readonly at_ = new Map<string, { html: string; seq: number; by: string; at: number; done: boolean }>();
+  private seq = 0;
+  private static readonly TTL = 60_000;
+  put(workspaceId: string, ref: string, html: string, by: string, done: boolean): number {
+    const key = `${workspaceId}/${ref}`;
+    const next = { html, seq: ++this.seq, by, at: Date.now(), done };
+    this.at_.set(key, next);
+    if (this.at_.size > 2000) for (const [k, v] of this.at_) if (Date.now() - v.at > LiveDrafts.TTL) this.at_.delete(k);
+    return next.seq;
+  }
+  get(workspaceId: string, ref: string): { html: string; seq: number; by: string; at: number; done: boolean } | null {
+    const d = this.at_.get(`${workspaceId}/${ref}`);
+    if (!d || Date.now() - d.at > LiveDrafts.TTL) return null;
+    return d;
+  }
+  clear(workspaceId: string, ref: string): void {
+    this.at_.delete(`${workspaceId}/${ref}`);
+  }
+}
+
+/**
+ * The frame that shows a page while it is being written. Sandboxed (no access to the app or a session).
+ * The page view sends it the HTML as it grows; it swaps the body in place (no flash) and follows the
+ * end of the text, where the agent writes. Scripts of the page run only once it is sent for good.
+ */
+const STREAM_FRAME = `<!doctype html><html><head><meta charset="utf-8"><style id="dada-s"></style><style>
+@keyframes dada-in{from{background:rgba(217,99,76,.18)}to{background:transparent}}
+.dada-new{animation:dada-in 1.6s ease-out}
+.dada-caret{display:inline-block;width:.5em;height:1em;margin-left:2px;vertical-align:-.12em;background:#d9634c;border-radius:2px;animation:dada-blink 1s steps(2) infinite}
+@keyframes dada-blink{50%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.dada-new,.dada-caret{animation:none}}
+</style></head><body><script>
+(function(){
+  var last=0, seen=0;
+  function apply(html){
+    var doc=new DOMParser().parseFromString(html,"text/html");
+    var css="";doc.querySelectorAll("style").forEach(function(s){css+=s.textContent+"\\n";});
+    document.getElementById("dada-s").textContent=css;
+    doc.querySelectorAll("script,style").forEach(function(n){n.remove();});
+    var b=doc.body;
+    for(var i=0;i<b.attributes.length;i++)document.body.setAttribute(b.attributes[i].name,b.attributes[i].value);
+    document.body.innerHTML=b.innerHTML;
+    var all=document.body.querySelectorAll("h1,h2,h3,h4,p,li,td,th,figure,img,section,article,blockquote,pre");
+    for(var j=seen;j<all.length;j++)all[j].classList.add("dada-new");
+    if(all.length){var end=all[all.length-1];var c=document.createElement("span");c.className="dada-caret";end.appendChild(c);
+      var r=end.getBoundingClientRect();if(r.bottom>innerHeight-40||r.top<0)end.scrollIntoView({block:"center",behavior:"smooth"});}
+    seen=all.length;
+  }
+  addEventListener("message",function(e){var d=e.data;if(!d||d.type!=="dada-draft"||typeof d.html!=="string"||d.seq<=last)return;last=d.seq;apply(d.html);});
+  parent.postMessage({type:"dada-draft-ready"},"*");
+})();
+</script></body></html>`;
 
 const KIND_LABEL: Record<string, string> = { page: "Page", deck: "Deck", write: "Document", sheet: "Tableur", skill: "Skill", roles: "Rôles" };
 
@@ -214,7 +283,10 @@ export function mountWork(app: Express, deps: WorkDeps): void {
     decided: (p: Proposal, a: Actor) => notifier?.proposalDecided(p, whoOf(a)),
   };
   const json = express.json({ limit: "12mb" });
-  const presence = new Presence();
+  const presence = new Presence(deps.here);
+  const liveDrafts = new LiveDrafts();
+  /** The slide a deck proposal opens on: the first one it changes. */
+  const focusOf = new Map<string, string>();
   const chatTickets = deps.chatTickets ?? new ChatTickets();
   const skills = skillRules({ store, library, versions, work, notifier });
 
@@ -343,6 +415,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
       })(),
       created_at: p.created_at,
       updated_at: p.updated_at,
+      focus: focusOf.get(p.id) ?? null,
       link: `/id/proposals/${p.id}`,
     };
   };
@@ -526,7 +599,14 @@ export function mountWork(app: Express, deps: WorkDeps): void {
         extraTrailers: [`Proposal: ${id}`],
       });
     }
-    if (a.agent) presence.mark(a.workspaceId, ref, a.agent.name, "writing");
+    if (a.agent) presence.mark(a.workspaceId, ref, a.agent, "writing");
+    // The page is sent for good: what the card streamed is now the proposal.
+    liveDrafts.clear(a.workspaceId, ref);
+    if (typeof b.focus === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(b.focus)) {
+      focusOf.set(id, b.focus);
+      // Everyone on the deck sees which slide the agent changes.
+      if (a.agent) deps.here?.agent(a.workspaceId, ref, a.agent, "writing", { slide: b.focus });
+    }
     let p: Proposal;
     if (existing) {
       work.touchProposal(existing.id, summary, taskId);
@@ -633,11 +713,40 @@ export function mountWork(app: Express, deps: WorkDeps): void {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const ref = String(b.ref ?? "");
     if (!a.agent || !/^[A-Za-z0-9_-]{1,128}$/.test(ref)) return { ok: false };
-    presence.mark(a.workspaceId, ref, a.agent.name, b.doing === "writing" ? "writing" : "reading");
+    presence.mark(a.workspaceId, ref, a.agent, b.doing === "writing" ? "writing" : "reading");
     return { ok: true };
   }));
   /** The agents working on a page now, for the page view. */
   app.get("/id/api/presence", api((a, req) => ({ agents: presence.at(a.workspaceId, String(req.query.ref ?? "")) })));
+
+  // ======================= the page as the agent writes it =======================
+  /** The chat card sends what the agent has written so far (the connector's stream_draft). */
+  app.post("/id/api/drafts/live", json, api((a, req) => {
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    const ref = String(b.ref ?? "");
+    if (!a.agent) throw new WorkError(403, "Only an agent streams a draft.");
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(ref) || typeof b.html !== "string") throw new WorkError(400, "Send ref and html.");
+    if (b.html.length > 4_000_000) throw new WorkError(413, "Too big.");
+    const item = projectOfItem(a.workspaceId, "page", ref) ?? projectOfItem(a.workspaceId, "deck", ref);
+    if (item && !library.canSeeFolder(viewerOf(a), item.id)) throw new WorkError(404, "No such item.");
+    presence.mark(a.workspaceId, ref, a.agent, "writing");
+    return { seq: liveDrafts.put(a.workspaceId, ref, b.html, a.agent.name, b.done === true) };
+  }));
+  /** The page view asks for the newest state; `since` avoids sending the same HTML again. */
+  app.get("/id/api/drafts/live", api((a, req) => {
+    const ref = String(req.query.ref ?? "");
+    const item = projectOfItem(a.workspaceId, "page", ref) ?? projectOfItem(a.workspaceId, "deck", ref);
+    if (item && !library.canSeeFolder(viewerOf(a), item.id)) return { draft: null };
+    const d = liveDrafts.get(a.workspaceId, ref);
+    if (!d) return { draft: null };
+    const since = Number(req.query.since ?? 0);
+    return { draft: { seq: d.seq, by: d.by, done: d.done, at: new Date(d.at).toISOString(), ...(d.seq > since ? { html: d.html } : {}) } };
+  }));
+  app.get("/id/drafts/stream-frame", (_req: Request, res: Response) => {
+    res.setHeader("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; img-src data: blob: https:; media-src data: blob: https:; font-src data: https:; style-src 'unsafe-inline' data: https:; script-src 'unsafe-inline'; frame-ancestors 'self'");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.type("html").send(STREAM_FRAME);
+  });
   app.get("/id/api/proposals/:id", api(async (a, req) => {
     const p = proposalIn(a, String(req.params.id));
     const content = await versions.readAt(a.workspaceId, p.kind, p.ref, p.file, p.branch.startsWith("prop/") && p.status !== "pushed" ? p.branch : (p.pushed_sha ?? "main"));
@@ -1197,7 +1306,7 @@ details.sadd[open]>summary{color:var(--d-ink)}
       const list = places.length
         ? `<div class="scolh"><span>Lieu</span><span>État</span><span>Copie</span><span></span></div>${rows}`
         : `<div class="sempty"><span>Aucun lieu pour l'instant. Demande à un agent de le remplir, ou ajoute-le à la main.</span>${copyBtn(ask)}</div>`;
-      return `<div id="storage">${alert}<div class="shead"><h2>Dossiers liés</h2><span class="c">${places.length || ""}</span><span class="sp"></span>${places.length ? `${checkBtn}${copyBtn(ask, "Mettre en place avec un agent", "Copie une demande à coller à ton agent : il déclare les lieux et installe une vérification automatique sur ta machine.")}` : ""}</div>${list}${add}
+      return `<div id="storage">${deps.cloud?.(a, p, req) ?? ""}${alert}<div class="shead"><h2>Dossiers liés</h2><span class="c">${places.length || ""}</span><span class="sp"></span>${places.length ? `${checkBtn}${copyBtn(ask, "Mettre en place avec un agent", "Copie une demande à coller à ton agent : il déclare les lieux et installe une vérification automatique sur ta machine.")}` : ""}</div>${list}${add}
 <p class="sfoot">${auto ? "Une vérification automatique tourne sur une machine du projet" : "Aucune vérification automatique pour l'instant : l'état date du dernier passage d'un agent. « Mettre en place avec un agent » en installe une"}. Page vérifiée à ${esc(hhmm(now.toISOString()))}, elle se met à jour toute seule.</p></div>`;
     };
 

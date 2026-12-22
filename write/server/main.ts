@@ -4,15 +4,17 @@ import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
 import cors from "cors";
 import express, { type Request, type Response } from "express";
 import fs from "node:fs";
+import { timingSafeEqual } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as Y from "yjs";
-import { documentCover, getTitle, setTitle } from "./doc-ops.js";
+import { documentCover, getTitle, prepareInsert, setTitle } from "./doc-ops.js";
 import { createMcpServer } from "./mcp.js";
 import { FileStore, isValidId } from "./store.js";
 import { Access } from "./access.js";
 import { History } from "./history.js";
 import { FontStore, SUGGESTED, findFont, searchFonts } from "./fonts.js";
+import { importedState, replaceAll, unpackDoc } from "./transfer.js";
 
 /**
  * Dada Write server: the editor, live collaboration and the agent connector, in one process.
@@ -129,6 +131,51 @@ app.use(express.json({ limit: bodyLimit }));
 
 app.get("/healthz", (_req, res) => res.json({ ok: true }));
 
+// Sending a document to another organisation: other Dada services only (core, through the connector).
+// GET gives the whole document; POST makes a new one from it, with its links rewritten (see transfer.ts).
+const internalOk = (req: Request) => {
+  const given = Buffer.from(String(req.headers["x-dada-internal-secret"] ?? ""));
+  const want = Buffer.from(internalSecret ?? "");
+  return !!internalSecret && given.length === want.length && timingSafeEqual(given, want);
+};
+app.get("/internal/docs/:id/state", async (req, res) => {
+  if (!internalOk(req)) return res.status(404).json({ error: "Not found." });
+  if (!isValidId(req.params.id) || !(await store.exists(req.params.id))) return res.status(404).json({ error: "No such document." });
+  const doc = await currentDoc(req.params.id);
+  if (!doc) return res.status(404).json({ error: "No such document." });
+  res.set("cache-control", "no-store").json({ title: getTitle(doc) || "Sans titre", state: Buffer.from(Y.encodeStateAsUpdate(doc)).toString("base64") });
+});
+// The body is a small JSON header (title, replace) then the document's state: see packDoc() in transfer.ts.
+app.post("/internal/docs", express.raw({ type: "application/x-dada-doc", limit: "200mb" }), async (req, res) => {
+  if (!internalOk(req)) return res.status(404).json({ error: "Not found." });
+  const packed = unpackDoc(Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0));
+  if (!packed) return res.status(400).json({ error: "Send the document as application/x-dada-doc." });
+  const map = new Map<string, string>();
+  for (const [k, v] of Object.entries(packed.meta.replace ?? {})) if (k && typeof v === "string") map.set(k, v);
+  const wanted = typeof packed.meta.id === "string" ? packed.meta.id : "";
+  if (wanted && (!isValidId(wanted) || (await store.exists(wanted)))) return res.status(409).json({ error: "This document id is taken." });
+  try {
+    let state: Uint8Array;
+    let changed = 0;
+    if (packed.state.length) ({ state, changed } = importedState(packed.state, map));
+    else if (packed.meta.markdown?.trim()) {
+      // Only the text could be read on the other side: a new document from its Markdown.
+      const fresh = new Y.Doc();
+      setTitle(fresh, packed.meta.title?.trim() || "Sans titre");
+      (await prepareInsert(replaceAll(packed.meta.markdown, map), { at: "end" })).apply(fresh);
+      state = Y.encodeStateAsUpdate(fresh);
+    } else return res.status(400).json({ error: "Give the document's state or its Markdown." });
+    const id = wanted || crypto.randomUUID().slice(0, 13);
+    const doc = new Y.Doc();
+    Y.applyUpdate(doc, state);
+    const title = (packed.meta.title?.trim() || getTitle(doc) || "Sans titre").slice(0, 200);
+    await store.save(id, state, title);
+    res.json({ id, url: `${publicUrl}/d/${id}`, title, links_changed: changed });
+  } catch (error) {
+    res.status(400).json({ error: `This document could not be read: ${(error as Error).message}` });
+  }
+});
+
 app.use("/api", async (req, res, next) => {
   if (await access.allowed(req.headers.cookie)) return next();
   res.status(401).json({ error: "Sign in first." });
@@ -201,11 +248,13 @@ app.all(mcpPath, async (req: Request, res: Response) => {
   const ua = String(req.headers["user-agent"] ?? "").toLowerCase();
   const agentName = process.env.AGENT_NAME ?? (ua.includes("openai") || ua.includes("chatgpt") ? "ChatGPT" : "Claude");
   const user = typeof req.headers["x-dada-user"] === "string" ? req.headers["x-dada-user"] : undefined;
+  const agentId = /^agt_[a-f0-9]{16}$/.exec(String(req.headers["x-dada-agent-id"] ?? ""))?.[0];
   const server = createMcpServer({
     hocuspocus: collab.hocuspocus,
     store,
     publicUrl,
     agentName,
+    agentId,
     beforeAgentEdit: (id) => history.beforeAgentEdit(id),
     createDocument: async (title) => {
       const id = await createDocument(title);

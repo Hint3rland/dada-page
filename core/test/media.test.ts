@@ -4,6 +4,8 @@ import { createApp } from "../src/app.ts";
 import { loadConfig } from "../src/config.ts";
 import { Store } from "../src/db.ts";
 import { cleanName, Media, mediaType } from "../src/media.ts";
+import { nameFrom, openDownload } from "../src/media-routes.ts";
+import { createServer, type Server } from "node:http";
 
 const PUBLIC = "http://localhost:4996";
 const MP4_HEAD = Buffer.from([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]); // ....ftypisom
@@ -72,6 +74,82 @@ describe("media", () => {
     expect(mediaType("x.bin", "video/webm")).toBe("video/webm");
     expect(mediaType("x.JPEG")).toBe("image/jpeg");
     expect(() => mediaType("x.exe", "application/octet-stream")).toThrow();
+    // Results of other services: renders, subtitles, 3D, archives.
+    expect(mediaType("frames.zip", "application/octet-stream")).toBe("application/zip");
+    expect(mediaType("plan-04.exr")).toBe("image/x-exr");
+    expect(mediaType("interview.srt")).toBe("application/x-subrip");
+    expect(mediaType("interview.vtt", "text/vtt; charset=utf-8")).toBe("text/vtt");
+    expect(mediaType("decor.glb")).toBe("model/gltf-binary");
+  });
+});
+
+describe("downloading the result of another service", () => {
+  // A stand-in for a render farm: signed links that redirect, files without a size.
+  const video = Buffer.concat([MP4_HEAD, Buffer.alloc(3000, 7)]);
+  let server: Server;
+  let base = "";
+  beforeAll(async () => {
+    server = createServer((req, res) => {
+      const path = req.url ?? "";
+      if (path === "/job/42/result") return res.writeHead(302, { location: "/storage/abc?sig=1" }).end();
+      if (path.startsWith("/storage/abc")) {
+        res.writeHead(200, { "content-type": "video/mp4", "content-length": String(video.length), "content-disposition": 'attachment; filename="rendu-plan-04.mp4"' });
+        return res.end(video);
+      }
+      if (path === "/chunked") {
+        res.writeHead(200, { "content-type": "text/vtt" });
+        res.write("WEBVTT\n\n00:00.000 --> 00:01.000\n");
+        return res.end("Bonjour Nora\n");
+      }
+      if (path === "/loop") return res.writeHead(302, { location: "/loop" }).end();
+      if (path === "/page") {
+        res.writeHead(200, { "content-type": "text/html", "content-length": "15" });
+        return res.end("<html></html>!!");
+      }
+      res.writeHead(404).end();
+    });
+    server.listen(0);
+    await new Promise((r) => server.once("listening", r));
+    base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  });
+  afterAll(() => server.close());
+  const all = async (body: AsyncIterable<Uint8Array>) => {
+    const out: Buffer[] = [];
+    for await (const c of body) out.push(Buffer.from(c));
+    return Buffer.concat(out);
+  };
+
+  it("follows a signed link's redirect and keeps the name the server gives", async () => {
+    const got = await openDownload(`${base}/job/42/result`, 1e6, true);
+    expect(got).toMatchObject({ name: "rendu-plan-04.mp4", mime: "video/mp4", size: video.length });
+    expect((await all(got.body)).equals(video)).toBe(true);
+  });
+
+  it("takes a file whose size the server does not say", async () => {
+    const got = await openDownload(`${base}/chunked`, 1e6, true);
+    const text = (await all(got.body)).toString();
+    expect(text).toContain("Bonjour Nora");
+    expect(got.size).toBe(Buffer.byteLength(text));
+  });
+
+  it("stops on endless redirects, too big files and refused types, before the bytes", async () => {
+    await expect(openDownload(`${base}/loop`, 1e6, true)).rejects.toThrow(/Could not download/);
+    await expect(openDownload(`${base}/storage/abc`, 100, true)).rejects.toThrow(/too big/);
+    await expect(openDownload(`${base}/chunked`, 10, true)).rejects.toThrow(/too big/);
+    const check = (f: { name: string; mime?: string }) => void mediaType(f.name, f.mime);
+    await expect(openDownload(`${base}/page`, 1e6, true, check)).rejects.toThrow(/only/);
+  });
+
+  it("refuses private addresses on every hop", async () => {
+    await expect(openDownload(`${base}/job/42/result`, 1e6, false)).rejects.toThrow(/https/);
+    await expect(openDownload("https://127.0.0.1/x.mp4", 1e6, false)).rejects.toThrow(/Could not download/);
+  });
+
+  it("reads file names from Content-Disposition", () => {
+    expect(nameFrom('attachment; filename="a b.png"')).toBe("a b.png");
+    expect(nameFrom("attachment; filename*=UTF-8''L%C3%A9a%20plan.exr")).toBe("Léa plan.exr");
+    expect(nameFrom("inline")).toBeNull();
+    expect(nameFrom(null)).toBeNull();
   });
 });
 
@@ -135,6 +213,6 @@ describe("media http", () => {
     const f = await api("POST", "/files", { name: "vignette.png", data_base64: png.toString("base64") });
     expect(f.status).toBe(201);
     expect((await fetch(local(f.body.url))).headers.get("content-type")).toBe("image/png");
-    expect((await api("POST", "/files", { name: "x.png", url: "https://127.0.0.1/x.png" })).body.error).toMatch(/private/);
+    expect((await api("POST", "/files", { name: "x.png", url: "https://127.0.0.1/x.png" })).body.error).toMatch(/Could not download/);
   });
 });

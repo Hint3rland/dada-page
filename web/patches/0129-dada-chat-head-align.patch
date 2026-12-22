@@ -1,0 +1,28 @@
+From eadfb8482b633970889827b312ff721d39db6b63 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 21 Dec 2026 23:38:02 +0000
+Subject: [PATCH] Dada: chat header has the same height as the page bar, so the
+ line under both runs straight and the titles sit on the same line
+
+---
+ apps/web/src/dada/dada.css | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/apps/web/src/dada/dada.css b/apps/web/src/dada/dada.css
+index 778e6e1..5b8882f 100644
+--- a/apps/web/src/dada/dada.css
++++ b/apps/web/src/dada/dada.css
+@@ -427,8 +427,8 @@
+ .dada-who__menu { background: var(--d-bg-raised, var(--d-bg)); border-radius: 10px; bottom: 34px; box-shadow: var(--d-shadow-menu); left: 0; min-width: 200px; padding: 6px; position: fixed; z-index: 40; }
+ .dada-who__name { color: var(--d-ink); font-weight: 600; overflow: hidden; padding: 6px 8px 8px; text-overflow: ellipsis; white-space: nowrap; }
+ /* The chat: Dada draws its header (the place's name, ⋯, ✕); the agent's script draws the thread and the field. */
+-.dada-agent__head { align-items: center; border-bottom: 1px solid var(--d-line); display: flex; flex: none; gap: 2px; height: 48px; padding: 0 8px 0 16px; }
+-.dada-agent__head > strong { flex: 1; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.dada-agent__head { align-items: center; border-bottom: 1px solid var(--d-line); display: flex; flex: none; gap: 2px; height: var(--d-topbar); padding: 0 8px 0 16px; }
++.dada-agent__head > strong { flex: 1; font-size: 14px; font-weight: 600; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+ .dada-agent__body { display: flex; flex: 1; flex-direction: column; min-height: 0; position: relative; }
+ .dada-agent.has-own-head .dada-agent__close { display: inline-flex; }
+ .dada-agent__wait { background: var(--d-bg); display: flex; flex-direction: column; gap: 10px; inset: 0; padding: 20px 16px 16px; position: absolute; }
+-- 
+2.43.0
+

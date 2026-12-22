@@ -1,0 +1,20 @@
+{
+  "name": "@dada-page/obsidian",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Dada Page for Obsidian: your notes found in Dada Page and by your agents, and a Markdown copy of your Docs and Sheets in your vault.",
+  "license": "MIT",
+  "scripts": {
+    "build": "esbuild src/main.ts --bundle --format=cjs --platform=browser --target=es2022 --external:obsidian --outfile=main.js",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "esbuild": "^0.28.0",
+    "obsidian": "^1.8.7",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}

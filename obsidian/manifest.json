@@ -1,0 +1,10 @@
+{
+  "id": "dada-page",
+  "name": "Dada Page",
+  "version": "0.1.0",
+  "minAppVersion": "1.5.0",
+  "description": "Find your notes in Dada Page and let your agents read them. Get a Markdown copy of your Dada Docs and Sheets in your vault.",
+  "author": "Hint3rland",
+  "authorUrl": "https://dadapage.com",
+  "isDesktopOnly": false
+}

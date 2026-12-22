@@ -12,9 +12,11 @@ const P = {
   back: '<path d="M 14.625 9 H 3.375"/><path d="M 7.875 4.5 L 4.25 8.125 A 1.25 1.25 0 0 0 4.25 9.875 L 7.875 13.5"/>',
   sheet: '<path d="M 4.625 3.375 L 13.375 3.375 A 2.25 2.25 0 0 1 15.625 5.625 L 15.625 12.375 A 2.25 2.25 0 0 1 13.375 14.625 L 4.625 14.625 A 2.25 2.25 0 0 1 2.375 12.375 L 2.375 5.625 A 2.25 2.25 0 0 1 4.625 3.375 Z"/><path d="M 2.375 6.875 H 15.625"/><path d="M 6.625 6.875 V 14.625"/><path d="M 2.375 10.75 H 15.625"/>',
   download: '<path d="M 9 2.75 V 11.25"/><path d="M 5.5 7.75 L 9 11.25 L 12.5 7.75"/><path d="M 3 14.75 H 15"/>',
+  list: '<path d="M 2.375 4.5 A 1 1 0 1 0 4.375 4.5 A 1 1 0 1 0 2.375 4.5 Z" fill="currentColor" stroke="none"/><path d="M 6.625 4.5 H 15.625"/><path d="M 2.375 9 A 1 1 0 1 0 4.375 9 A 1 1 0 1 0 2.375 9 Z" fill="currentColor" stroke="none"/><path d="M 6.625 9 H 15.625"/><path d="M 2.375 13.5 A 1 1 0 1 0 4.375 13.5 A 1 1 0 1 0 2.375 13.5 Z" fill="currentColor" stroke="none"/><path d="M 6.625 13.5 H 15.625"/>',
+  dots: '<g fill="currentColor" stroke="none"><path d="M 3 9 A 1.25 1.25 0 1 0 5.5 9 A 1.25 1.25 0 1 0 3 9 Z"/><path d="M 7.75 9 A 1.25 1.25 0 1 0 10.25 9 A 1.25 1.25 0 1 0 7.75 9 Z"/><path d="M 12.5 9 A 1.25 1.25 0 1 0 15 9 A 1.25 1.25 0 1 0 12.5 9 Z"/></g>',
   clock: '<path d="M 2.125 9 A 6.875 6.875 0 1 0 15.875 9 A 6.875 6.875 0 1 0 2.125 9 Z"/><path d="M 9 5.25 L 9 8.625 A 0.75 0.75 0 0 0 9.375 9.25 L 11.5 10.5"/>',
   cmt: '<path d="M 4.625 3 L 13.375 3 A 2.25 2.25 0 0 1 15.625 5.25 L 15.625 10.75 A 2.25 2.25 0 0 1 13.375 13 L 9 13 A 0.625 0.625 0 0 0 8.625 13.125 L 6.5 14.75 A 0.625 0.625 0 0 1 5.5 14.375 L 5.5 13 L 4 13 A 1.5 1.5 0 0 1 2.375 11.5 L 2.375 5.25 A 2.25 2.25 0 0 1 4.625 3 Z"/>',
-  share: '<path d="M 2.375 9 A 2 2 0 1 0 6.375 9 A 2 2 0 1 0 2.375 9 Z"/><path d="M 11.625 4.375 A 2 2 0 1 0 15.625 4.375 A 2 2 0 1 0 11.625 4.375 Z"/><path d="M 11.625 13.625 A 2 2 0 1 0 15.625 13.625 A 2 2 0 1 0 11.625 13.625 Z"/><path d="M 6.125 8.125 L 11.875 5.25"/><path d="M 6.125 9.875 L 11.875 12.75"/>',
+  share: '<path d="M 9 10.75 V 2.375"/><path d="M 5.5 5.875 L 8.125 3.25 A 1.25 1.25 0 0 1 9.875 3.25 L 12.5 5.875"/><path d="M 2.375 11.25 L 2.375 13.375 A 2.25 2.25 0 0 0 4.625 15.625 L 13.375 15.625 A 2.25 2.25 0 0 0 15.625 13.375 L 15.625 11.25"/>',
   plus: '<path d="M 9 4.375 V 13.625 M 4.375 9 H 13.625"/>',
   x: '<path d="M 4.75 4.75 L 13.25 13.25 M 13.25 4.75 L 4.75 13.25"/>',
   moon: '<path d="M 9 2.125 A 6.875 6.875 0 1 0 15.875 9 A 5.25 5.25 0 0 1 9 2.125 Z"/>',
@@ -142,17 +144,17 @@ async function send(ops, undo) {
   if (!ops.length) return;
   ops.forEach(localApply);
   render();
-  inflight++; syncDot.className = "sync busy";
+  inflight++;
   try {
     const out = await call("POST", "/ops", { ops });
     absorbItems(out.items);
     if (out.sheet) seq = Math.max(seq, out.sheet.seq);
     lastBy = { name: BOOT.me.name, at: new Date().toISOString() };
-    syncDot.className = "sync"; syncDot.title = "Enregistré";
+    syncDot.className = "sync"; delete syncDot.dataset.tip;
     paintWhen();
     if (undo) toast(undo.text, undo.ops);
   } catch (e) {
-    syncDot.className = "sync err"; syncDot.title = e.message;
+    syncDot.className = "sync err"; syncDot.dataset.tip = `Pas enregistré : ${e.message}`;
     toast(`Pas enregistré : ${e.message}`);
     await reload();
   } finally { inflight--; }
@@ -483,6 +485,7 @@ function render() {
   $("sortBtn").classList.toggle("on", !!sc);
   $("sortBtn").style.display = v.layout === "timeline" ? "none" : "";
   ({ table: renderTable, kanban: renderKanban, timeline: renderTimeline })[v.layout || "table"]();
+  room?.redraw();
   const open = comments().filter((m) => !m.resolved).length;
   $("cmtCount").textContent = open ? String(open) : "";
   paintWhen();
@@ -656,6 +659,7 @@ function selectCell(rowId, colId, open) {
   const td = document.querySelector(`tr[data-row="${CSS.escape(rowId)}"] td[data-c="${CSS.escape(colId)}"]`);
   if (td) { td.classList.add("sel"); td.scrollIntoView({ block: "nearest", inline: "nearest" }); }
   paintCellbar();
+  room?.select({ row: rowId, col: colId });
   if (open && td) openEditor(td, ITEMS.get(rowId), ITEMS.get(colId));
 }
 function moveSel(dr, dc) {
@@ -1138,4 +1142,41 @@ reload().then(() => {
   const h = location.hash.match(/^#v=(.+)$/);
   if (h && ITEMS.has(h[1])) { curView = h[1]; render(); }
 }).catch((e) => { $("view").innerHTML = emptyView("Ce Sheet n'a pas pu s'ouvrir", e.message); });
+/* ---------- who else is here (here.js) ----------
+   A spot is a cell (a line and a column), so it is the same in every view and at any width: the
+   cell someone has selected gets a frame in their colour, the cell an agent changes a dashed one.
+   In Kanban and Frise, the line's card or bar stands for the cell. */
+function spotEl(row, col) {
+  if (!row) return null;
+  const tr = document.querySelector(`#view [data-row="${CSS.escape(row)}"]`);
+  if (!tr) return null;
+  return (col && tr.querySelector(`td[data-c="${CSS.escape(col)}"]`)) || tr;
+}
+var room = window.dadaHere ? window.dadaHere.join({
+  ref: BOOT.id, kind: "sheet", slot: $("hereSlot"),
+  anchor(x, y) {
+    const el = document.elementFromPoint(x, y);
+    const at = el && el.closest("#view [data-row]");
+    if (!at) return null;
+    const td = el.closest("td[data-c]");
+    const box = (td || at).getBoundingClientRect();
+    return { row: at.dataset.row, col: td ? td.dataset.c : null, fx: Math.round(((x - box.left) / (box.width || 1)) * 1000) / 1000, fy: Math.round(((y - box.top) / (box.height || 1)) * 1000) / 1000 };
+  },
+  place(c) {
+    if (!c.p) return null;
+    const el = spotEl(c.p.row, c.p.col); if (!el) return null;
+    const b = el.getBoundingClientRect();
+    return b.bottom < 0 || b.top > innerHeight ? null : { x: b.left + c.p.fx * b.width, y: b.top + c.p.fy * b.height };
+  },
+  box(c, p) {
+    const s = p.kind === "agent" ? c.cell : c.s;
+    const el = s && spotEl(s.row, s.col); if (!el) return null;
+    const b = el.getBoundingClientRect();
+    return { x: b.left - 1, y: b.top - 1, w: b.width + 2, h: b.height + 2 };
+  },
+  follow(c) {
+    const s = c.cell || c.s || c.p;
+    spotEl(s && s.row, s && s.col)?.scrollIntoView({ block: "center", inline: "nearest", behavior: "smooth" });
+  },
+}) : null;
 })();

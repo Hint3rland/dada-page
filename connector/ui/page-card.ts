@@ -58,11 +58,86 @@ const applyHost = (ctx: McpUiHostContext) => {
 };
 app.onhostcontextchanged = applyHost;
 
-// The page's HTML arrives with the tool input: show it at once, before the upload finishes.
-app.ontoolinput = (params) => {
-  const args = (params.arguments ?? {}) as { title?: string; html?: string };
+/*
+ * The page as the agent writes it (20 Dec 2026). The host sends the tool's arguments while the model
+ * is still writing them: the preview shows the page growing, and, for a page that exists, the card
+ * passes it on to Dada Page so people who have it open see it grow too.
+ */
+const STREAMER = `<!doctype html><html><head><meta charset="utf-8"><style id="dada-s"></style><style>
+@keyframes dada-in{from{background:rgba(217,99,76,.18)}to{background:transparent}}
+.dada-new{animation:dada-in 1.6s ease-out}
+.dada-caret{display:inline-block;width:.5em;height:1em;margin-left:2px;vertical-align:-.12em;background:#d9634c;border-radius:2px;animation:dada-blink 1s steps(2) infinite}
+@keyframes dada-blink{50%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.dada-new,.dada-caret{animation:none}}
+</style></head><body><script>
+(function(){var seen=0;
+addEventListener("message",function(e){var d=e.data;if(!d||d.type!=="dada-draft"||typeof d.html!=="string")return;
+var doc=new DOMParser().parseFromString(d.html,"text/html");var css="";doc.querySelectorAll("style").forEach(function(s){css+=s.textContent+"\\n";});
+document.getElementById("dada-s").textContent=css;doc.querySelectorAll("script,style").forEach(function(n){n.remove();});
+document.body.innerHTML=doc.body.innerHTML;
+var all=document.body.querySelectorAll("h1,h2,h3,h4,p,li,td,th,figure,img,section,article,blockquote,pre");
+for(var j=seen;j<all.length;j++)all[j].classList.add("dada-new");
+if(all.length){var end=all[all.length-1];var c=document.createElement("span");c.className="dada-caret";end.appendChild(c);end.scrollIntoView({block:"end"});}
+seen=all.length;});
+parent.postMessage({type:"dada-draft-ready"},"*");})();
+</script></body></html>`;
+
+let streaming = false;
+let streamerReady = false;
+let pending: string | null = null;
+let lastSent = 0;
+let sending = false;
+let sentPageId = "";
+
+window.addEventListener("message", (event) => {
+  if (event.source !== preview.contentWindow || (event.data as { type?: string })?.type !== "dada-draft-ready") return;
+  streamerReady = true;
+  if (pending !== null) showPartial(pending);
+});
+
+function showPartial(html: string): void {
+  if (!streaming) {
+    streaming = true;
+    streamerReady = false;
+    preview.srcdoc = STREAMER;
+  }
+  pending = html;
+  if (!streamerReady) return;
+  preview.contentWindow?.postMessage({ type: "dada-draft", html }, "*");
+}
+
+/** Passes the page on to Dada Page, at most about once a second, never two calls at a time. */
+function passOn(pageId: string, html: string, done: boolean): void {
+  if (!done && (sending || Date.now() - lastSent < 900)) return;
+  sending = true;
+  lastSent = Date.now();
+  sentPageId = pageId;
+  app
+    .callServerTool({ name: "stream_draft", arguments: { page_id: pageId, html, done } })
+    .catch(() => undefined)
+    .finally(() => { sending = false; });
+}
+
+app.ontoolinputpartial = (params) => {
+  const args = (params.arguments ?? {}) as { title?: string; html?: string; page_id?: string };
   if (args.title) titleEl.textContent = args.title;
-  if (args.html) preview.srcdoc = args.html;
+  if (typeof args.html !== "string" || args.html.length < 20) return;
+  metaEl.textContent = "Writing…";
+  showPartial(args.html);
+  if (args.page_id) passOn(args.page_id, args.html, false);
+};
+
+// The whole input: show the finished page (its scripts run now), before the upload finishes.
+app.ontoolinput = (params) => {
+  const args = (params.arguments ?? {}) as { title?: string; html?: string; page_id?: string };
+  if (args.title) titleEl.textContent = args.title;
+  if (args.html) {
+    streaming = false;
+    pending = null;
+    preview.srcdoc = args.html;
+    metaEl.textContent = "";
+    if (args.page_id && sentPageId === args.page_id) passOn(args.page_id, args.html, true);
+  }
 };
 
 app.ontoolresult = (result) => {
@@ -79,6 +154,9 @@ app.ontoolresult = (result) => {
   openBtn.disabled = false;
   copyBtn.disabled = false;
   const meta = (result._meta?.["dada/chat"] ?? null) as ChatMeta | null;
+  // Through the door to several organisations, the buttons must say which one.
+  const org = result._meta?.["dada/organisation"];
+  organisation = typeof org === "string" ? org : null;
   if (r.proposal_id && r.status === "open") return showProposal(r, meta);
   if (r.status === "published") return showDone(`Publié · version ${r.version_number}`);
   if (r.status === "refused") return showDone("Refusé");
@@ -117,13 +195,16 @@ function showDone(text: string) {
   statusEl.className = "status done";
 }
 
+/** The organisation the door named, when the agent reaches several. */
+let organisation: string | null = null;
+
 async function answer(decision: "keep" | "refuse") {
   if (!chat) return;
   keepBtn.disabled = refuseBtn.disabled = true;
   statusEl.className = "status";
   statusEl.textContent = decision === "keep" ? "Publication…" : "Refus…";
   try {
-    const res = await app.callServerTool({ name: "answer_proposal_card", arguments: { proposal_id: chat.proposal_id, ticket: chat.ticket, decision } });
+    const res = await app.callServerTool({ name: "answer_proposal_card", arguments: { proposal_id: chat.proposal_id, ticket: chat.ticket, decision, ...(organisation ? { organisation } : {}) } });
     if (res.isError) throw new Error(res.content?.map((c: any) => c.text).join(" ") || "Erreur");
     const done = res.structuredContent as { status: string; version_number?: number; review_link?: string };
     if (done.review_link) {

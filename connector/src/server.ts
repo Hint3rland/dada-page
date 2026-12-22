@@ -6,7 +6,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { findTwin, newPageField, twinMessage } from "./duplicates.js";
-import { workingOn } from "./presence.js";
+import { streamDraft, workingOn } from "./presence.js";
 import { ArtifactServerClient } from "./artifact-server.js";
 import { BugSink, registerBugTool, type ReportContext } from "./bug-reports.js";
 import { DECK_INSTRUCTIONS, registerDeckTools } from "./deck-tools.js";
@@ -30,6 +30,7 @@ import { registerSheetTools, SHEET_INSTRUCTIONS } from "./sheet-tools.js";
 import { MEDIATHEQUE_INSTRUCTIONS, registerMediathequeTools } from "./mediatheque-tools.js";
 import { MEDIA_INSTRUCTIONS, registerMediaTools, type MediaClient } from "./media-tools.js";
 import { registerSetupTools, SETUP_INSTRUCTIONS, type SetupClient } from "./setup-tools.js";
+import { registerSourceTools, SOURCE_INSTRUCTIONS, type SourceClient } from "./source-tools.js";
 import { withToolHints } from "./tool-hints.js";
 import { icons, withToolIcons } from "./icons.js";
 import { withOutputSchemas } from "./output-schemas.js";
@@ -62,6 +63,8 @@ export interface ConnectorOptions {
   media?: MediaClient;
   /** Projects' setup: AIs, places, machines, what is blocked (core). */
   setup?: SetupClient;
+  /** The person's linked Drive files and Obsidian notes (core, Réglages > Outils reliés). */
+  sources?: SourceClient;
   /** Who is calling: the assistant and, when sign-in is on, the person. */
   caller?: WriteCaller & ReportContext;
   /** Counts tool calls (no content) for the team's "Utilisation" page. */
@@ -113,6 +116,7 @@ export function createServer(options: ConnectorOptions): McpServer {
         options.themes ? THEME_INSTRUCTIONS : "",
         options.media ? MEDIA_INSTRUCTIONS : "",
         options.setup ? SETUP_INSTRUCTIONS : "",
+        options.sources ? SOURCE_INSTRUCTIONS : "",
         options.library ? LIVE_INSTRUCTIONS : "",
         options.library ? CANVAS_INSTRUCTIONS : "",
         options.library ? SHEET_INSTRUCTIONS : "",
@@ -280,6 +284,28 @@ export function createServer(options: ConnectorOptions): McpServer {
     },
   );
 
+  if (options.library) {
+    const library = options.library;
+    // Called by the page card only (never shown to the model): it passes on the page as the agent writes it.
+    server.registerTool(
+      "stream_draft",
+      {
+        title: "Show the page as it is written",
+        description: "Used by the Dada Page card while an agent writes a new version of a page: people who have the page open see it grow. Agents do not call it.",
+        inputSchema: z.object({
+          page_id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
+          html: z.string().max(4_000_000),
+          done: z.boolean().optional(),
+        }),
+        _meta: { ui: { visibility: ["app"] } },
+      },
+      async ({ page_id, html, done }): Promise<CallToolResult> => {
+        const seq = await streamDraft(library, { page_id, html, done });
+        return { content: [{ type: "text", text: seq === null ? "not shown" : "shown" }], structuredContent: { shown: seq !== null } };
+      },
+    );
+  }
+
   registerDeckTools(server, client, PAGE_CARD_URI, { library: options.library, themes: options.themes, editorBase: options.deckEditorBase });
   registerInboxTools(server, client, options.caller?.agent ?? "Agent", options.library);
   if (options.library) {
@@ -299,6 +325,7 @@ export function createServer(options: ConnectorOptions): McpServer {
   if (options.themes) registerThemeTools(server, options.themes);
   if (options.media) registerMediaTools(server, options.media);
   if (options.setup) registerSetupTools(server, options.setup);
+  if (options.sources) registerSourceTools(server, options.sources);
   if (options.write?.tools.length) {
     const { bridge } = options.write;
     const caller = options.caller ?? {};

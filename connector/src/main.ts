@@ -17,6 +17,7 @@ import { mountDeckEditor } from "./deck-editor.js";
 import { mountExportSource } from "./export-source.js";
 import { MediaClient } from "./media-tools.js";
 import { SetupClient } from "./setup-tools.js";
+import { SourceClient } from "./source-tools.js";
 import { UsageMeter } from "./usage.js";
 import { ICON_NAMES, iconSvg, type IconName } from "./icons.js";
 
@@ -129,6 +130,7 @@ if (internalSecret) {
   mountExportSource(app, {
     internalSecret,
     write,
+    editorBase: deckEditorBase,
     clientFor: (token) => new ArtifactServerClient({ ...artifactConfig, token, fileToken: artifactConfig.token }),
   });
 }
@@ -161,6 +163,13 @@ function setupFor(personToken: string | undefined): SetupClient | undefined {
   if (internalSecret && !issuer) return new SetupClient(libraryUrl, { internalSecret, user: env("LIBRARY_USER") });
   return undefined;
 }
+/** The person's linked Drive files and Obsidian notes (Réglages > Outils reliés). */
+function sourcesFor(personToken: string | undefined): SourceClient | undefined {
+  if (!libraryUrl) return undefined;
+  if (issuer && personToken) return new SourceClient(libraryUrl, { personToken });
+  if (internalSecret && !issuer) return new SourceClient(libraryUrl, { internalSecret, user: env("LIBRARY_USER") });
+  return undefined;
+}
 setThemeFilesBase(libraryUrl);
 
 /**
@@ -176,6 +185,7 @@ const mcp = createMcpHandler(
       userAgent,
       // The agent's own name from its token ("Juliette"), else guessed from the client.
       agent: user?.agent ?? agentName(userAgent),
+      agentId: user?.agentId,
       user: user?.email ?? user?.sub,
       workspace: user?.ws,
     };
@@ -190,6 +200,7 @@ const mcp = createMcpHandler(
       themes: themesFor(authInfo?.token),
       media: mediaFor(authInfo?.token),
       setup: setupFor(authInfo?.token),
+      sources: sourcesFor(authInfo?.token),
       caller,
       // The agent app only ("Claude", "ChatGPT"), never the name a person gave their agent.
       usage: { meter, client: agentName(userAgent) ?? "autre" },

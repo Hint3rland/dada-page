@@ -196,7 +196,7 @@ describe("themes http", () => {
     expect((await call("GET", `/resolve?theme=${encodeURIComponent("Client A")}`)).body).toMatchObject({ id, applied_from: "asked" });
     expect((await call("GET", "/resolve")).body).toMatchObject({ id: "clair" });
     expect((await call("POST", `/${id}/approve`)).status).toBe(403);
-    expect((await call("POST", "/files", { kind: "logo", url: "https://127.0.0.1/x.png" })).body.error).toMatch(/private/);
+    expect((await call("POST", "/files", { kind: "logo", url: "https://127.0.0.1/x.png" })).body.error).toMatch(/Could not download/);
 
     // The owner, in the app.
     const app = { cookie, origin: base };

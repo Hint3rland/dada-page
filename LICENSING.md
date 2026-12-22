@@ -5,7 +5,7 @@ Dada Page is open source, made by Hint3rland Sàrl. It is free for everyone, com
 | Part | License |
 | --- | --- |
 | Everything, unless a folder says otherwise (`core/`, `write/`, `deploy/`, the web interface) | [GNU AGPL-3.0](LICENSE) |
-| `connector/`, `deck/`, `skills/` | [MIT](connector/LICENSE): embed them anywhere |
+| `connector/`, `deck/`, `skills/`, `obsidian/` | [MIT](connector/LICENSE): embed them anywhere |
 | `plannotator/artifact-server` (used as an unchanged image) | its own MIT or Apache-2.0 license |
 
 ## What the AGPL means, in short

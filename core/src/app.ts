@@ -15,7 +15,7 @@ import { inviteMail, mailerFromEnv, projectInviteMail, type Mailer } from "./mai
 import { teamRank } from "./project-access.ts";
 import { signInRoutes } from "./signin.ts";
 import { socialFromEnv, type SocialProvider } from "./social.ts";
-import { Library } from "./library.ts";
+import { Library, type Folder } from "./library.ts";
 import { mountLibrary } from "./library-routes.ts";
 import { agentLabel, mountAgents } from "./agents.ts";
 import { mountVersions, VersionStore } from "./versions.ts";
@@ -26,10 +26,13 @@ import { Inbox } from "./inbox.ts";
 import { mountInbox, Notifier } from "./inbox-routes.ts";
 import { Canvases } from "./canvas.ts";
 import { mountCanvas } from "./canvas-routes.ts";
+import { Here, mountHere } from "./here.ts";
 import { Sheets } from "./sheet.ts";
 import { mountSheets } from "./sheet-routes.ts";
 import { Exporter } from "./export.ts";
 import { mountExport } from "./export-routes.ts";
+import { packDoc, Transfers } from "./transfer.ts";
+import { mountTransfers } from "./transfer-routes.ts";
 import { agentFaceSvg, avatar } from "./viewer.ts";
 import { Themes, themeCss } from "./themes.ts";
 import { mountThemes, parseDeckTheme, themeBanner, themePayload } from "./themes-routes.ts";
@@ -49,6 +52,11 @@ import { Support, supportGuard, supportRoutes } from "./support.ts";
 import { Usage, usageRoutes } from "./usage.ts";
 import { hubButton, hubCellRoutes, hubFromEnv, type HubSide } from "./hub.ts";
 import { HubLink, hubLinkRoutes, linkHubUrl } from "./hub-link.ts";
+import { CloudJobs } from "./cloud-jobs.ts";
+import { Connections, driveAppFromEnv, SecretBox, type DriveApp } from "./connections.ts";
+import { mountConnections } from "./connections-routes.ts";
+import { Drive, googleUrls, type GoogleUrls } from "./drive.ts";
+import { InstallBackup } from "./install-backup.ts";
 import { finishOnDadaPage } from "./agent-done.ts";
 import { authPage, copyField, errorBox, esc, icons, logoSvg, navExtras, page, pageScope, PRODUCT, roleLabel } from "./views.ts";
 
@@ -96,6 +104,8 @@ export interface CoreApp {
   updates: Updates;
   /** Null when DADA_MEDIA_INDEX=off. */
   mediaIndex: MediaIndexer | null;
+  /** Null when no Google client is set (no Drive). */
+  cloudJobs: CloudJobs | null;
 }
 
 /** What core's page routes share; extensions use it too. */
@@ -113,7 +123,7 @@ export interface PageContext {
 export async function createApp(
   config: Config,
   store: Store,
-  opts: { bridge?: ArtifactServerBridge; extensions?: CoreExtension[]; mailer?: Mailer | null; social?: SocialProvider[]; versions?: VersionStore; ai?: AiComplete | null; reports?: Reports; updates?: Updates; support?: Support; usage?: Usage; hub?: HubSide | null; linkHub?: string | null; agentPanel?: AgentPanelConfig | null } = {},
+  opts: { bridge?: ArtifactServerBridge; extensions?: CoreExtension[]; mailer?: Mailer | null; social?: SocialProvider[]; versions?: VersionStore; ai?: AiComplete | null; reports?: Reports; updates?: Updates; support?: Support; usage?: Usage; hub?: HubSide | null; linkHub?: string | null; agentPanel?: AgentPanelConfig | null; driveApp?: DriveApp | null; googleUrls?: GoogleUrls } = {},
 ): Promise<CoreApp> {
   const provider = await createProvider(config, store);
   // Agents on the person's computer: end their sign-in on a Dada Page screen, not on a bare local page.
@@ -219,12 +229,12 @@ export async function createApp(
   app.use((req, _res, next) => pageScope.run({ embed: req.query.embed === "1" || req.get("sec-fetch-dest") === "iframe" }, next));
   // Opened on their own in a browser tab (often from a link an agent gave), these pages go to their place inside the app, so nobody
   // lands on an older-looking page without the app's sidebar. ?classic=1 keeps the page alone (a core without the app).
-  app.get(/^\/id\/(team|connect|roles|reports|updates|usage|support|hub\/settings|settings\/themes|settings\/skills|agents\/agt_[a-f0-9]+|proposals\/[\w-]+|tasks\/[\w-]+|rules\/questions\/[\w-]+|projects(\/[\w-]+(\/[\w-]+)?)?|versions\/[\w-]+\/[\w.:-]+)$/i, (req, res, next) => {
+  app.get(/^\/id\/(team|connect|connections|roles|reports|updates|usage|support|hub\/settings|settings\/themes|settings\/skills|agents\/agt_[a-f0-9]+|proposals\/[\w-]+|tasks\/[\w-]+|rules\/questions\/[\w-]+|projects(\/[\w-]+(\/[\w-]+)?)?|versions\/[\w-]+\/[\w.:-]+)$/i, (req, res, next) => {
     if (req.get("sec-fetch-dest") !== "document" || req.query.embed === "1" || req.query.classic === "1") return next();
     const query = new URLSearchParams(req.query as Record<string, string>).toString();
     const path = `${req.path}${query ? `?${query}` : ""}`;
-    const section: Record<string, string> = { "/id/team": "team", "/id/connect": "mcp", "/id/settings/themes": "themes", "/id/hub/settings": "account" };
-    const to = section[req.path] ? `/review/settings/${section[req.path]}` : `/review/projets?p=${encodeURIComponent(path)}`;
+    const section: Record<string, string> = { "/id/team": "team", "/id/connect": "mcp", "/id/settings/themes": "themes", "/id/hub/settings": "account", "/id/connections": "connections" };
+    const to = section[req.path] ? `/review/settings/${section[req.path]}${req.path === "/id/connections" && query ? `?${query}` : ""}` : `/review/projets?p=${encodeURIComponent(path)}`;
     res.redirect(to);
   });
 
@@ -259,7 +269,9 @@ export async function createApp(
   const linkedButton = hubLink ? (next: string) => (hubLink.get() ? hubButton(next) : "") : undefined;
   const signIn = signInRoutes({ ...ctx, bridge, mailer, social, afterSpace, extraButtons: hub ? hubButton : linkedButton, hubSignIn: hub ? { orgName: process.env["DADA_ORG_NAME"]?.trim() || "Mon équipe" } : undefined });
   app.use(signIn.router);
-  if (hub) app.use(hubCellRoutes({ config, store, currentUser, finish: signIn.finish }, hub));
+  // Hosted organisations have a storage limit (base + the "Stockage" option); self-hosted installs do not.
+  const quota = new StorageQuota(store, config.dataDir, Boolean(hub));
+  if (hub) app.use(hubCellRoutes({ config, store, currentUser, finish: signIn.finish, storage: () => quota.state() }, hub));
   if (hubLink) {
     app.use(hubCellRoutes({ config, store, currentUser, finish: signIn.finish }, () => hubLink.side()));
     app.use(hubLinkRoutes({ config, store, form, sameOrigin, requireUser, pushNow: () => usage.push() }, hubLink));
@@ -269,7 +281,7 @@ export async function createApp(
   app.use(agentPanelRoutes({ config: opts.agentPanel !== undefined ? opts.agentPanel : agentPanelConfig(process.env), currentUser, sameOrigin }));
   // New versions for self-hosted installs (banner, notes, one-click update through deploy/selfhost/update.sh).
   const updates = opts.updates ?? Updates.fromEnv(process.env, config.dataDir);
-  if (config.mode === "selfhost") app.use(updateRoutes(ctx, updates));
+  if (config.mode === "selfhost") app.use(updateRoutes({ ...ctx, currentUser }, updates, Boolean(hub)));
 
   app.get("/id/switch/:ws", (req, res) => {
     const user = requireUser(req, res);
@@ -309,7 +321,8 @@ export async function createApp(
   <a class="card" href="/id/library"><b>Ranger</b><span>Ranger les pages dans des projets, des dossiers et des sous-dossiers.</span></a>
   <a class="card" href="/id/team"><b>Équipe</b><span>Inviter des personnes, gérer les accès.</span></a>
   <a class="card" href="/review/settings/agents"><b>Agents</b><span>Tes agents et ceux de l'équipe, chacun avec son identifiant.</span></a>
-  <a class="card" href="/id/connect"><b>Relier Claude ou ChatGPT</b><span>L'adresse à ajouter comme connecteur.</span></a>${
+  <a class="card" href="/id/connect"><b>Relier Claude ou ChatGPT</b><span>L'adresse à ajouter comme connecteur.</span></a>
+  <a class="card" href="/id/transfers"><b>Envois</b><span>Copier ou déplacer un projet vers une autre organisation, importer un fichier .dada.</span></a>${
     role === "owner" || role === "admin" ? `\n  <a class="card" href="/id/reports"><b>Signalements</b><span>Les bugs que les agents ont rencontrés.</span></a>
   <a class="card" href="/id/usage"><b>Utilisation</b><span>Ce que font les agents, en chiffres. Jamais le contenu.</span></a>
   <a class="card" href="/id/support"><b>Accès support</b><span>Laisser entrer le support, pour un temps limité, avec un journal.</span></a>` : ""
@@ -637,7 +650,7 @@ export async function createApp(
         const filed = library.itemByRef(ws.workspace.id, "deck", id);
         html = html.replace(
           "<!--dada:banner-->",
-          `<!--dada:banner--><meta name="dada-export" content="${esc(filed?.id ?? id)}" data-project="${esc(filed?.folder_id ? (library.pathOf(filed.folder_id)[0]?.id ?? "") : "")}"><script src="/id/export-menu.js" defer></script>`,
+          `<!--dada:banner--><meta name="dada-export" content="${esc(filed?.id ?? id)}" data-project="${esc(filed?.folder_id ? (library.pathOf(filed.folder_id)[0]?.id ?? "") : "")}"><script src="/id/export-menu.js" defer></script><script src="/id/here.js"></script><script src="/id/deck-here.js" data-ref="${esc(id)}" defer></script>`,
         );
         const current = parseDeckTheme(upstream.headers.get("x-dada-deck-theme"));
         const offer = current && !themes.isDismissed(viewer, id) ? themes.offer(viewer, current, deckFolderChain(viewer, id)) : null;
@@ -990,8 +1003,6 @@ export async function createApp(
 
   // Images, videos and sounds pages show, sent on the side in parts (see media.ts).
   const media = new Media(store.db, config.dataDir, config.publicUrl, Number(process.env.DADA_MEDIA_MAX_BYTES) || undefined);
-  // Hosted organisations have a storage limit (base + the "Stockage" option); self-hosted installs do not.
-  const quota = new StorageQuota(store, config.dataDir, Boolean(hub));
   mountMedia(app, {
     media,
     checkRoom: (bytes) => quota.check(bytes),
@@ -1081,7 +1092,12 @@ export async function createApp(
     store.touchAgent(agent.id);
     return { user, workspaceId: agent.workspace_id, role: member.role, agent };
   };
-  mountWork(app, { store, library, work, versions, actor, keyActor, publicUrl: config.publicUrl, form, sameOrigin, notifier, setup: new Setup(store.db), themes, invite: inviteToProject });
+  // A project's Google Drive block in Réglages du projet > Stockage (set below, once connections exist).
+  let cloudBlock: ((a: Actor, p: Folder, req: Request) => string) | null = null;
+  // Who is on a page now, and where: avatars and cursors of people and agents (here.ts).
+  const here = new Here();
+  mountHere(app, { here, library, actor });
+  mountWork(app, { here, store, library, work, versions, actor, keyActor, publicUrl: config.publicUrl, form, sameOrigin, notifier, setup: new Setup(store.db), themes, invite: inviteToProject, cloud: (a, p, req) => cloudBlock?.(a, p, req) ?? "" });
   // Comment statuses, intents, priorities, roles and the event feed (artifact-server keeps the comments).
   mountComments(app, { comments: new Comments(store.db), actor, notifier });
   mountInbox(app, { store, notifier, actor, form, sameOrigin });
@@ -1089,6 +1105,7 @@ export async function createApp(
   const canvases = new Canvases(store.db);
   const sheets = new Sheets(store.db);
   mountCanvas(app, {
+    here,
     canvases,
     library,
     actor,
@@ -1120,6 +1137,7 @@ export async function createApp(
     },
   });
   mountSheets(app, {
+    here,
     sheets,
     library,
     store,
@@ -1136,9 +1154,7 @@ export async function createApp(
     const r = await toConnector(path, a.user, { signal: AbortSignal.timeout(20_000) });
     return r.ok ? ((await r.json()) as T) : null;
   };
-  mountExport(app, {
-    actor,
-    exporter: new Exporter({
+  const exporter = new Exporter({
       library,
       store,
       sheets,
@@ -1150,7 +1166,71 @@ export async function createApp(
         page: (a, ref) => fromConnector(a, `/internal/export/page/${encodeURIComponent(ref)}`),
         write: (a, ref) => fromConnector(a, `/internal/export/write/${encodeURIComponent(ref)}`),
       },
+  });
+  mountExport(app, { actor, exporter });
+
+  // ---------- connections: Google Drive and Obsidian (Réglages > Outils reliés) ----------
+  const secretBox = SecretBox.fromEnv(config.dataDir);
+  const connections = new Connections(store.db, secretBox);
+  const driveApp = opts.driveApp !== undefined ? opts.driveApp : driveAppFromEnv(process.env);
+  const drive = driveApp ? new Drive(driveApp, connections, opts.googleUrls ?? googleUrls()) : null;
+  // The whole install's backup: backup.sh's folder, read-only (deploy/selfhost mounts it on /backups).
+  const installBackup = new InstallBackup(store.db, secretBox, connections, drive, process.env.DADA_INSTALL_BACKUPS?.trim() || null);
+  const cloudJobs = drive ? new CloudJobs({ store, library, connections, drive, mediatheque, exporter, installBackup }) : null;
+  if (cloudJobs && process.env.DADA_CLOUD_JOBS !== "off") cloudJobs.start();
+  cloudBlock = mountConnections(app, { store, library, connections, drive, jobs: cloudJobs, installBackup, mediatheque, exporter, actor, form, sameOrigin, publicUrl: config.publicUrl }).cloudBlock;
+  // Sending a project or folder to another organisation, whole (copy or move), or as a .dada file.
+  const toConnectorBody = async <T>(a: Actor, path: string, body: Uint8Array | string, headers: Record<string, string>): Promise<T> => {
+    const r = await toConnector(path, a.user, { method: "POST", headers, body: typeof body === "string" ? body : new Blob([body as Uint8Array<ArrayBuffer>]), signal: AbortSignal.timeout(10 * 60_000) });
+    const out = (await r.json().catch(() => ({}))) as T & { error?: string };
+    if (!r.ok) throw new Error(out.error ?? `HTTP ${r.status}`);
+    return out;
+  };
+  mountTransfers(app, {
+    db: store.db,
+    store,
+    library,
+    transfers: new Transfers({
+      library,
+      store,
+      sheets,
+      canvases,
+      versions,
+      work,
+      themes,
+      media,
+      publicUrl: config.publicUrl,
+      source: config.internalSecret
+        ? {
+            page: (a, ref) => fromConnector(a, `/internal/export/page/${encodeURIComponent(ref)}`),
+            deck: (a, ref) => fromConnector(a, `/internal/export/deck/${encodeURIComponent(ref)}`),
+            writeState: (a, ref) => fromConnector(a, `/internal/export/write/${encodeURIComponent(ref)}/state`),
+            writeMarkdown: (a, ref) => fromConnector(a, `/internal/export/write/${encodeURIComponent(ref)}`),
+          }
+        : undefined,
+      sink: config.internalSecret
+        ? {
+            page: (a, p) =>
+              toConnectorBody(a, "/internal/import/page", p.html, {
+                "content-type": "text/html",
+                "x-dada-title": encodeURIComponent(p.title),
+                ...(p.pageId ? { "x-dada-page-id": p.pageId } : {}),
+              }),
+            deck: (a, d) => toConnectorBody(a, "/internal/import/deck", JSON.stringify({ deck: d.deck, page_id: d.pageId }), { "content-type": "application/x-dada-json" }),
+            write: (a, w) =>
+              toConnectorBody(a, "/internal/import/write", packDoc({ id: w.id, title: w.title, markdown: w.markdown, replace: w.replace }, w.state ?? new Uint8Array()), {
+                "content-type": "application/x-dada-doc",
+              }),
+          }
+        : undefined,
     }),
+    actor,
+    form,
+    sameOrigin,
+    publicUrl: config.publicUrl,
+    dataDir: config.dataDir,
+    hub: () => hub ?? hubLink?.side() ?? null,
+    orgName: () => store.firstWorkspace()?.name ?? "",
   });
   // Agents that came back under a new sign-in before reconnections were recognised: fold them into one.
   for (const m of store.mergeDuplicateAgents()) console.log(`[agents] merged ${m.merged.join(", ")} into ${m.kept}`);
@@ -1203,7 +1283,7 @@ export async function createApp(
     res.status(500).send(page({ title: "Erreur", narrow: true, body: `<h1>Un problème est survenu</h1><p class="lead">Réessaie. Si ça continue, regarde les journaux du serveur.</p>` }));
   });
 
-  return { app, provider, bridge, mailer, updates, mediaIndex };
+  return { app, provider, bridge, mailer, updates, mediaIndex, cloudJobs };
 }
 
 function teamSwitcher(store: Store, user: User, currentId: string, hosted: boolean): string {
