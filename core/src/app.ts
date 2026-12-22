@@ -268,7 +268,9 @@ export async function createApp(
   const linkedButton = hubLink ? (next: string) => (hubLink.get() ? hubButton(next) : "") : undefined;
   const signIn = signInRoutes({ ...ctx, bridge, mailer, social, afterSpace, extraButtons: hub ? hubButton : linkedButton, hubSignIn: hub ? { orgName: process.env["DADA_ORG_NAME"]?.trim() || "Mon équipe" } : undefined });
   app.use(signIn.router);
-  if (hub) app.use(hubCellRoutes({ config, store, currentUser, finish: signIn.finish }, hub));
+  // Hosted organisations have a storage limit (base + the "Stockage" option); self-hosted installs do not.
+  const quota = new StorageQuota(store, config.dataDir, Boolean(hub));
+  if (hub) app.use(hubCellRoutes({ config, store, currentUser, finish: signIn.finish, storage: () => quota.state() }, hub));
   if (hubLink) {
     app.use(hubCellRoutes({ config, store, currentUser, finish: signIn.finish }, () => hubLink.side()));
     app.use(hubLinkRoutes({ config, store, form, sameOrigin, requireUser, pushNow: () => usage.push() }, hubLink));
@@ -278,7 +280,7 @@ export async function createApp(
   app.use(agentPanelRoutes({ config: opts.agentPanel !== undefined ? opts.agentPanel : agentPanelConfig(process.env), currentUser, sameOrigin }));
   // New versions for self-hosted installs (banner, notes, one-click update through deploy/selfhost/update.sh).
   const updates = opts.updates ?? Updates.fromEnv(process.env, config.dataDir);
-  if (config.mode === "selfhost") app.use(updateRoutes(ctx, updates));
+  if (config.mode === "selfhost") app.use(updateRoutes({ ...ctx, currentUser }, updates, Boolean(hub)));
 
   app.get("/id/switch/:ws", (req, res) => {
     const user = requireUser(req, res);
@@ -1000,8 +1002,6 @@ export async function createApp(
 
   // Images, videos and sounds pages show, sent on the side in parts (see media.ts).
   const media = new Media(store.db, config.dataDir, config.publicUrl, Number(process.env.DADA_MEDIA_MAX_BYTES) || undefined);
-  // Hosted organisations have a storage limit (base + the "Stockage" option); self-hosted installs do not.
-  const quota = new StorageQuota(store, config.dataDir, Boolean(hub));
   mountMedia(app, {
     media,
     checkRoom: (bytes) => quota.check(bytes),

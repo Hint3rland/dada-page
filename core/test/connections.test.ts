@@ -149,6 +149,8 @@ describe("connections http", () => {
       if (s !== "pending" && s !== "working") break;
       await new Promise((r) => setTimeout(r, 100));
     }
+    // « Utiliser ce Drive » asked for a round a second later: it may be running already. Ours must still do its work.
+    void jobs.tick();
     await jobs.tick();
     const on = g.byName("rush A001.mov")!;
     expect(on.bytes.equals(bytes)).toBe(true);
