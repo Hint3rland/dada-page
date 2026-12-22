@@ -1,16 +1,18 @@
-From e8bb26c888417d74f3846eccd2ac8bb1666fdedb Mon Sep 17 00:00:00 2001
+From 0dec395adbdfe0c2041fd67935ff7abd657a5e8f Mon Sep 17 00:00:00 2001
 From: christophedbr <88616489+christophedbr@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 15:38:29 +0000
 Subject: [PATCH] =?UTF-8?q?Dada:=20m=C3=A9diath=C3=A8que=20sur=20une=20seu?=
- =?UTF-8?q?le=20ligne,=20adresse=20gard=C3=A9e=20quand=20on=20recharge?=
+ =?UTF-8?q?le=20ligne,=20=C2=AB=20M=C3=A9dias=20=C2=BB=20de=20retour=20dan?=
+ =?UTF-8?q?s=20le=20menu,=20adresse=20gard=C3=A9e=20quand=20on=20recharge?=
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
 
 ---
  apps/web/src/dada/core-pages.tsx | 45 +++++++++++++++++++++++++++-----
+ apps/web/src/dada/dada-shell.tsx | 13 ++++++++-
  apps/web/src/dada/motion.css     | 11 ++++++++
- 2 files changed, 50 insertions(+), 6 deletions(-)
+ 3 files changed, 62 insertions(+), 7 deletions(-)
 
 diff --git a/apps/web/src/dada/core-pages.tsx b/apps/web/src/dada/core-pages.tsx
 index 787bcfc..b1e7dbe 100644
@@ -108,6 +110,65 @@ index 787bcfc..b1e7dbe 100644
            <button aria-haspopup="menu" className="dada-b dada-b--primary" data-new-page="" onClick={onNew} title="Nouveau (N)" type="button"><Icon name="plus" />{t("Nouveau")}<Icon name="down" size={12} /></button>
          ) : null}
        </header>
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index 009398e..29009e8 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -208,6 +208,7 @@ export function DadaShell({
+   }, [route.artifactId, route.projectId, route.versionId]);
+   const [settingsPath, setSettingsPath] = useState<string | null>(() => isSettingsPath(window.location.pathname) ? window.location.pathname : null);
+   const [corePath, setCorePath] = useState<string | null>(readCorePath);
++  const [coreVisit, setCoreVisit] = useState(0);
+   const hasCore = useCore();
+   // The floating tab bar of sets is drawn by core's script, the same one every brick loads.
+   useEffect(() => {
+@@ -222,6 +223,8 @@ export function DadaShell({
+   const openCore = useCallback((path: string): void => {
+     window.history.pushState(null, "", coreHref(path));
+     setCorePath(path);
++    // The same row again (from a filter or an open media): start over on that page.
++    setCoreVisit((n) => n + 1);
+     setSettingsPath(null);
+     setMobileSide(false);
+   }, []);
+@@ -417,6 +420,7 @@ export function DadaShell({
+   const place: { readonly id: string; readonly title: string } = hereProject !== null
+     ? { id: hereProject.id, title: hereProject.title }
+     : corePath?.startsWith("/id/inbox") === true ? { id: "inbox", title: t("Boîte de réception") }
++      : corePath?.startsWith("/id/mediatheque") === true ? { id: "media", title: t("Médias") }
+       : route.folderId === UNFILED || ((route.artifactId !== null || route.doc != null) && settingsPath === null && corePath === null) ? { id: "unfiled", title: t("À ranger") }
+         : { id: "home", title: t("Accueil") };
+   // The chat is for the work in a project or in À ranger: Accueil, the inbox, the members and the settings show none (owner, 21 Dec).
+@@ -438,7 +442,7 @@ export function DadaShell({
+   useEffect(() => {
+     setChatUnread(0);
+     setChatWorking(false);
+-    if (placeId !== "home" && placeId !== "inbox") agent.show();
++    if (placeId !== "home" && placeId !== "inbox" && placeId !== "media") agent.show();
+   // eslint-disable-next-line react-hooks/exhaustive-deps
+   }, [placeId]);
+   const onHome = settingsPath === null && corePath === null && route.artifactId === null && route.projectId === null && (route.folderId ?? null) === null && editing === null;
+@@ -475,6 +479,12 @@ export function DadaShell({
+       >
+         <Icon name="users" /><span>{t("Membres")}</span>
+       </button>
++      {/* Photos, videos and sounds of the project one is in; at home, the whole library (owner, 22 Dec). */}
++      {hasCore ? (
++        <button className={`dada-si ${corePath?.startsWith("/id/mediatheque") ? "is-sel" : ""}`} onClick={() => openCore(hereProject === null ? "/id/mediatheque" : `/id/mediatheque?folder=${encodeURIComponent(hereProject.id)}`)} type="button">
++          <Icon name="image" /><span>{t("Médias")}</span>
++        </button>
++      ) : null}
+       <div className="dada-side__rule" />
+       {tree !== null ? (
+         <FolderTree
+@@ -516,6 +526,7 @@ export function DadaShell({
+           />
+         ) : corePath !== null ? (
+           <CoreView
++            key={coreVisit}
+             onBack={window.history.length > 1 ? () => window.history.back() : null}
+             onNew={(event) => openNew(event, "right")}
+             onSearch={() => focusSearchRef.current()}
 diff --git a/apps/web/src/dada/motion.css b/apps/web/src/dada/motion.css
 index 108b668..7f6e155 100644
 --- a/apps/web/src/dada/motion.css
