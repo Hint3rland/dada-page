@@ -73,7 +73,7 @@ const OBSIDIAN_ICON = `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidd
 const CSS = `<style>
 .cx-desc{color:var(--d-ink-2,#555);margin:0 0 22px;font-size:14px;max-width:640px}
 .cx-card{border:1px solid var(--d-line,#e6e3df);border-radius:12px;padding:16px 18px;margin:0 0 14px;max-width:720px}
-.cx-head{display:flex;gap:12px;align-items:flex-start}.cx-head .t{flex:1;min-width:0}.cx-head h2{font-size:15px;font-weight:600;margin:1px 0 2px}
+.cx-head{display:flex;gap:12px;align-items:flex-start}.cx-head .t{flex:1;min-width:0}.cx-head h2{font:600 15px/1.35 var(--d-font);margin:1px 0 2px}
 .cx-head p{margin:0;color:var(--d-ink-2,#555);font-size:13px;line-height:1.45}.cx-ic{flex:none;width:34px;height:34px;border-radius:9px;display:grid;place-items:center;background:var(--d-bg-2,#f6f4f1)}
 .cx-acc{display:flex;gap:10px;align-items:center;border-top:1px solid var(--d-line,#e6e3df);margin-top:14px;padding-top:12px;flex-wrap:wrap}
 .cx-who{flex:1;min-width:200px;font-size:14px;line-height:1.4;position:static}.cx-who b{display:block;font-weight:600}.cx-sub{display:block;color:var(--d-ink-3,#888);font-size:12px;margin-top:2px}
@@ -97,7 +97,7 @@ const CSS = `<style>
 .cx-ok{font-size:13px;background:#eaf6ee;color:#1f6b3d;border-radius:8px;padding:9px 12px;margin:0 0 14px;max-width:720px}
 .cx-err{font-size:13px;background:var(--d-accent-soft,#fbece8);color:var(--d-accent,#b4442f);border-radius:8px;padding:9px 12px;margin:0 0 14px;max-width:720px}
 .cl-box{border:1px solid var(--d-line,#e6e3df);border-radius:12px;padding:14px 16px;margin:0 0 22px}
-.cl-box h2{font-size:14px;font-weight:600;margin:0}.cl-top{display:flex;gap:10px;align-items:center}.cl-top .t{flex:1;min-width:0}.cl-top p{margin:2px 0 0;font-size:13px;color:var(--d-ink-2,#555)}
+.cl-box h2{font:600 14px/1.35 var(--d-font);margin:0}.cl-top{display:flex;gap:10px;align-items:center}.cl-top .t{flex:1;min-width:0}.cl-top p{margin:2px 0 0;font-size:13px;color:var(--d-ink-2,#555)}
 .cl-rows{margin-top:10px;font-size:13px}.cl-row{display:flex;gap:10px;align-items:center;padding:7px 0;border-top:1px solid var(--d-line,#eee);flex-wrap:wrap}
 .cl-row b{font-weight:500;width:110px;flex:none}.cl-row span{flex:1;min-width:160px;color:var(--d-ink-2,#555)}.cl-row form{margin:0}
 .cl-row .bad{color:var(--d-accent,#b4442f)}.cl-form{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-top:10px;font-size:13px}
