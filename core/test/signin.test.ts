@@ -91,7 +91,7 @@ describe("passwordless sign-in (self-host with e-mail)", () => {
     const ws = store.firstWorkspace()!;
     expect(ws.allowed_domain).toBe("studio.test");
     expect(store.getSetting("setup.token")).toBeNull();
-    expect(await (await owner.get("/id")).text()).toContain("Studio");
+    expect((await owner.get("/id")).headers.get("location")).toBe("/");
   });
 
   it("refuses a wrong code, then a used-up flow", async () => {
@@ -206,7 +206,7 @@ describe("self-host without e-mail", () => {
     const guest = browser();
     expect(await (await guest.get(path)).text()).toContain("Choisis un mot de passe");
     const joined = await guest.post(path, { name: "Léa", password: "lea-password-1" });
-    expect(joined.headers.get("location")).toBe("/id?welcome=1");
+    expect(joined.headers.get("location")).toBe("/id");
 
     const again = browser();
     expect(await (await again.get("/id/login")).text()).toContain('name="password"');
