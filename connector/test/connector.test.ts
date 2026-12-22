@@ -3,12 +3,14 @@ import { SkillsClient } from "@modelcontextprotocol/client/ext/skills";
 import { McpServer } from "@modelcontextprotocol/server";
 import fs from "node:fs/promises";
 import os from "node:os";
+import vm from "node:vm";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import type { ArtifactServerClient } from "../src/artifact-server.js";
 import { BugSink } from "../src/bug-reports.js";
+import { pageIssues } from "../src/page-checks.js";
 import { createServer } from "../src/server.js";
 import { loadGuides } from "../src/skills.js";
 
@@ -24,9 +26,35 @@ async function connect(server: McpServer) {
 }
 
 describe("skills", () => {
+  it("gives agents kits of page blocks that pass Dada Page's own checks", async () => {
+    const guides = await loadGuides(SKILLS);
+    for (const file of ["blocks.html", "blocks-more.html"]) {
+      const kit = guides.files.get(`dada-design/references/${file}`)!;
+      expect(kit).toContain('name="viewport"');
+      // One file: nothing loaded from another website, no form to submit (blocked in a page).
+      expect(kit).not.toMatch(/(src|href)="https?:|@import|<form/);
+      // Its colours and fonts come from the theme, and it has no menu of tabs.
+      expect(pageIssues(kit)).toEqual([]);
+      // Its script can be read by a browser.
+      expect(() => new vm.Script(kit.split("<script>")[1]!.split("</script>")[0]!)).not.toThrow();
+      // Each menu button names a menu that exists.
+      for (const [, id] of kit.matchAll(/popovertarget="([^"]+)"/g)) expect(kit).toContain(`id="${id}"`);
+    }
+  });
+
+  it("names every file of a skill in its SKILL.md, and only files that exist", async () => {
+    const { files } = await loadGuides(SKILLS);
+    for (const [key, text] of files) {
+      const [skill, ...rest] = key.split("/");
+      const main = files.get(`${skill}/SKILL.md`)!;
+      if (rest[0] === "references") expect(main, key).toContain(rest.join("/"));
+      if (rest[0] === "SKILL.md") for (const [file] of text.matchAll(/references\/[\w-]+\.(?:md|html)/g)) expect([...files.keys()], `${key} names ${file}`).toContain(`${skill}/${file}`);
+    }
+  });
+
   it("loads every skill in skills/", async () => {
     const guides = await loadGuides(SKILLS);
-    expect([...guides.index.keys()].sort()).toEqual(["dada-canvas", "dada-deck", "dada-doc", "dada-pages", "dada-project", "dada-sheet", "dada-web"]);
+    expect([...guides.index.keys()].sort()).toEqual(["dada-canvas", "dada-deck", "dada-design", "dada-doc", "dada-pages", "dada-project", "dada-sheet", "dada-web"]);
     expect(guides.files.has("dada-deck/references/layouts.md")).toBe(true);
   });
 

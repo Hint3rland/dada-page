@@ -1,7 +1,9 @@
+import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { describe, expect, it } from "vitest";
-import { pageIssues } from "../src/page-checks.js";
+import type { ArtifactServerClient } from "../src/artifact-server.js";
 import type { LibraryClient } from "../src/library.js";
-import { checkRules } from "../src/rule-checks.js";
+import { pageAdvice, pageIssues } from "../src/page-checks.js";
+import { createServer } from "../src/server.js";
 
 const themed = `<html><head><style id="dada-theme" data-theme="clair">:root{--theme-bg:#fff;--theme-text:#191919;--theme-accent:#2e6fd8}</style><style>body{background:var(--theme-bg);color:var(--theme-text);font-family:var(--theme-font-body)} .chart{fill:#e4422b}</style></head><body><h1>Note</h1><p>Texte.</p></body></html>`;
 
@@ -15,7 +17,7 @@ describe("presentation checks on a Web page", () => {
     const html = `<html><body><nav class="tabs"><button class="on">Lecteur</button><button>Découpage complet</button><button>Plans de caméra</button><button>Références</button></nav><main></main></body></html>`;
     const [i] = pageIssues(html);
     expect(i?.rule).toBe("tabs");
-    expect(i?.note).toContain("Lecteur, Découpage complet, Plans de caméra");
+    expect(i?.text).toContain("Lecteur, Découpage complet, Plans de caméra");
     expect(i?.text).toContain("make_set");
   });
 
@@ -27,35 +29,53 @@ describe("presentation checks on a Web page", () => {
     const html = `<html><head><style>:root{--g:#23533C;--a:#3f9a6a;--b:#c9973e}h1{font-family:'EB Garamond',Georgia,serif}body{font-family:'Inter',sans-serif}</style></head><body><h1>Since 1785</h1></body></html>`;
     const [i] = pageIssues(html);
     expect(i?.rule).toBe("theme");
-    expect(i?.note).toContain("EB Garamond");
-    expect(i?.note).toContain("3 couleurs");
+    expect(i?.text).toContain("EB Garamond");
+    expect(i?.text).toContain("3 colours");
     expect(i?.text).toContain("var(--theme-accent)");
   });
 });
 
-describe("what Dada Page found goes to the rule check", () => {
-  const fake = (status: number, data: unknown, sent: unknown[] = []) =>
-    ({
-      link: (p: string) => `https://dada.example${p}`,
-      coreWithStatus: async (_m: string, _p: string, body: unknown) => {
-        sent.push(body);
-        return { status, data };
-      },
-    }) as unknown as LibraryClient;
-  const found = [{ rule: "d-theme", note: "Polices propres.", fix: "Use the --theme-* variables." }];
-
-  it("sends the problems found, and tells the agent to fix or ask an admin", async () => {
-    const sent: unknown[] = [];
-    const held = checkRules(fake(409, { result: "held", question: { id: "rq_9", status: "open", link: "/id/rules/questions/rq_9" } }, sent), { moment: "publish", title: "x", found });
-    await expect(held).rejects.toThrow(/Use the --theme-\* variables[\s\S]*fix the page and publish again[\s\S]*update the project's theme/);
-    expect(sent[0]).toMatchObject({ found: [{ rule: "d-theme", note: "Polices propres." }] });
-    expect(JSON.stringify(sent[0])).not.toContain("fix");
+describe("advice given with publish_page", () => {
+  it("says nothing on a page that follows the theme", () => {
+    expect(pageAdvice(themed)).toBe("");
   });
 
-  it("asks for a theme made from the page when the admin wants the theme updated", async () => {
-    await expect(
-      checkRules(fake(409, { result: "stop", question: { id: "rq_9", status: "rule", decided_by: "Camille", decided_note: "", link: "" } }), { moment: "publish", title: "x", found }),
-    ).rejects.toThrow(/save_theme[\s\S]*Réglages > Thèmes/);
+  it("publishes a page with its own menu and look, and only advises the agent", async () => {
+    const own = `<html><head><style>:root{--g:#0b0b14;--a:#00f0ff;--b:#ff2a6d}body{font-family:'Orbitron',sans-serif}</style></head><body><nav class="tabs"><a href="#a">Lieux</a><a href="#b">Budget</a><a href="#c">Équipe</a></nav></body></html>`;
+    const sent: { path: string; body: unknown }[] = [];
+    const library = {
+      link: (p: string) => p,
+      core: async () => ({}),
+      tree: async () => ({ folders: [], items: [] }),
+      recordVersion: async () => ({}),
+      fileItem: async () => ({ path: [] }),
+      coreWithStatus: async (_m: string, path: string, body: unknown) => {
+        sent.push({ path, body });
+        return { status: 200, data: { result: "pass" } };
+      },
+    } as unknown as LibraryClient;
+    const published: string[] = [];
+    const artifacts = {
+      listPages: async () => [],
+      publishHtml: async ({ title, html }: { title: string; html: string }) => {
+        published.push(html);
+        return { pageId: "art_1", versionId: "v1", versionNumber: 1, name: title, access: "members", links: { review: "https://dada.example/review/art_1" } };
+      },
+    } as unknown as ArtifactServerClient;
+    const [a, b] = InMemoryTransport.createLinkedPair();
+    await createServer({ client: artifacts, library }).connect(a);
+    const agent = new Client({ name: "test", version: "0" });
+    await agent.connect(b);
+
+    const r = await agent.callTool({ name: "publish_page", arguments: { title: "Repérages", html: own } });
+    const text = (r.content as { text: string }[])[0]!.text;
+    expect(r.isError, text).toBeFalsy();
+    expect(published).toEqual([own]);
+    expect(text).toMatch(/^Published "Repérages"[\s\S]*nothing is held[\s\S]*Lieux, Budget, Équipe[\s\S]*Orbitron/);
+    // The written rules of the team and the project are still checked; the look is not sent as a problem.
+    const check = sent.find((x) => x.path === "/rule-checks")!;
+    expect(check.body).toMatchObject({ moment: "publish", title: "Repérages" });
+    expect(check.body).not.toHaveProperty("found");
   });
 });
 

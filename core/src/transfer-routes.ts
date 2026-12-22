@@ -149,7 +149,7 @@ const STYLE = `<style>
 .tr .opt input{margin-top:3px}.tr h2{font-size:13px;font-weight:500;color:#73726E;margin:20px 0 8px;text-transform:none}
 .tr .acts{display:flex;gap:8px;align-items:center;margin-top:20px;flex-wrap:wrap}.tr .note{color:#73726E;font-size:13px;margin:12px 0 0}
 .tr .done{padding:12px 14px;border-radius:8px;background:rgba(55,53,47,.04);margin:0 0 12px}.tr ul.notes{color:#73726E;font-size:13px;padding-left:18px}
-.tr select{width:100%;padding:8px 10px;border:1px solid #EBEAE6;border-radius:8px;font:inherit;background:transparent}
+.tr select{width:100%;padding:8px 28px 8px 10px;border-radius:8px;font:inherit;background-color:transparent}
 .tr .busy{display:none;color:#73726E;font-size:13px}.tr form.wait .busy{display:inline}.tr form.wait button{opacity:.5;pointer-events:none}
 .tr table{width:100%;border-collapse:collapse;font-size:13px}.tr td,.tr th{text-align:left;padding:6px 4px;border-bottom:1px solid #EBEAE6;font-weight:400}.tr th{color:#73726E}
 </style>`;

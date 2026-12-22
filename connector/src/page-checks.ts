@@ -1,20 +1,17 @@
 /**
- * Presentation checks on a Web page, before it is published or proposed. Dada checks them itself,
- * whatever the agent answered to the rules:
+ * Presentation advice on a Web page, given to the agent with the result of publish_page:
  * - no hand-coded menu of tabs inside the page: pages that go together form a set (make_set),
  *   and Dada draws the same tab bar on each of them;
  * - the page follows the team's or the project's theme: its colours and fonts come from the
  *   --theme-* variables that Dada puts in the page, not from values written by hand.
- * What is found holds the publication like a "blocked" rule: the team's admins decide (update the
- * project's theme, make a set, go on this once, or stop). See checkRules.
+ * It never holds the publication: a person who wants their own menu or their own look gets it.
+ * The team's and the project's written rules are another matter (see checkRules).
  */
 
 export interface PageIssue {
   rule: "tabs" | "theme";
-  /** What to do, for the agent. */
+  /** What was found and what to do, for the agent. */
   text: string;
-  /** What was found, in French, for the person who decides. */
-  note: string;
 }
 
 // Only used to read the page, never to build HTML: keeps what lies outside comments.
@@ -85,8 +82,7 @@ export function pageIssues(html: string): PageIssue[] {
   if (tabs.length) {
     issues.push({
       rule: "tabs",
-      note: `Menu d'onglets codé dans la page : ${tabs[0]}.`,
-      text: `The page has its own menu of tabs (${tabs[0]}). Do not code tabs or a menu of links inside a page: publish each tab as its own page in the same folder, then call make_set on that folder. Dada shows the same tab bar on each page.`,
+      text: `The page has its own menu of tabs (${tabs[0]}). If these are pages that go together, publish each one as its own page in the same folder, then call make_set on that folder: Dada shows the same tab bar on each page. If it moves inside this one page, or draws the menu of an app, leave it.`,
     });
   }
   const s = ownStyle(html);
@@ -94,9 +90,15 @@ export function pageIssues(html: string): PageIssue[] {
     const what = [s.fonts.length ? `fonts ${s.fonts.slice(0, 3).join(", ")}` : "", s.colors >= 3 ? `${s.colors} colours` : ""].filter(Boolean).join(" and ");
     issues.push({
       rule: "theme",
-      note: `La page a ses propres ${[s.fonts.length ? `polices (${s.fonts.slice(0, 3).join(", ")})` : "", s.colors >= 3 ? `${s.colors} couleurs` : ""].filter(Boolean).join(" et ")} et n'utilise pas le thème.`,
-      text: `The page sets its own ${what} and does not use the theme. Use the --theme-* variables Dada adds to the page (var(--theme-bg), var(--theme-text), var(--theme-muted), var(--theme-accent), var(--theme-line), var(--theme-font-titles), var(--theme-font-body)); read_theme shows the values. Keep your own colours only inside pictures and charts.`,
+      text: `The page sets its own ${what} and does not use the theme. Use the --theme-* variables Dada adds to the page (var(--theme-bg), var(--theme-text), var(--theme-muted), var(--theme-accent), var(--theme-line), var(--theme-font-titles), var(--theme-font-body)); read_theme shows the values. For a look of their own, set these variables in the page's CSS and make it the project's theme with save_theme.`,
     });
   }
   return issues;
+}
+
+/** The advice to add to publish_page's result, or "" when there is nothing to say. */
+export function pageAdvice(html: string): string {
+  const issues = pageIssues(html);
+  if (!issues.length) return "";
+  return `\n\nAdvice on the look (nothing is held). If the person asked for it, keep it as it is. If not, change it in a new version:\n${issues.map((i) => `- ${i.text}`).join("\n")}`;
 }
