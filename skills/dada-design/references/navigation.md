@@ -14,7 +14,7 @@ If the person asks for a menu of their own, make it. Dada Page only gives advice
 
 ## Rules for all
 
-- Where people are is always visible, with more than a colour: a weight, a fill, a line. Add `aria-current="page"` on a link, `aria-pressed="true"` on a filter.
+- Where people are is always visible, with more than a colour: a weight, a line, a light fill. Keep it light: bold text does most of the work, and the current row of a side menu or a list takes `--soft`, never a dark block. Add `aria-current="page"` on a link, `aria-pressed="true"` on a filter.
 - One or two words for each entry, the same kind of word everywhere (all nouns, or all verbs).
 - Seven entries at most on one level. More: group them under small titles.
 - One level at a time. A menu inside a menu gets lost on a phone.
@@ -45,3 +45,5 @@ Two to four options, side by side, one always chosen (block "choice"). It change
 ## A bar at the bottom of a phone
 
 For an app with 2 to 5 places of the same importance (block "dock"). Icon and word, 48px high at least, with `padding-bottom: env(safe-area-inset-bottom)`. No action in it, only places. Leave room for it under the page, and put messages above it.
+
+The current place: icon and word in the text colour, the word bolder, the icon with a thicker line (or its filled version). The others are muted. No grey or coloured block behind it: on a bar this small, it weighs more than the page.

@@ -108,7 +108,7 @@ a { color: inherit; text-decoration-color: var(--theme-accent); text-underline-o
 .side button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: var(--tap); padding: 0 12px; border: 0; border-radius: 8px; background: none; text-align: left; font-size: 15px; cursor: pointer; }
 .side svg, .menu svg { flex: none; width: 20px; height: 20px; }
 .side button span { margin-left: auto; color: var(--theme-muted); font-size: 14px; font-variant-numeric: tabular-nums; }
-.side [aria-current] { background: var(--press); font-weight: 600; } @media (hover: hover) { .side button:not([aria-current]):hover { background: var(--soft); } }
+.side [aria-current] { background: var(--soft); font-weight: 600; } @media (hover: hover) { .side button:not([aria-current]):hover { background: var(--soft); } }
 @media (min-width: 1024px) { .app { display: grid; grid-template-columns: 248px minmax(0, 1fr); } .app > .bar { display: none; }
   .side { display: block; position: sticky; top: 0; width: auto; height: 100dvh; border-right: 1px solid var(--theme-line); } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
