@@ -110,26 +110,27 @@ export const NAV_SCRIPT = String.raw`(() => {
 .set span { overflow: hidden; text-overflow: ellipsis; }
 .set svg { flex: none; width: 15px; height: 15px; }
 .sep { display: none; }
-/* Tabs: a name, the open one a filled rounded block (17 Dec: underlined links did not read as tabs). Lighter since
-   22 Dec: no lines between them, and an icon only on what is not a plain Web page (Doc, Sheet, Deck, Canvas). */
-.tabs { display: flex; align-items: center; align-self: center; height: 32px; gap: 2px; margin-left: 4px; overflow: hidden; min-width: 0; }
-.tab { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 6px; color: var(--mut); text-decoration: none;
+/* Tabs drawn like a browser's (17 Dec: underlined links did not read as tabs): an icon of the page's kind and
+   its name, thin lines between the tabs, the open one a filled rounded block. */
+.tabs { display: flex; align-items: center; align-self: center; height: 32px; margin-left: 4px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
+.tabs::-webkit-scrollbar { display: none; }
+.tab { display: flex; flex: none; align-items: center; gap: 7px; height: 30px; padding: 0 12px; border-radius: 8px; color: var(--mut); text-decoration: none;
   white-space: nowrap; font-size: 13px; font-weight: 500; position: relative; transition: background-color .12s, color .12s; }
 .tab svg { flex: none; width: 14px; height: 14px; opacity: .85; }
+.tab + .tab::before { content: ""; position: absolute; left: -1px; top: 8px; bottom: 8px; width: 1px; background: var(--line); }
 .tab:hover { color: var(--tx); background: var(--hov); }
 .tab[aria-current="page"] { color: var(--tx); background: var(--on); }
-.bar { --on: rgba(55,53,47,.06); }
+.tab:hover::before, .tab:hover + .tab::before, .tab[aria-current="page"]::before, .tab[aria-current="page"] + .tab::before { opacity: 0; }
+.bar { --on: rgba(55,53,47,.08); }
 .bar.dark { --on: rgba(255,255,255,.1); }
-.bar.docked { --on: color-mix(in srgb, var(--dn-tx, #37352f) 7%, transparent); }
+.bar.docked { --on: color-mix(in srgb, var(--dn-tx, #37352f) 10%, transparent); }
 a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 6px; }
 .add:focus:not(:focus-visible) { outline: 0; }
 /* « Fermer » (×) on a tab, and « + » after the tabs, for people who may change the set. */
-/* It lies over the end of the name, which fades under it: a tab never changes size under the pointer (18 Dec) and
-   keeps no empty place when it is hidden. */
-.unlink { display: flex; visibility: hidden; position: absolute; right: 4px; top: 5px; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 4px; color: var(--mut); cursor: pointer; }
+/* Its place is kept when hidden, so a tab never changes size under the pointer (18 Dec). */
+.unlink { display: flex; visibility: hidden; align-items: center; justify-content: center; width: 18px; height: 18px; margin: 0 -6px 0 -2px; border-radius: 4px; color: var(--mut); cursor: pointer; }
 .unlink svg { width: 13px; height: 13px; opacity: 1; }
 .tab:hover .unlink, .tab:focus-visible .unlink { visibility: visible; }
-.tab:is(:hover, :focus-visible):has(.unlink) > .name { -webkit-mask-image: linear-gradient(to left, transparent 12px, #000 28px); mask-image: linear-gradient(to left, transparent 12px, #000 28px); }
 .unlink:hover { background: var(--hov); color: var(--tx); }
 .add { flex: none; align-self: center; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin-left: 2px;
   border: 0; border-radius: 7px; background: none; color: var(--mut); cursor: pointer; }
@@ -162,20 +163,12 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outlin
 /* In a brick's bar the « ← » next to the tabs already goes back to the folder: no folder name there (17 Dec). */
 .bar.docked .set { display: none; }
 .bar.docked .tabs { margin-left: 0; }
-/* Whole names only (22 Dec: a name cut by a fade at the edge read as noise): the tabs that do not fit wait in « N autres ». */
+/* The tabs take the room up to Partager, then scroll sideways (trackpad, or the mouse wheel); a fade says there is more. */
+.tabs { flex: 0 1 auto; position: relative; }
 .bar.docked { width: 100%; }
-.tabs { flex: 0 1 auto; }
-.tab { flex: none; }
-.tab[aria-current="page"] { flex: 0 1 auto; min-width: 0; }
-.tab > .name { line-height: 20px; overflow: hidden; text-overflow: ellipsis; }
-.tab.out { display: none; }
-.more { flex: none; align-self: center; display: flex; align-items: center; gap: 4px; height: 28px; margin-left: 2px; padding: 0 6px 0 8px; border: 0; border-radius: 6px;
-  background: none; color: var(--mut); font: inherit; font-size: 13px; font-weight: 500; white-space: nowrap; cursor: pointer; }
-.more[hidden] { display: none; }
-.more:hover, .more[aria-expanded="true"] { background: var(--hov); color: var(--tx); }
-.more svg { width: 12px; height: 12px; }
-.pop.menu { width: 260px; padding: 6px; }
-.pop.menu .list { max-height: 60vh; }
+.tabs.more-r { -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent); }
+.tabs.more-l { -webkit-mask-image: linear-gradient(to right, transparent, #000 32px); mask-image: linear-gradient(to right, transparent, #000 32px); }
+.tabs.more-l.more-r { -webkit-mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent); }
 @media (max-width: 760px) { .set, .sep { display: none; } }
 @media print { .bar { display: none; } }
 ${"`"};
@@ -213,7 +206,6 @@ ${"`"};
   };
   const icon = (kind) => '<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">' + (PATHS[kind] || PATHS.page) + "</svg>";
   const SVG = (d) => '<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">' + d + "</svg>";
-  const DOWN = SVG('<path d="M4.5 7l4.5 4.5L13.5 7"/>');
   const PLUS = SVG('<path d="M9 3.5v11M3.5 9h11"/>');
   // « Fermer » a tab, like a browser's (20 Dec: the broken-link icon did not read).
   const CLOSE = SVG('<path d="M5 5l8 8M13 5l-8 8"/>');
@@ -268,39 +260,15 @@ ${"`"};
   const closePop = () => {
     if (!pop) return;
     pop.remove(); pop = null;
-    if (host) for (const b of host.shadowRoot.querySelectorAll(".add, .more")) b.setAttribute("aria-expanded", "false");
+    const add = host && host.shadowRoot.querySelector(".add");
+    if (add) add.setAttribute("aria-expanded", "false");
     document.removeEventListener("pointerdown", outside, true);
   };
-  const outside = (e) => { if (pop && !e.composedPath().includes(pop) && !e.composedPath().some((n) => n.classList && n.classList.contains && (n.classList.contains("add") || n.classList.contains("more")))) closePop(); };
-
-  // « N autres »: the tabs that do not fit on the line.
-  const openMore = (button) => {
-    if (pop) { const mine = button.getAttribute("aria-expanded") === "true"; closePop(); if (mine) return; }
-    const r = button.getBoundingClientRect();
-    const out = [...host.shadowRoot.querySelectorAll(".tab.out")].map((a) => a.getAttribute("href"));
-    const tabs = lastSet.tabs.filter((t) => out.includes(t.url));
-    pop = document.createElement("div");
-    pop.className = "pop menu" + (darkColor(backgroundOf(host)) ? " dark" : "");
-    pop.setAttribute("role", "dialog");
-    pop.setAttribute("aria-label", "Les autres onglets");
-    pop.innerHTML = '<div class="list">' + tabs.map((t) => '<button class="row" type="button" data-go="' + esc(t.item_id) + '">' + icon(t.kind) + "<b>" + esc(t.label) + "</b></button>").join("") + "</div>";
-    host.shadowRoot.appendChild(pop);
-    pop.style.setProperty("left", Math.max(8, Math.min(r.left, innerWidth - pop.offsetWidth - 8)) + "px");
-    pop.style.setProperty("top", r.bottom + 6 + "px");
-    button.setAttribute("aria-expanded", "true");
-    document.addEventListener("pointerdown", outside, true);
-    pop.addEventListener("keydown", (e) => { if (e.key === "Escape") { closePop(); button.focus(); } });
-    pop.addEventListener("click", (e) => {
-      const row = e.target.closest("[data-go]"), tab = row && lastSet.tabs.find((t) => t.item_id === row.dataset.go);
-      if (tab) { closePop(); goTo(tab); }
-    });
-    const first = pop.querySelector(".row");
-    if (first) first.focus();
-  };
+  const outside = (e) => { if (pop && !e.composedPath().includes(pop) && !e.composedPath().some((n) => n.classList && n.classList.contains && n.classList.contains("add"))) closePop(); };
 
   // « + »: look for a page of the project to add as a tab, or make a new one in the set's folder.
   const openPop = (button) => {
-    if (pop) { const mine = button.getAttribute("aria-expanded") === "true"; closePop(); if (mine) return; }
+    if (pop) return closePop();
     const r = button.getBoundingClientRect();
     pop = document.createElement("div");
     pop.className = "pop" + (darkColor(backgroundOf(button.getRootNode().host || button)) ? " dark" : "");
@@ -362,8 +330,6 @@ ${"`"};
     }
     const add = e.target.closest(".add");
     if (add) return openPop(add);
-    const more = e.target.closest(".more");
-    if (more) return openMore(more);
     // Between two pages of the same single-page app (the Web pages, in /review), only the content changes:
     // the address moves and the app follows it (popstate), without reloading the page or the bar.
     const tab = e.target.closest("a.tab");
@@ -532,9 +498,11 @@ ${"`"};
     const folderLink = "/review?folder=" + encodeURIComponent(set.folder.id);
     const tabs = (alone ? [] : set.tabs).map((t) =>
       '<a class="tab" href="' + esc(t.url) + '"' + (t.item_id === set.current ? ' aria-current="page"' : "") + ' title="' + esc(t.label) + '">' +
-      (t.kind && t.kind !== "page" ? icon(t.kind) : "") + '<span class="name">' + esc(t.label) + "</span>" +
+      icon(t.kind) + "<span>" + esc(t.label) + "</span>" +
       (set.can_edit && !set.starting ? '<span class="unlink" role="button" tabindex="-1" data-unlink="' + esc(t.item_id) + '" title="Fermer l\'onglet (la page reste dans le dossier)" aria-label="Fermer ' + esc(t.label) + '">' + CLOSE + "</span>" : "") +
       "</a>").join("");
+    // Drawn again, the strip stays where the person left it.
+    const old = host.shadowRoot.querySelector(".tabs"), scrolled = old ? old.scrollLeft : 0;
     // A constructed style sheet: allowed by pages whose CSP refuses inline <style> (the app's shell).
     if (!sheet && "adoptedStyleSheets" in Document.prototype) {
       try { sheet = new CSSStyleSheet(); sheet.replaceSync(css); } catch { sheet = null; }
@@ -546,7 +514,6 @@ ${"`"};
       '<svg width="15" height="15" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 5.5a1.5 1.5 0 0 1 1.5-1.5h3l1.5 1.5H14a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 13Z"/></svg>' +
       "<span>" + esc(set.folder.title) + '</span></a><span class="sep" aria-hidden="true">/</span>' +
       '<div class="tabs">' + tabs + "</div>" +
-      '<button class="more" type="button" hidden aria-haspopup="dialog" aria-expanded="false" title="Les autres onglets"><span></span>' + DOWN + "</button>" +
       (set.can_edit ? '<button class="add" type="button" aria-haspopup="dialog" aria-expanded="false" title="' + (set.starting ? "Regrouper avec d\'autres pages, en onglets" : "Ajouter un onglet") + '" aria-label="Ajouter un onglet">' + PLUS + "</button>" : "") +
       "</nav>";
     if (!host.dataset.wired) {
@@ -567,35 +534,32 @@ ${"`"};
     // (No view-transition-name on the bar: it would make it a stacking context, and the « + » panel would slide
     // under the brick. The whole page cross-fades instead, see /id/nav.css.)
     const strip = host.shadowRoot.querySelector(".tabs");
-    const more = host.shadowRoot.querySelector(".more"), add = host.shadowRoot.querySelector(".add"), bar = host.shadowRoot.querySelector(".bar");
-    // Which tabs fit: the first ones, and always the open one. The others go in « N autres ».
-    const fitTabs = () => {
-      const all = [...strip.children];
-      if (!all.length || !strip.isConnected) return;
-      for (const t of all) t.classList.remove("out");
-      more.hidden = true;
-      const GAP = 2, wide = all.map((t) => { t.style.flex = "none"; const w = t.getBoundingClientRect().width; t.style.flex = ""; return w + GAP; });
-      const end = bar.getBoundingClientRect().right - (slot ? 0 : 12) - (add ? add.offsetWidth + 2 : 0);
-      const room = end - strip.getBoundingClientRect().left;
-      const total = wide.reduce((n, w) => n + w, 0);
-      if (total <= room + GAP) return;
-      more.hidden = false;
-      more.firstChild.textContent = all.length + " autres";
-      const cur = Math.max(0, all.findIndex((t) => t.getAttribute("aria-current") === "page"));
-      let left = room - more.offsetWidth - 2 - wide[cur], full = false;
-      all.forEach((t, i) => {
-        if (i === cur) return;
-        if (!full && wide[i] <= left) left -= wide[i]; else { full = true; t.classList.add("out"); }
-      });
-      const n = all.filter((t) => t.classList.contains("out")).length;
-      more.firstChild.textContent = n + (n > 1 ? " autres" : " autre");
+    const bar = host.shadowRoot.querySelector(".bar");
+    const edges = () => {
+      strip.classList.toggle("more-l", strip.scrollLeft > 2);
+      strip.classList.toggle("more-r", strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 2);
     };
+    strip.addEventListener("scroll", edges, { passive: true });
+    // A mouse wheel scrolls the tabs sideways too.
+    strip.addEventListener("wheel", (e) => {
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && strip.scrollWidth > strip.clientWidth) { strip.scrollLeft += e.deltaY; e.preventDefault(); }
+    }, { passive: false });
+    // The open tab is always in view, clear of the fades; the strip moves only when it must, so it does not jump
+    // from one page to the next.
+    const reveal = () => {
+      const current = strip.querySelector('[aria-current="page"]');
+      if (!current) return edges();
+      const left = current.offsetLeft - 40, right = current.offsetLeft + current.offsetWidth + 40;
+      if (left < strip.scrollLeft) strip.scrollLeft = Math.max(0, left);
+      else if (right > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = right - strip.clientWidth;
+      edges();
+    };
+    strip.scrollLeft = scrolled;
     if (fitter) fitter.disconnect();
-    fitter = new ResizeObserver(fitTabs);
+    fitter = new ResizeObserver(reveal);
     fitter.observe(bar);
-    refit = fitTabs;
-    fitTabs();
-    if (document.fonts) document.fonts.ready.then(fitTabs);
+    refit = reveal;
+    reveal();
     if (!slot) {
       // A strip across the top of the page: the brick starts below it.
       document.documentElement.classList.add("has-dada-nav");

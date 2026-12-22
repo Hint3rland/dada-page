@@ -1,4 +1,4 @@
-From b8dddd7094c853e0c550ccd8963ede3f23953dc1 Mon Sep 17 00:00:00 2001
+From 0942810a99772c9cd815f8f3f9da6d8ce286d580 Mon Sep 17 00:00:00 2001
 From: christophedbr <88616489+christophedbr@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 11:36:44 +0000
 Subject: [PATCH] Dada: one light line at the top of a page
@@ -12,26 +12,59 @@ Content-Transfer-Encoding: 8bit
 - « Partager » is plain text; the version number is in the Versions tooltip.
 - On a phone, the hidden menu no longer pushes an open page down the screen.
 ---
- apps/web/src/dada/dada-shell.tsx | 58 ++++++++++++++++++++++----------
- apps/web/src/dada/dada.css       | 34 ++++++++++++++-----
+ apps/web/src/dada/dada-shell.tsx | 84 +++++++++++++++++++++++++-------
+ apps/web/src/dada/dada.css       | 36 ++++++++++----
+ apps/web/src/dada/i18n.ts        |  1 +
  apps/web/src/dada/share.tsx      |  2 +-
- 3 files changed, 67 insertions(+), 27 deletions(-)
+ 4 files changed, 95 insertions(+), 28 deletions(-)
 
 diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
-index 337f5d0..482560d 100644
+index 337f5d0..9a64732 100644
 --- a/apps/web/src/dada/dada-shell.tsx
 +++ b/apps/web/src/dada/dada-shell.tsx
-@@ -1357,14 +1357,14 @@ function PageView({
+@@ -537,6 +537,7 @@ export function DadaShell({
+               return found === undefined ? null : { id: found.id, title: found.title };
+             })()}
+             navigate={navigate}
++            project={tree === null ? null : projectOf(tree, docItem?.folder_id ?? null)}
+             title={docItem?.title ?? ""}
+           />
+         ) : route.artifactId !== null && route.projectId !== null ? (
+@@ -560,6 +561,7 @@ export function DadaShell({
+                   const found = folderId === null ? undefined : tree?.folders.find((entry) => entry.id === folderId);
+                   return found === undefined ? null : { id: found.id, title: found.title };
+                 })()}
++                backProject={tree === null ? null : projectOf(tree, tree.items.find((item) => item.ref === page.artifactId)?.folder_id ?? null)}
+                 session={session}
+                 theme={theme}
+                 versionId={page.versionId}
+@@ -1101,6 +1103,7 @@ function PageView({
+   projectId,
+   projectName,
+   backFolder,
++  backProject,
+   session,
+   theme,
+   versionId,
+@@ -1118,6 +1121,7 @@ function PageView({
+   readonly projectName: string;
+   /** The library folder that holds the page: Back goes there. */
+   readonly backFolder: { readonly id: string; readonly title: string } | null;
++  readonly backProject: { readonly id: string; readonly title: string } | null;
+   readonly session: Session;
+   readonly theme: "dawn" | "moon";
+   readonly versionId: string | null;
+@@ -1357,14 +1361,14 @@ function PageView({
      <>
        <header className="dada-top dada-top--page">
          <ChatButton />
 -        <button aria-label={t("Retour à {folder}", { folder })} className="dada-b dada-b--icon" onClick={goBack} title={t("Retour à {folder}", { folder })} type="button"><Icon name="back" /></button>
 -        {/* Where the page is, then the page: « Magazine / article · v3 ». The folder name goes up one level (owner, 21 Dec). */}
-+        {/* One line (22 Dec): « ← Magazine / article », or « ← Magazine | » then the set's tabs, since the open tab
++        {/* One line (22 Dec): « ⌂ Magazine / article », or « ⌂ Magazine | » then the set's tabs, since the open tab
 +            already names the page. Core's /id/nav.js draws the tabs and « + » in the slot and hides the name. */}
          <span className="dada-pagepath">
 -          <button className="dada-pagepath__up" onClick={goBack} type="button">{folder}</button>
-+          <button aria-label={t("Retour à {folder}", { folder })} className="dada-b dada-pagepath__up" onClick={goBack} title={t("Retour à {folder}", { folder })} type="button"><Icon name="back" /><span>{folder}</span></button>
++          <WayUp folder={folder} goBack={goBack} inProject={backProject} navigate={navigate} />
            <span aria-hidden className="dada-pagepath__sep">/</span>
 -          <span className="dada-pagename" title={name}>{name}</span>
 -          {selected !== null ? <small className="dada-pagepath__ver">· v{selected.version.number}</small> : null}
@@ -41,7 +74,7 @@ index 337f5d0..482560d 100644
          <AgentsHere agents={agentsHere} />
          <span className="dada-sp" />
          <DadaShare
-@@ -1375,8 +1375,6 @@ function PageView({
+@@ -1375,8 +1379,6 @@ function PageView({
          />
          <button aria-label={t("Infos")} className={`dada-b dada-b--icon ${panel === "info" ? "is-on" : ""}`} onClick={() => togglePanel("info")} title={t("Infos, exporter, télécharger")} type="button"><Icon name="dots" /></button>
        </header>
@@ -50,7 +83,7 @@ index 337f5d0..482560d 100644
        {isOld && selected !== null ? (
          <div className="dada-banner dada-banner--bar">
            <Icon name="clock" />
-@@ -1392,7 +1390,7 @@ function PageView({
+@@ -1392,7 +1394,7 @@ function PageView({
                comments, present; then Lire / Modifier / Commenter. */}
            {!textEditing ? (
              <div aria-label={t("Outils")} className="dada-tools" role="toolbar">
@@ -59,11 +92,31 @@ index 337f5d0..482560d 100644
                <button aria-label={t("Commentaires")} className={`dada-tb ${panel === "comments" ? "is-open" : ""}`} data-tip={t("Tous les commentaires")} onClick={() => togglePanel("comments")} type="button">
                  <Icon name="list" />{openCount > 0 ? <small><Swap value={String(openCount)}>{openCount}</Swap></small> : null}
                </button>
-@@ -2019,7 +2017,14 @@ function WhoMenu({ name }: { readonly name: string }) {
+@@ -2019,10 +2021,37 @@ function WhoMenu({ name }: { readonly name: string }) {
    );
  }
  
 -/** A Doc, Sheet or Canvas in the pages column: « folder / title », the set's tabs under it, then the brick itself. */
+-function DocView({ doc, folder, navigate, title }: {
++/**
++ * The way back from an open page: the house goes to the project, the name to the folder that holds the page
++ * (owner, 22 Dec). A page kept in no project: the house goes to the home page.
++ */
++function WayUp({ folder, goBack, inProject, navigate }: {
++  readonly folder: string;
++  readonly goBack: () => void;
++  readonly inProject: { readonly id: string; readonly title: string } | null;
++  readonly navigate: (route: Route) => void;
++}) {
++  const house = inProject === null ? t("Accueil") : t("Projet {name}", { name: inProject.title });
++  return (
++    <>
++      <button aria-label={house} className="dada-b dada-b--icon dada-pagepath__home" onClick={() => navigate({ artifactId: null, folderId: inProject?.id ?? null, projectId: null, versionId: null })} title={house} type="button"><Icon name="home" /></button>
++      <button className="dada-b dada-pagepath__up" onClick={goBack} title={t("Retour à {folder}", { folder })} type="button"><span>{folder}</span></button>
++    </>
++  );
++}
++
 +/** Under this width beside the brick's own tools, the two bars stay on two lines. */
 +const DOC_BAR_MIN = 300;
 +
@@ -72,10 +125,14 @@ index 337f5d0..482560d 100644
 + * brick's own tools on the right. The brick fills the column and says how wide its tools are (core's /id/nav.js,
 + * « dada-column »); our bar lies over the rest of its line. A brick that says nothing keeps its bar under ours.
 + */
- function DocView({ doc, folder, navigate, title }: {
++function DocView({ doc, folder, navigate, project, title }: {
    readonly doc: string;
    readonly folder: { readonly id: string; readonly title: string } | null;
-@@ -2031,24 +2036,43 @@ function DocView({ doc, folder, navigate, title }: {
++  readonly project: { readonly id: string; readonly title: string } | null;
+   readonly navigate: (route: Route) => void;
+   readonly title: string;
+ }) {
+@@ -2031,24 +2060,43 @@ function DocView({ doc, folder, navigate, title }: {
    useEffect(() => setShown(title), [title]);
    const goBack = (): void => navigate({ artifactId: null, folderId: folder?.id ?? null, projectId: null, versionId: null });
    const ref = useRef<HTMLIFrameElement>(null);
@@ -113,7 +170,7 @@ index 337f5d0..482560d 100644
          <span className="dada-pagepath">
 -          {folder !== null ? <><button className="dada-pagepath__up" onClick={goBack} type="button">{folder.title}</button><span aria-hidden className="dada-pagepath__sep">/</span></> : null}
 -          <span className="dada-pagename" title={shown}>{shown}</span>
-+          {folder !== null ? <><button aria-label={t("Retour à {folder}", { folder: folder.title })} className="dada-b dada-pagepath__up" onClick={goBack} title={t("Retour à {folder}", { folder: folder.title })} type="button"><Icon name="back" /><span>{folder.title}</span></button><span aria-hidden className="dada-pagepath__sep">/</span></> : null}
++          {folder !== null ? <><WayUp folder={folder.title} goBack={goBack} inProject={project} navigate={navigate} /><span aria-hidden className="dada-pagepath__sep">/</span></> : null}
 +          <span className="dada-pagename" data-dada-nav-title="" title={shown}>{shown}</span>
          </span>
 +        <div className="dada-navslot" data-dada-nav-slot="" />
@@ -128,10 +185,10 @@ index 337f5d0..482560d 100644
    );
  }
 diff --git a/apps/web/src/dada/dada.css b/apps/web/src/dada/dada.css
-index bc06533..184d227 100644
+index bc06533..6524529 100644
 --- a/apps/web/src/dada/dada.css
 +++ b/apps/web/src/dada/dada.css
-@@ -439,15 +439,29 @@
+@@ -439,15 +439,31 @@
  .dada-agent__field { border-radius: 10px; box-shadow: 0 0 0 1px var(--d-line-strong); color: var(--d-ink-3); margin-top: auto; padding: 12px; }
  /* « Conversation », in the pages' bar, brings the chat back. */
  .dada-chat-reopen { flex: none; gap: 6px; }
@@ -144,14 +201,16 @@ index bc06533..184d227 100644
 -.dada-pagepath__ver { color: var(--d-ink-3); flex: none; font-size: 12px; }
 -.dada-pagetabs { border-bottom: 1px solid var(--d-line); display: flex; flex: none; height: 36px; padding: 0 12px; }
 -.dada-pagetabs:has(> .dada-navslot:empty) { display: none; }
-+/* An open page, on one line: « < Magazine / article … Partager », or the set's tabs in place of the name (22 Dec). */
++/* An open page, on one line: « ⌂ Magazine / article … Partager », or the set's tabs in place of the name (22 Dec). */
 +.dada-pagepath { align-items: center; display: inline-flex; gap: 4px; min-width: 0; }
 +.dada-top--page > .dada-pagepath { flex: 0 1 auto; }
 +/* With tabs in place of the name: the way back on the left, a thin line, then the tabs (22 Dec: « / » before the tabs
 +   read as one long sentence). */
 +.dada-top--page > .dada-pagepath:has(> .dada-pagename[style*="none"]) { flex: none; }
 +.dada-pagepath:has(> .dada-pagename[style*="none"]) > .dada-pagepath__sep { background: var(--d-line); font-size: 0; height: 18px; margin: 0 6px 0 4px; width: 1px; }
-+.dada-pagepath__up { color: var(--d-ink-2); flex: none; max-width: 220px; }
++.dada-pagepath__home { color: var(--d-ink-2); flex: none; }
++.dada-pagepath__home:hover { color: var(--d-ink); }
++.dada-pagepath__up { color: var(--d-ink-2); flex: none; margin-left: -4px; max-width: 220px; padding: 0 6px; }
 +.dada-pagepath__up > span { line-height: 20px; overflow: hidden; text-overflow: ellipsis; }
 +.dada-pagepath__up:hover { color: var(--d-ink); }
 +.dada-pagepath__sep { color: var(--d-ink-3); flex: none; }
@@ -159,8 +218,8 @@ index bc06533..184d227 100644
 +.dada-top--page > .dada-navslot { flex: none; }
 +.dada-b--share { color: var(--d-ink); }
 +.dada-main { container: dada-main / inline-size; }
-+/* A narrow column (the chat is open, a phone): the arrow is enough to go back, the room goes to the name or the tabs. */
-+@container dada-main (max-width: 640px) { .dada-pagepath__up > span, .dada-pagepath__sep { display: none; } }
++/* A narrow column (the chat is open, a phone): the house is enough to go back, the room goes to the name or the tabs. */
++@container dada-main (max-width: 640px) { .dada-pagepath__up, .dada-pagepath__sep { display: none; } }
 +@container dada-main (max-width: 460px) { .dada-b--share { font-size: 0; gap: 0; width: 30px; justify-content: center; } }
 +/* A Doc, Sheet or Canvas: our bar and the brick's tools share one line. */
 +.dada-doc { display: flex; flex: 1; flex-direction: column; min-height: 0; position: relative; }
@@ -170,12 +229,24 @@ index bc06533..184d227 100644
  .dada-top--page > .dada-sp { flex: 1 1 auto; }
  /* The agent's face: where the chat is (owner, 21 Dec: « la tête avec les yeux »). */
  .dada-face { flex: none; overflow: visible; }
-@@ -473,3 +487,5 @@
+@@ -473,3 +489,5 @@
  /* A Doc, Sheet or Canvas in the pages column (owner, 21 Dec: never full screen). */
  .dada-docframe { background: var(--d-bg); border: 0; display: block; flex: 1; min-height: 0; width: 100%; }
  /* Réglages > Abonnement, sold by the team's agent: plan tiles and top-ups (same look as the hosted plan page). */
 +/* On a phone the menu is out of the page's flow: it took a row of its own and pushed an open page down the screen. */
 +@media (max-width: 760px) { .dada-app.is-page:not(.is-mobile-open) > .dada-side { display: none; } }
+diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
+index 1a36482..685cb47 100644
+--- a/apps/web/src/dada/i18n.ts
++++ b/apps/web/src/dada/i18n.ts
+@@ -559,6 +559,7 @@ const EN: Readonly<Record<string, string>> = {
+   "{count} textes modifiés": "{count} texts edited",
+   "Version {n} rétablie. L'ancienne reste dans l'historique.": "Version {n} restored. The old one stays in the history.",
+   "Retour à {folder}": "Back to {folder}",
++  "Projet {name}": "Project {name}",
+   "Version {n} · actuelle": "Version {n} · current",
+   "« {title} » rangée dans {name}.": "“{title}” filed in {name}.",
+   "Dossier déplacé dans {name}.": "Folder moved to {name}.",
 diff --git a/apps/web/src/dada/share.tsx b/apps/web/src/dada/share.tsx
 index 5e04b59..f9d7feb 100644
 --- a/apps/web/src/dada/share.tsx
