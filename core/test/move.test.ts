@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, symlinkSync, truncateSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -198,6 +198,43 @@ describe("moving between one's own server and the hosted offer", () => {
     expect(await to.page()).toContain("Le déménagement est terminé");
     // Used once.
     await expect(sendArchive({ code: readCode(code, "in"), file, about, waitMs: 20 })).rejects.toThrow(/déjà servi/);
+  });
+
+  it("sends a file over 4 GB from the right place, in hundreds of parts a minute", async () => {
+    const file = join(tmp(), "big.tar.gz");
+    const size = 2 ** 32 + 3_000_000;
+    writeFileSync(file, "");
+    truncateSync(file, size);
+    const end = randomBytes(1_000_000);
+    const fd = openSync(file, "r+");
+    writeSync(fd, end, 0, end.length, size - end.length);
+    closeSync(fd);
+    let received = size - 2_000_000;
+    let tail = Buffer.alloc(0);
+    const host: typeof fetch = async (url, init) => {
+      if (init?.method === "PUT") {
+        const part = Buffer.from(init.body as Uint8Array);
+        expect(Number(new URL(String(url)).searchParams.get("offset"))).toBe(received);
+        received += part.length;
+        tail = Buffer.concat([tail, part]);
+      }
+      return Response.json({ received, status: "done" });
+    };
+    await sendArchive({ code: { url: "https://org.example.com/id/move/in/mv_1", token: "t" } as never, file, about, partBytes: 300_000, waitMs: 1, fetch: host });
+    expect(received).toBe(size);
+    expect(tail.subarray(-end.length).equals(end)).toBe(true);
+  }, 60_000);
+
+  it("lets a fast server send without a limit, and stops someone who tries secrets", async () => {
+    const to = await start(true, 4978);
+    await to.lea.post("/id/move/receive", {});
+    const code = readCode(codeOf(await to.page(), "in"), "in");
+    const get = (token: string) => fetch(code.url, { headers: { authorization: `Bearer ${token}` } }).then((r) => r.status);
+    for (let i = 0; i < 100; i++) expect(await get(code.token)).toBe(200);
+    const tries = [];
+    for (let i = 0; i < 65; i++) tries.push(await get("x".repeat(32)));
+    expect(tries[0]).toBe(404);
+    expect(tries.at(-1)).toBe(429);
   });
 
   it("refuses a wrong secret, a newer version, a missing owner, too big, and a place with content", async () => {

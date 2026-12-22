@@ -337,8 +337,8 @@ ${incoming ? incomingBox(incoming) : ""}${s.empty && !busy ? `<form method="post
     limit: deps.storage().limit,
     message: m.message,
   });
-  // Enough for a large archive in 32 MB parts, too little to try secrets.
-  app.use(["/id/move/in", "/id/move/out"], rateLimit({ windowMs: 60_000, limit: 300, standardHeaders: "draft-8", legacyHeaders: false, validate: { trustProxy: false } }));
+  // Only refusals count: a fast server sends hundreds of parts a minute, and nobody can try secrets.
+  app.use(["/id/move/in", "/id/move/out"], rateLimit({ windowMs: 60_000, limit: 60, skipSuccessfulRequests: true, standardHeaders: "draft-8", legacyHeaders: false, validate: { trustProxy: false } }));
   let writing = false;
   const arriving = (h: (m: Incoming, req: Request, res: Response) => Promise<unknown> | unknown) => async (req: Request, res: Response) => {
     const m = hub ? moves.incomingFor(String(req.params.id), bearer(req)) : null;
@@ -366,7 +366,7 @@ ${incoming ? incomingBox(incoming) : ""}${s.empty && !busy ? `<form method="post
     if (m.sha256 !== b.sha256) moves.remove(moves.part);
     // The archive, then what it holds, side by side for a while. Other organisations share this disk.
     const disk = statfsSync(moves.dir);
-    if (disk.bavail * disk.bsize < b.size! * 2 + 2e9) throw new MoveError("Il n'y a pas assez de place sur le serveur pour l'instant. Rien n'a changé. Écris au support, puis réessaie.", 507);
+    if (disk.bavail * disk.bsize < b.size! * 2 - moves.received() + 2e9) throw new MoveError("Il n'y a pas assez de place sur le serveur pour l'instant. Rien n'a changé. Écris au support, puis réessaie.", 507);
     moves.write("in.json", { ...m, status: "receiving", size: b.size, sha256: b.sha256 });
     res.json({ received: moves.received() });
   }));

@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { chmodSync, createReadStream, createWriteStream, existsSync, mkdirSync, openAsBlob, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, createReadStream, createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { open } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
@@ -255,24 +256,46 @@ export async function sendArchive(input: SendInput): Promise<void> {
   const sha256 = await sha256File(file);
   const json = { "content-type": "application/json" };
   await ask(code.url, code.token, { method: "POST", headers: json, body: JSON.stringify({ ...input.about, size, sha256 }) }, f);
-  const blob = await openAsBlob(file);
-  let failures = 0;
-  for (;;) {
-    try {
-      const { received } = await ask<Welcome>(code.url, code.token, {}, f);
-      if (received >= size) break;
-      input.progress?.({ status: "sending", sent: received, size });
-      await ask(`${code.url}?offset=${received}`, code.token, { method: "PUT", headers: { "content-type": "application/octet-stream" }, body: blob.slice(received, Math.min(size, received + (input.partBytes ?? PART))), signal: AbortSignal.timeout(15 * 60_000) }, f);
-      failures = 0;
-    } catch (error) {
-      // A refusal is final; a cut is tried again, a little later each time.
-      if (error instanceof MoveError && error.status < 500 && error.status !== 409) throw error;
-      if (++failures > 8) throw error;
-      await pause(Math.min(60_000, wait * failures));
+  const partBytes = input.partBytes ?? PART;
+  // A refusal is final. A cut, a busy server or too many requests: try again, a little later each time.
+  const final = (error: unknown) => error instanceof MoveError && error.status < 500 && ![408, 409, 429].includes(error.status);
+  // Read part by part: Node's openAsBlob loses the end of a file over 4 GB.
+  const archive = await open(file, "r");
+  try {
+    let received: number | null = null;
+    for (let failures = 0; ; ) {
+      try {
+        received ??= (await ask<Welcome>(code.url, code.token, {}, f)).received;
+        if (received >= size) break;
+        input.progress?.({ status: "sending", sent: received, size });
+        const part = Buffer.alloc(Math.min(partBytes, size - received));
+        const { bytesRead } = await archive.read(part, 0, part.length, received);
+        if (bytesRead !== part.length) throw new MoveError("L'archive a changé pendant l'envoi.");
+        const next: { received: number } = await ask(`${code.url}?offset=${received}`, code.token, { method: "PUT", headers: { "content-type": "application/octet-stream" }, body: part, signal: AbortSignal.timeout(15 * 60_000) }, f);
+        if (!(next.received > received)) throw new Error("Rien n'est arrivé.");
+        received = next.received;
+        failures = 0;
+      } catch (error) {
+        if (final(error) || ++failures > 8) throw error;
+        // Ask again what has arrived: part of what was cut may be there.
+        received = null;
+        await pause(Math.min(60_000, wait * failures));
+      }
     }
+  } finally {
+    await archive.close();
   }
   input.progress?.({ status: "sending", sent: size, size });
-  await ask(`${code.url}/done`, code.token, { method: "POST", signal: AbortSignal.timeout(15 * 60_000) }, f);
+  // The other side reads the whole archive again before it answers: on a large one the answer may be lost on the way.
+  for (let failures = 0; ; ) {
+    try {
+      await ask(`${code.url}/done`, code.token, { method: "POST", signal: AbortSignal.timeout(15 * 60_000) }, f);
+      break;
+    } catch (error) {
+      if (final(error) || ++failures > 60) throw error;
+      await pause(wait);
+    }
+  }
   input.progress?.({ status: "restoring", sent: size, size });
   // The new place stops and starts again while it is put in place: no answer is normal for a while.
   for (let i = 0; i < 1440; i++) {
@@ -297,9 +320,12 @@ export async function fetchArchive(code: Code, file: string, opts: { waitMs?: nu
   }
   if (info.status !== "ready") throw new MoveError(info.message ?? "The archive could not be prepared.");
   const part = `${file}.part`;
-  for (let failures = 0; ; ) {
+  for (let failures = 0, before = 0; ; ) {
     const have = existsSync(part) ? statSync(part).size : 0;
     if (have >= info.size) break;
+    // Cut, but it went on in between: a long download may be cut often.
+    if (have > before) failures = 0;
+    before = have;
     try {
       const res = await f(code.url, { redirect: "error", headers: { authorization: `Bearer ${code.token}`, range: `bytes=${have}-` } });
       if (res.status !== 206 && !(res.status === 200 && have === 0)) throw new MoveError(`HTTP ${res.status}`, res.status);
