@@ -15,6 +15,7 @@ import { Covers, coversRouter } from "./covers.ts";
  * JSON API under /id/api/library, for the web app, the connector and Dada Write:
  *   GET    /tree                         every folder and item the caller may see
  *   GET    /rights?kind=&ref=            what the caller may do with one page
+ *   POST   /rights                       {refs: [ids]}  the same for many pages, of any kind
  *   GET    /search?q=                    projects, folders and items by name (the @ menu)
  *   GET    /resolve/:id                  one project, folder or item
  *   POST   /folders                      {name, parent_id?} or {path: "Projet/Dossier"} (creates missing parents)
@@ -58,7 +59,7 @@ export interface LibraryDeps {
   requireUser: (req: Request, res: Response) => User | null;
   sameOrigin: (req: Request, res: Response, next: NextFunction) => void;
   /** @mentions in comments: who to suggest, and the e-mails. */
-  mentions?: Omit<MentionDeps, "store">;
+  mentions?: Omit<MentionDeps, "store" | "library">;
   /** Sites that show Dada pages in a frame and may ask for annotations (DADA_EMBED_ORIGINS). */
   embedOrigins?: readonly string[];
 }
@@ -97,7 +98,7 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
     }
   };
   api.use(authenticate);
-  if (deps.mentions) app.use("/id/api/mentions", authenticate, mentionsRouter({ store, ...deps.mentions }));
+  if (deps.mentions) app.use("/id/api/mentions", authenticate, mentionsRouter({ store, library, ...deps.mentions }));
   const v = (res: Response) => res.locals.viewer as Viewer;
   const covers = new Covers(library.db, library);
   api.use("/covers", coversRouter(covers, v));
@@ -176,15 +177,27 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
       const kind = String(req.query.kind ?? "") as ItemKind;
       const ref = String(req.query.ref ?? "");
       if (!(ITEM_KINDS as readonly string[]).includes(kind) || !ref) throw new LibraryError(400, "Give kind and ref.");
-      const item = library.itemByRef(viewer.workspaceId, kind, ref) ?? library.itemInAnyTeam(kind, ref);
-      if (!item) return { filed: false, rights: [...library.capsAt(viewer, null)] };
-      // Filed in another team of the same install: what counts is the person's place in that team.
-      let at: Viewer | null = viewer;
-      if (item.workspace_id !== viewer.workspaceId) {
-        const m = store.membership(item.workspace_id, viewer.userId);
-        at = m?.status === "active" ? { userId: viewer.userId, workspaceId: item.workspace_id, role: m.role } : null;
-      }
-      return { filed: true, rights: at && library.canSeeItem(at, item) ? [...library.capsAt(at, item.folder_id)] : [] };
+      const { filed, rights } = library.rightsOn(viewer, ref, [kind]);
+      return { filed, rights: [...rights] };
+    }),
+  );
+  /** The same for many pages at once (at most 500): { pages: { <ref>: { filed, rights } } }. The page server asks before it shows one. */
+  api.post(
+    "/rights",
+    json,
+    handle((req, res) => {
+      res.set("cache-control", "no-store");
+      const refs: unknown[] = Array.isArray(req.body?.refs) ? req.body.refs : [];
+      if (!refs.length || refs.length > 500 || !refs.every((r) => typeof r === "string" && r.length > 0 && r.length <= 200)) throw new LibraryError(400, "Send refs: 1 to 500 page ids.");
+      const rightsOn = library.rightsReader(v(res));
+      return {
+        pages: Object.fromEntries(
+          (refs as string[]).map((ref) => {
+            const { filed, rights } = rightsOn(ref);
+            return [ref, { filed, rights: [...rights] }];
+          }),
+        ),
+      };
     }),
   );
   api.get(
