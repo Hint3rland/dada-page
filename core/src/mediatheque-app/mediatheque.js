@@ -230,13 +230,15 @@ function showHtml() {
   const by = [["", "Rien"], ...tagLists().map((l) => [l.id, l.name]), ["status", "Statut"], ["folder", "Dossier"]];
   return `<div class="mh">Regrouper par</div><div class="opts">${by.map(([id, n]) => opt(`data-g="${esc(id)}"`, esc(n), S.by === id)).join("")}</div>
     <div class="mh">Trier par</div><div class="opts">${Object.entries(SORTS).map(([k, v]) => opt(`data-s="${k}"`, v, S.sort === k)).join("")}</div>
-    <div class="mh">Taille des vignettes</div><div class="size"><input type="range" id="size" min="110" max="320" step="10" value="${S.size}" aria-label="Taille des vignettes"></div>`;
+    <div class="mh">Taille des vignettes</div><div class="size"><input type="range" id="size" min="110" max="320" step="10" aria-label="Taille des vignettes"></div>`;
 }
 function bindShow(p) {
   const on = (sel, fn) => p.querySelectorAll(sel).forEach((b) => (b.onclick = () => { fn(b.dataset); if (S.view === "cards") S.view = "all"; render(false, true); p.innerHTML = showHtml(); bindShow(p); }));
   on("[data-g]", (d) => { S.by = d.g; });
   on("[data-s]", (d) => { S.sort = d.s; });
-  p.querySelector("#size").oninput = (e) => setSize(Number(e.target.value));
+  const size = p.querySelector("#size");
+  size.value = String(S.size);
+  size.oninput = () => setSize(Number(size.value));
 }
 $("showBtn").onclick = (e) => openPop(e.currentTarget, showHtml(), bindShow);
 
