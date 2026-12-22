@@ -62,7 +62,7 @@ A simple page needs two or three of them. The mockup of an app needs most.
 - A long word or a file name pushes the page: give the parts of a grid or a flex row `min-width: 0`.
 - Filters on three lines, or a row of eight buttons: one line that scrolls, and a "..." menu.
 - Every button filled with colour: nothing stands out.
-- "Selected" drawn like the main button: people think it is an action.
+- "Selected" drawn like the main button (same shape, same size): people think it is an action. A chosen filter is a small pill in a row of pills, or a bolder word.
 - Cards inside cards, everything in a box: space separates better.
 - `100vh` on a phone hides the bottom of the page: use `100dvh`.
 - The look of a page made in a hurry: small capitals above each title, gradient text, glows, a coloured bar on the side of a box, three identical cards with an icon. Skip them unless the person asked for that style.
