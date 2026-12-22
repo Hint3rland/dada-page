@@ -6,12 +6,12 @@ Subject: [PATCH] Dada: bottom of the menu, one row (account with its menu,
 
 ---
  apps/web/src/dada/agent-billing.tsx |  55 +++++++-
- apps/web/src/dada/dada-shell.tsx    |  34 +++--
+ apps/web/src/dada/dada-shell.tsx    |  36 ++++--
  apps/web/src/dada/i18n.ts           |  11 ++
- apps/web/src/dada/settings.tsx      |  21 ++--
- apps/web/src/dada/side-foot.css     |  42 +++++++
+ apps/web/src/dada/settings.tsx      |  31 +++--
+ apps/web/src/dada/side-foot.css     |  43 +++++++
  apps/web/src/dada/side-foot.tsx     | 186 ++++++++++++++++++++++++++++
- 6 files changed, 330 insertions(+), 19 deletions(-)
+ 6 files changed, 340 insertions(+), 22 deletions(-)
  create mode 100644 apps/web/src/dada/side-foot.css
  create mode 100644 apps/web/src/dada/side-foot.tsx
 
@@ -104,17 +104,20 @@ index 52b1da2..268d95b 100644
 +  );
 +}
 diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
-index 337f5d0..468d02b 100644
+index 337f5d0..b11b389 100644
 --- a/apps/web/src/dada/dada-shell.tsx
 +++ b/apps/web/src/dada/dada-shell.tsx
-@@ -22,6 +22,7 @@ import { setTabIcon } from "./favicon.ts";
+@@ -22,8 +22,9 @@ import { setTabIcon } from "./favicon.ts";
  import { CoreView, coreHref, readCorePath, useCore, useInboxCount, useOpenProposals, usePresence } from "./core-pages.tsx";
  import { AgentsHere, DraftFrame, publishKept } from "./live-draft.tsx";
  import { Icon, type IconName } from "./icons.tsx";
 +import { footPlanLabel, SideFoot, useUsage } from "./side-foot.tsx";
  import { notifyMentions } from "./mentions.ts";
- import { DadaSettings } from "./settings.tsx";
+-import { DadaSettings } from "./settings.tsx";
++import { DadaSettings, quickSettings, sectionOf, type Section } from "./settings.tsx";
  import { DadaShare } from "./share.tsx";
+ import { CoverArt, KindCover, KindIcon, kindOf, Thumb } from "./thumb.tsx";
+ import { CardMeta } from "./card-meta.tsx";
 @@ -412,6 +413,7 @@ export function DadaShell({
    // The chat is for the work in a project or in À ranger: Accueil, the inbox, the members and the settings show none (owner, 21 Dec).
    const chatHere = (hereProject !== null || place.id === "unfiled") && settingsPath === null && corePath?.startsWith("/id/inbox") !== true && coreTab !== "/members";
@@ -132,32 +135,33 @@ index 337f5d0..468d02b 100644
 -        <WhoMenu name={whoName} />
 -      </div>
 +      <SideFoot compact={!sideOpen && !mobileSide} hasCore={hasCore} onBilling={() => openSettings("/review/settings/billing")} onUpdates={() => openCore("/id/updates")} usage={usage}>
-+        <WhoMenu billing={usage.plan !== null || usage.agent !== null} name={whoName} onSettings={(section) => openSettings(`/review/settings/${section}`)} plan={footPlanLabel(usage)} selected={settingsPath !== null} />
++        <WhoMenu here={settingsPath} name={whoName} onSettings={openSettings} plan={footPlanLabel(usage)} sections={quickSettings(hasCore, usage.plan !== null || usage.agent !== null)} />
 +      </SideFoot>
      </aside>
    );
  
-@@ -1978,7 +1979,13 @@ function FeedList({ hereId, items, now, onOpen, tree, writeDocs }: {
+@@ -1978,7 +1979,14 @@ function FeedList({ hereId, items, now, onOpen, tree, writeDocs }: {
  }
  
  /** The person, at the bottom of the menu: a click shows their name and Se déconnecter. */
 -function WhoMenu({ name }: { readonly name: string }) {
-+function WhoMenu({ billing, name, onSettings, plan, selected }: {
-+  readonly billing: boolean;
++function WhoMenu({ here, name, onSettings, plan, sections }: {
++  /** The settings page that is open, or null. */
++  readonly here: string | null;
 +  readonly name: string;
-+  readonly onSettings: (section: "profile" | "billing") => void;
++  readonly onSettings: (path: string) => void;
 +  readonly plan: string | null;
-+  readonly selected: boolean;
++  readonly sections: readonly Section[];
 +}) {
    const [open, setOpen] = useState(false);
    const box = useRef<HTMLDivElement>(null);
    const menu = useRef<HTMLDivElement>(null);
-@@ -2003,12 +2010,25 @@ function WhoMenu({ name }: { readonly name: string }) {
+@@ -2003,12 +2011,24 @@ function WhoMenu({ name }: { readonly name: string }) {
    };
    return (
      <div className="dada-who" ref={box}>
 -      <button aria-expanded={open} aria-haspopup="menu" className="dada-si dada-who__btn" onClick={toggle} type="button">
-+      <button aria-expanded={open} aria-haspopup="menu" className={`dada-si dada-who__btn ${selected ? "is-sel" : ""}`} onClick={toggle} type="button">
++      <button aria-expanded={open} aria-haspopup="menu" className={`dada-si dada-who__btn ${here !== null ? "is-sel" : ""}`} onClick={toggle} type="button">
          <span aria-hidden className="dada-who__av">{initial}</span><span>{name}</span>
        </button>
        {open ? createPortal(
@@ -168,14 +172,13 @@ index 337f5d0..468d02b 100644
 +            <span><b>{name}</b>{plan !== null ? <small>{plan}</small> : null}</span>
 +          </div>
 +          <div className="dada-who__sep" />
-+          <button className="dada-si" onClick={() => { setOpen(false); onSettings("profile"); }} role="menuitem" type="button">
-+            <Icon name="gear" /><span>{t("Réglages")}</span>
-+          </button>
-+          {billing ? (
-+            <button className="dada-si" onClick={() => { setOpen(false); onSettings("billing"); }} role="menuitem" type="button">
-+              <Icon name="card" /><span>{t("Abonnement")}</span>
++          {/* Each line opens its own tab in Réglages; the others are one click away, in the list there. */}
++          <div className="dada-who__label">{t("Réglages")}</div>
++          {sections.map((section) => (
++            <button className={`dada-si ${here !== null && sectionOf(here) === section.id ? "is-sel" : ""}`} key={section.id} onClick={() => { setOpen(false); onSettings(section.href); }} role="menuitem" type="button">
++              <Icon name={section.icon} /><span>{section.label}</span>
 +            </button>
-+          ) : null}
++          ))}
 +          <div className="dada-who__sep" />
            <button className="dada-si" onClick={() => void api.logout().finally(() => window.location.assign("/review"))} role="menuitem" type="button">
              <Icon name="out" /><span>{t("Se déconnecter")}</span>
@@ -203,10 +206,34 @@ index 1a36482..e49b9a9 100644
    "Payé tous les 6 mois": "Paid every 6 months",
    "Payé au mois, sans engagement": "Paid monthly, cancel anytime",
 diff --git a/apps/web/src/dada/settings.tsx b/apps/web/src/dada/settings.tsx
-index 52f3d1b..09c0864 100644
+index 52f3d1b..699bdfa 100644
 --- a/apps/web/src/dada/settings.tsx
 +++ b/apps/web/src/dada/settings.tsx
-@@ -87,7 +87,7 @@ export function DadaSettings({
+@@ -17,7 +17,7 @@ import { agentContext, CopyForAgent } from "./agent-copy.tsx";
+ import { setThemeMode, themeMode, type ThemeMode } from "./theme-mode.ts";
+ 
+ type SectionId = "account" | "billing" | "connections" | "profile" | "team" | "agents" | "members" | "public" | "projects" | "mcp" | "apiKeys" | "themes";
+-interface Section {
++export interface Section {
+   readonly id: SectionId;
+   readonly href: string;
+   readonly label: string;
+@@ -41,7 +41,13 @@ const SECTIONS: readonly Section[] = [
+   { description: t("Retrouver cette Dada Page avec vos autres organisations, et choisir ce qui part."), group: t("Connexions"), href: "/review/settings/account", icon: "globe", id: "account", label: t("Compte Dada Page") },
+ ];
+ 
+-function sectionOf(path: string): SectionId {
++/** The settings one opens most, straight from the account's menu (owner, 22 Dec). The first one is there on every install. */
++export function quickSettings(hasCore: boolean, billing: boolean): readonly Section[] {
++  const ids: readonly SectionId[] = ["profile", ...(hasCore ? (["team", "agents", "connections", "themes"] as const) : []), ...(billing ? (["billing"] as const) : [])];
++  return ids.flatMap((id) => SECTIONS.filter((section) => section.id === id));
++}
++
++export function sectionOf(path: string): SectionId {
+   if (path.endsWith("/profile")) return "profile";
+   if (path.endsWith("/billing")) return "billing";
+   if (path.endsWith("/account")) return "account";
+@@ -87,7 +93,7 @@ export function DadaSettings({
    readonly theme: "dawn" | "moon";
  }) {
    const hasCore = useCore();
@@ -215,7 +242,7 @@ index 52f3d1b..09c0864 100644
    // The team's agent may sell its own credits: then « Abonnement » shows its plans (owner, 21 Dec).
    const agentBilling = useAgentBilling(hasCore);
    const [hubLink, setHubLink] = useHubLink(hasCore);
-@@ -175,7 +175,11 @@ export function DadaSettings({
+@@ -175,7 +181,11 @@ export function DadaSettings({
              {current.id === "profile" ? (
                <ProfileScreen onThemeChange={onThemeChange} session={session} theme={theme} />
              ) : current.id === "billing" && plan !== null ? (
@@ -228,7 +255,7 @@ index 52f3d1b..09c0864 100644
              ) : current.id === "billing" && agentBilling !== null ? (
                <AgentBillingScreen billing={agentBilling} Group={Group} Row={Row} />
              ) : current.id === "account" && hubLink !== null ? (
-@@ -531,7 +535,7 @@ function ThemeRow() {
+@@ -531,7 +541,7 @@ function ThemeRow() {
  }
  
  /** What the hosted site says this organisation pays for. Null when there is none (self-hosted, or not an owner). */
@@ -237,7 +264,7 @@ index 52f3d1b..09c0864 100644
    readonly paid: boolean;
    readonly owner: boolean;
    readonly status: string | null;
-@@ -543,14 +547,17 @@ interface Plan {
+@@ -543,14 +553,17 @@ interface Plan {
    readonly currency: string;
    readonly trial_end: string | null;
    readonly manage_url: string;
@@ -257,7 +284,7 @@ index 52f3d1b..09c0864 100644
        async (response) => {
          if (!response.ok) return;
          const body = (await response.json()) as Plan;
-@@ -561,7 +568,7 @@ function usePlan(hasCore: boolean): Plan | null {
+@@ -561,7 +574,7 @@ function usePlan(hasCore: boolean): Plan | null {
      return () => {
        current = false;
      };
@@ -266,7 +293,7 @@ index 52f3d1b..09c0864 100644
    return plan;
  }
  
-@@ -574,7 +581,7 @@ function money(cents: number | null, currency: string): string {
+@@ -574,7 +587,7 @@ function money(cents: number | null, currency: string): string {
    return currency.toLowerCase() === "usd" ? `${text} $` : `${text} ${currency.toUpperCase()}`;
  }
  
@@ -277,10 +304,10 @@ index 52f3d1b..09c0864 100644
  
 diff --git a/apps/web/src/dada/side-foot.css b/apps/web/src/dada/side-foot.css
 new file mode 100644
-index 0000000..a4beaab
+index 0000000..31f0dd4
 --- /dev/null
 +++ b/apps/web/src/dada/side-foot.css
-@@ -0,0 +1,42 @@
+@@ -0,0 +1,43 @@
 +/* Bottom of the menu: one banner at most, then one row: account, usage ring, update button. */
 +.dada-nudge { align-items: center; background: var(--d-bg-raised); border: 1px solid var(--d-line); border-radius: var(--d-radius-lg); box-shadow: var(--d-shadow-card); color: var(--d-ink); display: flex; font: 600 14px/1 var(--d-font); gap: 8px; margin-bottom: 6px; min-height: 44px; padding: 6px 7px 6px 12px; text-decoration: none; transition: border-color var(--d-fast) var(--d-ease); }
 +.dada-nudge:hover { border-color: var(--d-line-strong); }
@@ -306,6 +333,7 @@ index 0000000..a4beaab
 +.dada-who__head > span:last-child { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 +.dada-who__head b { color: var(--d-ink); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 +.dada-who__head small { color: var(--d-ink-3); font-size: 12.5px; }
++.dada-who__label { color: var(--d-ink-3); font: 500 12.5px/1.35 var(--d-font); padding: 5px 8px 4px; }
 +.dada-who__sep { border-top: 1px solid var(--d-line); margin: 4px 6px; }
 +/* Compact menu: the new version, and the ring once little is left, above the account. The banner waits for the open menu. */
 +@media (min-width: 761px) {
