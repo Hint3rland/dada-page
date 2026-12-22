@@ -30,13 +30,14 @@ main { max-width: 860px; margin: 0 auto; padding: 56px 24px; }
 h1, h2 { font-family: var(--theme-font-titles); font-weight: var(--theme-title-weight); letter-spacing: var(--theme-title-tracking); line-height: 1.15; }
 .muted { color: var(--theme-muted); }
 hr, .card { border-color: var(--theme-line); }
-.button { background: var(--theme-accent); color: var(--theme-on-accent); }
+.button { background: var(--theme-text); color: var(--theme-bg); }
 .logo { width: 120px; height: 32px; background: var(--theme-logo) no-repeat left center / contain; }
 /* charts: var(--theme-chart-1) … var(--theme-chart-6) */
 ```
 
 - Call `read_theme` for the theme's guidance (tone, what the accent is for) and follow it.
 - One accent colour, used sparingly. Big titles, short paragraphs, lots of space.
+- The main button is in the text colour (black on a white page). Give it the accent colour only with a theme the team chose for its brand, never with the default one (`read_theme` says "applies from: default").
 - Do not write your own `dada-theme` block: it is replaced. To publish outside the brand (the person asked for it), add `<meta name="dada-theme" content="none">`.
 
 ## Phone and computer: a kit to start from
@@ -63,7 +64,7 @@ This kit is a start, for people who have no style of their own here yet. In orde
 
 **Buttons**
 - One primary button per area: what most people came to do. The others are plain or text buttons.
-- "Selected" is not "primary": give a chosen filter a border and a grey fill, and keep the accent colour for the main action.
+- "Selected" is not "primary": give a chosen filter a border and a grey fill, and keep the solid fill for the main action.
 - Keep the same height, corners and text size, with 44px to touch on a phone. Say what happens ("Ajouter un lieu" rather than "OK"). An icon alone needs an `aria-label`.
 
 **Details**

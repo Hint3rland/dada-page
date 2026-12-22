@@ -9,7 +9,9 @@
 <style>
 /* Base. Written for a phone first; wider screens add to it. Spacing: 4 8 12 16 24 40 64, nothing else. */
 :root { --soft: color-mix(in srgb, var(--theme-text) 5%, var(--theme-bg)); --press: color-mix(in srgb, var(--theme-text) 12%, var(--theme-bg));
-  --edge: color-mix(in srgb, var(--theme-text) 55%, var(--theme-bg)); --r: 10px; --tap: 44px; --side: 16px; }
+  --edge: color-mix(in srgb, var(--theme-text) 55%, var(--theme-bg)); --r: 10px; --tap: 44px; --side: 16px;
+  /* The main button: the text colour. With a theme the team chose for its brand, use var(--theme-accent) and var(--theme-on-accent). */
+  --main: var(--theme-text); --on-main: var(--theme-bg); }
 @media (min-width: 768px) { :root { --side: 32px; } }
 @media (min-width: 768px) and (pointer: fine) { :root { --tap: 36px; } }
 *, ::before, ::after { box-sizing: border-box; }
@@ -33,12 +35,12 @@ a { color: inherit; text-decoration-color: var(--theme-accent); text-underline-o
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: var(--tap); padding: 0 16px; border: 1px solid var(--theme-line); border-radius: var(--r);
   background: var(--theme-bg); color: var(--theme-text); font-size: 15px; font-weight: 500; line-height: 1.2; text-decoration: none; white-space: nowrap; cursor: pointer; user-select: none; }
 .btn svg { flex: none; width: 18px; height: 18px; }
-.btn.primary { background: var(--theme-accent); border-color: transparent; color: var(--theme-on-accent); }
+.btn.primary { background: var(--main); border-color: transparent; color: var(--on-main); }
 .btn.text { border-color: transparent; background: none; }
 .btn.icon { width: var(--tap); padding: 0; flex: none; }
-.btn:active { background: var(--press); } .btn.primary:active { background: color-mix(in srgb, var(--theme-accent) 82%, var(--theme-text)); }
+.btn:active { background: var(--press); } .btn.primary:active { background: color-mix(in srgb, var(--main) 72%, var(--theme-bg)); }
 .btn:disabled { opacity: .45; cursor: default; }
-@media (hover: hover) { .btn:not(.primary):hover { background: var(--soft); } .btn.primary:hover { background: color-mix(in srgb, var(--theme-accent) 90%, var(--theme-text)); } }
+@media (hover: hover) { .btn:not(.primary):hover { background: var(--soft); } .btn.primary:hover { background: color-mix(in srgb, var(--main) 85%, var(--theme-bg)); } }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* Head of the page. */
