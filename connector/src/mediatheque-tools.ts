@@ -227,7 +227,7 @@ export function registerMediathequeTools(server: McpServer, library: LibraryClie
     {
       title: "File media",
       description:
-        "File photos, videos or sounds in a project's media library: up to 50 at once, each from add_file (file_id) or a public https address (url). The server makes the previews. When the original stays on a disk or another storage, set origin and keep_original false: only the previews stay here. Same folder, tags and origin for all unless an item says otherwise.",
+        "File photos, videos or sounds in a project's media library: up to 50 at once, each from add_file (file_id) or a public https address (url), such as the frames or the video another service rendered: the server fetches them directly. Set origin to a link with the service's name as label, so the team knows where it came from. The server makes the previews. When the original stays on a disk or another storage, set origin and keep_original false: only the previews stay here. Same folder, tags and origin for all unless an item says otherwise.",
       inputSchema: z.object({
         folder: z.string().max(400).describe('Project or folder path, e.g. "Le Lac/3 · Scènes" (created when missing), or a folder id.'),
         items: z.array(one).min(1).max(50),
