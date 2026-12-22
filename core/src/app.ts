@@ -55,7 +55,7 @@ import { mountMove } from "./move-routes.ts";
 import { hubButton, hubCellRoutes, hubFromEnv, type HubSide } from "./hub.ts";
 import { HubLink, hubLinkRoutes, linkHubUrl } from "./hub-link.ts";
 import { CloudJobs } from "./cloud-jobs.ts";
-import { Connections, driveAppFromEnv, SecretBox, type DriveApp } from "./connections.ts";
+import { Connections, driveAppFromEnv, driveCallbackFromEnv, SecretBox, type DriveApp } from "./connections.ts";
 import { mountConnections } from "./connections-routes.ts";
 import { Drive, googleUrls, type GoogleUrls } from "./drive.ts";
 import { InstallBackup } from "./install-backup.ts";
@@ -1159,7 +1159,7 @@ export async function createApp(
   const installBackup = new InstallBackup(store.db, secretBox, connections, drive, process.env.DADA_INSTALL_BACKUPS?.trim() || null, updates.dir, new URL(config.publicUrl).host);
   const cloudJobs = drive ? new CloudJobs({ store, library, connections, drive, mediatheque, exporter, installBackup }) : null;
   if (cloudJobs && process.env.DADA_CLOUD_JOBS !== "off") cloudJobs.start();
-  cloudBlock = mountConnections(app, { store, library, connections, drive, jobs: cloudJobs, installBackup, updaterOnline: () => updates.updaterOnline(), mediatheque, exporter, actor, form, sameOrigin, publicUrl: config.publicUrl }).cloudBlock;
+  cloudBlock = mountConnections(app, { store, library, connections, drive, jobs: cloudJobs, installBackup, updaterOnline: () => updates.updaterOnline(), mediatheque, exporter, actor, form, sameOrigin, publicUrl: config.publicUrl, driveCallback: driveCallbackFromEnv(process.env) }).cloudBlock;
   // Sending a project or folder to another organisation, whole (copy or move), or as a .dada file.
   const toConnectorBody = async <T>(a: Actor, path: string, body: Uint8Array | string, headers: Record<string, string>): Promise<T> => {
     const r = await toConnector(path, a.user, { method: "POST", headers, body: typeof body === "string" ? body : new Blob([body as Uint8Array<ArrayBuffer>]), signal: AbortSignal.timeout(10 * 60_000) });

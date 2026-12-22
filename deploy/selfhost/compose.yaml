@@ -212,6 +212,10 @@ services:
       DADA_INTERNAL_SECRET: ${DADA_INTERNAL_SECRET}
     volumes:
       - write-data:/data
+    # Started before core answers, it would keep documents closed.
+    depends_on:
+      core:
+        condition: service_healthy
 
 volumes:
   local-ca:

@@ -1,5 +1,5 @@
 import { DatabaseSync } from "node:sqlite";
-import { existsSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { loadConfig } from "./config.ts";
 import { Store } from "./db.ts";
 import { accessLink } from "./access-links.ts";
@@ -63,6 +63,8 @@ try {
           about: { version: args[1] ?? "dev", people: members.length, owners: members.filter((x) => x.role === "owner").map((x) => emailHash(x.email)) },
           progress: (p) => {
             note(p);
+            // Arrived whole: a large archive does not keep its room on this server while the new place is made ready.
+            if (p.status === "restoring") rmSync(args[0]!, { force: true });
             console.log(p.status === "sending" ? `Sent ${Math.round((p.sent! / p.size!) * 100)} %` : "Everything is sent. The new organisation is being put in place.");
           },
         });

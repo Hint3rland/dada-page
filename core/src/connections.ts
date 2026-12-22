@@ -57,6 +57,13 @@ export function driveAppFromEnv(env: NodeJS.ProcessEnv = process.env): DriveApp 
   return { clientId: id, clientSecret: secret, apiKey: env.DADA_DRIVE_API_KEY?.trim() || null, appId: env.DADA_DRIVE_APP_ID?.trim() || null };
 }
 
+/** Hosted organisations: where Google sends people back (the account site), and which organisation asks. */
+export function driveCallbackFromEnv(env: NodeJS.ProcessEnv = process.env): { url: string; cell: string } | null {
+  const url = env.DADA_DRIVE_CALLBACK_URL?.trim();
+  const cell = env.DADA_CELL_ID?.trim();
+  return url?.startsWith("https://") && cell ? { url, cell } : null;
+}
+
 export class ConnectionError extends Error {
   constructor(
     readonly status: number,

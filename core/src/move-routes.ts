@@ -1,4 +1,4 @@
-import { createWriteStream, existsSync, renameSync, truncateSync } from "node:fs";
+import { createWriteStream, existsSync, renameSync, statfsSync, truncateSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { pipeline } from "node:stream/promises";
@@ -364,6 +364,9 @@ ${incoming ? incomingBox(incoming) : ""}${s.empty && !busy ? `<form method="post
     if (mine && !(Array.isArray(b.owners) && b.owners.includes(emailHash(mine)))) throw new MoveError(`${mine} doit être propriétaire de l'ancienne Dada Page. Ajoute cette personne là-bas, puis recommence.`);
     // Another archive than the one begun: start from zero.
     if (m.sha256 !== b.sha256) moves.remove(moves.part);
+    // The archive, then what it holds, side by side for a while. Other organisations share this disk.
+    const disk = statfsSync(moves.dir);
+    if (disk.bavail * disk.bsize < b.size! * 2 + 2e9) throw new MoveError("Il n'y a pas assez de place sur le serveur pour l'instant. Rien n'a changé. Écris au support, puis réessaie.", 507);
     moves.write("in.json", { ...m, status: "receiving", size: b.size, sha256: b.sha256 });
     res.json({ received: moves.received() });
   }));

@@ -15,8 +15,15 @@
 set -eu
 cd "$(dirname "$0")"
 [ -f .env ] || { echo "No .env here: install first with ./setup.sh" >&2; exit 1; }
-project=${COMPOSE_PROJECT_NAME:-dada-pages}
+here=$(pwd)
 env_get() { sed -n "s/^$1=//p" .env | tail -1 | tr -d "\"'"; }
+# Which install is this? The one started from this folder, as in backup.sh: never another one on the same server.
+project=${COMPOSE_PROJECT_NAME:-$(env_get COMPOSE_PROJECT_NAME)}
+[ -n "$project" ] || project=$(docker ps --filter label=com.docker.compose.service=core \
+  --format '{{.Label "com.docker.compose.project"}} {{.Label "com.docker.compose.project.working_dir"}}' 2>/dev/null \
+  | awk -v a="$here" -v b="$(pwd -P)" '{ p = $1; sub(/^[^ ]+ /, ""); if ($0 == a || $0 == b) { print p; exit } }')
+project=${project:-dada-pages}
+export COMPOSE_PROJECT_NAME="$project"
 env_set() {
   tmp=$(mktemp ".env.XXXXXX")
   awk -v k="$1" -v v="$2" 'BEGIN{done=0} $0 ~ "^"k"=" {print k"="v; done=1; next} {print} END{if(!done) print k"="v}' .env > "$tmp"
@@ -43,14 +50,14 @@ send() {
   cli state backup
   # The archive says where it comes from, and nothing secret from .env.
   { grep -E '^(DADA_DOMAIN|DADA_CONTENT_DOMAIN|DADA_VERSION)=' .env; } > "$work/env"
-  if ! BACKUP_DIR="$work" BACKUP_ENV_FILE="$work/env" BACKUP_KEEP=1 BACKUP_RCLONE_REMOTE= ./backup.sh; then
+  if ! BACKUP_DIR="$work" BACKUP_ENV_FILE="$work/env" BACKUP_KEEP=1 BACKUP_RCLONE_REMOTE= BACKUP_REPORT=off ./backup.sh; then
     cli state failed "La sauvegarde a échoué. Vérifie la place libre sur le serveur."
     exit 1
   fi
   file=$(ls -1t "$work"/dada-*.tar.gz | head -1)
-  # Read by the container's own user, in a folder that is deleted right after.
-  docker run --rm --user 0 -v "$work:/w" --entrypoint chown "$core_image" 1000 "/w/$(basename "$file")"
-  extra="-v $work:/move:ro ${MOVE_DOCKER_ARGS:-}"
+  # Read by the container's own user, which deletes it as soon as it has arrived.
+  docker run --rm --user 0 -v "$work:/w" --entrypoint chown "$core_image" 1000 /w "/w/$(basename "$file")"
+  extra="-v $work:/move ${MOVE_DOCKER_ARGS:-}"
   cli send "/move/$(basename "$file")" "${version:-dev}"
 }
 
