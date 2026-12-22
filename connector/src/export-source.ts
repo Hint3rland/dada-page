@@ -107,8 +107,8 @@ export function mountExportSource(app: Express, options: ExportSourceOptions): v
     const g = guard(req, res);
     if (!g) return;
     try {
-      const html = Buffer.isBuffer(req.body) ? req.body.toString("utf8") : "";
-      if (!html.trim()) return res.status(400).json({ error: "Send the page as text/html." });
+      const html = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+      if (!html.some((byte) => byte > 32)) return res.status(400).json({ error: "Send the page as text/html." });
       const title = decodeURIComponent(req.get("x-dada-title") ?? "") || "Sans titre";
       // With x-dada-page-id: a new version of a page made just before (its links fixed).
       const pageId = req.get("x-dada-page-id") || undefined;
