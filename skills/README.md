@@ -6,13 +6,20 @@ Instructions that teach an agent (Claude, ChatGPT, others) to use Dada Page well
 | --- | --- |
 | `dada-pages` | Any work with Dada Page: which brick to use, links, versions, comments, privacy, reporting bugs. |
 | `dada-project` | Work in a project: what the agent does itself and what it asks, from a new project to upkeep. |
-| `dada-web` | A free HTML page: a moodboard, a one-pager, a mockup, a small tool. |
+| `dada-web` | A free HTML page: a moodboard, a one-pager, a mockup, a small tool. What a page can do, its data, its versions. |
+| `dada-design` | How a page looks: ready blocks and one short file per subject (layout, menus, buttons, forms, data, look, motion, words, own style, check). |
 | `dada-deck` | Slides, a deck, a presentation. |
 | `dada-doc` | A text document written with people: notes, a brief, a script. |
 | `dada-canvas` | The infinite board: brainstorms, UI iterations side by side, rounds of work. |
 | `dada-sheet` | The shared table: typed columns, shared tags, table, kanban and timeline views. |
 
-Dada Sheet gets its skill when the brick exists.
+## How a skill is built
+
+- `SKILL.md` is short: what is always true, and a table that says which file to read, and when. An agent reads it whole.
+- `references/` holds one file per subject, 60 lines or so, each one linked from `SKILL.md` and never from another file only. An agent reads the two or three it needs.
+- Defaults rather than lists of options, and the mistakes agents really make rather than what they already know.
+
+`dada-design` draws on open work, in our own words: [Web Interface Guidelines](https://github.com/vercel-labs/web-interface-guidelines) (MIT), [emilkowalski/skills](https://github.com/emilkowalski/skills) (MIT), [make-interfaces-feel-better](https://jakub.kr/writing/details-that-make-interfaces-feel-better) (MIT), [Impeccable](https://github.com/pbakaus/impeccable) (Apache 2.0) and [Taste Skill](https://github.com/Leonxlnx/taste-skill) (MIT).
 
 ## How agents get them
 

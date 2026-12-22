@@ -34,7 +34,9 @@ for i in $(seq 1 60); do
   if [ -n "$link" ]; then
     echo "  $link"
     echo
-    echo "Updates: run ./update.sh --install-cron once, to update from the admin page and, if you want, every night."
+    printf "Allow backups and updates from the settings page? It adds one line to this server's crontab. [Y/n] "
+    read -r cron || cron=n
+    case $cron in [nN]*) echo "Later: ./update.sh --install-cron" ;; *) ./update.sh --install-cron || echo "Later: ./update.sh --install-cron" ;; esac
     exit 0
   fi
   sleep 2

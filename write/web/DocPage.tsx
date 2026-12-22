@@ -1,11 +1,13 @@
 import { fr } from "@blocknote/core/locales";
 import { withCollaboration } from "@blocknote/core/yjs";
 import { BlockNoteView } from "@blocknote/mantine";
-import { FloatingComposerController, FloatingThreadController, SuggestionMenuController, useCreateBlockNote, usePrefersColorScheme, type DefaultReactSuggestionItem } from "@blocknote/react";
+import { FloatingComposerController, FloatingThreadController, SuggestionMenuController, getDefaultReactSlashMenuItems, useCreateBlockNote, usePrefersColorScheme, type DefaultReactSuggestionItem } from "@blocknote/react";
+import { filterSuggestionItems } from "@blocknote/core/extensions";
 import { CommentsExtension, DefaultThreadStoreAuth } from "@blocknote/core/comments";
 import { YjsThreadStore } from "@blocknote/core/yjs";
 import { BottomBar, Dropdown, makeComposer, Outline, SelectionBubble, type Mode } from "./Toolbar.js";
-import { Footnotes } from "./Footnotes.js";
+import { Footnotes, insertFootnote } from "./Footnotes.js";
+import { BlockMenu } from "./BlockMenu.js";
 import { HistoryPanel } from "./History.js";
 import { FontPicker, fontVars, loadFont, useThemeSheet, type DocFonts } from "./Fonts.js";
 import { agentNames, notifyPeople, searchTaggable, taggedIn } from "./people.js";
@@ -16,8 +18,11 @@ import { HocuspocusProvider } from "@hocuspocus/provider";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as Y from "yjs";
 import { url } from "./base.js";
-import { initials, navigate, type DocSummary } from "./App.js";
+import { ImageError, isImageFile, uploadAny, uploadImage } from "./images.js";
+import { initials, navigate } from "./App.js";
 import { me } from "./identity.js";
+import { whoIsHere, type Person } from "./presence.js";
+import { TopMenu } from "./TopMenu.js";
 import { currentPageId, type PageInfo } from "./pages.js";
 import { backlinks, goUrl, libraryAvailable, registerDocument, saveLinks, searchTargets, type LibraryEntry } from "./library.js";
 import { KIND_LABELS, kindIcon, schema } from "../shared/schema.js";
@@ -30,6 +35,70 @@ const EXPORTS = [
 ] as const;
 
 /** Must match fragmentName() in server/doc-ops.ts. */
+// "Télécharger" reads as "download" to most people: say "Importer", and that a drop works too.
+const FILE_PANEL = {
+  ...fr.file_panel,
+  upload: {
+    title: "Importer",
+    file_placeholder: {
+      image: "Choisir une image (ou la glisser ici)",
+      video: "Choisir une vidéo (ou la glisser ici)",
+      audio: "Choisir un son (ou le glisser ici)",
+      file: "Choisir un fichier (ou le glisser ici)",
+    },
+    upload_error: "L'envoi n'a pas marché. Réessayez.",
+  },
+  embed: { ...fr.file_panel.embed, title: "Lien", url_placeholder: "Coller l'adresse (https://…)" },
+};
+
+// Levels 4 to 6 exist for documents written elsewhere; the menu offers the three a page needs.
+const HIDDEN_SLASH = new Set(["heading_4", "heading_5", "heading_6"]);
+
+const FILE_BLOCKS = {
+  add_button_text: {
+    image: "Ajouter une image : cliquer ou glisser un fichier ici",
+    video: "Ajouter une vidéo : cliquer ou glisser un fichier ici",
+    audio: "Ajouter un son : cliquer ou glisser un fichier ici",
+    file: "Ajouter un fichier : cliquer ou glisser ici",
+  },
+};
+
+// BlockNote's French mixes words ("Liste repliable", "Basculer", "Diviseur"): use the toolbar's words.
+const PLACEHOLDERS = {
+  ...fr.placeholders,
+  default: "Écrire, ou « / » pour insérer un bloc",
+  heading: "Titre",
+  toggleListItem: "Titre de la liste dépliable",
+  bulletListItem: "Liste",
+  numberedListItem: "Liste",
+  checkListItem: "À faire",
+  new_comment: "Écrire un commentaire…",
+  edit_comment: "Modifier le commentaire…",
+  comment_reply: "Répondre…",
+};
+const SLASH_MENU = {
+  ...fr.slash_menu,
+  heading: { ...fr.slash_menu.heading, subtext: "Grand titre de partie" },
+  heading_2: { ...fr.slash_menu.heading_2, subtext: "Titre de section" },
+  heading_3: { ...fr.slash_menu.heading_3, subtext: "Petit titre" },
+  toggle_heading: { ...fr.slash_menu.toggle_heading, title: "Titre dépliable 1" },
+  toggle_heading_2: { ...fr.slash_menu.toggle_heading_2, title: "Titre dépliable 2" },
+  toggle_heading_3: { ...fr.slash_menu.toggle_heading_3, title: "Titre dépliable 3" },
+  numbered_list: { ...fr.slash_menu.numbered_list, title: "Liste numérotée", subtext: "1, 2, 3…" },
+  bullet_list: { ...fr.slash_menu.bullet_list, subtext: "Une liste simple" },
+  check_list: { ...fr.slash_menu.check_list, title: "Cases à cocher", subtext: "Une liste de choses à faire" },
+  toggle_list: { ...fr.slash_menu.toggle_list, title: "Liste dépliable", subtext: "Du contenu qu'on ouvre et ferme" },
+  paragraph: { ...fr.slash_menu.paragraph, title: "Texte", subtext: "Un paragraphe" },
+  table: { ...fr.slash_menu.table, subtext: "Lignes et colonnes" },
+  image: { ...fr.slash_menu.image, group: "Médias", subtext: "Importer, glisser ou coller une image" },
+  video: { ...fr.slash_menu.video, group: "Médias", subtext: "Importer ou glisser une vidéo" },
+  audio: { ...fr.slash_menu.audio, group: "Médias", title: "Son", subtext: "Importer ou glisser un son" },
+  file: { ...fr.slash_menu.file, group: "Médias", subtext: "Importer ou glisser un fichier (PDF…)" },
+  emoji: { ...fr.slash_menu.emoji, subtext: "Insérer un emoji" },
+  code_block: { ...fr.slash_menu.code_block, subtext: "Du code, en police à chasse fixe" },
+  divider: { ...fr.slash_menu.divider, title: "Séparateur", subtext: "Une ligne entre deux parties" },
+};
+
 const FIRST_PAGE = "main";
 const fragmentName = (pageId: string) => (pageId === FIRST_PAGE ? "document-store" : `page-${pageId}`);
 
@@ -47,17 +116,6 @@ function pagesArray(doc: Y.Doc): Y.Array<PageInfo> {
   return arr;
 }
 
-interface Person {
-  clientId: number;
-  name: string;
-  color: string;
-  agent: boolean;
-  /** An agent's own avatar, the same as in Réglages > Agents. */
-  face?: string;
-  me: boolean;
-  since: number;
-}
-
 interface Activity {
   who: string;
   action: string;
@@ -66,17 +124,7 @@ interface Activity {
   at: number;
 }
 
-export function DocPage({
-  id,
-  docs,
-  onCreateDoc,
-  onTitleChange,
-}: {
-  id: string;
-  docs: DocSummary[];
-  onCreateDoc: () => void;
-  onTitleChange: () => void;
-}) {
+export function DocPage({ id }: { id: string }) {
   const { doc, provider } = useMemo(() => {
     const doc = new Y.Doc();
     const wsUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${url("/collab")}`;
@@ -114,15 +162,15 @@ export function DocPage({
   const pageActions: PageActions = {
     go: goTo,
     add: () => {
-      const page = { id: crypto.randomUUID().slice(0, 8), title: `Onglet ${pages.length + 1}` };
+      const page = { id: crypto.randomUUID().slice(0, 8), title: `Page ${pages.length + 1}` };
       pagesArray(doc).push([page]);
       goTo(page.id);
+      return page.id;
     },
-    rename: (pid) => {
+    rename: (pid, next) => {
       const arr = pagesArray(doc);
       const i = arr.toArray().findIndex((p) => p.id === pid);
-      const next = i >= 0 ? prompt("Nom de l'onglet :", arr.get(i).title) : null;
-      if (next?.trim()) {
+      if (i >= 0 && next.trim() && next.trim() !== arr.get(i).title) {
         doc.transact(() => {
           arr.delete(i, 1);
           arr.insert(i, [{ id: pid, title: next.trim() }]);
@@ -133,7 +181,7 @@ export function DocPage({
       const arr = pagesArray(doc);
       const i = arr.toArray().findIndex((p) => p.id === pid);
       if (i < 0 || arr.length < 2) return;
-      if (!confirm(`Supprimer l'onglet « ${arr.get(i).title} » et son contenu ?`)) return;
+      if (!confirm(`Supprimer la page « ${arr.get(i).title} » et tout son contenu ?`)) return;
       doc.transact(() => {
         arr.delete(i, 1);
         const f = doc.getXmlFragment(fragmentName(pid));
@@ -149,12 +197,10 @@ export function DocPage({
     setTabsPinned(value);
     localStorage.setItem("dada-write-tabs", value ? "pinned" : "folded");
   };
-  const [docsMenu, setDocsMenu] = useState(false);
 
   const [title, setTitle] = useState("");
   const [synced, setSynced] = useState(false);
   const [people, setPeople] = useState<Person[]>([]);
-  const [whoOpen, setWhoOpen] = useState(false);
   const firstSeen = useRef(new Map<number, number>());
   const [activity, setActivity] = useState<Activity | null>(null);
   const [panel, setPanel] = useState<"agent" | null>(null);
@@ -194,15 +240,30 @@ export function DocPage({
     };
   }, [provider]);
 
+  // The server says what this person's role in the project allows: write here, only read, or nothing any more.
+  const [reading, setReading] = useState(false);
+  const [refused, setRefused] = useState(false);
+  useEffect(() => {
+    const onAllowed = ({ scope }: { scope: string }) => (setRefused(false), setReading(scope === "readonly"));
+    const onRefused = () => setRefused(true);
+    provider.on("authenticated", onAllowed);
+    provider.on("authenticationFailed", onRefused);
+    if (provider.authorizedScope) setReading(provider.authorizedScope === "readonly");
+    return () => {
+      provider.off("authenticated", onAllowed);
+      provider.off("authenticationFailed", onRefused);
+    };
+  }, [provider]);
+
   // Who started the document and when, shown under the title.
   useEffect(() => {
-    if (!synced) return;
+    if (!synced || reading) return;
     const m = doc.getMap("meta");
     doc.transact(() => {
       if (!m.get("created_at")) m.set("created_at", new Date().toISOString());
       if (!m.get("created_by")) m.set("created_by", me().name);
     });
-  }, [doc, synced]);
+  }, [doc, synced, reading]);
 
   // ⌘/ : keyboard shortcuts.
   const [keysOpen, setKeysOpen] = useState(false);
@@ -211,7 +272,7 @@ export function DocPage({
     const open = () => setKeysOpen(true);
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === "/") (e.preventDefault(), setKeysOpen((v) => !v));
-      if (e.key === "Escape") setKeysOpen(false);
+      if (e.key === "Escape") (setKeysOpen(false), setPanel(null));
     };
     addEventListener("dw-shortcuts", open);
     addEventListener("keydown", onKey);
@@ -222,7 +283,7 @@ export function DocPage({
   const [itemId, setItemId] = useState<string | null>(null);
   const [incoming, setIncoming] = useState<LibraryEntry[] | null>(null);
   useEffect(() => {
-    if (!synced) return;
+    if (!synced || reading) return;
     let lastSent = "";
     let timer: ReturnType<typeof setTimeout> | undefined;
     let item: string | null = null;
@@ -253,7 +314,7 @@ export function DocPage({
       clearTimeout(timer);
       doc.off("update", onUpdate);
     };
-  }, [doc, id, synced]);
+  }, [doc, id, synced, reading]);
   useEffect(() => {
     if (!itemId) return;
     let alive = true;
@@ -269,25 +330,7 @@ export function DocPage({
   // Who is here: people and agents, from the shared presence.
   useEffect(() => {
     const awareness = provider.awareness!;
-    const update = () => {
-      const list: Person[] = [];
-      awareness.getStates().forEach((state, clientId) => {
-        const u = state.user as { name?: string; color?: string; agent?: string; id?: string } | undefined;
-        if (!u?.name) return;
-        if (!firstSeen.current.has(clientId)) firstSeen.current.set(clientId, Date.now());
-        list.push({
-          clientId,
-          name: u.name,
-          color: u.color ?? "#999",
-          agent: u.agent === "true" || clientId !== awareness.clientID && isAgentName(u.name),
-          face: u.agent === "true" && /^agt_[a-f0-9]{16}$/.test(u.id ?? "") ? `/id/avatars/${u.id}.svg` : undefined,
-          me: clientId === awareness.clientID,
-          since: firstSeen.current.get(clientId)!,
-        });
-      });
-      list.sort((a, b) => Number(b.clientId === awareness.clientID) - Number(a.clientId === awareness.clientID));
-      setPeople(list);
-    };
+    const update = () => setPeople(whoIsHere(awareness.getStates(), awareness.clientID, isAgentName, firstSeen.current));
     update();
     awareness.on("change", update);
     return () => awareness.off("change", update);
@@ -347,7 +390,7 @@ export function DocPage({
   const agentUrl = `${location.origin}${url("/mcp")}`;
 
   return (
-    <div className="doc live-b">
+    <div className={`doc live-b ${reading || refused ? "is-reading" : ""}`}>
       <style>{glowCss}</style>
       <header className="topbar">
         <div className="crumbs">
@@ -367,64 +410,8 @@ export function DocPage({
           <span className="crumb-title" data-dada-nav-title="">{title || "Sans titre"}</span>
           {/* The tabs of the set this document belongs to (core's /id/nav.js draws them here). */}
           <div data-dada-nav-slot="" />
-          <div className="dw-dd">
-            <button className={`icon-btn ${docsMenu ? "on" : ""}`} onClick={() => setDocsMenu(!docsMenu)} title="Tous les documents" aria-label="Tous les documents">
-              <Icon name="dots" />
-            </button>
-            {docsMenu && (
-              <>
-                <div className="menu-backdrop" onClick={() => setDocsMenu(false)} />
-                <div className="menu docs-menu">
-                  <div className="dw-menu__head">Tous les documents</div>
-                  {docs.map((d) => (
-                    <a key={d.id} href={url(`/d/${d.id}`)} className="menu-item" onClick={(e) => (e.preventDefault(), setDocsMenu(false), navigate(`/d/${d.id}`))}>
-                      <Icon name="doc" />
-                      <span className="doc-title">{d.title || "Sans titre"}</span>
-                      {d.id === id && <span className="check">✓</span>}
-                    </a>
-                  ))}
-                  <button className="menu-item" onClick={() => (setDocsMenu(false), onCreateDoc())}>
-                    <Icon name="plus" />
-                    <span>Nouveau document</span>
-                  </button>
-                  <div className="menu-sep" />
-                  <button className="menu-item" onClick={() => (setDocsMenu(false), setPanel("agent"))}>
-                    <Icon name="link" />
-                    <span>Inviter un agent</span>
-                  </button>
-                  <button className="menu-item" onClick={() => (setDocsMenu(false), setHistoryOpen(true))}>
-                    <Icon name="history" />
-                    <span>Historique des versions</span>
-                  </button>
-                  {libraryAvailable() && (
-                    <>
-                      <div className="menu-sep" />
-                      <div className="dw-menu__head">Exporter</div>
-                      {EXPORTS.map((f) => (
-                        <a
-                          key={f.format}
-                          className="menu-item"
-                          href={`/id/export/${encodeURIComponent(id)}/${f.format}`}
-                          {...(f.format === "pdf" ? { target: "_blank", rel: "noopener" } : { download: "" })}
-                          onClick={() => setDocsMenu(false)}
-                        >
-                          <Icon name="download" />
-                          <span>{f.label}</span>
-                        </a>
-                      ))}
-                    </>
-                  )}
-                  <button className="menu-item" onClick={() => (setDocsMenu(false), dispatchEvent(new CustomEvent("dw-shortcuts")))}>
-                    <Icon name="text" />
-                    <span>Raccourcis clavier</span>
-                    <kbd>⌘/</kbd>
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
-          <button className={`status ${synced ? "ok" : ""}`} data-dada-nav-extra={synced ? "" : undefined} onClick={() => setHistoryOpen(true)} data-tip="Voir l'historique des versions">
-            {synced ? "Enregistré" : "Connexion…"}
+          <button className={`status ${synced ? "ok" : ""}`} data-dada-nav-extra={synced && !reading && !refused ? "" : undefined} onClick={() => setHistoryOpen(true)} data-tip="Voir l'historique des versions">
+            {refused ? "Accès retiré" : reading ? "Lecture seule" : synced ? "Enregistré" : "Connexion…"}
           </button>
         </div>
         <div className="actions">
@@ -441,65 +428,120 @@ export function DocPage({
               )}
             </span>
           )}
-          <div className="presence-wrap">
-            <button className="presence" onClick={() => setWhoOpen(!whoOpen)} aria-label="Qui est là" aria-expanded={whoOpen} type="button">
-              {[others.filter((p) => !p.agent), others.filter((p) => p.agent)].map((group, i) => group.length > 0 && (
-                <span className="presence__group" key={i}>
-                  {(group.length > 4 ? group.slice(0, 3) : group).map((p) => (
-                    <span key={p.clientId} className={`avatar ${p.agent ? "agent" : ""}`} style={{ background: p.agent ? undefined : p.color }}>
-                      {initials(p.name)}{p.face && <img alt="" src={p.face} />}
-                    </span>
-                  ))}
-                  {group.length > 4 && <span className="avatar more">+{group.length - 3}</span>}
-                </span>
-              ))}
-            </button>
-            {whoOpen && (
-              <>
-                <div className="menu-backdrop" onClick={() => setWhoOpen(false)} />
-                <div className="menu who-menu" role="dialog" aria-label="Qui est là">
-                  <div className="who-head">Dans le document · {people.length}</div>
-                  {people.map((p) => (
-                    <div key={p.clientId} className="who-row">
-                      <span className={`avatar ${p.agent ? "agent" : ""}`} style={{ background: p.agent ? undefined : p.color }}>
+          <TopMenu
+            className="who-menu"
+            label="Qui est là"
+            button={(open, toggle) => (
+              <button className="presence" onClick={toggle} aria-label="Qui est là" aria-expanded={open} type="button">
+                {[others.filter((p) => !p.agent), others.filter((p) => p.agent)].map((group, i) => group.length > 0 && (
+                  <span className="presence__group" key={i}>
+                    {(group.length > 4 ? group.slice(0, 3) : group).map((p) => (
+                      <span key={p.key} className={`avatar ${p.agent ? "agent" : ""}`} style={{ background: p.agent ? undefined : p.color }}>
                         {initials(p.name)}{p.face && <img alt="" src={p.face} />}
                       </span>
-                      <span className="who-name">
-                        {p.name}
-                        {p.me && <span className="who-me"> (toi)</span>}
-                      </span>
-                      <span className={`who-kind ${p.agent ? "is-agent" : ""}`}>{p.agent ? "Agent" : "Personne"}</span>
-                      <span className="who-since">{p.me ? "" : sinceLabel(p.since)}</span>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                    {group.length > 4 && <span className="avatar more">+{group.length - 3}</span>}
+                  </span>
+                ))}
+              </button>
+            )}
+          >
+            {() => (
+              <>
+                <div className="who-head">Dans le document · {people.length}</div>
+                {people.map((p) => (
+                  <div key={p.key} className="who-row">
+                    <span className={`avatar ${p.agent ? "agent" : ""}`} style={{ background: p.agent ? undefined : p.color }}>
+                      {initials(p.name)}{p.face && <img alt="" src={p.face} />}
+                    </span>
+                    <span className="who-name">
+                      {p.name}
+                      {p.me && <span className="who-me"> (toi)</span>}
+                    </span>
+                    <span className={`who-kind ${p.agent ? "is-agent" : ""}`}>{p.agent ? "Agent" : "Personne"}</span>
+                    <span className="who-since">{p.me ? "" : sinceLabel(p.since)}</span>
+                  </div>
+                ))}
               </>
             )}
-          </div>
-          <button className="ghost" data-dada-nav-extra="" title="Inviter un agent" onClick={() => setPanel(panel ? null : "agent")}>
-            <Icon name="link" /> Inviter un agent
-          </button>
+          </TopMenu>
           <button className="ghost share" title="Partager" onClick={share}>
             <Icon name="share" /> {copied ? "Lien copié" : "Partager"}
           </button>
+          {/* Always the last button on the right: everything that can be done with this document. */}
+          <TopMenu
+            className="docs-menu"
+            label="Menu du document"
+            button={(open, toggle) => (
+              <button className={`icon-btn ${open ? "on" : ""}`} onClick={toggle} title="Menu du document" aria-label="Menu du document" aria-expanded={open} type="button">
+                <Icon name="dots" />
+              </button>
+            )}
+          >
+            {(close) => (
+              <>
+                <button className="menu-item" onClick={() => (close(), setPanel("agent"))}>
+                  <Icon name="link" />
+                  <span>Inviter un agent</span>
+                </button>
+                <button className="menu-item" onClick={() => (close(), setHistoryOpen(true))}>
+                  <Icon name="history" />
+                  <span>Historique des versions</span>
+                </button>
+                {libraryAvailable() && (
+                  <>
+                    <div className="menu-sep" />
+                    <div className="dw-menu__head">Exporter</div>
+                    {EXPORTS.map((f) => (
+                      <a
+                        key={f.format}
+                        className="menu-item"
+                        href={`/id/export/${encodeURIComponent(id)}/${f.format}`}
+                        {...(f.format === "pdf" ? { target: "_blank", rel: "noopener" } : { download: "" })}
+                        onClick={() => close()}
+                      >
+                        <Icon name="download" />
+                        <span>{f.label}</span>
+                      </a>
+                    ))}
+                    <div className="menu-sep" />
+                  </>
+                )}
+                <button className="menu-item" onClick={() => (close(), dispatchEvent(new CustomEvent("dw-shortcuts")))}>
+                  <Icon name="text" />
+                  <span>Raccourcis clavier</span>
+                  <kbd>⌘/</kbd>
+                </button>
+              </>
+            )}
+          </TopMenu>
         </div>
       </header>
 
       {panel === "agent" && (
-        <div className="panel">
+        <>
+        {/* A click beside the panel closes it, like the menus. */}
+        <div className="menu-backdrop" onClick={() => setPanel(null)} />
+        <div className="panel" role="dialog" aria-label="Inviter un agent">
           <div className="panel-title">Faire écrire ton agent dans ce document</div>
           <ol>
             <li>
-              Ajoutez Dada Write comme connecteur, avec cette adresse :
-              <code>{agentUrl}</code>
+              Ajoute Dada Write comme connecteur, avec cette adresse :
+              <span className="panel-copy">
+                <code>{agentUrl}</code>
+                <button type="button" className="link" onClick={(e) => { void navigator.clipboard?.writeText(agentUrl); e.currentTarget.textContent = "Copié"; }}>
+                  Copier
+                </button>
+              </span>
             </li>
-            <li>Dans la conversation, demandez par exemple : « Relis le document {title ? `“${title}”` : ""} et propose une conclusion ».</li>
+            <li>Dans la conversation, demande par exemple : « Relis le document {title ? `“${title}”` : ""} et propose une conclusion ».</li>
             <li>Ses modifications apparaissent ici en direct, avec son nom.</li>
           </ol>
           <button className="link" onClick={() => setPanel(null)}>
             Fermer
           </button>
         </div>
+        </>
       )}
 
       <div className={`doc-body ${tabsPinned ? "tabs-pinned" : ""}`} style={fontVars(fonts)}>
@@ -511,8 +553,8 @@ export function DocPage({
           rows={1}
           placeholder="Sans titre"
           value={title}
+          readOnly={reading || refused}
           onChange={(e) => changeTitle(e.target.value)}
-          onBlur={onTitleChange}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
@@ -527,7 +569,7 @@ export function DocPage({
           </span>
           {meta.createdBy && <span className="pill">{meta.createdBy}</span>}
         </div>
-        <PageEditor key={pageId} doc={doc} provider={provider} pageId={pageId} title={title} focusRef={focusEditor} mode={mode} onMode={setMode} onFonts={() => setFontsOpen(true)} fontLabel={fonts.body ?? "Thème"} />
+        <PageEditor key={pageId} doc={doc} docId={id} provider={provider} pageId={pageId} title={title} focusRef={focusEditor} mode={mode} reading={reading || refused} onMode={setMode} onFonts={() => setFontsOpen(true)} fontLabel={fonts.body ?? "Thème"} />
         {incoming && (
           <section className="backlinks">
             <div className="backlinks-title">Liens vers cette page</div>
@@ -621,8 +663,9 @@ function collectMentions(doc: Y.Doc): string[] {
 
 interface PageActions {
   go(id: string): void;
-  add(): void;
-  rename(id: string): void;
+  /** Adds a page, shows it, and returns its id. */
+  add(): string;
+  rename(id: string, title: string): void;
   remove(id: string): void;
 }
 
@@ -660,11 +703,14 @@ function Tabs({
   onPin: (value: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
+  // The page whose name is being typed, in place (a new page starts like this).
+  const [editing, setEditing] = useState<string | null>(null);
+  const addPage = () => setEditing(actions.add());
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && !editing && setOpen(false);
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, []);
+  }, [editing]);
   const currentTitle = pages.find((p) => p.id === current)?.title ?? "";
 
   const list = (onPick?: () => void) => (
@@ -673,13 +719,30 @@ function Tabs({
         <div
           key={p.id}
           className={`tab-item ${p.id === current ? "current" : ""}`}
-          onClick={() => (actions.go(p.id), onPick?.())}
-          onDoubleClick={() => actions.rename(p.id)}
+          onClick={() => editing !== p.id && (actions.go(p.id), onPick?.())}
+          onDoubleClick={() => setEditing(p.id)}
         >
           <span className="tab-mark">{p.id === current ? "›" : ""}</span>
-          <span className="doc-title">{p.title}</span>
+          {editing === p.id ? (
+            <input
+              className="tab-rename"
+              aria-label="Nom de la page"
+              defaultValue={p.title}
+              autoFocus
+              onFocus={(e) => e.currentTarget.select()}
+              onClick={(e) => e.stopPropagation()}
+              onBlur={(e) => (actions.rename(p.id, e.currentTarget.value), setEditing(null))}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === "Enter") e.currentTarget.blur();
+                if (e.key === "Escape") (e.currentTarget.value = p.title, e.currentTarget.blur());
+              }}
+            />
+          ) : (
+            <span className="doc-title">{p.title}</span>
+          )}
           <span className="page-tools">
-            <button title="Renommer" aria-label="Renommer" onClick={(e) => (e.stopPropagation(), actions.rename(p.id))}>
+            <button title="Renommer" aria-label="Renommer" onClick={(e) => (e.stopPropagation(), setEditing(p.id))}>
               ✎
             </button>
             {pages.length > 1 && (
@@ -696,12 +759,12 @@ function Tabs({
   if (pinned) {
     return (
       <nav className="tabs-column">
-        <button className="tabs-head" onClick={() => onPin(false)} title="Replier les onglets">
-          <LinesIcon /> Onglets <Chevron />
+        <button className="tabs-head" onClick={() => onPin(false)} title="Replier les pages">
+          <LinesIcon /> Pages <Chevron />
         </button>
         {list()}
-        <button className="tab-item add" onClick={actions.add}>
-          <span className="tab-mark">＋</span> Nouvel onglet…
+        <button className="tab-item add" onClick={addPage}>
+          <span className="tab-mark">＋</span> Nouvelle page
         </button>
       </nav>
     );
@@ -720,8 +783,8 @@ function Tabs({
           <div className="menu-backdrop" onClick={() => setOpen(false)} />
           <div className="menu tabs-menu">
             {list(() => setOpen(false))}
-            <button className="tab-item add muted-item" onClick={() => (actions.add(), setOpen(false))}>
-              <span className="tab-mark" /> Nouvel onglet…
+            <button className="tab-item add muted-item" onClick={addPage}>
+              <span className="tab-mark" /> Nouvelle page
             </button>
             <div className="menu-sep" />
             <label className="menu-item toggle-row">
@@ -751,6 +814,8 @@ function PageEditor({
   title,
   focusRef,
   mode,
+  reading,
+  docId,
   onMode,
   onFonts,
   fontLabel,
@@ -761,12 +826,41 @@ function PageEditor({
   title: string;
   focusRef: React.RefObject<() => void>;
   mode: Mode;
+  /** This person may only read: no tools, no typing. */
+  reading: boolean;
+  docId: string;
   onMode: (m: Mode) => void;
   onFonts: () => void;
   fontLabel: string;
 }) {
   const self = me();
   const dark = usePrefersColorScheme() === "dark";
+  // A line at the bottom while a picture is sent, or why it failed.
+  const [uploadNote, setUploadNote] = useState<{ text: string; busy: boolean } | null>(null);
+  const uploadsRef = useRef(0);
+  const sendFile = async (file: File): Promise<string | Record<string, unknown>> => {
+    const image = isImageFile(file);
+    uploadsRef.current += 1;
+    setUploadNote({ text: image ? "Envoi de l'image…" : `Envoi de ${file.name}…`, busy: true });
+    try {
+      if (!image) return await uploadAny(docId, file);
+      const address = await uploadImage(docId, file);
+      // A HEIC or TIFF dropped in Chrome lands as a plain file block: show it as an image.
+      return { type: "image", props: { url: address, name: file.name } };
+    } catch (error) {
+      setUploadNote({ text: `« ${file.name} » : ${error instanceof ImageError ? error.message : "l'envoi n'a pas marché. Réessayez."}`, busy: false });
+      setTimeout(() => setUploadNote((n) => (n && !n.busy ? null : n)), 5000);
+      uploadsRef.current -= 1;
+      throw error;
+    } finally {
+      if (uploadsRef.current > 0) {
+        uploadsRef.current -= 1;
+        if (uploadsRef.current === 0) setUploadNote((n) => (n?.busy ? null : n));
+      }
+    }
+  };
+  const sendFileRef = useRef(sendFile);
+  sendFileRef.current = sendFile;
   const threadStore = useMemo(
     () => new YjsThreadStore(self.name, doc.getMap("threads"), new DefaultThreadStoreAuth(self.name, "editor")),
     [doc, self.name],
@@ -774,9 +868,11 @@ function PageEditor({
   const editor = useCreateBlockNote(
     withCollaboration({
       schema,
-      dictionary: { ...fr, placeholders: { ...fr.placeholders, new_comment: "Écrire un commentaire…", comment_reply: "Répondre…" }, comments: { ...fr.comments, save_button_text: "Envoyer" } },
+      dictionary: { ...fr, placeholders: PLACEHOLDERS, slash_menu: SLASH_MENU, comments: { ...fr.comments, save_button_text: "Envoyer" }, file_panel: FILE_PANEL, file_blocks: FILE_BLOCKS },
       // Tables like Claude's documents: header row and column, merged cells, cell colours.
       tables: { splitCells: true, cellBackgroundColor: true, cellTextColor: true, headers: true },
+      // Pictures and files: the "Téléverser" tab, a drop or a paste (see images.ts).
+      uploadFile: (file: File) => sendFileRef.current(file),
       extensions: [
         CommentsExtension({
           threadStore,
@@ -789,7 +885,7 @@ function PageEditor({
       collaboration: {
         provider: { awareness: provider.awareness ?? undefined },
         fragment: doc.getXmlFragment(fragmentName(pageId)),
-        user: { name: self.name, color: self.color },
+        user: { name: self.name, color: self.color, ...(self.id ? { id: self.id } : {}) },
         showCursorLabels: "always",
       },
     }),
@@ -849,6 +945,87 @@ function PageEditor({
     return () => types.forEach((t) => el.removeEventListener(t, block, true));
   }, [mode, editor]);
 
+  // Dropping files: on an empty image box it fills that box; in the margins of the
+  // page it lands next to the nearest block. Inside the text, BlockNote does it.
+  const [dragging, setDragging] = useState(false);
+  useEffect(() => {
+    if (mode === "comment" || reading) return;
+    const hasFiles = (e: DragEvent) => !!e.dataTransfer && Array.from(e.dataTransfer.types).includes("Files");
+    let leaveTimer: ReturnType<typeof setTimeout> | undefined;
+    const over = (e: DragEvent) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault(); // or the browser opens the file in place of the document
+      clearTimeout(leaveTimer);
+      setDragging(true);
+      leaveTimer = setTimeout(() => setDragging(false), 150);
+    };
+    /** Sends a file into a box. If it fails, a box made for this drop goes away (the note says why). */
+    const fill = async (blockId: string, file: File, made = true) => {
+      try {
+        const out = await sendFileRef.current(file);
+        if (!editor.getBlock(blockId)) return;
+        editor.updateBlock(blockId, typeof out === "string" ? { props: { url: out, name: file.name } } : out);
+      } catch {
+        if (made && editor.getBlock(blockId)) editor.removeBlocks([blockId]);
+      }
+    };
+    const drop = (e: DragEvent) => {
+      setDragging(false);
+      if (!hasFiles(e)) return;
+      const files = Array.from(e.dataTransfer?.files ?? []);
+      if (!files.length) return;
+      const target = e.target as HTMLElement | null;
+      const box = target?.closest<HTMLElement>(".bn-block-content[data-content-type]");
+      const holder = box?.closest<HTMLElement>("[data-id]");
+      const empty = box && holder && ["image", "video", "audio", "file"].includes(box.dataset.contentType ?? "") && !(editor.getBlock(holder.dataset.id!)?.props as { url?: string } | undefined)?.url;
+      if (empty) {
+        e.preventDefault();
+        e.stopPropagation();
+        const [first, ...rest] = files;
+        void fill(holder!.dataset.id!, first!, false);
+        let after = holder!.dataset.id!;
+        for (const f of rest) {
+          const [b] = editor.insertBlocks([{ type: isImageFile(f) ? "image" : "file", props: { name: f.name } }], after, "after");
+          after = b!.id;
+          void fill(b!.id, f);
+        }
+        return;
+      }
+      if (editor.domElement?.contains(target)) return; // in the text: BlockNote places it
+      e.preventDefault();
+      // Outside the text: next to the block nearest to the drop.
+      const blocks = Array.from(editor.domElement?.querySelectorAll<HTMLElement>(".bn-block-outer[data-id]") ?? []);
+      let anchor = editor.document[editor.document.length - 1]!.id;
+      let placement: "before" | "after" = "after";
+      for (const el of blocks) {
+        const r = el.getBoundingClientRect();
+        if (e.clientY < r.top) {
+          anchor = el.dataset.id!;
+          placement = "before";
+          break;
+        }
+        if (e.clientY <= r.bottom) {
+          anchor = el.dataset.id!;
+          placement = e.clientY < (r.top + r.bottom) / 2 ? "before" : "after";
+          break;
+        }
+      }
+      for (const f of files) {
+        const [b] = editor.insertBlocks([{ type: isImageFile(f) ? "image" : "file", props: { name: f.name } }], anchor, placement);
+        anchor = b!.id;
+        placement = "after";
+        void fill(b!.id, f);
+      }
+    };
+    window.addEventListener("dragover", over);
+    window.addEventListener("drop", drop, true);
+    return () => {
+      clearTimeout(leaveTimer);
+      window.removeEventListener("dragover", over);
+      window.removeEventListener("drop", drop, true);
+    };
+  }, [editor, mode, reading]);
+
   // "@": link a project, a folder, a page or a document.
   const getMentionItems = async (query: string): Promise<DefaultReactSuggestionItem[]> => {
     const targets = await searchTargets(query);
@@ -862,18 +1039,63 @@ function PageEditor({
     }));
   };
 
+  // "/": BlockNote's blocks, plus what the bottom bar's "+" offers (date, footnote, link to a page).
+  const getSlashItems = async (query: string): Promise<DefaultReactSuggestionItem[]> => {
+    const base = getDefaultReactSlashMenuItems(editor).filter((i) => !HIDDEN_SLASH.has((i as { key?: string }).key ?? ""));
+    const extra: DefaultReactSuggestionItem[] = [
+      {
+        title: "Date du jour",
+        subtext: "Écrit la date d'aujourd'hui",
+        aliases: ["date", "aujourd'hui", "jour"],
+        group: "Insérer",
+        icon: <Icon name="clock" size={18} />,
+        onItemClick: () => editor.insertInlineContent(new Date().toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" }) + " "),
+      },
+      {
+        title: "Note de bas de page",
+        subtext: "Une précision en bas de la page",
+        aliases: ["note", "footnote", "bas de page"],
+        group: "Insérer",
+        icon: <Icon name="footnote" size={18} />,
+        onItemClick: () => insertFootnote(editor),
+      },
+      {
+        title: "Lien vers une page",
+        subtext: "Un document, un projet ou un dossier (ou tapez @)",
+        aliases: ["lien", "mention", "page", "@"],
+        group: "Insérer",
+        icon: <Icon name="link" size={18} />,
+        onItemClick: () => {
+          const ext = editor.getExtension("suggestionMenu") as { openSuggestionMenu?: (c: string) => void } | undefined;
+          setTimeout(() => (ext?.openSuggestionMenu ? ext.openSuggestionMenu("@") : editor.insertInlineContent("@")), 0);
+        },
+      },
+    ];
+    // Items of one group must sit together: put ours just before the last group (Others).
+    const last = base.findIndex((i) => i.group === base[base.length - 1]!.group);
+    return filterSuggestionItems([...base.slice(0, last), ...extra, ...base.slice(last)], query);
+  };
+
   return (
-    <div ref={wrapRef} className={`editor-wrap mode-${mode}`}>
-      <BlockNoteView editor={editor} theme={dark ? "dark" : "light"} formattingToolbar={false} comments={false}>
-        <SelectionBubble mode={mode} />
+    <div ref={wrapRef} className={`editor-wrap mode-${mode}${dragging ? " is-dropping" : ""}`}>
+      <BlockNoteView editor={editor} editable={!reading} theme={dark ? "dark" : "light"} formattingToolbar={false} comments={false} slashMenu={false} sideMenu={false}>
+        {!reading && <BlockMenu />}
+        {!reading && <SuggestionMenuController triggerCharacter="/" getItems={getSlashItems} />}
+        {!reading && <SelectionBubble mode={mode} />}
         <FloatingComposerController floatingComposer={Composer} />
         <FloatingThreadController />
         <SuggestionMenuController triggerCharacter="@" getItems={getMentionItems} />
       </BlockNoteView>
+      {uploadNote && (
+        <div className="toast" role="status">
+          {uploadNote.busy && <span className="toast-dot" />}
+          {uploadNote.text}
+        </div>
+      )}
       <Outline editor={editor} title={title} />
-      <Footnotes editor={editor} wrapRef={wrapRef} readOnly={mode === "comment"} />
-      <SuggestionCard editor={editor} doc={doc} wrapRef={wrapRef} avatar={(n) => avatarUrl(n, isAgentName(n) ? "#d9634c" : n === self.name ? self.color : undefined)} />
-      <BottomBar
+      <Footnotes editor={editor} wrapRef={wrapRef} readOnly={reading || mode === "comment"} />
+      {!reading && <SuggestionCard editor={editor} doc={doc} wrapRef={wrapRef} avatar={(n) => avatarUrl(n, isAgentName(n) ? "#d9634c" : n === self.name ? self.color : undefined)} />}
+      {!reading && <BottomBar
         editor={editor}
         mode={mode}
         onMode={onMode}
@@ -897,7 +1119,7 @@ function PageEditor({
             </>
           )
         }
-      />
+      />}
     </div>
   );
 }

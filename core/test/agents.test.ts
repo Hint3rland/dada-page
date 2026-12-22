@@ -363,6 +363,6 @@ describe("an agent connects, acts and is cut", () => {
     expect(ex.status).toBe(403);
     // The other agent and the person are untouched.
     expect(store.agentsOf(store.firstWorkspace()!.id).filter((a) => a.status === "active")).toHaveLength(before);
-    expect((await owner.get("/id")).status).toBe(200);
+    expect((await owner.get("/id")).headers.get("location")).toBe("/");
   });
 });

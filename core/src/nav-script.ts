@@ -451,6 +451,8 @@ ${"`"};
 
   // Live news of the set: the tabs changed (someone added or detached one), or the person's agent opens a tab.
   let news = null, newsFolder = null;
+  // A page alone whose brick has no top bar yet (see show).
+  let waiting = null;
   const listen = (folderId) => {
     if (folderId === newsFolder) return;
     if (news) news.close();
@@ -472,6 +474,7 @@ ${"`"};
     asked++;
     lastKey = "";
     lastSet = null;
+    waiting = null;
     if (host) host.remove();
     host = null;
     unhideTitles();
@@ -480,6 +483,7 @@ ${"`"};
 
   const draw = (set) => {
     closePop();
+    waiting = null;
     const changed = !lastSet || lastSet.current !== set.current || JSON.stringify(lastSet.tabs) !== JSON.stringify(set.tabs);
     lastSet = set;
     if (changed) setTimeout(() => tell("changed"), 0);
@@ -621,7 +625,12 @@ ${"`"};
         if (mine !== asked) return;
         const set = body && body.set;
         // A page alone (set.starting) gets its one tab and « + » only where the brick has a top bar to hold them.
-        if (!set || (set.starting ? !slotOf() : set.tabs.length < 2)) { const k = lastKey; hide(); lastKey = k; return; }
+        if (!set || (set.starting ? !slotOf() : set.tabs.length < 2)) {
+          const k = lastKey; hide(); lastKey = k;
+          // The brick may still be drawing its top bar (a Doc does): « + » comes as soon as the bar is there.
+          if (set && set.starting) waiting = set;
+          return;
+        }
         draw(set);
       })
       .catch(() => undefined);
@@ -676,6 +685,7 @@ ${"`"};
     // The app draws its top bar again when the page changes: move the tabs into the new slot at once, before
     // the screen is painted, so the bar never blinks out (18 Dec; the 400 ms check above was visible).
     new MutationObserver(() => {
+      if (waiting && slotOf()) return draw(waiting);
       if (!lastSet || !host) return;
       const slot = slotOf();
       if (slot ? host.parentNode !== slot : !host.isConnected) draw(lastSet);

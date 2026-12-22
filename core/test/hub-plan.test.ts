@@ -66,6 +66,6 @@ describe("plan and storage of a hosted organisation", () => {
 
   it("shows a member nothing, and never offers a version to install", async () => {
     expect((await sam.get("/id/api/plan")).status).toBe(403);
-    expect(await (await nora.get("/id/api/updates")).json()).toEqual({ version: null });
+    expect(await (await nora.get("/id/api/updates")).json()).toEqual({ version: null, manage: false });
   });
 });

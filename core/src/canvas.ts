@@ -136,6 +136,12 @@ CREATE TABLE IF NOT EXISTS canvas_files (
   bytes BLOB NOT NULL,
   created_at TEXT NOT NULL
 );
+-- The canvases an image was pasted on (an image shows only to who may open one of them).
+CREATE TABLE IF NOT EXISTS canvas_file_uses (
+  hash TEXT NOT NULL,
+  canvas_id TEXT NOT NULL,
+  PRIMARY KEY (hash, canvas_id)
+);
 `;
 
 interface NodeRow {
@@ -445,6 +451,24 @@ export class Canvases {
       .run(hash, actor.workspaceId, type, bytes, this.stamp());
     const ext = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp", "image/svg+xml": "svg" }[type];
     return { hash, name: `${hash}.${ext}` };
+  }
+
+  /** Notes that an image was pasted on this canvas. */
+  usesFile(canvasId: string, hash: string): void {
+    this.db.prepare("INSERT OR IGNORE INTO canvas_file_uses (hash, canvas_id) VALUES (?, ?)").run(hash, canvasId);
+  }
+
+  /** The canvases that hold an image: pasted there, on the board now, or in a saved version. */
+  fileCanvases(workspaceId: string, hash: string): string[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id FROM canvases WHERE workspace_id = ? AND (
+           id IN (SELECT canvas_id FROM canvas_file_uses WHERE hash = ?)
+           OR id IN (SELECT canvas_id FROM canvas_nodes WHERE instr(data, ?) > 0)
+           OR id IN (SELECT canvas_id FROM canvas_versions WHERE instr(snapshot, ?) > 0))`,
+      )
+      .all(workspaceId, hash, hash, hash) as { id: string }[];
+    return rows.map((r) => r.id);
   }
 
   file(workspaceId: string, hash: string): { contentType: string; bytes: Uint8Array } | null {

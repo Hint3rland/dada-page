@@ -1,6 +1,7 @@
 import { getOAuthProtectedResourceMetadataUrl, mcpAuthMetadataRouter, requireBearerAuth } from "@modelcontextprotocol/express";
 import { OAuthError, OAuthErrorCode, type AuthInfo, type OAuthTokenVerifier } from "@modelcontextprotocol/server";
 import type { Express, RequestHandler } from "express";
+import { ArtifactServerClient, type ArtifactServerConfig } from "./artifact-server.js";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 
 /**
@@ -131,5 +132,19 @@ export class TokenExchange {
     if (this.cache.size > 1000) this.cache.clear();
     this.cache.set(personToken, { token: body.access_token, until });
     return body.access_token;
+  }
+}
+
+/**
+ * artifact-server, as the person behind this token: it shows and changes only what their role allows.
+ * When core does not vouch for them (cut agent, left the team), nothing is done in their name nor in the connector's.
+ */
+export async function clientForPerson(exchange: Pick<TokenExchange, "forArtifactServer">, config: ArtifactServerConfig, personToken: string | undefined): Promise<ArtifactServerClient> {
+  try {
+    if (!personToken) throw new Error("No sign-in.");
+    return new ArtifactServerClient({ ...config, token: await exchange.forArtifactServer(personToken), fileToken: config.token });
+  } catch (error) {
+    console.warn(`No access to pages: ${error instanceof Error ? error.message : error}`);
+    return new ArtifactServerClient({ ...config, token: "", refused: "Your access could not be checked. Try again in a moment, or reconnect Dada Page in your agent." });
   }
 }

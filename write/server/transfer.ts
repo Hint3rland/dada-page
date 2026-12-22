@@ -19,12 +19,13 @@ export function replaceAll(s: string, map: Map<string, string>): string {
 }
 
 /** Rewrites strings in attributes and marks of every page of the document. Returns how many values changed. */
-export function rewriteDocLinks(doc: Y.Doc, map: Map<string, string>): number {
-  if (map.size === 0) return 0;
+export function rewriteDocLinks(doc: Y.Doc, map: Map<string, string> | ((s: string) => string)): number {
+  if (map instanceof Map && map.size === 0) return 0;
+  const rewrite = map instanceof Map ? (s: string) => replaceAll(s, map) : map;
   let changed = 0;
   const fix = (v: unknown): unknown => {
     if (typeof v === "string") {
-      const next = replaceAll(v, map);
+      const next = rewrite(v);
       if (next !== v) changed++;
       return next;
     }

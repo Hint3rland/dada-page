@@ -616,7 +616,9 @@ export class Sheets {
     const lists = (this.db.prepare("SELECT * FROM tag_lists WHERE workspace_id = ? AND seq > ?").all(workspaceId, since) as unknown as ListRow[])
       .filter((l) => !l.folder_id || chain.has(l.folder_id))
       .map(toList);
-    const tags = (this.db.prepare("SELECT * FROM tags WHERE workspace_id = ? AND seq > ? ORDER BY seq").all(workspaceId, since) as unknown as TagRow[]).map(toTag);
+    // Only the tags of the lists this sheet sees (a deleted list counts, so its tags go away too).
+    const sees = new Set((this.db.prepare("SELECT id, folder_id FROM tag_lists WHERE workspace_id = ?").all(workspaceId) as { id: string; folder_id: string | null }[]).filter((l) => !l.folder_id || chain.has(l.folder_id)).map((l) => l.id));
+    const tags = (this.db.prepare("SELECT * FROM tags WHERE workspace_id = ? AND seq > ? ORDER BY seq").all(workspaceId, since) as unknown as TagRow[]).filter((t) => sees.has(t.list_id)).map(toTag);
     return { lists, tags, seq: this.tagSeq(workspaceId) };
   }
 

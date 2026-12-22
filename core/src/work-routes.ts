@@ -1,7 +1,7 @@
 import express, { type Express, type Request, type Response } from "express";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Agent, Role, Store, User } from "./db.ts";
-import type { Folder, Library, Viewer } from "./library.ts";
+import { ITEM_KINDS, type Folder, type Library, type Viewer } from "./library.ts";
 import type { VersionStore } from "./versions.ts";
 import { proposalStatusLabel, reviewOfProposal, TASK_STATUSES, taskStatusLabel, Work, WorkError, type Proposal, type Task, type TaskStatus } from "./work.ts";
 import { esc, icons, page } from "./views.ts";
@@ -336,15 +336,33 @@ export function mountWork(app: Express, deps: WorkDeps): void {
     const item = library.itemByRef(workspaceId, kind as never, ref);
     return item?.folder_id ? (library.pathOf(item.folder_id)[0] ?? null) : null;
   };
+  const rightsOn = (a: Actor, ref: string): Set<Cap> => library.rightsOn(viewerOf(a), ref).rights;
+  /** Filed somewhere this person does not see. A page not filed yet is not hidden: its author's agent works on it. */
+  const hidden = (a: Actor, ref: string): boolean => {
+    const { filed, rights } = library.rightsOn(viewerOf(a), ref);
+    return filed && !rights.has("view");
+  };
   const taskIn = (a: Actor, id: string): Task => {
     const t = work.task(id);
     if (!t || t.workspace_id !== a.workspaceId) throw new WorkError(404, "No such task.");
     project(a, t.project_id);
     return t;
   };
+  /** Whether the person may know about a proposal: they see the page it changes, or its project; or they made it. */
+  const proposalReader = (a: Actor): ((p: Proposal) => boolean) => {
+    const rightsOn = library.rightsReader(viewerOf(a));
+    return (p) => {
+      if (p.project_id && !library.canSeeFolder(viewerOf(a), p.project_id)) return false;
+      if ((ITEM_KINDS as readonly string[]).includes(p.kind)) {
+        const { filed, rights } = rightsOn(p.ref);
+        return rights.has("view") || (!filed && p.person_id === a.user.id);
+      }
+      return !!p.project_id || a.role !== "guest" || p.person_id === a.user.id;
+    };
+  };
   const proposalIn = (a: Actor, id: string): Proposal => {
     const p = work.proposal(id);
-    if (!p || p.workspace_id !== a.workspaceId) throw new WorkError(404, "No such proposal.");
+    if (!p || p.workspace_id !== a.workspaceId || !proposalReader(a)(p)) throw new WorkError(404, "No such proposal.");
     if (p.project_id) project(a, p.project_id);
     return p;
   };
@@ -485,7 +503,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
         name: p.name,
         rules: work.rules(p.id),
         open_tasks: tasks.filter((t) => t.status !== "done").length,
-        open_proposals: work.proposals(a.workspaceId, { projectId: p.id, status: ["open", "confirmed"] }).length,
+        open_proposals: work.proposals(a.workspaceId, { projectId: p.id, status: ["open", "confirmed"] }).filter(proposalReader(a)).length,
         link: `/id/projects/${p.id}`,
       };
     }),
@@ -576,6 +594,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
     const taskId = typeof b.task_id === "string" && b.task_id ? taskIn(a, b.task_id).id : null;
     const proj = skillProject !== undefined ? skillProject : projectOfItem(a.workspaceId, kind, ref);
     if (proj && !library.canSeeFolder(viewerOf(a), proj.id)) throw new WorkError(404, "No such item.");
+    if (skillProject === undefined && hidden(a, ref)) throw new WorkError(404, "No such item.");
     mustBe(a, proj, "propose");
     const existing = work.openProposalFor(a.workspaceId, kind, ref, { person: a.user.id, agent: a.agent?.id ?? null });
     const id = existing?.id ?? work.newProposalId();
@@ -660,7 +679,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
       projectId: typeof req.query.project === "string" ? req.query.project : undefined,
       agentId: req.query.mine === "1" && a.agent ? a.agent.id : undefined,
       status,
-    }).filter((p) => !p.project_id || library.canSeeFolder(viewerOf(a), p.project_id));
+    }).filter(proposalReader(a));
     return { proposals: list.map(proposalJson) };
   }));
   // Who may publish a confirmed proposal: the agent that proposed it; for a person's own proposal, that person
@@ -722,11 +741,15 @@ export function mountWork(app: Express, deps: WorkDeps): void {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const ref = String(b.ref ?? "");
     if (!a.agent || !/^[A-Za-z0-9_-]{1,128}$/.test(ref)) return { ok: false };
+    if (hidden(a, ref)) return { ok: false };
     presence.mark(a.workspaceId, ref, a.agent, b.doing === "writing" ? "writing" : "reading");
     return { ok: true };
   }));
   /** The agents working on a page now, for the page view. */
-  app.get("/id/api/presence", api((a, req) => ({ agents: presence.at(a.workspaceId, String(req.query.ref ?? "")) })));
+  app.get("/id/api/presence", api((a, req) => {
+    const ref = String(req.query.ref ?? "");
+    return { agents: rightsOn(a, ref).has("view") ? presence.at(a.workspaceId, ref) : [] };
+  }));
 
   // ======================= the page as the agent writes it =======================
   /** The chat card sends what the agent has written so far (the connector's stream_draft). */
@@ -736,16 +759,17 @@ export function mountWork(app: Express, deps: WorkDeps): void {
     if (!a.agent) throw new WorkError(403, "Only an agent streams a draft.");
     if (!/^[A-Za-z0-9_-]{1,128}$/.test(ref) || typeof b.html !== "string") throw new WorkError(400, "Send ref and html.");
     if (b.html.length > 4_000_000) throw new WorkError(413, "Too big.");
-    const item = projectOfItem(a.workspaceId, "page", ref) ?? projectOfItem(a.workspaceId, "deck", ref);
-    if (item && !library.canSeeFolder(viewerOf(a), item.id)) throw new WorkError(404, "No such item.");
+    if (hidden(a, ref)) throw new WorkError(404, "No such item.");
+    // Everyone on the page sees the draft: the agent's person must be able to propose there.
+    const { filed, rights } = library.rightsOn(viewerOf(a), ref);
+    if (filed && !rights.has("propose") && !rights.has("edit")) throw new WorkError(403, NOT_ALLOWED("propose"));
     presence.mark(a.workspaceId, ref, a.agent, "writing");
     return { seq: liveDrafts.put(a.workspaceId, ref, b.html, a.agent.name, b.done === true) };
   }));
   /** The page view asks for the newest state; `since` avoids sending the same HTML again. */
   app.get("/id/api/drafts/live", api((a, req) => {
     const ref = String(req.query.ref ?? "");
-    const item = projectOfItem(a.workspaceId, "page", ref) ?? projectOfItem(a.workspaceId, "deck", ref);
-    if (item && !library.canSeeFolder(viewerOf(a), item.id)) return { draft: null };
+    if (!rightsOn(a, ref).has("view")) return { draft: null };
     const d = liveDrafts.get(a.workspaceId, ref);
     if (!d) return { draft: null };
     const since = Number(req.query.since ?? 0);
@@ -858,7 +882,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
       user: a.user,
       embed: embedded(req),
       body: `<h1>Projets</h1><p class="lead">Un projet regroupe des dossiers, ses membres, ses tâches et ses règles de validation.</p>
-${list.length ? `<div class="cards">${cards}</div>` : `<p class="lead">Pas encore de projet. <a class="link" href="/id/library">Crée un dossier</a> à la racine de la bibliothèque : il devient un projet.</p>`}`,
+${list.length ? `<div class="cards">${cards}</div>` : `<p class="lead">Pas encore de projet. <a class="link" href="/">Crée un dossier</a> à la racine de la bibliothèque : il devient un projet.</p>`}`,
     });
   }));
 
@@ -931,8 +955,8 @@ ${list.length ? `<div class="cards">${cards}</div>` : `<p class="lead">Pas encor
 
   const KIND_ICON: Record<string, string> = { page: "◩", deck: "▭", write: "≡", sheet: "▦", board: "▧" };
   const KIND_NAME: Record<string, string> = { page: "Web", deck: "Deck", write: "Doc", sheet: "Sheet", board: "Canvas" };
-  /** Inside the app a folder opens in the app's own library; alone, in core's. */
-  const folderHref = (req: Request, id: string) => (embedded(req) ? `/review?folder=${encodeURIComponent(id)}` : `/id/library/f/${encodeURIComponent(id)}`);
+  /** A folder opens in the app's library. */
+  const folderHref = (id: string) => `/review?folder=${encodeURIComponent(id)}`;
   const itemHref = (i: { id: string; url: string | null }) => i.url ?? `/id/library/i/${i.id}`;
 
   const taskCard = (t: Task, req: Request) => {
@@ -990,7 +1014,7 @@ ${embedded(req) ? "" : `<p class="hint">Une tâche n'a qu'un responsable à la f
 
   app.get("/id/projects/:id/proposals", html((a, req) => {
     const p = project(a, String(req.params.id));
-    const list = work.proposals(a.workspaceId, { projectId: p.id });
+    const list = work.proposals(a.workspaceId, { projectId: p.id }).filter(proposalReader(a));
     return page({
       title: `${p.name} · Propositions`,
       user: a.user,
@@ -1019,7 +1043,7 @@ ${embedded(req) ? "" : `<p class="hint">Une tâche n'a qu'un responsable à la f
           .map((f) => {
             const inner = level(f.id, depth + 1);
             const n = items.filter((i) => i.folder_id === f.id).length;
-            return `<details class="fdir" open><summary style="--d:${depth}"><span class="chev">›</span><span class="fic">▤</span><span class="ft">${esc(f.name)}</span><span class="fk">${n ? plural(n, "page", "pages") : "Vide"}</span><a class="fm link" href="${esc(folderHref(req, f.id))}">Ouvrir</a></summary>${inner}</details>`;
+            return `<details class="fdir" open><summary style="--d:${depth}"><span class="chev">›</span><span class="fic">▤</span><span class="ft">${esc(f.name)}</span><span class="fk">${n ? plural(n, "page", "pages") : "Vide"}</span><a class="fm link" href="${esc(folderHref(f.id))}">Ouvrir</a></summary>${inner}</details>`;
           })
           .join("") + here.map((i) => row(i, depth)).join("")
       );
@@ -1033,7 +1057,7 @@ ${embedded(req) ? "" : `<p class="hint">Une tâche n'a qu'un responsable à la f
       up: `/id/projects/${p.id}${q(req)}`,
       full: true,
       embed: embedded(req),
-      body: `${projectHeader(a, p, "files", req)}${body}<p class="hint"><a class="link" href="${esc(folderHref(req, p.id))}">Ouvrir le projet dans la bibliothèque</a></p>`,
+      body: `${projectHeader(a, p, "files", req)}${body}<p class="hint"><a class="link" href="${esc(folderHref(p.id))}">Ouvrir le projet dans la bibliothèque</a></p>`,
     });
   }));
 
@@ -1090,7 +1114,7 @@ ${embedded(req) ? "" : `<p class="hint">Une tâche n'a qu'un responsable à la f
         updated_at: t.updated_at,
         waits_for: t.status === "done" ? [] : work.waitingOn(t).map((w) => w.title),
       })),
-      proposals: work.proposals(a.workspaceId, { projectId: p.id, status: ["open"] }).map((x) => ({ id: x.id, title: x.title, kind: x.kind, created_at: x.created_at })),
+      proposals: work.proposals(a.workspaceId, { projectId: p.id, status: ["open"] }).filter(proposalReader(a)).map((x) => ({ id: x.id, title: x.title, kind: x.kind, created_at: x.created_at })),
     };
   };
   const readinessOf = async (a: Actor, p: Folder): Promise<Readiness> => assessReadiness(await readinessFacts(a, p));
@@ -1134,7 +1158,7 @@ ${embedded(req) ? "" : `<p class="hint">Une tâche n'a qu'un responsable à la f
     const r = await readinessOf(a, p);
     const href = (link: string) => {
       const folder = /^\/id\/library\/f\/(.+)$/.exec(link);
-      return folder ? folderHref(req, decodeURIComponent(folder[1]!)) : `${link}${q(req)}`;
+      return folder ? folderHref(decodeURIComponent(folder[1]!)) : `${link}${q(req)}`;
     };
     const order = { todo: 0, warn: 1, ok: 2 } as const;
     const rows = [...r.checks]
@@ -2137,7 +2161,7 @@ ${lead ? `<div class="actions"><button class="btn primary inline">Enregistrer</b
     const holder = t.holder
       ? `${whoAvatar(t.holder, t.holder_name ?? "")}<span>${esc(t.holder_name ?? "")}</span>${mine || a.role === "owner" || a.role === "admin" ? post("release", `<button class="btn sm">Libérer</button>`) : ""}`
       : `<span class="vw-muted" style="margin:0">Personne pour l'instant</span>${canTake ? post("claim", `<button class="btn sm">Prendre</button>`) : ""}`;
-    const props = work.proposals(a.workspaceId, {}).filter((x) => x.task_id === t.id);
+    const props = work.proposals(a.workspaceId, {}).filter((x) => x.task_id === t.id).filter(proposalReader(a));
     const events = work
       .events(t.id)
       .reverse()
@@ -2407,7 +2431,7 @@ ${deciding ? `<div class="rv-float">${noteFields}<p class="rv-recap"${picking ? 
     const ref = String(req.params.ref);
     if (!ITEM_FILE[kind]) throw new WorkError(404, "Type inconnu.");
     const item = library.itemByRef(a.workspaceId, kind as never, ref);
-    if (item && !library.canSeeItem(viewerOf(a), item)) throw new WorkError(404, "Introuvable.");
+    if ((ITEM_KINDS as readonly string[]).includes(kind) && !rightsOn(a, ref).has("view")) throw new WorkError(404, "Introuvable.");
     if (kind === SKILL_KIND && ref !== TEAM_SCOPE) project(a, ref);
     const history = await versions.history(a.workspaceId, kind, ref, 200);
     const open = work.proposals(a.workspaceId, { kind, ref, status: ["open", "confirmed"] });

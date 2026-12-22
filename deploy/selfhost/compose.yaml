@@ -32,6 +32,10 @@ services:
       # "on": the sites in DADA_EMBED_ORIGINS may show Dada pages in a frame (e.g. a client portal).
       DADA_EMBED: ${DADA_EMBED:-off}
       DADA_EMBED_ORIGINS: ${DADA_EMBED_ORIGINS:-}
+      # "on": this Dada Page moved, and its old links lead to the new address (./move.sh redirect).
+      DADA_MOVED: ${DADA_MOVED:-off}
+      DADA_MOVED_DOMAIN: ${DADA_MOVED_DOMAIN:-}
+      DADA_MOVED_CONTENT: ${DADA_MOVED_CONTENT:-}
     entrypoint: ["/bin/sh", "-c"]
     command:
       - |
@@ -208,6 +212,10 @@ services:
       DADA_INTERNAL_SECRET: ${DADA_INTERNAL_SECRET}
     volumes:
       - write-data:/data
+    # Started before core answers, it would keep documents closed.
+    depends_on:
+      core:
+        condition: service_healthy
 
 volumes:
   local-ca:

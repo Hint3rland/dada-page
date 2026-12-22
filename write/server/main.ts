@@ -3,6 +3,7 @@ import { createMcpExpressApp } from "@modelcontextprotocol/express";
 import { NodeStreamableHTTPServerTransport } from "@modelcontextprotocol/node";
 import cors from "cors";
 import express, { type Request, type Response } from "express";
+import { randomBytes } from "node:crypto";
 import fs from "node:fs";
 import { timingSafeEqual } from "node:crypto";
 import path from "node:path";
@@ -11,7 +12,7 @@ import * as Y from "yjs";
 import { documentCover, getTitle, prepareInsert, setTitle } from "./doc-ops.js";
 import { createMcpServer } from "./mcp.js";
 import { FileStore, isValidId } from "./store.js";
-import { Access } from "./access.js";
+import { Access, type Right } from "./access.js";
 import { History } from "./history.js";
 import { FontStore, SUGGESTED, findFont, searchFonts } from "./fonts.js";
 import { importedState, replaceAll, unpackDoc } from "./transfer.js";
@@ -34,8 +35,8 @@ const publicUrl = (process.env.PUBLIC_URL ?? `http://localhost:${port}`).replace
 const secret = process.env.WRITE_SECRET?.trim();
 const store = new FileStore(process.env.DATA_DIR ?? path.join(HERE, "..", "data"));
 await store.init();
-const access = new Access(process.env.CORE_URL?.trim().replace(/\/$/, "") || null);
 const internalSecret = process.env.DADA_INTERNAL_SECRET?.trim() || null;
+const access = new Access(process.env.CORE_URL?.trim().replace(/\/$/, "") || null, internalSecret);
 const libraryUrl = process.env.LIBRARY_URL?.trim().replace(/\/$/, "") || null;
 
 /** Files a document the agent created in the library, as the person the connector names. */
@@ -81,13 +82,20 @@ function authorsOf(update: Uint8Array, doc: { awareness?: { getStates(): Map<num
   return out;
 }
 
+/** Comments and suggestions live in the document too: whoever may write one keeps a writing connection. */
+const readOnly = (rights: Set<Right>) => !rights.has("edit") && !rights.has("comment") && !rights.has("propose");
+
 collab = new Server({
   quiet: true,
   // We stop ourselves, so the pending versions are written first.
   stopOnSignals: false,
   debounce: 1000,
-  async onConnect({ requestHeaders }) {
-    if (!(await access.allowed(requestHeaders.get("cookie")))) throw new Error("Sign in first.");
+  async onConnect({ requestHeaders, documentName, connectionConfig }) {
+    const cookie = requestHeaders.get("cookie");
+    const rights = await access.rights({ cookie }, documentName);
+    if (!rights.has("view")) throw new Error("No such document.");
+    connectionConfig.readOnly = readOnly(rights);
+    return { cookie };
   },
   async onLoadDocument({ documentName, document }) {
     if (!isValidId(documentName)) throw new Error("Invalid document id");
@@ -112,8 +120,7 @@ collab = new Server({
   },
 });
 
-async function createDocument(title: string, folderId?: string): Promise<string> {
-  const id = crypto.randomUUID().slice(0, 13);
+async function createDocument(title: string, folderId?: string, id = crypto.randomUUID().slice(0, 13)): Promise<string> {
   const doc = new Y.Doc();
   setTitle(doc, title);
   doc.getMap("meta").set("created_at", new Date().toISOString());
@@ -123,9 +130,11 @@ async function createDocument(title: string, folderId?: string): Promise<string>
   return id;
 }
 
-const app = createMcpExpressApp({ host: "0.0.0.0" });
+// Long documents sent by an agent are well over Express's 100 kB default.
+const bodyLimit = process.env.WRITE_BODY_LIMIT?.trim() || "16mb";
+const app = createMcpExpressApp({ host: "0.0.0.0", jsonLimit: bodyLimit });
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: bodyLimit }));
 
 app.get("/healthz", (_req, res) => res.json({ ok: true }));
 
@@ -178,13 +187,88 @@ app.use("/api", async (req, res, next) => {
   if (await access.allowed(req.headers.cookie)) return next();
   res.status(401).json({ error: "Sign in first." });
 });
-app.get("/api/docs", async (_req, res) => res.json(await store.list()));
+app.get("/api/docs", async (req, res) => {
+  const docs = await store.list();
+  if (!access.required) return res.json(docs);
+  // In a full install: only the documents this person may see in the library, each with its project.
+  const places = await access.visibleDocs({ cookie: req.headers.cookie });
+  res.json(docs.filter((d) => places?.has(d.id)).map((d) => ({ ...d, projectId: places!.get(d.id)!.projectId })));
+});
 app.post("/api/docs", async (req, res) => {
   if (access.required && !req.is("application/json")) return res.status(415).json({ error: "Send JSON." });
   const title = typeof req.body?.title === "string" ? req.body.title.slice(0, 200) : "";
   const folderId = typeof req.body?.folder_id === "string" ? req.body.folder_id.slice(0, 80) : undefined;
-  const id = await createDocument(title, folderId);
-  res.json({ id, url: `${publicUrl}/d/${id}` });
+  const id = crypto.randomUUID().slice(0, 13);
+  const url = `${publicUrl}/d/${id}`;
+  const filed = await access.file(req.headers.cookie, { id, title, url, folderId });
+  if (filed >= 400) return res.status(filed).json({ error: "Your role does not let you add a document here." });
+  await createDocument(title, folderId, id);
+  res.json({ id, url });
+});
+
+// One document: the person's rights there. Without the right to see it, it does not exist.
+app.use("/api/docs/:id", async (req, res, next) => {
+  const caller = { cookie: req.headers.cookie };
+  if (!(await access.may(caller, req.params.id, "view"))) return res.status(404).json({ error: "No such document." });
+  if (req.method !== "GET" && !(await access.may(caller, req.params.id, "edit"))) {
+    return res.status(403).json({ error: "Your role in this project lets you read this document, not change it." });
+  }
+  next();
+});
+
+// Pictures and files added to a document. They are kept with the document and follow its rights:
+// the check above lets only people who may edit the document add one (POST), and only people who
+// may read it see one (GET). Files of a document live in DATA_DIR/files/<document id>/.
+const FILE_TYPES: Record<string, string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "image/webp": "webp",
+  "image/gif": "gif",
+  "image/avif": "avif",
+  "image/svg+xml": "svg",
+  "video/mp4": "mp4",
+  "video/webm": "webm",
+  "video/quicktime": "mov",
+  "audio/mpeg": "mp3",
+  "audio/mp4": "m4a",
+  "audio/wav": "wav",
+  "application/pdf": "pdf",
+};
+const MIME_OF = Object.fromEntries(Object.entries(FILE_TYPES).map(([mime, ext]) => [ext, mime]));
+const filesDir = (id: string) => path.join(dataDir, "files", id);
+app.post("/api/docs/:id/files", express.raw({ type: () => true, limit: process.env.WRITE_FILE_LIMIT ?? "100mb" }), async (req, res) => {
+  const id = String(req.params.id);
+  if (!isValidId(id) || !(await store.exists(id))) return res.status(404).json({ error: "No such document." });
+  const type = String(req.headers["content-type"] ?? "").split(";")[0]!.trim().toLowerCase();
+  const ext = FILE_TYPES[type];
+  if (!ext) return res.status(415).json({ error: "Images (PNG, JPG, WebP, GIF, AVIF, SVG), vidéos (MP4, WebM, MOV), sons et PDF seulement." });
+  const body = req.body as Buffer;
+  if (!Buffer.isBuffer(body) || body.length === 0) return res.status(400).json({ error: "Le fichier est vide." });
+  const head = body.subarray(0, 512).toString("latin1").trimStart().toLowerCase();
+  const looksLikePage = head.startsWith("<!doctype") || head.startsWith("<html") || head.startsWith("<script");
+  if (looksLikePage || (ext === "svg" && !(head.startsWith("<svg") || head.startsWith("<?xml")))) {
+    return res.status(415).json({ error: "Ce fichier n'est pas une image." });
+  }
+  await fs.promises.mkdir(filesDir(id), { recursive: true });
+  const name = `${randomBytes(16).toString("hex")}.${ext}`;
+  await fs.promises.writeFile(path.join(filesDir(id), name), body);
+  res.status(201).json({ url: `${publicUrl}/api/docs/${id}/files/${name}` });
+});
+app.get("/api/docs/:id/files/:name", (req, res) => {
+  const id = String(req.params.id);
+  const name = String(req.params.name);
+  const ext = /^[a-f0-9]{32}\.([a-z0-9]{2,4})$/.exec(name)?.[1];
+  if (!isValidId(id) || !ext || !MIME_OF[ext]) return res.status(404).end();
+  res.set({
+    // Private: the person's rights were checked, so no shared cache may keep it.
+    "Cache-Control": "private, max-age=3600",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+    "Content-Type": MIME_OF[ext]!,
+  });
+  res.sendFile(path.join(filesDir(id), name), { headers: { "Content-Type": MIME_OF[ext]! } }, (error) => {
+    if (error && !res.headersSent) res.status(404).end();
+  });
 });
 
 // Fonts: every Google Font, served from here (see server/fonts.ts).
@@ -253,6 +337,14 @@ app.all(mcpPath, async (req: Request, res: Response) => {
     publicUrl,
     agentName,
     agentId,
+    // Without a person named, the call comes from another Dada service, which has checked by itself (exports).
+    may: async (id, right) => (access.required && user ? access.may({ user }, id, right) : true),
+    listDocuments: async () => {
+      const docs = await store.list();
+      if (!access.required) return docs;
+      const places = await access.visibleDocs({ user });
+      return docs.filter((d) => places?.has(d.id));
+    },
     beforeAgentEdit: (id) => history.beforeAgentEdit(id),
     createDocument: async (title) => {
       const id = await createDocument(title);
@@ -274,6 +366,10 @@ app.all(mcpPath, async (req: Request, res: Response) => {
   }
 });
 
+const NOT_FOUND = `<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Document introuvable</title>
+<style>:root{color-scheme:light dark}body{font:15px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:90vh;margin:0;padding:24px;text-align:center}h1{font-size:20px;font-weight:500;margin:0 0 6px}p{margin:0;opacity:.65}</style>
+<div><h1>Ce document est introuvable</h1><p>Il n'existe pas, ou il est dans un projet auquel tu n'as pas accès.</p></div></html>`;
+
 // The editor (built by `npm run build`).
 const web = path.join(HERE, "..", "dist", "web");
 if (fs.existsSync(web)) {
@@ -289,6 +385,10 @@ if (fs.existsSync(web)) {
     if (!(await access.allowed(req.headers.cookie))) {
       return res.redirect(`/id/login?next=${encodeURIComponent(basePath + req.originalUrl)}`);
     }
+    const id = /^\/d\/([^/?#]+)/.exec(req.path)?.[1];
+    if (id && !(await access.may({ cookie: req.headers.cookie }, decodeURIComponent(id), "view"))) {
+      return res.status(404).type("html").send(NOT_FOUND);
+    }
     res.type("html").send(indexHtml);
   });
 }
@@ -299,5 +399,19 @@ collab.httpServer.on("request", app);
 await collab.listen(port);
 for (const sig of ["SIGTERM", "SIGINT"] as const) {
   process.once(sig, () => void history.flushAll().finally(() => collab.destroy().finally(() => process.exit(0))));
+}
+// Someone may lose their rights, or sign out, while a document is open: look again now and then.
+if (access.required) {
+  setInterval(async () => {
+    for (const document of collab.hocuspocus.documents.values()) {
+      for (const connection of document.getConnections()) {
+        const cookie = (connection.context as { cookie?: string } | undefined)?.cookie;
+        // Core not answering is not a refusal: people keep writing.
+        const rights = await access.rights({ cookie }, document.name).catch(() => null);
+        if (rights && !rights.has("view")) connection.close({ code: 4403, reason: "permission-denied" });
+        else if (rights) connection.readOnly = readOnly(rights);
+      }
+    }
+  }, 60_000).unref();
 }
 console.log(`Dada Write on ${publicUrl}  (agent endpoint: ${publicUrl}${secret ? "/mcp/<secret>" : "/mcp"})`);

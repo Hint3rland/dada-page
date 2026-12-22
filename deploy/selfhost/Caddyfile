@@ -27,8 +27,24 @@
 	}
 }
 
+# This Dada Page moved (DADA_MOVED, set by ./move.sh redirect): same path, new address.
+(moved-app-off) {
+}
+(moved-app-on) {
+	# The services here still find each other, so "./move.sh redirect off" brings everything back.
+	@moved not path /id/.well-known/* /id/internal/*
+	redir @moved https://{$DADA_MOVED_DOMAIN}{uri} 307
+}
+(moved-pages-off) {
+}
+(moved-pages-on) {
+	@page header_regexp page Host ^([0-9a-f]+)\.
+	redir @page https://{re.page.1}.{$DADA_MOVED_CONTENT}{uri} 307
+}
+
 {$DADA_SITE_PREFIX}{$DADA_DOMAIN} {
 	encode zstd gzip
+	import moved-app-{$DADA_MOVED:off}
 	import embed-{$DADA_EMBED:off}
 
 	# Service-to-service routes answer only on the private network (they also need DADA_INTERNAL_SECRET).
@@ -88,5 +104,6 @@
 # Page content lives on a separate domain, one subdomain per page version.
 {$DADA_SITE_PREFIX}*.{$DADA_CONTENT_DOMAIN} {
 	import content-tls-{$DADA_CONTENT_TLS:ondemand}
+	import moved-pages-{$DADA_MOVED:off}
 	reverse_proxy artifact-server:8787
 }
