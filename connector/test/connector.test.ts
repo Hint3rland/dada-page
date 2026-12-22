@@ -35,8 +35,7 @@ describe("skills", () => {
     // Its colours and fonts come from the theme, and it has no menu of tabs.
     expect(pageIssues(kit)).toEqual([]);
     // Each menu button names a menu that exists.
-    const shown = kit.replace(/<!--[\s\S]*?-->/g, "");
-    for (const [, id] of shown.matchAll(/popovertarget="([^"]+)"/g)) expect(shown).toContain(`id="${id}"`);
+    for (const [, id] of kit.matchAll(/popovertarget="([^"]+)"/g)) expect(kit).toContain(`id="${id}"`);
   });
 
   it("loads every skill in skills/", async () => {

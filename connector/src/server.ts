@@ -14,7 +14,7 @@ import { mentionsIn, registerInboxTools } from "./inbox.js";
 import { guidesInstructions, registerGuides, type Guides } from "./skills.js";
 import type { WriteBridge, WriteCaller } from "./write-bridge.js";
 import type { LibraryClient } from "./library.js";
-import { pageIssues } from "./page-checks.js";
+import { pageAdvice } from "./page-checks.js";
 import { pageTheme, withPageTheme, type ThemeClient } from "./themes.js";
 import { registerThemeTools, THEME_INSTRUCTIONS } from "./theme-tools.js";
 import { KEEPER_INSTRUCTIONS } from "./reminders.js";
@@ -159,14 +159,14 @@ export function createServer(options: ConnectorOptions): McpServer {
         if (twin) return { content: [{ type: "text", text: twinMessage(twin, "page") }], isError: true };
         workingOn(options.library, page_id, "writing");
         // The team's and the project's rules for publishing: every line answered, or a person decides.
-        // Dada Page checks the presentation itself (no menu of tabs coded in the page, the theme followed).
-        const found = pageIssues(sent).map((i) => ({ rule: `d-${i.rule}`, note: i.note, fix: i.text }));
-        const ruleNote = await checkRules(options.library, { moment: "publish", title, ref: page_id, folder, task_id, checks, question_id, found });
+        const ruleNote = await checkRules(options.library, { moment: "publish", title, ref: page_id, folder, task_id, checks, question_id });
+        // A menu of tabs coded in the page, or a look outside the theme: advice for the agent, never a stop.
+        const notes = ruleNote + pageAdvice(sent);
         // The team's theme goes into the page as --theme-* variables (kept as is if the page already has one).
         const html = options.themes && !pageTheme(sent) ? await withPageTheme(sent, await options.themes.css({ folder })) : sent;
         // A page already published changes only through a proposal a person confirms.
         if (page_id && options.library) {
-          const proposed = withNote(await proposeChange(options.library, { kind: "page", ref: page_id, title, content: html, summary, task_id }), ruleNote);
+          const proposed = withNote(await proposeChange(options.library, { kind: "page", ref: page_id, title, content: html, summary, task_id }), notes);
           // Apps without a card but able to ask: the person can publish it right here.
           return (await askInChat(ctx, options.library, client, options.deckEditorBase, proposed)) ?? proposed;
         }
@@ -191,7 +191,7 @@ export function createServer(options: ConnectorOptions): McpServer {
                 `Share this link: ${r.links.review}` +
                 (r.access === "public_link" ? " (anyone with the link)" : " (signed-in members only)") +
                 (await fileAfterPublish(options.library, { kind: "page", ref: r.pageId, title: r.name, url: r.links.review, folder, content: html, task_id })) +
-                ruleNote,
+                notes,
             },
           ],
           structuredContent: structured,
