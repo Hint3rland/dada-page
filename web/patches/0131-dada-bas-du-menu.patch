@@ -1,0 +1,513 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: christophedbr <88616489+christophedbr@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 11:43:58 +0000
+Subject: [PATCH] Dada: bottom of the menu, one row (account with its menu,
+ ring of what is left, new version) and one banner at most
+
+---
+ apps/web/src/dada/agent-billing.tsx |  55 +++++++-
+ apps/web/src/dada/dada-shell.tsx    |  34 +++--
+ apps/web/src/dada/i18n.ts           |  11 ++
+ apps/web/src/dada/settings.tsx      |  21 ++--
+ apps/web/src/dada/side-foot.css     |  35 ++++++
+ apps/web/src/dada/side-foot.tsx     | 186 ++++++++++++++++++++++++++++
+ 6 files changed, 323 insertions(+), 19 deletions(-)
+ create mode 100644 apps/web/src/dada/side-foot.css
+ create mode 100644 apps/web/src/dada/side-foot.tsx
+
+diff --git a/apps/web/src/dada/agent-billing.tsx b/apps/web/src/dada/agent-billing.tsx
+index 52b1da2..268d95b 100644
+--- a/apps/web/src/dada/agent-billing.tsx
++++ b/apps/web/src/dada/agent-billing.tsx
+@@ -11,7 +11,7 @@ export interface AgentBilling {
+   readonly currency: string;
+   readonly indicative: { readonly currency: string; readonly perUnit: number } | null;
+   readonly creditsPerArticle: number;
+-  readonly offers: readonly { readonly id: string; readonly name: Names; readonly monthlyCredits: number; readonly priceUsd: number; readonly articles: number; readonly savingUsd: number }[];
++  readonly offers: readonly { readonly id: string; readonly name: Names; readonly monthlyCredits: number; readonly priceUsd: number; readonly articles: number; readonly savingUsd: number; readonly packDiscountPct?: number }[];
+   readonly packs: readonly { readonly id: string; readonly credits: number; readonly priceUsd: number; readonly articles: number }[];
+   readonly wallet: {
+     readonly planId: string | null;
+@@ -30,8 +30,8 @@ export interface AgentBilling {
+   readonly contact: string;
+ }
+ 
+-/** The agent's billing, or null when its service sells nothing (or there is no agent). */
+-export function useAgentBilling(enabled: boolean): AgentBilling | null {
++/** The agent's billing, or null when its service sells nothing (or there is no agent). Asked again when `tick` changes. */
++export function useAgentBilling(enabled: boolean, tick = 0): AgentBilling | null {
+   const [billing, setBilling] = useState<AgentBilling | null>(null);
+   useEffect(() => {
+     if (!enabled) return;
+@@ -41,12 +41,12 @@ export function useAgentBilling(enabled: boolean): AgentBilling | null {
+       .then((b) => { if (current && b !== null && Array.isArray(b.offers)) setBilling(b); })
+       .catch(() => undefined);
+     return () => { current = false; };
+-  }, [enabled]);
++  }, [enabled, tick]);
+   return billing;
+ }
+ 
+ const name = (names: Names | null | undefined): string => (names === null || names === undefined ? "" : names[lang] ?? names["en"] ?? Object.values(names)[0] ?? "");
+-const num = (n: number): string => Math.round(n).toLocaleString(lang === "en" ? "en-US" : "fr-FR");
++export const num = (n: number): string => Math.round(n).toLocaleString(lang === "en" ? "en-US" : "fr-FR");
+ const date = (iso: string | number): string => new Date(iso).toLocaleDateString(lang === "en" ? "en-US" : "fr-FR", { day: "numeric", month: "long", year: "numeric" });
+ const SYMBOL: Readonly<Record<string, string>> = { CNY: "¥", EUR: "€", USD: "$", CHF: "CHF " };
+ 
+@@ -128,3 +128,48 @@ export function AgentBillingScreen({ billing, Group, Row }: {
+     </>
+   );
+ }
++
++/** Below this many credits, the menu shows the plan banner again: half an article's worth. */
++export const LOW_CREDITS_ARTICLES = 0.5;
++
++/** The share of this month's credits still left (0 to 1), or null with no plan. */
++export function creditsLeft(b: AgentBilling): number | null {
++  if (b.wallet.planId === null) return null;
++  const offer = b.offers.find((o) => o.id === b.wallet.planId);
++  const of = Math.max(b.wallet.monthlyCredits, offer?.monthlyCredits ?? 0, b.wallet.balance);
++  return of > 0 ? Math.min(1, Math.max(0, b.wallet.balance / of)) : 0;
++}
++
++export const isLow = (b: AgentBilling): boolean => b.wallet.balance < b.creditsPerArticle * LOW_CREDITS_ARTICLES;
++
++/** The plan's name, for the account menu. */
++export const planLabel = (b: AgentBilling | null): string | null => (b === null || b.wallet.planName === null ? null : name(b.wallet.planName));
++
++/**
++ * Bottom of the menu: a banner to the agent's plans when there is no plan yet, a smaller plan, or few credits left.
++ * Nothing shows when the agent sells nothing.
++ */
++export function AgentPlanNudge({ billing: b }: { readonly billing: AgentBilling | null }) {
++  if (b === null || b.offers.length === 0) return null;
++  const plan = b.wallet.planId;
++  const offer = plan === null ? null : b.offers.find((o) => o.id === plan) ?? null;
++  const low = isLow(b);
++  // The price of one article on a plan, and the plan where it is cheapest.
++  const perArticle = (o: AgentBilling["offers"][number]): number => o.priceUsd / Math.max(1, o.articles);
++  const best = b.offers.filter((o) => o.articles > 0).reduce<AgentBilling["offers"][number] | null>((m, o) => (m === null || perArticle(o) < perArticle(m) ? o : m), null);
++  const upgradePct = offer !== null && best !== null && best.id !== offer.id ? Math.floor((1 - perArticle(best) / perArticle(offer)) * 100) : 0;
++  // What the banner says (owner, 22 Dec): no plan yet → « S'abonner »; a smaller plan → « Passer à plus »
++  // with the true saving per article on the largest one; few credits left → its top-up discount.
++  let label: string | null = null;
++  let badge: string | null = null;
++  if (plan === null) { label = t("Choisir une formule"); badge = t("S'abonner"); }
++  else if (upgradePct >= 5) { label = t("Passer à plus"); badge = `−${upgradePct} %`; }
++  else if (low) { label = t("Plus de crédits"); badge = (offer?.packDiscountPct ?? 0) > 0 ? `−${offer?.packDiscountPct ?? 0} %` : null; }
++  if (label === null) return null;
++  return (
++    <a className="dada-nudge" href="/id/agent/plans">
++      <span>{label}</span>
++      {badge !== null ? <em className={plan === null ? "is-cta" : undefined}>{badge}</em> : null}
++    </a>
++  );
++}
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index 337f5d0..468d02b 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -22,6 +22,7 @@ import { setTabIcon } from "./favicon.ts";
+ import { CoreView, coreHref, readCorePath, useCore, useInboxCount, useOpenProposals, usePresence } from "./core-pages.tsx";
+ import { AgentsHere, DraftFrame, publishKept } from "./live-draft.tsx";
+ import { Icon, type IconName } from "./icons.tsx";
++import { footPlanLabel, SideFoot, useUsage } from "./side-foot.tsx";
+ import { notifyMentions } from "./mentions.ts";
+ import { DadaSettings } from "./settings.tsx";
+ import { DadaShare } from "./share.tsx";
+@@ -412,6 +413,7 @@ export function DadaShell({
+   // The chat is for the work in a project or in À ranger: Accueil, the inbox, the members and the settings show none (owner, 21 Dec).
+   const chatHere = (hereProject !== null || place.id === "unfiled") && settingsPath === null && corePath?.startsWith("/id/inbox") !== true && coreTab !== "/members";
+   const agentShown = agent.enabled && agent.open && chatHere;
++  const usage = useUsage(hasCore, agent.enabled);
+   // What the chat is doing, for its face; answers that came while it was hidden light a dot.
+   const [chatWorking, setChatWorking] = useState(false);
+   const [chatUnread, setChatUnread] = useState(0);
+@@ -479,10 +481,9 @@ export function DadaShell({
+           tree={tree}
+         />
+       ) : <div className="dada-sh4">{t("Projets")}</div>}
+-      <div className="dada-side__foot">
+-        <button className={`dada-si ${settingsPath !== null ? "is-sel" : ""}`} onClick={() => openSettings("/review/settings/profile")} type="button"><Icon name="gear" /><span>{t("Réglages")}</span></button>
+-        <WhoMenu name={whoName} />
+-      </div>
++      <SideFoot compact={!sideOpen && !mobileSide} hasCore={hasCore} onBilling={() => openSettings("/review/settings/billing")} onUpdates={() => openCore("/id/updates")} usage={usage}>
++        <WhoMenu billing={usage.plan !== null || usage.agent !== null} name={whoName} onSettings={(section) => openSettings(`/review/settings/${section}`)} plan={footPlanLabel(usage)} selected={settingsPath !== null} />
++      </SideFoot>
+     </aside>
+   );
+ 
+@@ -1978,7 +1979,13 @@ function FeedList({ hereId, items, now, onOpen, tree, writeDocs }: {
+ }
+ 
+ /** The person, at the bottom of the menu: a click shows their name and Se déconnecter. */
+-function WhoMenu({ name }: { readonly name: string }) {
++function WhoMenu({ billing, name, onSettings, plan, selected }: {
++  readonly billing: boolean;
++  readonly name: string;
++  readonly onSettings: (section: "profile" | "billing") => void;
++  readonly plan: string | null;
++  readonly selected: boolean;
++}) {
+   const [open, setOpen] = useState(false);
+   const box = useRef<HTMLDivElement>(null);
+   const menu = useRef<HTMLDivElement>(null);
+@@ -2003,12 +2010,25 @@ function WhoMenu({ name }: { readonly name: string }) {
+   };
+   return (
+     <div className="dada-who" ref={box}>
+-      <button aria-expanded={open} aria-haspopup="menu" className="dada-si dada-who__btn" onClick={toggle} type="button">
++      <button aria-expanded={open} aria-haspopup="menu" className={`dada-si dada-who__btn ${selected ? "is-sel" : ""}`} onClick={toggle} type="button">
+         <span aria-hidden className="dada-who__av">{initial}</span><span>{name}</span>
+       </button>
+       {open ? createPortal(
+         <div className="dada-who__menu" ref={menu} role="menu" style={at ? { bottom: at.bottom, left: at.left } : undefined}>
+-          <div className="dada-who__name">{name}</div>
++          <div className="dada-who__head">
++            <span aria-hidden className="dada-who__av">{initial}</span>
++            <span><b>{name}</b>{plan !== null ? <small>{plan}</small> : null}</span>
++          </div>
++          <div className="dada-who__sep" />
++          <button className="dada-si" onClick={() => { setOpen(false); onSettings("profile"); }} role="menuitem" type="button">
++            <Icon name="gear" /><span>{t("Réglages")}</span>
++          </button>
++          {billing ? (
++            <button className="dada-si" onClick={() => { setOpen(false); onSettings("billing"); }} role="menuitem" type="button">
++              <Icon name="card" /><span>{t("Abonnement")}</span>
++            </button>
++          ) : null}
++          <div className="dada-who__sep" />
+           <button className="dada-si" onClick={() => void api.logout().finally(() => window.location.assign("/review"))} role="menuitem" type="button">
+             <Icon name="out" /><span>{t("Se déconnecter")}</span>
+           </button>
+diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
+index 1a36482..662cfc4 100644
+--- a/apps/web/src/dada/i18n.ts
++++ b/apps/web/src/dada/i18n.ts
+@@ -110,6 +110,17 @@ const EN: Readonly<Record<string, string>> = {
+   "Choisissez une formule pour continuer après l'essai.": "Choose a plan to keep going after the trial.",
+   "Pas encore d'abonnement": "No subscription yet",
+   "Choisir une formule": "Choose a plan",
++  "Plus de crédits": "Get more credits",
++  "S'abonner": "Subscribe",
++  "Passer à plus": "Upgrade plan",
++  "Crédits : {n} restants ({pct} %)": "Credits: {n} left ({pct}%)",
++  "Stockage : {used} sur {limit}": "Storage: {used} of {limit}",
++  "Régler": "Pay",
++  "Ajouter": "Add",
++  "Stockage presque plein": "Storage almost full",
++  "Essai jusqu'au {date}": "Trial until {date}",
++  "Version {v} à installer": "Version {v} to install",
++  "Nouvelle version · recharger": "New version · reload",
+   "Gratuit jusqu'au": "Free until",
+   "Payé tous les 6 mois": "Paid every 6 months",
+   "Payé au mois, sans engagement": "Paid monthly, cancel anytime",
+diff --git a/apps/web/src/dada/settings.tsx b/apps/web/src/dada/settings.tsx
+index 52f3d1b..09c0864 100644
+--- a/apps/web/src/dada/settings.tsx
++++ b/apps/web/src/dada/settings.tsx
+@@ -87,7 +87,7 @@ export function DadaSettings({
+   readonly theme: "dawn" | "moon";
+ }) {
+   const hasCore = useCore();
+-  const plan = usePlan(hasCore);
++  const plan = usePlan(hasCore, 0, true);
+   // The team's agent may sell its own credits: then « Abonnement » shows its plans (owner, 21 Dec).
+   const agentBilling = useAgentBilling(hasCore);
+   const [hubLink, setHubLink] = useHubLink(hasCore);
+@@ -175,7 +175,11 @@ export function DadaSettings({
+             {current.id === "profile" ? (
+               <ProfileScreen onThemeChange={onThemeChange} session={session} theme={theme} />
+             ) : current.id === "billing" && plan !== null ? (
+-              <BillingScreen plan={plan} />
++              <>
++                <BillingScreen plan={plan} />
++                {/* An organisation can pay for Dada and for its agent's credits: both, one under the other. */}
++                {agentBilling !== null ? <AgentBillingScreen billing={agentBilling} Group={Group} Row={Row} /> : null}
++              </>
+             ) : current.id === "billing" && agentBilling !== null ? (
+               <AgentBillingScreen billing={agentBilling} Group={Group} Row={Row} />
+             ) : current.id === "account" && hubLink !== null ? (
+@@ -531,7 +535,7 @@ function ThemeRow() {
+ }
+ 
+ /** What the hosted site says this organisation pays for. Null when there is none (self-hosted, or not an owner). */
+-interface Plan {
++export interface Plan {
+   readonly paid: boolean;
+   readonly owner: boolean;
+   readonly status: string | null;
+@@ -543,14 +547,17 @@ interface Plan {
+   readonly currency: string;
+   readonly trial_end: string | null;
+   readonly manage_url: string;
++  /** Room used by the organisation's files, in bytes. Absent from an older core. */
++  readonly storage?: { readonly used: number; readonly limit: number | null } | null;
+ }
+ 
+-function usePlan(hasCore: boolean): Plan | null {
++/** Asked again when `tick` changes. `fresh`: straight from the hosted site, not what core kept for a few minutes. */
++export function usePlan(hasCore: boolean, tick = 0, fresh = false): Plan | null {
+   const [plan, setPlan] = useState<Plan | null>(null);
+   useEffect(() => {
+     if (!hasCore) return;
+     let current = true;
+-    fetch("/id/api/plan", { credentials: "same-origin" }).then(
++    fetch(fresh ? "/id/api/plan?fresh=1" : "/id/api/plan", { credentials: "same-origin" }).then(
+       async (response) => {
+         if (!response.ok) return;
+         const body = (await response.json()) as Plan;
+@@ -561,7 +568,7 @@ function usePlan(hasCore: boolean): Plan | null {
+     return () => {
+       current = false;
+     };
+-  }, [hasCore]);
++  }, [hasCore, tick, fresh]);
+   return plan;
+ }
+ 
+@@ -574,7 +581,7 @@ function money(cents: number | null, currency: string): string {
+   return currency.toLowerCase() === "usd" ? `${text} $` : `${text} ${currency.toUpperCase()}`;
+ }
+ 
+-function day(iso: string): string {
++export function day(iso: string): string {
+   return new Date(iso).toLocaleDateString(lang === "en" ? "en-US" : "fr-FR", { day: "numeric", month: "long", year: "numeric" });
+ }
+ 
+diff --git a/apps/web/src/dada/side-foot.css b/apps/web/src/dada/side-foot.css
+new file mode 100644
+index 0000000..172902e
+--- /dev/null
++++ b/apps/web/src/dada/side-foot.css
+@@ -0,0 +1,35 @@
++/* Bottom of the menu: one banner at most, then one row: account, usage ring, update button. */
++.dada-nudge { align-items: center; background: var(--d-bg-raised); border: 1px solid var(--d-line); border-radius: var(--d-radius-lg); box-shadow: var(--d-shadow-card); color: var(--d-ink); display: flex; font: 600 14px/1 var(--d-font); gap: 8px; margin-bottom: 6px; min-height: 44px; padding: 6px 7px 6px 12px; text-decoration: none; transition: border-color var(--d-fast) var(--d-ease); }
++.dada-nudge:hover { border-color: var(--d-line-strong); }
++.dada-nudge > span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++/* Dada's one accent, in a thin touch: coral on its soft tint for a saving; the primary button look to subscribe. */
++.dada-nudge > em { background: var(--d-accent-soft); border-radius: var(--d-radius); color: var(--d-accent); flex: none; font: 600 12.5px/1 var(--d-font); font-style: normal; padding: 7px 9px; white-space: nowrap; }
++.dada-nudge > em.is-cta { background: var(--d-primary); color: var(--d-on-primary); }
++.dada-side__me { align-items: center; display: flex; gap: 4px; }
++.dada-side__me > .dada-who { flex: 1; min-width: 0; }
++.dada-round { align-items: center; background: none; border: 0; border-radius: 50%; color: var(--d-ink-2); cursor: pointer; display: inline-flex; flex: none; height: 30px; justify-content: center; position: relative; width: 30px; }
++.dada-round:hover { background: var(--d-hover); }
++.dada-round--dark { background: var(--d-primary); color: var(--d-on-primary); }
++.dada-round--dark:hover { background: var(--d-primary); opacity: .88; }
++/* The tip: a dark pill above the button, on hover or keyboard focus. */
++.dada-round[data-tip]:is(:hover, :focus-visible)::after { background: var(--d-primary); border-radius: 10px; bottom: calc(100% + 8px); color: var(--d-on-primary); content: attr(data-tip); font: 500 12.5px/1.5 var(--d-font); padding: 5px 10px; pointer-events: none; position: absolute; right: -2px; text-align: left; white-space: pre; z-index: 50; }
++.dada-ring { flex: none; }
++.dada-ring circle { fill: none; stroke-width: 2.4; }
++.dada-ring circle:first-child { stroke: var(--d-line-strong); }
++.dada-ring circle:last-child { stroke: var(--d-ink-2); stroke-linecap: round; }
++.dada-ring.is-low circle:last-child { stroke: var(--d-accent); }
++.dada-who__head { align-items: center; display: flex; gap: 10px; padding: 6px 8px 8px; }
++.dada-who__head > .dada-who__av { align-items: center; background: var(--d-press); border-radius: 50%; color: var(--d-ink); display: inline-flex; flex: 0 0 28px; font: 600 12px/1 var(--d-font); height: 28px; justify-content: center; width: 28px; }
++.dada-who__head > span:last-child { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
++.dada-who__head b { color: var(--d-ink); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.dada-who__head small { color: var(--d-ink-3); font-size: 12.5px; }
++.dada-who__sep { border-top: 1px solid var(--d-line); margin: 4px 6px; }
++/* Compact menu: the new version, and the ring once little is left, above the account. The banner waits for the open menu. */
++@media (min-width: 761px) {
++  .dada-app--3col.is-compact .dada-nudge, .dada-app--3col.is-compact .dada-round--usage:not(.is-low) { display: none; }
++  .dada-app--3col.is-compact .dada-side__me { align-items: flex-start; flex-direction: column-reverse; }
++  .dada-app--3col.is-compact .dada-round { margin-left: 2px; }
++  .dada-app--3col.is-compact .dada-side__me > .dada-who { flex: none; width: 100%; }
++}
++/* Names keep their descenders (« Réglages », « À ranger »): the line was cut at the height of the letters. */
++.dada-si > span:not(.dada-count):not(.dada-who__av), .dada-fo__name > span { line-height: 1.35; }
+diff --git a/apps/web/src/dada/side-foot.tsx b/apps/web/src/dada/side-foot.tsx
+new file mode 100644
+index 0000000..e00deaa
+--- /dev/null
++++ b/apps/web/src/dada/side-foot.tsx
+@@ -0,0 +1,186 @@
++import { useEffect, useState, type ReactNode } from "react";
++import { AgentPlanNudge, creditsLeft, isLow, num, planLabel, useAgentBilling, type AgentBilling } from "./agent-billing.tsx";
++import { lang, t } from "./i18n.ts";
++import { Icon } from "./icons.tsx";
++import { day, usePlan, type Plan } from "./settings.tsx";
++import "./side-foot.css";
++
++/**
++ * The bottom of the menu, on every install: one banner at most, then one row with the account, a ring of what is
++ * left, and a button when there is a new version. Each part shows only where it means something: a self-hosted
++ * install with no agent that sells credits has the account alone.
++ */
++export interface Usage {
++  /** What the hosted offer says this organisation pays for (owners and admins), or null. */
++  readonly plan: Plan | null;
++  /** The credits sold by the team's agent, or null. */
++  readonly agent: AgentBilling | null;
++}
++
++/** Grows every `ms` while the tab is looked at, and when one comes back to it after that long. */
++function useTick(ms: number): number {
++  const [tick, setTick] = useState(0);
++  useEffect(() => {
++    let last = Date.now();
++    const look = (): void => {
++      if (document.hidden || Date.now() - last < ms) return;
++      last = Date.now();
++      setTick((n) => n + 1);
++    };
++    const timer = window.setInterval(look, Math.min(ms, 60_000));
++    document.addEventListener("visibilitychange", look);
++    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", look); };
++  }, [ms]);
++  return tick;
++}
++
++export function useUsage(hasCore: boolean, agentOn: boolean): Usage {
++  const tick = useTick(5 * 60_000);
++  const plan = usePlan(hasCore, tick);
++  const agent = useAgentBilling(agentOn, tick);
++  return { agent, plan };
++}
++
++/** One thing that runs out. Another one (shared service credits) is one more line in `metersOf`. */
++interface Meter {
++  /** What is left, 0 to 1. */
++  readonly left: number;
++  readonly low: boolean;
++  readonly text: string;
++}
++
++/** Under this share of free room, the storage is nearly full. */
++const LOW_STORAGE = 0.1;
++
++function storageLeft(plan: Plan | null): number | null {
++  const s = plan?.storage;
++  if (s == null || s.limit === null || s.limit <= 0) return null;
++  return Math.min(1, Math.max(0, 1 - s.used / s.limit));
++}
++
++function size(bytes: number): string {
++  const [n, unit] = bytes >= 1e12 ? [bytes / 1e12, lang === "en" ? "TB" : "To"] : bytes >= 1e9 ? [bytes / 1e9, lang === "en" ? "GB" : "Go"] : [Math.round(bytes / 1e6), lang === "en" ? "MB" : "Mo"];
++  return `${n.toLocaleString(lang === "en" ? "en-US" : "fr-FR", { maximumFractionDigits: 1 })} ${unit}`;
++}
++
++function metersOf({ agent, plan }: Usage): Meter[] {
++  const meters: Meter[] = [];
++  const credits = agent === null ? null : creditsLeft(agent);
++  if (agent !== null && credits !== null) {
++    meters.push({ left: credits, low: isLow(agent), text: t("Crédits : {n} restants ({pct} %)", { n: num(agent.wallet.balance), pct: Math.round(credits * 100) }) });
++  }
++  const room = storageLeft(plan);
++  if (room !== null) {
++    meters.push({ left: room, low: room < LOW_STORAGE, text: t("Stockage : {used} sur {limit}", { limit: size(plan!.storage!.limit!), used: size(plan!.storage!.used) }) });
++  }
++  return meters;
++}
++
++/** The line under the name, in the account's menu: what needs to be known about the plan, or nothing. */
++export function footPlanLabel({ agent, plan }: Usage): string | null {
++  if (plan !== null && !plan.paid) return t("Pas encore d'abonnement");
++  if (plan?.status === "past_due") return t("Paiement en retard");
++  if (plan?.trial_end != null) return t("Essai jusqu'au {date}", { date: day(plan.trial_end) });
++  return planLabel(agent);
++}
++
++export function SideFoot({ children, compact, hasCore, onBilling, onUpdates, usage }: {
++  /** The account's button and its menu. */
++  readonly children: ReactNode;
++  readonly compact: boolean;
++  readonly hasCore: boolean;
++  readonly onBilling: () => void;
++  readonly onUpdates: () => void;
++  readonly usage: Usage;
++}) {
++  return (
++    <div className="dada-side__foot">
++      <Banner usage={usage} />
++      <div className="dada-side__me">
++        {children}
++        <UsageButton compact={compact} onOpen={onBilling} usage={usage} />
++        <UpdateButton compact={compact} hasCore={hasCore} onUpdates={onUpdates} />
++      </div>
++    </div>
++  );
++}
++
++/** One banner at most: first what blocks the organisation (its owner can settle it), then the agent's plans. */
++function Banner({ usage }: { readonly usage: Usage }) {
++  const { agent, plan } = usage;
++  if (plan !== null && plan.owner) {
++    const room = storageLeft(plan);
++    const [label, action] = !plan.paid ? [t("Choisir une formule"), t("S'abonner")]
++      : plan.status === "past_due" ? [t("Paiement en retard"), t("Régler")]
++      : room !== null && room < LOW_STORAGE ? [t("Stockage presque plein"), t("Ajouter")]
++      : [null, null];
++    if (label !== null) return <a className="dada-nudge" href={plan.manage_url}><span>{label}</span><em className="is-cta">{action}</em></a>;
++  }
++  return <AgentPlanNudge billing={agent} />;
++}
++
++/** The tip: our own pill in the open menu; in the compact one, which cuts what sticks out, the browser's. */
++const tipOf = (compact: boolean, tip: string) => (compact ? { title: tip } : { "data-tip": tip });
++
++/** A ring of what is left. With several meters it shows the one that runs out first; the tip says them all. */
++function UsageButton({ compact, onOpen, usage }: { readonly compact: boolean; readonly onOpen: () => void; readonly usage: Usage }) {
++  const meters = metersOf(usage);
++  if (meters.length === 0) return null;
++  const first = meters.reduce((a, b) => (b.left < a.left ? b : a));
++  const low = meters.some((m) => m.low);
++  const tip = meters.map((m) => m.text).join("\n");
++  const r = 7.5;
++  const c = 2 * Math.PI * r;
++  return (
++    <button aria-label={tip} className={`dada-round dada-round--usage ${low ? "is-low" : ""}`} onClick={onOpen} type="button" {...tipOf(compact, tip)}>
++      <svg aria-hidden="true" className={`dada-ring ${low ? "is-low" : ""}`} height="20" viewBox="0 0 20 20" width="20">
++        <circle cx="10" cy="10" r={r} />
++        {first.left > 0 ? <circle cx="10" cy="10" r={r} strokeDasharray={`${first.left * c} ${c}`} transform="rotate(-90 10 10)" /> : null}
++      </svg>
++    </button>
++  );
++}
++
++const scriptOf = (html: string): string | undefined => /<script[^>]+src="([^"]*\/assets\/[^"]+)"/u.exec(html)?.[1];
++
++/**
++ * Two cases, one button.
++ * - The server already has a newer interface than the one in this tab: /review names another script. A click reloads.
++ *   This needs no version number, so it works on every install, whatever way it was updated.
++ * - Self-hosted: a release is out and not installed yet (core asks GitHub). Owners and admins go to its page.
++ */
++function UpdateButton({ compact, hasCore, onUpdates }: { readonly compact: boolean; readonly hasCore: boolean; readonly onUpdates: () => void }) {
++  const tick = useTick(10 * 60_000);
++  const [reload, setReload] = useState(false);
++  const [release, setRelease] = useState<string | null>(null);
++  useEffect(() => {
++    // In development the script is not a built one: nothing to compare.
++    const mine = document.querySelector('script[type="module"][src*="/assets/"]')?.getAttribute("src") ?? null;
++    if (mine === null || tick === 0) return;
++    let current = true;
++    fetch("/review", { cache: "no-store", credentials: "same-origin" })
++      .then((r) => (r.ok ? r.text() : ""))
++      .then((html) => {
++        const served = scriptOf(html);
++        if (current && served !== undefined) setReload(served !== mine);
++      })
++      .catch(() => undefined);
++    return () => { current = false; };
++  }, [tick]);
++  useEffect(() => {
++    if (!hasCore) return;
++    let current = true;
++    fetch("/id/api/updates", { cache: "no-store", credentials: "same-origin" })
++      .then((r) => (r.ok ? (r.json() as Promise<{ version?: unknown }>) : null))
++      .then((b) => { if (current && b !== null) setRelease(typeof b.version === "string" ? b.version : null); })
++      .catch(() => undefined);
++    return () => { current = false; };
++  }, [hasCore, tick]);
++  if (!reload && release === null) return null;
++  const tip = reload ? t("Nouvelle version · recharger") : t("Version {v} à installer", { v: (release ?? "").replace(/^v/u, "") });
++  return (
++    <button aria-label={tip} className="dada-round dada-round--dark" onClick={() => (reload ? window.location.reload() : onUpdates())} type="button" {...tipOf(compact, tip)}>
++      <Icon name="dl" />
++    </button>
++  );
++}
+-- 
+2.43.0
+

@@ -171,6 +171,8 @@ export function hubCellRoutes(
     store: Store;
     currentUser: (req: Request) => User | null;
     finish: (req: Request, res: Response, email: string, next: string, name?: string, viaHub?: boolean) => Promise<void>;
+    /** Room used by the organisation's files, and its limit (storage-quota.ts). */
+    storage?: () => { used: number; limit: number | null };
     fetch?: typeof fetch;
   },
   hubSide: HubSide | (() => HubSide | null),
@@ -222,7 +224,10 @@ export function hubCellRoutes(
     }
   });
 
-  // What the organisation pays for, for « Réglages > Abonnement ». Owners and admins only.
+  // What the organisation pays for, for « Réglages > Abonnement » and the bottom of the menu. Owners and admins only.
+  // The menu asks at each load: a plan in order is kept 5 minutes. A plan with something to settle is asked again
+  // each time, so the banner leaves as soon as it is paid. Réglages asks with ?fresh=1.
+  let planKept: { at: number; plan: Record<string, unknown> } | null = null;
   router.get("/id/api/plan", async (req, res) => {
     const hub = current();
     if (!hub) return res.status(404).json({ error: "not linked" });
@@ -233,13 +238,17 @@ export function hubCellRoutes(
     if (role !== "owner" && role !== "admin") return res.status(403).json({ error: "owners only" });
     // A linked self-host pays nothing on the hub.
     if (hub.linked) return res.status(404).json({ error: "no subscription" });
+    const answer = (plan: Record<string, unknown>) => res.set("cache-control", "no-store").json({ ...plan, owner: role === "owner", storage: deps.storage?.() ?? null });
+    if (planKept && req.query.fresh === undefined && Date.now() - planKept.at < 5 * 60_000) return answer(planKept.plan);
     try {
       const r = await fetcher(`${hub.url}/id/cells/plan`, {
         headers: { authorization: `Bearer ${hub.cellToken}` },
         signal: AbortSignal.timeout(8000),
       });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      res.json({ ...((await r.json()) as object), owner: role === "owner" });
+      const plan = (await r.json()) as Record<string, unknown>;
+      planKept = plan.paid === true && plan.status !== "past_due" ? { at: Date.now(), plan } : null;
+      answer(plan);
     } catch {
       res.status(502).json({ error: "hub unreachable", manage_url: `${hub.url}/id/orgs/cell/${encodeURIComponent(hub.cellId)}/plan` });
     }
