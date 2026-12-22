@@ -9,14 +9,14 @@ Dada Page keeps what you make with people, so they can open it by link, comment 
 
 | The person wants | Brick | Tools | Read next |
 | --- | --- | --- | --- |
-| A visual page: moodboard, one-pager, mockup, poster, small tool, dashboard | Web | `publish_page` | `dada-web` |
+| A visual page: moodboard, one-pager, mockup, poster, small tool, dashboard | Web | `publish_page` | `dada-web`, then `dada-design` for the look |
 | Slides, a deck, a pitch, a presentation | Deck | `create_deck`, `read_deck`, `edit_deck` | `dada-deck` |
 | A text to write together: notes, brief, script, plan, letter | Doc | `create_document`, `read_document`, `add_content`... | `dada-doc` |
 | A board to lay things side by side: brainstorm, UI iterations, rounds of work, several pages together | Canvas | `create_canvas`, `read_canvas`, `claim_area`, `edit_canvas`, `place_page`, `finish_area` | `dada-canvas` |
 | A table to keep up to date: planning, casting, places, people, tasks, budget lines; as a list, kanban or timeline | Sheet | `create_sheet`, `read_sheet`, `edit_sheet`, `list_tags`, `save_tag` | `dada-sheet` |
 | To keep and sort photos, videos, sounds: rushes, references, drafts, stills | Media library | `add_file`, `add_media`, `list_media`, `read_media`, `tag_media` | below |
 
-When the ask could fit two bricks, pick the one people will keep working in: text people will edit goes to Doc, something to present goes to Deck, something to look at goes to Web, several things to compare or arrange go on a Canvas, rows of things to track go in a Sheet.
+When the ask could fit two bricks, pick the one people will keep working in: text people will edit goes to Doc, something to present goes to Deck, something to look at goes to Web, several things to compare or arrange go on a Canvas, rows of things to track go in a Sheet. To follow a project, choose by what they will do with it: look at the whole in a meeting or share it, a Web page; fill in and sort many rows every day, a Sheet.
 
 ## Rules for every brick
 
