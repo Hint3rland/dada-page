@@ -45,7 +45,7 @@ box -v "$archive:/in.tar.gz:ro" -e MAX="${RESTORE_MAX_BYTES:-0}" --entrypoint sh
     { size += \$3; name = \$6; if (name !~ /^\\.\\/(\$|core\\/|library\\/|write\\/|env\$)/ || name ~ /(^|\\/)\\.\\.(\\/|\$)/) { print \"Unexpected: \" name; bad = 1; exit } }
     END { if (!bad && max + 0 > 0 && size > max + 0) { print \"Too big once open: \" size \" bytes, \" max \" allowed.\"; bad = 1 } exit bad }
   " /tmp/list >&2'
-old_env=$(box -v "$archive:/in.tar.gz:ro" --entrypoint tar "$core_image" -xzOf /in.tar.gz ./env 2>/dev/null || true)
+old_env=$(box -v "$archive:/in.tar.gz:ro" --entrypoint tar "$core_image" --occurrence=1 -xzOf /in.tar.gz ./env 2>/dev/null || true)
 old() { printf '%s\n' "$old_env" | sed -n "s/^$1=//p" | tail -1 | tr -cd 'A-Za-z0-9._@*+-'; }
 old_domain=$(old DADA_DOMAIN); old_content=$(old DADA_CONTENT_DOMAIN); old_version=$(old DADA_VERSION)
 [ -n "$old_domain" ] && [ -n "$old_content" ] || { echo "This archive does not say which address it comes from." >&2; exit 1; }
