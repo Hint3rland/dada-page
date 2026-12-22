@@ -4,6 +4,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { pipeline } from "node:stream/promises";
 import { Transform } from "node:stream";
 import express, { type Express, type Request, type Response } from "express";
+import { rateLimit } from "express-rate-limit";
 import type { Config } from "./config.ts";
 import type { Store, User, Workspace } from "./db.ts";
 import { emailHash, type HubSide } from "./hub.ts";
@@ -197,7 +198,7 @@ ${incoming ? incomingBox(incoming) : ""}${s.empty && !busy ? `<form method="post
   const back = (res: Response) => res.redirect(303, "/id/move");
   const fail = (res: Response, user: User, error: unknown, code?: string) => {
     if (!(error instanceof MoveError)) console.error("move:", error);
-    const message = error instanceof MoveError ? error.message : "L'autre Dada Page ne répond pas. Vérifie l'adresse, puis réessaie.";
+    const message = error instanceof MoveError ? error.message : "Ce code ne marche pas, ou l'autre Dada Page ne répond pas. Vérifie le code, puis réessaie.";
     res.status(400).send(render(user, { error: message, code }));
   };
 
@@ -215,7 +216,7 @@ ${incoming ? incomingBox(incoming) : ""}${s.empty && !busy ? `<form method="post
       const now = moves.read<Sending>("send.json");
       if (now && !["requested", "failed", "done"].includes(now.status)) throw new MoveError("Un déménagement est déjà en cours.");
       const code = readCode(raw, "in");
-      const place = await askPlace(code, deps.fetch);
+      const place = await askPlace(code, process.env.DADA_THEMES_ALLOW_PRIVATE_FETCH === "1");
       if (place.status !== "waiting" && place.status !== "receiving") throw new MoveError("Ce code a déjà servi. Prépares-en un autre.");
       const old = versionProblem(deps.version, place.version);
       if (old) throw new MoveError(old);
@@ -336,6 +337,8 @@ ${incoming ? incomingBox(incoming) : ""}${s.empty && !busy ? `<form method="post
     limit: deps.storage().limit,
     message: m.message,
   });
+  // Enough for a large archive in 32 MB parts, too little to try secrets.
+  app.use(["/id/move/in", "/id/move/out"], rateLimit({ windowMs: 60_000, limit: 300, standardHeaders: "draft-8", legacyHeaders: false, validate: { trustProxy: false } }));
   let writing = false;
   const arriving = (h: (m: Incoming, req: Request, res: Response) => Promise<unknown> | unknown) => async (req: Request, res: Response) => {
     const m = hub ? moves.incomingFor(String(req.params.id), bearer(req)) : null;

@@ -173,6 +173,10 @@ describe("moving between one's own server and the hosted offer", () => {
     expect((await to.lea.post("/id/move/receive", {})).status).toBe(303);
     const code = codeOf(await to.page(), "in");
 
+    // The app only asks public addresses: this machine's own is refused, unless the tests allow it.
+    expect(await (await from.lea.post("/id/move/send", { code })).text()).toContain("Ce code ne marche pas");
+    process.env.DADA_THEMES_ALLOW_PRIVATE_FETCH = "1";
+    closing.push(() => delete process.env.DADA_THEMES_ALLOW_PRIVATE_FETCH);
     // The other side checks the code, shows what it means, and only then notes the move for the server's script.
     const check = await from.lea.post("/id/move/send", { code });
     expect(await check.text()).toContain("Vérifier avant de partir");

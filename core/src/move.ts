@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { DatabaseSync } from "node:sqlite";
+import { publicFetch } from "./public-fetch.ts";
 import { compareVersions } from "./updates.ts";
 
 /**
@@ -199,7 +200,7 @@ export function isEmptyInstall(db: DatabaseSync): boolean {
 /** An archive never goes to an older version: its databases could not be read there. */
 export function versionProblem(from: string, here: string): string | null {
   // Only the numbers: a build made between two releases (v1.1.0-abc123) reads the same databases.
-  const base = (v: string) => v.trim().replace(/^(v?\d+\.\d+\.\d+).*$/, "$1");
+  const base = (v: string) => /^v?\d{1,6}\.\d{1,6}\.\d{1,6}/.exec(v)?.[0] ?? "";
   return compareVersions(base(from), base(here)) > 0 ? `L'archive vient de la version ${from}, plus récente que celle d'arrivée (${here}). Mets d'abord l'arrivée à jour.` : null;
 }
 
@@ -226,7 +227,11 @@ async function ask<T>(url: string, token: string, init: RequestInit = {}, fetche
   if (!res.ok) throw new MoveError(body.error ?? `HTTP ${res.status}`, res.status);
   return body;
 }
-export const askPlace = (c: Code, fetcher?: typeof fetch) => ask<Welcome>(c.url, c.token, {}, fetcher);
+/** From the app itself, for an address someone typed: public addresses only, and nothing said about the others. */
+export async function askPlace(c: Code, allowPrivate = false): Promise<Welcome> {
+  const res = await publicFetch(c.url, { bearer: c.token, allowPrivate, timeoutMs: 30_000 });
+  return (await res.json()) as Welcome;
+}
 
 const PART = 32 * 1024 * 1024;
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
