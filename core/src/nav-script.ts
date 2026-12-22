@@ -10,11 +10,18 @@
  * bar's one line, and the elements marked `data-dada-nav-title` (the page's own title) are hidden, since the current
  * tab already names the page. A page without a slot gets a thin strip across its top instead: its body gets a band
  * for it (padding-top), <html> carries the class `has-dada-nav` and the variable --dada-nav-h (the band's height),
- * which a brick whose root is 100vh tall takes off. A click opens the other page in the same tab, at its newest version.
+ * which a brick whose root is 100vh tall takes off. A page alone (no set yet) keeps its title and gets only « + ».
+ * In the app's pages column (a frame marked data-dada-column) the app draws all this itself; the brick keeps its tools. A click opens the other page in the same tab, at its newest version.
  */
 /** /id/nav.css, linked in the <head> of every brick: one tab to the next cross-fades instead of flashing white. */
 export const NAV_CSS = `@view-transition { navigation: auto; }
 ::view-transition-group(root) { animation-duration: .18s; }
+/* A brick in the app's pages column: the app shows « back / name » and the tabs on this same line, so the brick
+   keeps only its tools, on the right (see « dada-column » in nav.js). data-dada-nav-extra marks what the app or a
+   menu of the brick already offers. */
+html[data-dada-column] :is([data-dada-nav-title], [data-dada-nav-slot], [data-dada-nav-extra]) { display: none !important; }
+html[data-dada-column] header:has(> [data-dada-nav-slot], > * > [data-dada-nav-slot]) { border-bottom: 1px solid var(--d-line); box-sizing: border-box; height: 44px; justify-content: flex-end; }
+html[data-dada-column] header > :has(> [data-dada-nav-slot]) { flex: 0 0 auto; }
 `;
 
 /** The script, with the sites that may drive the tab bar from around a frame (DADA_EMBED_ORIGINS, see config.ts). */
@@ -29,6 +36,33 @@ export const NAV_SCRIPT = String.raw`(() => {
     if (window.parent === window) return false;
     try { return window.parent.location.origin === location.origin; } catch { return false; }
   })();
+  // In the app's pages column, the app draws the path and the tabs over the left of this brick's own bar: say how
+  // much room the tools on the right take ({type: "dada-column", tools: px}), and again each time it changes.
+  if (inDadaFrame && window.frameElement && window.frameElement.hasAttribute("data-dada-column")) {
+    document.documentElement.setAttribute("data-dada-column", "");
+    let last = -1;
+    const measure = () => {
+      const slot = document.querySelector("[data-dada-nav-slot]");
+      const bar = slot && slot.closest("header");
+      if (!bar) return;
+      let left = bar.getBoundingClientRect().right;
+      for (const el of bar.querySelectorAll("a, button, .sync")) {
+        const r = el.getBoundingClientRect();
+        if (r.width && r.left < left) left = r.left;
+      }
+      const tools = Math.round(document.documentElement.clientWidth - left) + 6;
+      if (tools !== last) { last = tools; window.parent.postMessage({ type: "dada-column", tools }, location.origin); }
+    };
+    // A bar drawn later (the Doc's) or whose tools come and go is measured again before the screen is painted.
+    const watch = () => {
+      measure();
+      new MutationObserver(() => requestAnimationFrame(measure)).observe(document.body, { childList: true, subtree: true });
+      addEventListener("resize", measure);
+      if (document.fonts) document.fonts.ready.then(measure);
+    };
+    if (document.body) watch(); else document.addEventListener("DOMContentLoaded", watch);
+    return;
+  }
   if (window.dadaNav || inDadaFrame) return;
   // The sites allowed to show this page in a frame (DADA_EMBED_ORIGINS). Core writes the list in when it serves the script.
   const EMBED = __DADA_EMBED_ORIGINS__;
@@ -61,27 +95,27 @@ export const NAV_SCRIPT = String.raw`(() => {
 .set span { overflow: hidden; text-overflow: ellipsis; }
 .set svg { flex: none; width: 15px; height: 15px; }
 .sep { display: none; }
-/* Tabs drawn like a browser's (17 Dec: underlined links did not read as tabs): an icon of the page's kind and
-   its name, thin lines between the tabs, the open one a filled rounded block. */
-.tabs { display: flex; align-items: center; align-self: center; height: 32px; margin-left: 4px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
+/* Tabs: a name, the open one a filled rounded block (17 Dec: underlined links did not read as tabs). Lighter since
+   22 Dec: no lines between them, and an icon only on what is not a plain Web page (Doc, Sheet, Deck, Canvas). */
+.tabs { display: flex; align-items: center; align-self: center; height: 32px; gap: 2px; margin-left: 4px; overflow-x: auto; scrollbar-width: none; min-width: 0; }
 .tabs::-webkit-scrollbar { display: none; }
-.tab { display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; border-radius: 8px; color: var(--mut); text-decoration: none;
+.tab { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 6px; color: var(--mut); text-decoration: none;
   white-space: nowrap; font-size: 13px; font-weight: 500; position: relative; transition: background-color .12s, color .12s; }
 .tab svg { flex: none; width: 14px; height: 14px; opacity: .85; }
-.tab + .tab::before { content: ""; position: absolute; left: -1px; top: 8px; bottom: 8px; width: 1px; background: var(--line); }
 .tab:hover { color: var(--tx); background: var(--hov); }
 .tab[aria-current="page"] { color: var(--tx); background: var(--on); }
-.tab:hover::before, .tab:hover + .tab::before, .tab[aria-current="page"]::before, .tab[aria-current="page"] + .tab::before { opacity: 0; }
-.bar { --on: rgba(55,53,47,.08); }
+.bar { --on: rgba(55,53,47,.06); }
 .bar.dark { --on: rgba(255,255,255,.1); }
-.bar.docked { --on: color-mix(in srgb, var(--dn-tx, #37352f) 10%, transparent); }
+.bar.docked { --on: color-mix(in srgb, var(--dn-tx, #37352f) 7%, transparent); }
 a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 6px; }
 .add:focus:not(:focus-visible) { outline: 0; }
 /* « Fermer » (×) on a tab, and « + » after the tabs, for people who may change the set. */
-/* Its place is kept when hidden, so a tab never changes size under the pointer (18 Dec). */
-.unlink { display: flex; visibility: hidden; align-items: center; justify-content: center; width: 18px; height: 18px; margin: 0 -6px 0 0; border-radius: 4px; color: var(--mut); cursor: pointer; }
+/* It lies over the end of the name, which fades under it: a tab never changes size under the pointer (18 Dec) and
+   keeps no empty place when it is hidden. */
+.unlink { display: flex; visibility: hidden; position: absolute; right: 4px; top: 5px; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 4px; color: var(--mut); cursor: pointer; }
 .unlink svg { width: 13px; height: 13px; opacity: 1; }
 .tab:hover .unlink, .tab:focus-visible .unlink { visibility: visible; }
+.tab:is(:hover, :focus-visible):has(.unlink) > .name { -webkit-mask-image: linear-gradient(to left, transparent 12px, #000 28px); mask-image: linear-gradient(to left, transparent 12px, #000 28px); }
 .unlink:hover { background: var(--hov); color: var(--tx); }
 .add { flex: none; align-self: center; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin-left: 2px;
   border: 0; border-radius: 7px; background: none; color: var(--mut); cursor: pointer; }
@@ -417,15 +451,17 @@ ${"`"};
     listen(set.starting ? null : set.folder.id);
     const slot = slotOf();
     // A slot marked "tabs" is a line of its own under the brick's title: only the tabs and « + » go there,
-    // and the brick keeps its title and the folder's name (the app's shell, 21 Dec).
+    // and the brick keeps its title and the folder's name (older versions of the app's shell).
     const tabsOnly = !!slot && slot.getAttribute("data-dada-nav-slot") === "tabs";
+    // A page alone: its title stays, with « + » after it. One tab repeating the title said it twice (22 Dec).
+    const alone = !!slot && !tabsOnly && !!set.starting;
     if (!host) {
       host = document.createElement("dada-nav");
       host.attachShadow({ mode: "open" });
     }
     if (slot) {
       // Docked in the brick's own top bar: the slot stretches to the bar's height, the tabs' line sits on its border.
-      for (const [k, v] of [["display", "flex"], ["align-self", "stretch"], ["min-width", "0"], ["flex", "1 1 auto"], ["overflow", "hidden"]]) slot.style.setProperty(k, v);
+      for (const [k, v] of [["display", "flex"], ["align-self", "stretch"], ["min-width", "0"], ["flex", alone ? "0 0 auto" : "1 1 auto"], ["overflow", "hidden"]]) slot.style.setProperty(k, v);
       host.style.setProperty("display", "flex");
       host.style.setProperty("min-width", "0");
       host.style.setProperty("flex", "1 1 auto");
@@ -434,7 +470,7 @@ ${"`"};
       host.style.setProperty("--dn-tx", getComputedStyle(slot.parentElement || slot).color);
       host.style.setProperty("--dn-bg", backgroundOf(slot));
       unhideTitles();
-      if (!tabsOnly) for (const el of document.querySelectorAll("[data-dada-nav-title]")) {
+      if (!tabsOnly && !alone) for (const el of document.querySelectorAll("[data-dada-nav-title]")) {
         if (el.style.display !== "none") { el.style.setProperty("display", "none"); hidden.push(el); }
       }
       unband();
@@ -444,9 +480,9 @@ ${"`"};
       unhideTitles();
     }
     const folderLink = "/review?folder=" + encodeURIComponent(set.folder.id);
-    const tabs = set.tabs.map((t) =>
+    const tabs = (alone ? [] : set.tabs).map((t) =>
       '<a class="tab" href="' + esc(t.url) + '"' + (t.item_id === set.current ? ' aria-current="page"' : "") + ' title="' + esc(t.label) + '">' +
-      icon(t.kind) + "<span>" + esc(t.label) + "</span>" +
+      (t.kind && t.kind !== "page" ? icon(t.kind) : "") + '<span class="name">' + esc(t.label) + "</span>" +
       (set.can_edit && !set.starting ? '<span class="unlink" role="button" tabindex="-1" data-unlink="' + esc(t.item_id) + '" title="Fermer l\'onglet (la page reste dans le dossier)" aria-label="Fermer ' + esc(t.label) + '">' + CLOSE + "</span>" : "") +
       "</a>").join("");
     // A constructed style sheet: allowed by pages whose CSP refuses inline <style> (the app's shell).
@@ -489,9 +525,15 @@ ${"`"};
     strip.addEventListener("wheel", (e) => {
       if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && strip.scrollWidth > strip.clientWidth) { strip.scrollLeft += e.deltaY; e.preventDefault(); }
     }, { passive: false });
-    const current = host.shadowRoot.querySelector('[aria-current="page"]');
-    if (current) strip.scrollLeft = Math.max(0, current.offsetLeft - (strip.clientWidth - current.offsetWidth) / 2);
-    requestAnimationFrame(edges);
+    // The open tab stays in view, also when the room changes (a brick's tools arrive, the chat opens).
+    let room = -1;
+    new ResizeObserver(() => {
+      if (strip.clientWidth === room) return;
+      room = strip.clientWidth;
+      const current = strip.querySelector('[aria-current="page"]');
+      if (current) strip.scrollLeft = Math.max(0, current.offsetLeft - (room - current.offsetWidth) / 2);
+      edges();
+    }).observe(strip);
     if (!slot) {
       // A strip across the top of the page: the brick starts below it.
       document.documentElement.classList.add("has-dada-nav");

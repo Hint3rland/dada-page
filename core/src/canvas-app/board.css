@@ -303,3 +303,5 @@ a.b{text-decoration:none}
 .txt .tx{font-family:var(--theme-font-body,var(--d-font))}
 .txt.h .tx{font-family:var(--theme-font-titles,var(--d-display));font-weight:var(--theme-title-weight,500);letter-spacing:var(--theme-title-tracking,-.01em)}
 .sticky .tx{font-family:var(--theme-font-body,var(--d-font))}
+/* In the app's pages column, the app's bar runs over the top of the side panel (see /id/nav.js). */
+html[data-dada-column] .side{padding-top:calc(var(--d-topbar) + 8px)}

@@ -345,11 +345,11 @@ export function DocPage({
         <div className="crumbs">
           {libraryAvailable() ? (
             // Back to the folder that holds this document, like every other brick.
-            <a className="icon-btn" href={`/id/library/back?kind=write&ref=${encodeURIComponent(id)}`} title="Retour" aria-label="Retour au dossier">
+            <a className="icon-btn" data-dada-nav-extra="" href={`/id/library/back?kind=write&ref=${encodeURIComponent(id)}`} title="Retour" aria-label="Retour au dossier">
               <Icon name="back" />
             </a>
           ) : (
-            <a className="icon-btn" href={url("/")} title="Accueil" aria-label="Accueil" onClick={(e) => (e.preventDefault(), navigate("/"))}>
+            <a className="icon-btn" data-dada-nav-extra="" href={url("/")} title="Accueil" aria-label="Accueil" onClick={(e) => (e.preventDefault(), navigate("/"))}>
               <Icon name="home" />
             </a>
           )}
@@ -464,7 +464,7 @@ export function DocPage({
               </>
             )}
           </div>
-          <button className="ghost" title="Inviter un agent" onClick={() => setPanel(panel ? null : "agent")}>
+          <button className="ghost" data-dada-nav-extra="" title="Inviter un agent" onClick={() => setPanel(panel ? null : "agent")}>
             <Icon name="link" /> Inviter un agent
           </button>
           <button className="ghost" title="Partager" onClick={share}>

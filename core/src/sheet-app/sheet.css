@@ -290,3 +290,5 @@ table.grid{border-collapse:separate;border-spacing:0;font-size:13.5px;min-width:
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .b.icon.cmt{width:auto;min-width:30px;padding:0 7px;gap:4px}
+/* « Partager » is plain text: the page is what stands out, not the button (22 Dec). */
+#shareBtn{color:var(--d-ink)}
