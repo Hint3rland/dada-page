@@ -16,7 +16,7 @@ import { HocuspocusProvider } from "@hocuspocus/provider";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as Y from "yjs";
 import { url } from "./base.js";
-import { initials, navigate, type DocSummary } from "./App.js";
+import { initials, navigate } from "./App.js";
 import { me } from "./identity.js";
 import { whoIsHere, type Person } from "./presence.js";
 import { TopMenu } from "./TopMenu.js";
@@ -57,17 +57,7 @@ interface Activity {
   at: number;
 }
 
-export function DocPage({
-  id,
-  docs,
-  onCreateDoc,
-  onTitleChange,
-}: {
-  id: string;
-  docs: DocSummary[];
-  onCreateDoc: () => void;
-  onTitleChange: () => void;
-}) {
+export function DocPage({ id }: { id: string }) {
   const { doc, provider } = useMemo(() => {
     const doc = new Y.Doc();
     const wsUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${url("/collab")}`;
@@ -364,21 +354,6 @@ export function DocPage({
           >
             {(close) => (
               <>
-                <div className="dw-menu__head">Tous les documents</div>
-                <div className="menu-docs">
-                  {docs.map((d) => (
-                    <a key={d.id} href={url(`/d/${d.id}`)} className="menu-item" onClick={(e) => (e.preventDefault(), close(), navigate(`/d/${d.id}`))}>
-                      <Icon name="doc" />
-                      <span className="doc-title">{d.title || "Sans titre"}</span>
-                      {d.id === id && <span className="check">✓</span>}
-                    </a>
-                  ))}
-                </div>
-                <button className="menu-item" onClick={() => (close(), onCreateDoc())}>
-                  <Icon name="plus" />
-                  <span>Nouveau document</span>
-                </button>
-                <div className="menu-sep" />
                 <button className="menu-item" onClick={() => (close(), setPanel("agent"))}>
                   <Icon name="link" />
                   <span>Inviter un agent</span>
@@ -505,7 +480,6 @@ export function DocPage({
           value={title}
           readOnly={reading || refused}
           onChange={(e) => changeTitle(e.target.value)}
-          onBlur={onTitleChange}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
