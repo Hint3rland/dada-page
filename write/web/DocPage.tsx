@@ -290,6 +290,9 @@ export function DocPage({
     return () => awareness.off("change", update);
   }, [provider]);
 
+  // In the bar: the others first, then me, the same as on every page.
+  const others = [...people.filter((p) => !p.me), ...people.filter((p) => p.me)];
+
   // What the agent just did: a line at the bottom and a glow on the new blocks.
   useEffect(() => {
     const map = doc.getMap("activity");
@@ -435,12 +438,12 @@ export function DocPage({
           )}
           <div className="presence-wrap">
             <button className="presence" onClick={() => setWhoOpen(!whoOpen)} aria-label="Qui est là" aria-expanded={whoOpen} type="button">
-              {people.slice(0, 5).map((p) => (
+              {(people.length > 4 ? others.slice(0, 3) : others).map((p) => (
                 <span key={p.clientId} className={`avatar ${p.agent ? "agent" : ""}`} style={{ background: p.agent ? undefined : p.color }}>
                   {initials(p.name)}
                 </span>
               ))}
-              {people.length > 5 && <span className="avatar more">+{people.length - 5}</span>}
+              {people.length > 4 && <span className="avatar more">+{people.length - 3}</span>}
             </button>
             {whoOpen && (
               <>

@@ -30,6 +30,7 @@ export const TOOL_HINTS: Record<string, Hint> = {
   create_deck: W,
   read_deck: R,
   edit_deck: W,
+  stream_draft: W, // the card only: shows the page as it is written, saves nothing
   // Inbox and comments
   check_inbox: W, // marks what it shows as seen
   mark_comment: W,

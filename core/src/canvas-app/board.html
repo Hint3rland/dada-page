@@ -31,9 +31,10 @@
       <a class="b icon" id="back" data-dada-nav-extra aria-label="Retour à la bibliothèque" title="Retour"><i data-i="back"></i></a>
       <div class="crumb" data-dada-nav-title><span class="cur"><span id="crumbTitle"></span><i>/</i><span id="curPage"></span></span><span class="when" id="when"></span></div>
       <div data-dada-nav-slot></div>
+      <span class="here-slot" id="hereSlot"></span>
       <span class="sync" id="sync" title="Enregistré"></span>
-      <button class="b primary" id="shareBtn" title="Partager"><i data-i="share"></i>Partager</button>
-      <button class="b icon" id="exportBtn" aria-label="Exporter" title="Exporter (PDF, image, Markdown)"><i data-i="dots"></i></button>
+      <button class="b primary" id="shareBtn" aria-label="Partager"><i data-i="share"></i>Partager</button>
+      <button class="b icon" id="exportBtn" aria-label="Exporter" data-tip="Exporter (PDF, image, Markdown)"><i data-i="dots"></i></button>
     </header>
 
     <div class="stage" id="stage">
@@ -94,6 +95,7 @@
   <p class="phelp">Une page Web ou un deck se pose dans un cadre vivant ; un Doc, un Canvas ou un Sheet se pose comme une carte de lien. Rien n'est copié : la page garde ses versions.</p>
 </div></div>
 <div class="big" id="big"><div class="box"><iframe id="bigFrame" sandbox="allow-scripts allow-forms allow-popups" title="Page en grand"></iframe><button class="x" id="bigClose" aria-label="Fermer">✕</button></div></div>
+<script src="/id/here.js"></script>
 <script src="/id/canvas-app/board.js"></script>
 <script src="/id/export-menu.js" defer></script>
 <script src="/id/nav.js" defer></script>

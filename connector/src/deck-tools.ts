@@ -247,7 +247,9 @@ export function registerDeckTools(server: McpServer, client: ArtifactServerClien
         if (library) {
           // The rendered page goes along, so people see the draft live and keeping it publishes it at once.
           const render = await deckPageHtml(deck_id, next, editorBase).catch(() => undefined);
-          const proposed = withNote(await proposeChange(library, { kind: "deck", ref: deck_id, title: next.title, content: JSON.stringify(next, null, 2), summary, task_id, render }), ruleNote);
+          // The deck opens on the first slide this change touches.
+          const focus = firstSlideTouched(ops, next);
+          const proposed = withNote(await proposeChange(library, { kind: "deck", ref: deck_id, title: next.title, content: JSON.stringify(next, null, 2), summary, task_id, render, ...(focus ? { focus } : {}) }), ruleNote);
           return (await askInChat(ctx, library, client, editorBase, proposed)) ?? proposed;
         }
         const r = await publishDeck(client, deck_id, next, editorBase, share_by_link);
@@ -276,6 +278,21 @@ export async function loadDeck(
 }
 
 /** Publishes a new version of an existing deck. The page links to its editor, since its id is known. */
+/** The id of the first slide an edit changes, adds or moves (null for a deck-wide change). */
+export function firstSlideTouched(ops: readonly DeckOp[], next: Deck): string | null {
+  for (const op of ops) {
+    if (op.op === "update_slide" || op.op === "move_slide") return op.id;
+    if (op.op === "insert_slide") {
+      const id = (op.slide as { id?: string }).id;
+      if (id) return id;
+      const at = op.after ? next.slides.findIndex((s) => s.id === op.after) + 1 : 0;
+      return next.slides[at]?.id ?? null;
+    }
+    if (op.op === "delete_slide") continue;
+  }
+  return null;
+}
+
 /** The deck as the page people open (the same HTML publishDeck sends). */
 export async function deckPageHtml(deckId: string, deck: Deck, editorBase?: string): Promise<string> {
   return renderDeck(deck, { assets: await deckAssets(deck), links: { edit: editorBase ? editorBase + encodeURIComponent(deckId) : undefined } });

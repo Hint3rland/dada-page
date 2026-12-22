@@ -17,10 +17,11 @@
   <div data-dada-nav-slot></div>
   <span class="when" id="when" data-dada-nav-title></span>
   <span class="sp"></span>
+  <span class="here-slot" id="hereSlot"></span>
   <span class="sync" id="sync" title="Enregistré"></span>
   <button class="b icon" id="themeBtn" data-dada-nav-extra aria-label="Clair ou sombre" title="Clair ou sombre"><i data-i="moon"></i></button>
-  <button class="b primary" id="shareBtn" title="Partager"><i data-i="share"></i><span class="hide-s">Partager</span></button>
-  <button class="b icon" id="exportBtn" aria-label="Exporter" title="Exporter (Excel, PDF, CSV…)"><i data-i="dots"></i></button>
+  <button class="b primary" id="shareBtn" aria-label="Partager"><i data-i="share"></i><span class="hide-s">Partager</span></button>
+  <button class="b icon" id="exportBtn" aria-label="Exporter" data-tip="Exporter (Excel, PDF, CSV…)"><i data-i="dots"></i></button>
 </header>
 
 <div class="head">
@@ -74,6 +75,7 @@
 <div class="hcard" id="hcard"></div>
 <div class="bubble" id="bubble"></div>
 <div class="toast" id="toast"><span id="toastText"></span><button class="b" id="toastUndo">Annuler</button></div>
+<script src="/id/here.js"></script>
 <script src="/id/sheet-app/sheet.js"></script>
 <script src="/id/export-menu.js" defer></script>
 <script src="/id/nav.js" defer></script>
