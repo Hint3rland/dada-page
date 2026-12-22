@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { readSheet, type FileInfo, type MadeWith, type Probed } from "./media-sheet.ts";
 
 /**
  * Light versions of photos, videos and sounds, made on the server with ffmpeg.
@@ -30,6 +31,8 @@ export interface Made {
   preview: string | null;
   /** The original is light enough to be shown as is. */
   original_is_preview: boolean;
+  /** What the file says about itself, for its technical sheet. */
+  sheet: { info: FileInfo; made: MadeWith | null };
 }
 
 export const PREVIEW = { thumbPx: 480, imagePx: 2048, videoLines: 720 };
@@ -73,7 +76,7 @@ export const WEB_IMAGES = new Set(["image/png", "image/jpeg", "image/webp", "ima
 export async function makePreviews(input: string, mime: string, bytes: number, work: string): Promise<Made> {
   const kind = kindOf(mime);
   const probe = await probeFile(input);
-  const out: Made = { probe, thumb: null, preview: null, original_is_preview: false };
+  const out: Made = { probe, thumb: null, preview: null, original_is_preview: false, sheet: await fileSheet(input, kind) };
   if (kind === "image") {
     if (mime === "image/svg+xml") {
       out.original_is_preview = true;
@@ -87,6 +90,7 @@ export async function makePreviews(input: string, mime: string, bytes: number, w
         input = jpg;
         const p = await probeFile(jpg);
         out.probe = { ...p, taken_at: probe.taken_at ?? p.taken_at };
+        out.sheet = await fileSheet(jpg, kind);
       }
     }
     // TIFF: first page, in strips. Used only when tiffcp succeeds; it refuses some files ffmpeg reads well.
@@ -137,6 +141,28 @@ export async function makePreviews(input: string, mime: string, bytes: number, w
     return out;
   }
   return out;
+}
+
+/** Reads a file's technical sheet. Empty when ffprobe cannot read it. */
+export async function fileSheet(input: string, kind: MediaKind): Promise<{ info: FileInfo; made: MadeWith | null }> {
+  if (kind === "pdf" || kind === "other") return { info: {}, made: null };
+  // A photo's camera data comes with its first picture; a film's comes with the file.
+  const first = kind === "image" ? ["-show_frames", "-read_intervals", "%+#1"] : [];
+  const text = await run(FFPROBE, ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", ...first, ...READ, input], 60_000).catch(() => "");
+  try {
+    return readSheet(JSON.parse(text) as Probed, kind);
+  } catch {
+    return { info: {}, made: null };
+  }
+}
+
+/** The same for a file whose previews were made before sheets existed (HEIC goes through a JPEG first). */
+export async function sheetOf(input: string, mime: string, work: string): Promise<{ info: FileInfo; made: MadeWith | null }> {
+  if (HEIF.has(mime)) {
+    const jpg = join(work, "heif.jpg");
+    if (await run(HEIF_CONVERT, ["-q", "50", input, jpg], 120_000).then(() => existsSync(jpg), () => false)) input = jpg;
+  }
+  return fileSheet(input, kindOf(mime));
 }
 
 /** Size, length and date of shooting, as far as ffprobe can tell. */

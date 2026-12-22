@@ -18,6 +18,7 @@ const P = {
   plus: '<path d="M 9 4.375 V 13.625 M 4.375 9 H 13.625"/>',
   x: '<path d="M 4.75 4.75 L 13.25 13.25 M 13.25 4.75 L 4.75 13.25"/>',
   moon: '<path d="M 9 2.125 A 6.875 6.875 0 1 0 15.875 9 A 5.25 5.25 0 0 1 9 2.125 Z"/>',
+  go: '<path d="M 6.5 11.5 L 12 6 M 7.25 5.75 H 12.25 V 10.75"/>',
   download: '<path d="M 9 3 V 11 M 5.75 7.75 L 9 11 L 12.25 7.75 M 3.5 14.5 H 14.5"/>',
   info: '<rect x="2.5" y="3.5" width="13" height="11" rx="2"/><path d="M 10.5 3.5 V 14.5"/>',
   search: '<circle cx="8" cy="8" r="4.75"/><path d="M 11.5 11.5 L 15 15"/>',
@@ -522,6 +523,8 @@ let cur = null;
 let FULL = false;
 // Without its panel, the picture takes all the room. The choice is kept for the next ones.
 let BARE = localStorage.getItem("dada-mtq-bare") === "1";
+// The technical sheet: folded until someone opens it, then open for every media.
+let SHEET = localStorage.getItem("dada-mtq-sheet") === "1";
 function mediaUrl(id, full = FULL) {
   const u = new URL(full ? `/id/mediatheque/m/${encodeURIComponent(id)}` : "/id/mediatheque", location.origin);
   u.search = location.search;
@@ -635,8 +638,58 @@ function drawViewer() {
   if (m.preview_state === "pending" || m.preview_state === "working") setTimeout(() => { if (cur?.id === m.id) openViewer(m.id, false); }, 3000);
 }
 
+/* The technical sheet: how it was made (anyone who can edit fills it, agents too), then what the file says. */
+const MADE = [["technique", "Technique", "Photo, image générée, rendu 3D…"], ["model", "Modèle", "Ajouter"], ["prompt", "Consigne", "Ajouter"], ["by", "Fait par", "Personne, studio ou agent"]];
+// Core says "Agent" when it does not know which one.
+const withAgent = (m) => (m.created_by_agent === "Agent" ? "avec un agent" : `avec ${esc(m.created_by_agent)}`);
+const FILE = [["camera", "Appareil"], ["lens", "Objectif"], ["exposure", "Réglages"], ["video", "Vidéo"], ["audio", "Son"], ["color", "Couleur"], ["software", "Logiciel"]];
+function sheetHtml(m, row, at, prev) {
+  const made = m.made_with || {};
+  const info = m.file_info || {};
+  const ed = BOOT.can_edit;
+  // Text you type in place, like the name above.
+  const line = (attrs, label, value, hint) => ed
+    ? row(label, `<span class="val edit" contenteditable="plaintext-only" spellcheck="false" role="textbox" aria-label="${esc(label)}" data-hint="${esc(hint)}" ${attrs}>${esc(value || "")}</span>`)
+    : value ? row(label, `<span class="val pre">${esc(value)}</span>`) : "";
+  return MADE.map(([k, label, hint]) => line(`data-made="${k}"`, label, made[k], hint)).join("")
+    + (made.context || []).map((c) => line(`data-ctx="${esc(c.name)}"`, esc(c.name), c.value, "Vide : la ligne s'en va")).join("")
+    + (ed ? row("", '<button class="val add" id="sCtx">Ajouter une ligne</button>') : "")
+    + '<span class="rule"></span>'
+    + (m.created_by_name ? row("Ajouté par", at(esc(m.created_by_name) + (m.created_by_agent ? ` ${withAgent(m)}` : ""))) : "")
+    + FILE.filter(([k]) => info[k]).map(([k, label]) => row(label, at(esc(info[k])))).join("")
+    + row("Aperçu", prev);
+}
+function bindSheet(m, patch) {
+  const side = $("vSide");
+  side.querySelectorAll(".edit").forEach((el) => {
+    const before = el.textContent;
+    el.onkeydown = (e) => {
+      if (e.key === "Enter" && !(e.shiftKey && el.dataset.made === "prompt")) { e.preventDefault(); el.blur(); }
+      if (e.key === "Escape") { el.textContent = before; el.blur(); }
+    };
+    el.onblur = () => {
+      const v = el.innerText.trim();
+      if (!v) el.textContent = "";
+      if (v === before.trim()) return;
+      patch({ made_with: el.dataset.made ? { [el.dataset.made]: v } : { context: [{ name: el.dataset.ctx, value: v }] } });
+    };
+  });
+  const more = $("sCtx");
+  if (more) more.onclick = (e) => openPop(e.currentTarget, '<div class="mh">Une ligne de contexte</div><input class="txt" data-n placeholder="Nom, par exemple « Référence »" maxlength="80"><input class="txt" data-v placeholder="Valeur"><button class="b primary" data-ok>Ajouter</button>', (p) => {
+    const n = p.querySelector("[data-n]");
+    const v = p.querySelector("[data-v]");
+    const ok = () => { if (!n.value.trim()) return n.focus(); if (!v.value.trim()) return v.focus(); closePop(); patch({ made_with: { context: [{ name: n.value, value: v.value }] } }); };
+    p.querySelector("[data-ok]").onclick = ok;
+    n.onkeydown = v.onkeydown = (ev) => { if (ev.key === "Enter") ok(); if (ev.key === "Escape") closePop(); };
+  });
+}
+
 function drawSide() {
   const m = cur;
+  // Someone is typing here: the picture's news can wait.
+  const typing = $("vSide").contains(document.activeElement) && document.activeElement.isContentEditable;
+  if (typing && $("vSide").dataset.id === m.id) return;
+  $("vSide").dataset.id = m.id;
   const ed = BOOT.can_edit;
   const fmt = [m.width && m.height ? `${m.width} × ${m.height}` : "", m.duration ? dur(m.duration) : "", bytes(m.bytes), (m.mime.split("/")[1] || "").toUpperCase()].filter(Boolean).join(" · ");
   const byList = new Map();
@@ -661,27 +714,46 @@ function drawSide() {
     : o.where === "page" ? at(`Dans la page${o.label ? ` « ${esc(o.label)} »` : ""}`)
     : at("Pas gardé");
   const KIND_USE = { page: "Web", deck: "Deck", write: "Doc", board: "Canvas", sheet: "Sheet" };
-  const uses = (m.used_in || []).map((u) => `<a class="val" href="${esc(u.link)}" target="_top">${esc(u.title)}<small>${KIND_USE[u.kind] || ""}</small></a>`).join("");
+  // A place to open: a real link, so a new tab works too. The small arrow says it leads somewhere else.
+  const go = (href, label, small = "") => (href ? `<a class="val go" href="${esc(href)}" target="_top"><span>${esc(label)}${small ? `<small>${small}</small>` : ""}</span>${ic("go")}</a>` : `<span class="val">${esc(label)}</span>`);
+  const uses = (m.used_in || []).map((u) => go(u.link, u.title, KIND_USE[u.kind] || "")).join("");
+  // Its project, then its folder inside the project.
+  const way = [];
+  for (let f = BOOT.folders.find((x) => x.id === m.folder_id); f && way.length < 40; f = BOOT.folders.find((x) => x.id === f.parent_id)) way.unshift(f);
+  const folderHref = (id) => `/review?folder=${encodeURIComponent(id)}`;
+  const places = !m.folder_path.length ? row("Projet", '<span class="val">À ranger</span>')
+    : row("Projet", go(way[0] ? folderHref(way[0].id) : "", m.folder_path[0]))
+      + (m.folder_path.length > 1 ? row("Dossier", go(folderHref(m.folder_id), m.folder_path.slice(1).join(" / "))) : "");
   const found = m.source === "page";
+  // The camera's own date wins: the other one is often the day the file was copied.
+  const taken = m.file_info?.shot || m.taken_at;
   $("vSide").innerHTML = `
     <h2 id="sName" ${ed ? 'contenteditable="plaintext-only" spellcheck="false"' : ""}>${esc(m.name)}</h2>
-    <div class="meta">${[found ? "Trouvé dans les pages" : m.created_by_name ? `Ajouté par ${esc(m.created_by_name)}` : "", day(m.created_at), m.dup_of ? "doublon" : ""].filter(Boolean).join(" · ")}</div>
+    <div class="meta">${[found ? "Trouvé dans les pages" : m.created_by_name ? `Ajouté par ${esc(m.created_by_name)}${m.created_by_agent ? ` ${withAgent(m)}` : ""}` : "", day(m.created_at), m.dup_of ? "doublon" : ""].filter(Boolean).join(" · ")}</div>
     <div class="props">
       ${row("Statut", m.status ? val(esc(m.status.name), 'id="sStatus"') : add("sStatus", "Choisir"))}
       ${tagRows}
       ${row("Étiquettes", add("sTag", "Ajouter"))}
-      ${row("Dossier", val(m.folder_path.length ? esc(m.folder_path.join(" / ")) : "À ranger", 'id="sMove"'))}
+      <span class="rule"></span>
+      ${places}
       ${uses ? row("Utilisé dans", uses) : ""}
       <span class="rule"></span>
-      ${m.taken_at ? row("Pris le", at(esc(new Date(m.taken_at).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" })))) : ""}
+      ${taken ? row("Pris le", at(esc(new Date(taken).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" })))) : ""}
       ${row("Format", at(esc(fmt)))}
-      ${row("Aperçu", prev)}
+      ${m.preview_url || SHEET ? "" : row("Aperçu", prev)}
       ${row("Original", orig)}
-      ${ed ? `<span class="rule"></span>${row("", `<button class="val add" id="sDel">${found ? "Retirer de la médiathèque" : "Supprimer"}</button>`)}` : ""}
+      <span class="rule"></span>
+      <button class="fold" id="sSheet" aria-expanded="${SHEET}">Fiche technique${ic("down")}</button>
+      ${SHEET ? sheetHtml(m, row, at, prev) : ""}
+      ${ed ? `<span class="rule"></span>${row("Actions", `<button class="val" id="sMove">Déplacer</button><button class="val" id="sDel">${found ? "Retirer de la médiathèque" : "Supprimer"}</button>`)}` : ""}
     </div>`;
   paintIcons($("vSide"));
-  const patch = async (body) => { try { cur = await call(`${API}/items/${encodeURIComponent(m.id)}`, { method: "PATCH", body }); const k = ITEMS.findIndex((x) => x.id === cur.id); if (k >= 0) ITEMS[k] = cur; await loadLists(); drawSide(); } catch (e) { toast(e.message); } };
+  // The app around the frame catches clicks on links; these ones are the browser's (same tab, or Cmd + click).
+  $("vSide").querySelectorAll("a[href]").forEach((a) => a.addEventListener("click", (e) => e.stopPropagation()));
+  const patch = async (body) => { try { const now = await call(`${API}/items/${encodeURIComponent(m.id)}`, { method: "PATCH", body }); const k = ITEMS.findIndex((x) => x.id === now.id); if (k >= 0) ITEMS[k] = now; await loadLists(); if (cur?.id === now.id) { cur = now; drawSide(); } } catch (e) { toast(e.message); } };
+  $("sSheet").onclick = () => { SHEET = !SHEET; localStorage.setItem("dada-mtq-sheet", SHEET ? "1" : "0"); drawSide(); };
   if (!ed) return;
+  bindSheet(m, patch);
   const name = $("sName");
   name.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); name.blur(); } if (e.key === "Escape") { name.textContent = m.name; name.blur(); } };
   name.onblur = () => { const n = name.textContent.trim(); if (n && n !== m.name) patch({ name: n }); else name.textContent = m.name; };

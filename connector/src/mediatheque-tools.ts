@@ -9,7 +9,7 @@ import type { LibraryClient } from "./library.js";
  * places…) and gives them a status; people browse them in /id/mediatheque.
  */
 export const MEDIATHEQUE_INSTRUCTIONS = `The media library ("Médias" of a project) holds photos, videos and sounds in the projects' folders. The server keeps light previews (photo 2048 px, video 720p); the heavy original stays here only when small, else on the person's disk or storage, and the library records where. Tags come from the team's and the project's lists (the same lists as Dada Sheet: Scènes, Personnes, Lieux…), plus a status (Brouillon, Référence, Sélection, Validé, Livré).
-Use list_media to see what a project holds (without filters it shows the cards by list and what is left to sort), read_media for one media, add_media to file media (after add_file, or from a public https address), tag_media to tag, change the status, rename or move several at once. Before filing heavy files for a project, ask the person once where the originals live (here, a disk, a shared storage) and record it in origin. Never delete or move the originals themselves. Propose tags from the project's documents (script, breakdown, schedule) rather than inventing lists. Images and videos used in the project's pages, decks, docs and canvases join the library by themselves (source "page"): no need to add them again.`;
+Use list_media to see what a project holds (without filters it shows the cards by list and what is left to sort), read_media for one media, add_media to file media (after add_file, or from a public https address), tag_media to tag, change the status, rename or move several at once. Before filing heavy files for a project, ask the person once where the originals live (here, a disk, a shared storage) and record it in origin. When you made the media or know how it was made, fill made_with (technique, model, prompt, context). Never delete or move the originals themselves. Propose tags from the project's documents (script, breakdown, schedule) rather than inventing lists. Images and videos used in the project's pages, decks, docs and canvases join the library by themselves (source "page"): no need to add them again.`;
 
 interface MediaTag {
   id: string;
@@ -41,6 +41,10 @@ interface MediaItem {
   /** "upload" = sent to the library; "page" = found in a page, deck, doc or canvas. */
   source?: "upload" | "page";
   used_in?: { kind: string; ref: string; title: string; link: string }[];
+  created_by_name?: string | null;
+  created_by_agent?: string | null;
+  made_with?: { technique?: string; model?: string; prompt?: string; by?: string; context?: { name: string; value: string }[] } | null;
+  file_info?: Record<string, string> | null;
   created_at: string;
   link: string;
 }
@@ -93,6 +97,20 @@ const origin = z
     place_id: z.string().max(100).optional(),
   })
   .describe("Where the heavy original lives.");
+
+const madeWith = z
+  .object({
+    technique: z.string().max(200).optional().describe('How it was made, in the person\'s language: "Photo", "Image générée", "Rendu 3D", "Montage".'),
+    model: z.string().max(200).optional().describe("The image, video or sound model, or the render engine, with its version."),
+    prompt: z.string().max(8000).optional().describe("The prompt, word for word, or what was asked."),
+    by: z.string().max(200).optional().describe("Who made it, when it is not you or the person you act for: a photographer, a studio, another agent."),
+    context: z
+      .array(z.object({ name: z.string().min(1).max(80), value: z.string().max(2000) }))
+      .max(30)
+      .optional()
+      .describe('Anything else that helps to redo or judge it: "Seed", "Référence", "Version du brief", "Droits".'),
+  })
+  .describe("How it was made: shown in the media's technical sheet. Only what you know for sure; leave out the rest. Your own name is recorded by itself.");
 
 export function registerMediathequeTools(server: McpServer, library: LibraryClient): void {
   const api = <T>(method: string, path: string, body?: unknown) => library.core<T>(method, path, body);
@@ -189,7 +207,7 @@ export function registerMediathequeTools(server: McpServer, library: LibraryClie
     "read_media",
     {
       title: "Read a media",
-      description: "One media: its tags, status, folder, size, date, where the original is, and the addresses of its thumbnail and preview (open the thumbnail to look at it).",
+      description: "One media: its tags, status, folder, size, date, where the original is, its technical sheet (how it was made, by whom, what the file says), and the addresses of its thumbnail and preview (open the thumbnail to look at it).",
       inputSchema: z.object({ id: z.string().min(1).max(100).describe("The media id (mit_…) from list_media.") }),
     },
     async ({ id }) =>
@@ -203,6 +221,11 @@ export function registerMediathequeTools(server: McpServer, library: LibraryClie
           m.preview_url ? `Preview: ${m.preview_url}` : "",
           m.original.download_url ? `Original: ${m.original.download_url}` : "",
           m.used_in?.length ? `Used in: ${m.used_in.map((u) => `${u.title} (${u.kind}, ${library.link(u.link)})`).join("; ")}` : "",
+          m.created_by_name ? `Added by: ${m.created_by_name}${m.created_by_agent ? ` with ${m.created_by_agent}` : ""}` : "",
+          m.made_with && Object.keys(m.made_with).length
+            ? `Made with: ${[m.made_with.technique, m.made_with.model, m.made_with.by && `by ${m.made_with.by}`, m.made_with.prompt && `prompt: ${m.made_with.prompt}`, ...(m.made_with.context ?? []).map((c) => `${c.name}: ${c.value}`)].filter(Boolean).join("; ")}`
+            : "",
+          m.file_info && Object.keys(m.file_info).length ? `File: ${Object.entries(m.file_info).map(([k, v]) => `${k} ${v}`).join("; ")}` : "",
           `Open: ${library.link(m.link)}`,
         ]
           .filter(Boolean)
@@ -220,6 +243,7 @@ export function registerMediathequeTools(server: McpServer, library: LibraryClie
     keep_original: z.boolean().optional().describe("Keep the full file here. Default: yes up to 200 MB when the original has no other home, else only the previews."),
     origin: origin.optional(),
     taken_at: z.string().max(40).optional().describe("When it was shot (ISO date), if the file does not say."),
+    made_with: madeWith.optional(),
   });
 
   server.registerTool(
@@ -233,9 +257,10 @@ export function registerMediathequeTools(server: McpServer, library: LibraryClie
         items: z.array(one).min(1).max(50),
         origin: origin.optional().describe("Default origin for all items."),
         tags: z.array(tagSpec).max(30).optional().describe("Tags for all items, added to each item's own."),
+        made_with: madeWith.optional().describe("How they were made, for all items; an item's own lines win."),
       }),
     },
-    async ({ folder, items, origin: o, tags }) =>
+    async ({ folder, items, origin: o, tags, made_with: made }) =>
       guard(async () => {
         const fid = await folderId(folder, true);
         const done: MediaItem[] = [];
@@ -259,6 +284,7 @@ export function registerMediathequeTools(server: McpServer, library: LibraryClie
                 keep_original: it.keep_original ?? (orig && orig.kind !== "here" ? false : undefined),
                 origin: orig,
                 taken_at: it.taken_at,
+                made_with: made || it.made_with ? { ...made, ...it.made_with, context: [...(made?.context ?? []), ...(it.made_with?.context ?? [])] } : undefined,
               }),
             );
           } catch (e) {
@@ -284,7 +310,7 @@ export function registerMediathequeTools(server: McpServer, library: LibraryClie
     {
       title: "Tag, sort or move media",
       description:
-        "Change several media at once: add or remove tags, set the status, move to a folder, or rename one. Use it to sort what list_media shows as left to sort. People see the changes right away.",
+        "Change several media at once: add or remove tags, set the status, move to a folder, rename one, or complete how it was made (made_with). Use it to sort what list_media shows as left to sort. People see the changes right away.",
       inputSchema: z.object({
         ids: z.array(z.string().max(100)).min(1).max(500).describe("Media ids (mit_…)."),
         add_tags: z.array(tagSpec).max(30).optional(),
@@ -293,9 +319,10 @@ export function registerMediathequeTools(server: McpServer, library: LibraryClie
         folder: z.string().max(400).optional().describe("Move into this folder (path or id; created when missing)."),
         name: z.string().max(200).optional().describe("New name (only with one id)."),
         origin: origin.optional().describe("Correct where the originals are."),
+        made_with: madeWith.optional().describe("Complete how they were made: only the lines you give change, an empty text removes a line."),
       }),
     },
-    async ({ ids, add_tags, remove_tags, status, folder, name, origin: o }) =>
+    async ({ ids, add_tags, remove_tags, status, folder, name, origin: o, made_with }) =>
       guard(async () => {
         if (name && ids.length > 1) throw new Error("Rename one media at a time.");
         const patch: Record<string, unknown> = {};
@@ -309,7 +336,8 @@ export function registerMediathequeTools(server: McpServer, library: LibraryClie
         if (folder) patch.folder_id = await folderId(folder, true);
         if (name) patch.name = name;
         if (o) patch.origin = o;
-        if (!Object.keys(patch).length) throw new Error("Nothing to change: give add_tags, remove_tags, status, folder, name or origin.");
+        if (made_with) patch.made_with = made_with;
+        if (!Object.keys(patch).length) throw new Error("Nothing to change: give add_tags, remove_tags, status, folder, name, origin or made_with.");
         const out = await api<{ items: MediaItem[]; errors: { id: string; error: string }[] }>("POST", "/mediatheque/batch", { ids, ...patch });
         const text = [
           `Changed ${out.items.length} of ${ids.length} media.`,

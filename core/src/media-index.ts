@@ -99,7 +99,7 @@ export interface IndexerDeps {
 }
 
 export class MediaIndexer {
-  private queue = new Map<string, { workspaceId: string; kind: string; ref: string; userId: string | null }>();
+  private queue = new Map<string, { workspaceId: string; kind: string; ref: string; userId: string | null; agent: string | null }>();
   private timers = new Map<string, ReturnType<typeof setTimeout>>();
   private running: Promise<void> | null = null;
   private stopped = false;
@@ -112,12 +112,12 @@ export class MediaIndexer {
   }
 
   /** Index one item soon (a canvas changes many times a minute: wait for it to settle). */
-  schedule(workspaceId: string, kind: string, ref: string, userId: string | null, delayMs = 0): void {
+  schedule(workspaceId: string, kind: string, ref: string, userId: string | null, delayMs = 0, agent: string | null = null): void {
     const k = `${workspaceId}/${kind}/${ref}`;
     clearTimeout(this.timers.get(k));
     const go = () => {
       this.timers.delete(k);
-      this.queue.set(k, { workspaceId, kind, ref, userId });
+      this.queue.set(k, { workspaceId, kind, ref, userId, agent });
       void this.drain();
     };
     if (delayMs <= 0) return go();
@@ -139,7 +139,7 @@ export class MediaIndexer {
           const [k, job] = this.queue.entries().next().value!;
           this.queue.delete(k);
           try {
-            await this.indexItem(job.workspaceId, job.kind, job.ref, job.userId);
+            await this.indexItem(job.workspaceId, job.kind, job.ref, job.userId, job.agent);
           } catch (e) {
             console.error(`media index ${k}:`, e instanceof Error ? e.message : e);
           }
@@ -170,7 +170,7 @@ export class MediaIndexer {
   }
 
   /** Reads one item's latest content and files what it shows. */
-  async indexItem(workspaceId: string, kind: string, ref: string, userId: string | null): Promise<number> {
+  async indexItem(workspaceId: string, kind: string, ref: string, userId: string | null, agent: string | null = null): Promise<number> {
     let content: string | null = null;
     if (SOURCES[kind]) content = await this.deps.versions.readAt(workspaceId, kind, ref, SOURCES[kind]!, "main");
     else if (kind === "board" && this.deps.canvases) {
@@ -181,11 +181,11 @@ export class MediaIndexer {
       }
     } else return 0;
     if (content === null) return 0;
-    return this.indexContent(workspaceId, kind, ref, content, userId);
+    return this.indexContent(workspaceId, kind, ref, content, userId, agent);
   }
 
   /** Files every media of this content and records that the item uses them. Returns how many it uses. */
-  async indexContent(workspaceId: string, kind: string, ref: string, content: string, userId: string | null): Promise<number> {
+  async indexContent(workspaceId: string, kind: string, ref: string, content: string, userId: string | null, agent: string | null = null): Promise<number> {
     const { mediatheque, library } = this.deps;
     const item = library.itemByRef(workspaceId, kind as never, ref);
     const folderId = item?.folder_id ?? null;
@@ -195,7 +195,7 @@ export class MediaIndexer {
     const ids: string[] = [];
     for (const [n, r] of findMedia(content, [host]).entries()) {
       try {
-        const id = await this.fileOne(workspaceId, owner, folderId, item?.title ?? ref, r, n + 1);
+        const id = await this.fileOne(workspaceId, owner, folderId, item?.title ?? ref, r, n + 1, agent);
         if (id) ids.push(id);
       } catch (e) {
         // One broken link never stops the others.
@@ -206,7 +206,7 @@ export class MediaIndexer {
     return ids.length;
   }
 
-  private async fileOne(workspaceId: string, userId: string, folderId: string | null, title: string, r: FoundRef, n: number): Promise<string | null> {
+  private async fileOne(workspaceId: string, userId: string, folderId: string | null, title: string, r: FoundRef, n: number, agent: string | null): Promise<string | null> {
     const { mediatheque, media } = this.deps;
     const known = mediatheque.byKey(workspaceId, r.key);
     if (known) {
@@ -221,7 +221,7 @@ export class MediaIndexer {
       if (sent) return sent;
       if (!media.localPath(workspaceId, r.value)) return null;
       const name = (this.deps.db.prepare("SELECT name FROM media_files WHERE id = ?").get(r.value) as { name: string } | undefined)?.name ?? "media";
-      return mediatheque.addFound({ workspaceId, userId, fileId: r.value, folderId, name, key: r.key, ownsSource: false, keepOriginal: true, origin: { kind: "here" } });
+      return mediatheque.addFound({ workspaceId, userId, agent, fileId: r.value, folderId, name, key: r.key, ownsSource: false, keepOriginal: true, origin: { kind: "here" } });
     }
     const work = join(media.scratchDir(), `idx_${randomBytes(6).toString("hex")}`);
     mkdirSync(work, { recursive: true });
@@ -232,7 +232,7 @@ export class MediaIndexer {
         const path = join(work, `canvas.${MIME_EXT[f.contentType] ?? "bin"}`);
         writeFileSync(path, f.bytes);
         const file = await media.adopt(viewer, path, { name: `${title} · image ${n}.${MIME_EXT[f.contentType] ?? "png"}`, mime: f.contentType });
-        return mediatheque.addFound({ workspaceId, userId, fileId: file.id, folderId, name: file.name, key: r.key, ownsSource: true, keepOriginal: false, origin: { kind: "page", label: title } });
+        return mediatheque.addFound({ workspaceId, userId, agent, fileId: file.id, folderId, name: file.name, key: r.key, ownsSource: true, keepOriginal: false, origin: { kind: "page", label: title } });
       }
       if (r.type === "data") {
         const bytes = Buffer.from(r.data!, "base64");
@@ -240,7 +240,7 @@ export class MediaIndexer {
         const path = join(work, `pasted.${ext}`);
         writeFileSync(path, bytes);
         const file = await media.adopt(viewer, path, { name: `${title} · ${r.value.startsWith("video") ? "vidéo" : r.value.startsWith("audio") ? "son" : "image"} ${n}.${ext}`, mime: r.value });
-        return mediatheque.addFound({ workspaceId, userId, fileId: file.id, folderId, name: file.name, key: r.key, ownsSource: true, keepOriginal: false, origin: { kind: "page", label: title } });
+        return mediatheque.addFound({ workspaceId, userId, agent, fileId: file.id, folderId, name: file.name, key: r.key, ownsSource: true, keepOriginal: false, origin: { kind: "page", label: title } });
       }
       // From the web: download once for the previews, keep only the address.
       const got = await this.download(r.value, join(work, "web"));
@@ -253,7 +253,7 @@ export class MediaIndexer {
       } catch {
         /* kept empty */
       }
-      return mediatheque.addFound({ workspaceId, userId, fileId: file.id, folderId, name, key: r.key, ownsSource: true, keepOriginal: false, origin: { kind: "link", label, url: r.value } });
+      return mediatheque.addFound({ workspaceId, userId, agent, fileId: file.id, folderId, name, key: r.key, ownsSource: true, keepOriginal: false, origin: { kind: "link", label, url: r.value } });
     } finally {
       rmSync(work, { recursive: true, force: true });
     }

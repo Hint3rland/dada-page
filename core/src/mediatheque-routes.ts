@@ -13,8 +13,8 @@ import type { Actor } from "./work-routes.ts";
  *
  *   GET    /id/api/mediatheque/items?folder=&deep=&q=&kind=&status=&tags=&untagged=&sort=&offset=&limit=
  *   GET    /id/api/mediatheque/items/:id
- *   POST   /id/api/mediatheque/items           {file_id, folder_id?, name?, tags?, status?, keep_original?, origin?, taken_at?}
- *   PATCH  /id/api/mediatheque/items/:id       {name?, folder_id?, status?, tags?, add_tags?, remove_tags?, origin?}
+ *   POST   /id/api/mediatheque/items           {file_id, folder_id?, name?, tags?, status?, keep_original?, origin?, taken_at?, made_with?}
+ *   PATCH  /id/api/mediatheque/items/:id       {name?, folder_id?, status?, tags?, add_tags?, remove_tags?, origin?, made_with?}
  *   POST   /id/api/mediatheque/batch           {ids, ...same as PATCH}
  *   DELETE /id/api/mediatheque/items/:id
  *   GET    /id/api/mediatheque/overview?folder=   cards per tag list, statuses, untagged, latest
@@ -88,7 +88,7 @@ export function mountMediatheque(app: Express, deps: MediathequeDeps): void {
   };
 
   app.get("/id/api/mediatheque/items", api((a, req) => mediatheque.list(viewer(a), listQuery(req))));
-  app.get("/id/api/mediatheque/items/:id", api((a, req) => mediatheque.get(viewer(a), String(req.params.id))));
+  app.get("/id/api/mediatheque/items/:id", api((a, req) => mediatheque.sheet(viewer(a), String(req.params.id))));
   app.post(
     "/id/api/mediatheque/items",
     json,

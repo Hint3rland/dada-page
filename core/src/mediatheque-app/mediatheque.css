@@ -224,6 +224,18 @@ main{flex:1;overflow:auto;padding:0 0 120px}
 .props .val{max-width:100%;padding:3px 6px;border-radius:var(--d-radius);color:var(--d-ink);text-align:left;overflow-wrap:anywhere;text-decoration:none}
 .props .val small{display:block;color:var(--d-ink-3);font-size:12px}
 .props :is(a,button).val:hover{background:var(--d-hover)}
+.props .go{display:inline-flex;align-items:flex-start;gap:4px}
+.props .go i{width:14px;height:14px;margin-top:3px;color:var(--d-ink-3)}
+.props .go:hover i{color:var(--d-ink)}
+.props .val.pre,.props .edit{white-space:pre-wrap}
+.props .edit{min-width:40px;outline:0;cursor:text}
+.props .edit:hover,.props .edit:focus{background:var(--d-hover)}
+.props .edit:empty::before{content:attr(data-hint);color:var(--d-ink-3)}
+.props .fold{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;margin:0 -6px;padding:3px 6px;border-radius:var(--d-radius);text-align:left;color:var(--d-ink)}
+.props .fold:hover{background:var(--d-hover)}
+.props .fold i{width:12px;height:12px;color:var(--d-ink-2);transition:transform var(--d-fast) var(--d-ease)}
+.props .fold[aria-expanded=true] i{transform:rotate(180deg)}
+.pop .b.primary{width:100%;justify-content:center;margin-top:2px}
 .props .val.add{color:var(--d-ink-3)}
 .props .val.add:hover{color:var(--d-ink)}
 .props .rule{grid-column:1/-1;height:1px;margin:8px 0;background:var(--d-line)}

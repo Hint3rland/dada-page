@@ -73,7 +73,8 @@ describe.skipIf(!withCore || !hasFfmpeg)("media library tools, against core", ()
       folder: "Nuit Blanche/Repérages",
       origin: { kind: "disk", label: "Disque repérages", path: "Repérages/Jour 1" },
       tags: ["Lieux/Quai de Seine"],
-      items: [{ file_id: a, status: "Référence", tags: [{ list: "Personnes", name: "Inès" }] }, { file_id: b }],
+      made_with: { technique: "Image générée", context: [{ name: "Référence", value: "Plan 3" }] },
+      items: [{ file_id: a, status: "Référence", tags: [{ list: "Personnes", name: "Inès" }], made_with: { model: "Modèle 2", prompt: "Un quai la nuit" } }, { file_id: b }],
     });
     expect(r.content[0]!.text).toMatch(/Filed 2 of 2 media/);
     ids = r.structuredContent.items.map((m: any) => m.id);
@@ -90,6 +91,10 @@ describe.skipIf(!withCore || !hasFfmpeg)("media library tools, against core", ()
     expect(some.structuredContent.items.map((m: any) => m.id)).toEqual([ids[0]]);
     const one = (await call("read_media", { id: ids[0]! })).content[0]!.text;
     expect(one).toMatch(/original on disk "Disque repérages"/);
+    expect(one).toMatch(/Made with: Image générée; Modèle 2; prompt: Un quai la nuit; Référence: Plan 3/);
+    expect(one).toMatch(/Added by: Léa with /);
+    await call("tag_media", { ids: [ids[0]!], made_with: { by: "Nora" } });
+    expect((await call("read_media", { id: ids[0]! })).structuredContent.made_with).toMatchObject({ by: "Nora", model: "Modèle 2" });
   });
 
   it("tags, sets the status and moves several at once", async () => {
