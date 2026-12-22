@@ -26,6 +26,7 @@ const TOKENS = `
 --d-font:Inter,ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI Variable","Segoe UI",Helvetica,Arial,sans-serif;
 --d-display:"Instrument Serif","Iowan Old Style",ui-serif,Georgia,serif;--d-mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
 --d-radius-sm:4px;--d-radius:6px;--d-radius-lg:10px;
+--d-chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10' fill='none' stroke='%23888' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4l2.5 2.5L7.5 4'/%3E%3C/svg%3E");
 --d-shadow-menu:0 0 0 1px light-dark(rgba(15,15,15,.05),rgba(255,255,255,.07)),0 3px 6px light-dark(rgba(15,15,15,.08),rgba(0,0,0,.3)),0 9px 24px light-dark(rgba(15,15,15,.14),rgba(0,0,0,.4))}`;
 
 const STYLE = `${TOKENS}
@@ -49,7 +50,12 @@ h2{font:400 25px/1.2 var(--d-display);margin:36px 0 12px}
 .lead b{color:var(--d-ink);font-weight:500}
 label{display:block;font-size:13px;color:var(--d-ink-2);margin:12px 0 6px}
 .in,input[type=email],input[type=text],select{height:42px;border-radius:var(--d-radius);border:0;box-shadow:inset 0 0 0 1px var(--d-line-strong);padding:0 12px;background:var(--d-bg);width:100%;font-size:16px}
-.in:focus,input:focus,select:focus{outline:0;box-shadow:inset 0 0 0 2px var(--d-ink)}
+.in:focus,input:focus{outline:0;box-shadow:inset 0 0 0 2px var(--d-ink)}
+/* Every list draws its own arrow: the browser's sits against the right edge once the border is gone.
+   A rule that restyles a list sets background-color, not background, and keeps 24px free on the right. */
+select,select.in{appearance:none;-webkit-appearance:none;padding-right:28px;background:var(--d-bg) var(--d-chevron) no-repeat right 10px center;text-overflow:ellipsis;cursor:pointer}
+/* A list keeps the focus once a choice is made, so its ring stays thin and grey. */
+select:focus,select.in:focus{outline:0;box-shadow:inset 0 0 0 1px var(--d-ink-2)}
 .btn,button.btn{display:flex;align-items:center;justify-content:center;gap:10px;height:42px;padding:0 16px;border-radius:var(--d-radius);border:0;background:var(--d-bg);box-shadow:inset 0 0 0 1px var(--d-line-strong);font-weight:500;width:100%;text-decoration:none;color:var(--d-ink)}
 .btn:hover{background:var(--d-hover)}
 .btn.primary{background:var(--d-primary);color:var(--d-on-primary);box-shadow:none}
@@ -143,13 +149,13 @@ details.addtask[open]>summary{display:none}
 .addform{background:var(--d-bg);border-radius:8px;padding:10px;box-shadow:0 0 0 1px var(--d-line-strong);display:flex;flex-direction:column;gap:8px}
 .addform input[type=text]{border:0;padding:2px 0;font-size:14px;background:transparent;box-shadow:none;outline:none}
 .addform .row2{display:grid;grid-template-columns:1fr;gap:6px}
-.addform select{font-size:12px;padding:4px 6px;height:28px;width:100%;min-width:0;border-radius:6px;margin:0}
+.addform select{font-size:12px;padding:4px 24px 4px 6px;height:28px;width:100%;min-width:0;border-radius:6px;margin:0}
 .addform .btn{justify-self:end;margin:0}
 .props{display:grid;grid-template-columns:140px 1fr;gap:2px 12px;margin:18px 0 22px;font-size:14px;align-items:center}
 .props dt{color:var(--d-ink-2);padding:7px 0}
 .props dd{margin:0;padding:4px 0;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .props form{display:inline-flex;gap:6px;align-items:center;margin:0}
-.props select{font-size:13px;padding:5px 8px;height:auto;width:auto;border-radius:6px}
+.props select{font-size:13px;padding:5px 26px 5px 8px;height:auto;width:auto;border-radius:6px}
 .seg.st a,.seg.st button,.seg.st span{display:block;border:0;background:none;font:inherit;font-size:13px;line-height:20px;margin:0;cursor:pointer;padding:4px 10px;border-radius:6px;color:var(--d-ink-2);box-sizing:border-box;height:28px}
 .seg.st .on{background:var(--d-bg);color:var(--d-ink);box-shadow:0 0 0 1px var(--d-line),0 1px 2px rgba(0,0,0,.06)}
 .seg.st form{display:block;margin:0}
