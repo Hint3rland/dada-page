@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -34,5 +34,14 @@ describe.skipIf(!hasFfmpeg)("previews read only the formats we accept", () => {
       }
     })();
     expect(out).toMatch(/not on whitelist/);
+  });
+
+  it("reads every kind of picture the library accepts, without its extension", async () => {
+    for (const ext of ["png", "jpg", "gif", "tiff", "bmp"]) {
+      const made = join(dir, `a.${ext}`);
+      execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "color=red:s=40x30", "-frames:v", "1", made]);
+      renameSync(made, join(dir, ext));
+      expect(await probeFile(join(dir, ext)), ext).toMatchObject({ width: 40, height: 30 });
+    }
   });
 });
