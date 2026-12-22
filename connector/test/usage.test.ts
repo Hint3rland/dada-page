@@ -7,7 +7,7 @@ import { z } from "zod";
 import type { ArtifactServerClient } from "../src/artifact-server.js";
 import { createServer } from "../src/server.js";
 import { loadGuides } from "../src/skills.js";
-import { UsageMeter } from "../src/usage.js";
+import { isGuidedRefusal, UsageMeter } from "../src/usage.js";
 
 const SKILLS = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "skills");
 
@@ -32,16 +32,23 @@ describe("usage counts", () => {
     server.registerTool("broken_tool", { description: "fails", inputSchema: z.object({ title: z.string() }) }, async () => {
       throw new Error("nope");
     });
+    server.registerTool("guarded_tool", { description: "asks for the rules first", inputSchema: z.object({}) }, async () => ({
+      isError: true,
+      content: [{ type: "text" as const, text: "Dada Doc could not do this: Not published: answer each rule first, in checks (ok, fixed, na with a note, blocked with a note)." }],
+    }));
     const client = await connect(server);
 
     await client.callTool({ name: "read_guide", arguments: { name: "dada-web" } });
     await client.callTool({ name: "read_guide", arguments: { name: "dada-deck" } });
     await client.callTool({ name: "broken_tool", arguments: { title: "secret-project-name" } });
+    await client.callTool({ name: "guarded_tool", arguments: {} });
 
     const rows = meter.pending();
-    expect(rows).toHaveLength(2);
-    expect(rows.find((r) => r.tool === "read_guide")).toMatchObject({ client: "Claude", calls: 2, errors: 0 });
-    expect(rows.find((r) => r.tool === "broken_tool")).toMatchObject({ calls: 1, errors: 1 });
+    expect(rows).toHaveLength(3);
+    expect(rows.find((r) => r.tool === "read_guide")).toMatchObject({ client: "Claude", calls: 2, errors: 0, refused: 0 });
+    expect(rows.find((r) => r.tool === "broken_tool")).toMatchObject({ calls: 1, errors: 1, refused: 0 });
+    // A guided refusal is counted, but not as an error.
+    expect(rows.find((r) => r.tool === "guarded_tool")).toMatchObject({ calls: 1, errors: 0, refused: 1 });
 
     await meter.flush();
     expect(sent).toHaveLength(1);
@@ -58,7 +65,17 @@ describe("usage counts", () => {
     meter.record("list_pages", "ChatGPT", true, 12);
     await meter.flush();
     meter.record("list_pages", "ChatGPT", true, 8);
-    expect(meter.pending()).toEqual([{ tool: "list_pages", client: "ChatGPT", calls: 2, errors: 0, ms_total: 20 }]);
+    expect(meter.pending()).toEqual([{ tool: "list_pages", client: "ChatGPT", calls: 2, errors: 0, refused: 0, ms_total: 20 }]);
+  });
+
+  it("tells guided refusals from real errors", () => {
+    const err = (text: string) => ({ isError: true, content: [{ type: "text", text }] });
+    expect(isGuidedRefusal(err('Not published: "Brief" already exists in Aube (page_id art_1). To change it…'))).toBe(true);
+    expect(isGuidedRefusal(err("Publish: a rule blocks, so a person must decide."))).toBe(true);
+    expect(isGuidedRefusal(err("Publish: Camille said not to go on."))).toBe(true);
+    expect(isGuidedRefusal(err("Dada Doc could not do this: HTTP 500"))).toBe(false);
+    expect(isGuidedRefusal(err("Could not publish: 401 artifact_create_upload"))).toBe(false);
+    expect(isGuidedRefusal({ content: [{ type: "text", text: "answer each rule first" }] })).toBe(false);
   });
 });
 

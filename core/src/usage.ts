@@ -27,6 +27,7 @@ CREATE TABLE IF NOT EXISTS usage_daily (
   client TEXT NOT NULL,
   calls INTEGER NOT NULL DEFAULT 0,
   errors INTEGER NOT NULL DEFAULT 0,
+  refused INTEGER NOT NULL DEFAULT 0,
   ms_total INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (day, tool, client)
 );
@@ -37,6 +38,8 @@ export interface ToolCount {
   client: string;
   calls: number;
   errors: number;
+  /** Guided refusals: Dada Page stopped the agent on purpose (rules to answer, page that exists). Not errors. */
+  refused: number;
   ms_total: number;
 }
 
@@ -125,6 +128,9 @@ export class Usage {
     private readonly fetcher: typeof fetch = fetch,
   ) {
     store.db.exec(USAGE_SCHEMA);
+    // Older installs: the table has no "refused" column yet.
+    const cols = store.db.prepare("PRAGMA table_info(usage_daily)").all() as { name: string }[];
+    if (!cols.some((c) => c.name === "refused")) store.db.exec("ALTER TABLE usage_daily ADD COLUMN refused INTEGER NOT NULL DEFAULT 0");
     const up = env.DADA_USAGE_UPSTREAM?.trim();
     this.cellToken = env.DADA_CELL_TOKEN?.trim() || null;
     this.cellId = env.DADA_CELL_ID?.trim() || null;
@@ -134,8 +140,8 @@ export class Usage {
   /** Adds counts sent by the connector. Unknown or malformed entries are ignored. */
   record(entries: unknown[], day = today()): number {
     const add = this.store.db.prepare(
-      `INSERT INTO usage_daily (day, tool, client, calls, errors, ms_total) VALUES (?, ?, ?, ?, ?, ?)
-       ON CONFLICT(day, tool, client) DO UPDATE SET calls = calls + excluded.calls, errors = errors + excluded.errors, ms_total = ms_total + excluded.ms_total`,
+      `INSERT INTO usage_daily (day, tool, client, calls, errors, refused, ms_total) VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(day, tool, client) DO UPDATE SET calls = calls + excluded.calls, errors = errors + excluded.errors, refused = refused + excluded.refused, ms_total = ms_total + excluded.ms_total`,
     );
     let kept = 0;
     for (const e of entries.slice(0, 500)) {
@@ -145,8 +151,9 @@ export class Usage {
       const calls = Math.max(0, Math.min(100_000, Math.floor(Number(o.calls) || 0)));
       if (!tool || !calls) continue;
       const errors = Math.max(0, Math.min(calls, Math.floor(Number(o.errors) || 0)));
+      const refused = Math.max(0, Math.min(calls - errors, Math.floor(Number(o.refused) || 0)));
       const ms = Math.max(0, Math.min(calls * 600_000, Math.floor(Number(o.ms_total) || 0)));
-      add.run(day, tool, clientFamily(o.client), calls, errors, ms);
+      add.run(day, tool, clientFamily(o.client), calls, errors, refused, ms);
       kept++;
     }
     return kept;
@@ -154,7 +161,7 @@ export class Usage {
 
   counts(sinceDay: string): (ToolCount & { day: string })[] {
     return this.store.db
-      .prepare("SELECT day, tool, client, calls, errors, ms_total FROM usage_daily WHERE day >= ? ORDER BY day, tool, client")
+      .prepare("SELECT day, tool, client, calls, errors, refused, ms_total FROM usage_daily WHERE day >= ? ORDER BY day, tool, client")
       .all(sinceDay) as unknown as (ToolCount & { day: string })[];
   }
 
@@ -289,24 +296,26 @@ const kindLabel: Record<string, string> = { page: "Pages Web", deck: "Decks", do
 export function usagePage(user: User, usage: Usage): string {
   const since = today(new Date(Date.now() - 29 * 86400_000));
   const rows = usage.counts(since);
-  const byTool = new Map<string, { calls: number; errors: number; ms: number }>();
+  const byTool = new Map<string, { calls: number; errors: number; refused: number; ms: number }>();
   const byClient = new Map<string, number>();
   for (const r of rows) {
-    const t = byTool.get(r.tool) ?? { calls: 0, errors: 0, ms: 0 };
+    const t = byTool.get(r.tool) ?? { calls: 0, errors: 0, refused: 0, ms: 0 };
     t.calls += r.calls;
     t.errors += r.errors;
+    t.refused += r.refused ?? 0;
     t.ms += r.ms_total;
     byTool.set(r.tool, t);
     byClient.set(r.client, (byClient.get(r.client) ?? 0) + r.calls);
   }
   const total = [...byTool.values()].reduce((s, t) => s + t.calls, 0);
   const errors = [...byTool.values()].reduce((s, t) => s + t.errors, 0);
+  const refused = [...byTool.values()].reduce((s, t) => s + t.refused, 0);
   const snap = usage.snapshot();
   const toolRows = [...byTool]
     .sort((a, b) => b[1].calls - a[1].calls)
     .map(
       ([tool, t]) =>
-        `<tr><td><code>${esc(tool)}</code></td><td>${t.calls}</td><td>${t.errors ? `<span class="tag red">${t.errors}</span>` : "0"}</td><td>${Math.round(t.ms / Math.max(1, t.calls))} ms</td></tr>`,
+        `<tr><td><code>${esc(tool)}</code></td><td>${t.calls}</td><td>${t.errors ? `<span class="tag red">${t.errors}</span>` : "0"}</td><td>${t.refused}</td><td>${Math.round(t.ms / Math.max(1, t.calls))} ms</td></tr>`,
     )
     .join("");
   const clients = [...byClient].sort((a, b) => b[1] - a[1]).map(([c, n]) => `${esc(c)} ${n}`).join(" · ");
@@ -328,14 +337,14 @@ export function usagePage(user: User, usage: Usage): string {
     user,
     body: `<h1>Utilisation</h1><p class="lead">Ce que font les agents dans cet espace, sur 30 jours. Que des compteurs, jamais le contenu.</p>
 <table>
-<tr><td>Appels d'outils</td><td>${total}${total ? ` (${errors} en erreur, ${Math.round((errors / total) * 100)} %)` : ""}</td></tr>
+<tr><td>Appels d'outils</td><td>${total}${total ? ` (${errors} en erreur, ${Math.round((errors / total) * 100)} %${refused ? ` ; ${refused} refus guidés : règles à cocher, page qui existe déjà` : ""})` : ""}</td></tr>
 <tr><td>Par application</td><td>${clients || "—"}</td></tr>
 <tr><td>Personnes</td><td>${snap.people}</td></tr>
 <tr><td>Agents</td><td>${snap.agents} (${snap.agents_active_7d} actifs cette semaine)</td></tr>
 <tr><td>Éléments</td><td>${items} · ${snap.folders} dossiers</td></tr>
 <tr><td>Stockage</td><td>${fmtBytes(snap.storage_bytes)}</td></tr>
 </table>
-<h2>Outils</h2>${toolRows ? `<table><tr><th>Outil</th><th>Appels</th><th>Erreurs</th><th>Temps moyen</th></tr>${toolRows}</table>` : `<p class="lead">Aucun appel pour l'instant.</p>`}
+<h2>Outils</h2>${toolRows ? `<table><tr><th>Outil</th><th>Appels</th><th>Erreurs</th><th>Refus guidés</th><th>Temps moyen</th></tr>${toolRows}</table>` : `<p class="lead">Aucun appel pour l'instant.</p>`}
 ${sent}`,
   });
 }
