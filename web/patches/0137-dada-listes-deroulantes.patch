@@ -1,0 +1,33 @@
+From e9506399c7cbfd0f437534f2d9a03901e5c6d3cd Mon Sep 17 00:00:00 2001
+From: christophedbr <88616489+christophedbr@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 16:49:28 +0000
+Subject: [PATCH] =?UTF-8?q?Dada:=20listes=20des=20r=C3=A9glages,=20la=20fl?=
+ =?UTF-8?q?=C3=A8che=20dessin=C3=A9e=20par=20core=20reste=20visible,=20con?=
+ =?UTF-8?q?tour=20actif=20discret?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/web/src/dada/settings.tsx | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/apps/web/src/dada/settings.tsx b/apps/web/src/dada/settings.tsx
+index 699bdfa..1708d5b 100644
+--- a/apps/web/src/dada/settings.tsx
++++ b/apps/web/src/dada/settings.tsx
+@@ -460,8 +460,9 @@ h2{font:500 13px/1 var(--d-font)!important;color:var(--d-ink-2)!important;margin
+ main.col>h2:first-child,main.col>p.lead+h2{margin-top:4px!important}
+ .lead{font-size:13px!important}
+ label{font-size:12.5px!important;margin:8px 0 4px!important}
+-.in,input[type=email],input[type=text],select{height:34px!important;font-size:14px!important;border-radius:8px!important;background:var(--d-bg-soft)!important;box-shadow:none!important}
+-.in:focus,input:focus,select:focus{box-shadow:inset 0 0 0 1.5px var(--d-ink)!important}
++.in,input[type=email],input[type=text],select{height:34px!important;font-size:14px!important;border-radius:8px!important;background-color:var(--d-bg-soft)!important;box-shadow:none!important}
++.in:not(select):focus,input:focus{box-shadow:inset 0 0 0 1.5px var(--d-ink)!important}
++select:focus,select.in:focus{box-shadow:inset 0 0 0 1px var(--d-ink-2)!important}
+ .btn,button.btn{height:34px!important;font-size:13px!important;border-radius:8px!important}
+ .note{background:light-dark(#fff,#202020)!important;box-shadow:0 0 0 1px var(--d-line),0 1px 2px rgb(0 0 0 / .04);border-radius:12px!important;font-size:13px}
+ table{font-size:13px!important;background:light-dark(#fff,#202020);border-radius:12px;box-shadow:0 0 0 1px var(--d-line);overflow:hidden}
+-- 
+2.43.0
+
