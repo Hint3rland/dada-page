@@ -868,6 +868,8 @@ kbd { font: 12px var(--d-font); color: var(--d-ink-3); }
 .ghost.share:hover { background: var(--d-primary); opacity: .88; }
 .ghost.share svg { color: inherit; display: none; }
 html[data-dada-column] .topbar .icon-btn { color: var(--d-ink); }
+/* In the app the tabs are drawn above: « Lecture seule » sits before the people, and « ⋯ » stays last. */
+html[data-dada-column] .topbar > .crumbs { order: -1; }
 .status { font-size: 12px; color: var(--d-ink-3); }
 /* A menu of the top bar sits under its button (TopMenu.tsx keeps it inside the window) and scrolls when the window is short. */
 .top-menu { position: relative; flex: none; }
