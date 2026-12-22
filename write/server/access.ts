@@ -3,12 +3,24 @@
  *
  * Alone (no CORE_URL), everyone who reaches the server may: fine on a laptop.
  * In a full install, CORE_URL points at core and only signed-in members may
- * open or edit documents: their session cookie is checked with core.
+ * open or edit documents: their session cookie is checked with core, then their
+ * rights on each document (its project, their role there).
  */
+/** What Write checks, among the rights of a project role (core's project-access.ts). */
+export type Right = "view" | "comment" | "propose" | "edit";
+const ALL: Right[] = ["view", "comment", "propose", "edit"];
+
+/** A person in the browser (their session cookie), or the person an agent works for. */
+export type Caller = { cookie: string | null | undefined } | { user: string | undefined };
+
 export class Access {
   private cache = new Map<string, { ok: boolean; until: number }>();
+  private known = new Map<string, { rights: Set<Right>; until: number }>();
 
-  constructor(private readonly coreUrl: string | null) {}
+  constructor(
+    private readonly coreUrl: string | null,
+    private readonly internalSecret: string | null = null,
+  ) {}
 
   get required(): boolean {
     return this.coreUrl !== null;
@@ -32,21 +44,62 @@ export class Access {
   }
 
   /**
+   * What this caller may do with a document, asked to core's library. Nothing when core refuses or does not
+   * answer: a document never opens by default. Kept a few seconds, as a screen asks several times.
+   */
+  async rights(caller: Caller, id: string): Promise<Set<Right>> {
+    if (!this.coreUrl) return new Set(ALL);
+    const headers = this.headersOf(caller);
+    if (!headers) return new Set();
+    const key = JSON.stringify([caller, id]);
+    const hit = this.known.get(key);
+    if (hit && hit.until > Date.now()) return hit.rights;
+    const r = await fetch(`${this.coreUrl}/id/api/library/rights?kind=write&ref=${encodeURIComponent(id)}`, { headers });
+    if (r.status === 401) return new Set();
+    if (!r.ok) throw new Error(`core answered ${r.status} when asked for the rights on a document`);
+    const given = ((await r.json()) as { rights?: string[] }).rights ?? [];
+    const rights = new Set(ALL.filter((x) => given.includes(x)));
+    if (this.known.size > 5000) this.known.clear();
+    this.known.set(key, { rights, until: Date.now() + 5_000 });
+    return rights;
+  }
+
+  /** Whether they may do this. Core unreachable counts as no. */
+  async may(caller: Caller, id: string, right: Right): Promise<boolean> {
+    try {
+      return (await this.rights(caller, id)).has(right);
+    } catch (e) {
+      console.error("Cannot check the rights on a document:", (e as Error).message);
+      return false;
+    }
+  }
+
+  /**
+   * Files a new document in the library as the person who makes it, before anyone opens it: core refuses when
+   * they may not add one there. Returns core's status (200 when alone).
+   */
+  async file(cookie: string | undefined, doc: { id: string; title: string; url: string; folderId?: string }): Promise<number> {
+    if (!this.coreUrl) return 200;
+    const r = await fetch(`${this.coreUrl}/id/api/library/items`, {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie: cookie ?? "" },
+      body: JSON.stringify({ kind: "write", ref: doc.id, title: doc.title || "Sans titre", url: doc.url, ...(doc.folderId ? { folder_id: doc.folderId } : {}) }),
+    });
+    return r.status;
+  }
+
+  private headersOf(caller: Caller): Record<string, string> | null {
+    if ("cookie" in caller) return caller.cookie ? { cookie: caller.cookie } : null;
+    return caller.user && this.internalSecret ? { "x-dada-user": caller.user, "x-dada-internal-secret": this.internalSecret } : null;
+  }
+
+  /**
    * The documents this person may see in core's library, with the project each one sits in.
    * null when it cannot be known (no core, or core does not answer): in a full install, show nothing then.
    */
-  async visibleDocs(cookie: string | undefined | null): Promise<Map<string, DocPlace> | null> {
-    if (!this.coreUrl || !cookie) return null;
-    return this.readTree({ cookie });
-  }
-
-  /** The same for an agent: the documents the person it works for may see. */
-  async visibleDocsFor(user: string | undefined, internalSecret: string | null): Promise<Map<string, DocPlace> | null> {
-    if (!this.coreUrl || !user || !internalSecret) return null;
-    return this.readTree({ "x-dada-user": user, "x-dada-internal-secret": internalSecret });
-  }
-
-  private async readTree(headers: Record<string, string>): Promise<Map<string, DocPlace> | null> {
+  async visibleDocs(caller: Caller): Promise<Map<string, DocPlace> | null> {
+    const headers = this.headersOf(caller);
+    if (!this.coreUrl || !headers) return null;
     try {
       const r = await fetch(`${this.coreUrl}/id/api/library/tree`, { headers });
       if (!r.ok) return null;

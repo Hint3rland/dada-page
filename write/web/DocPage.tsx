@@ -183,15 +183,30 @@ export function DocPage({
     };
   }, [provider]);
 
+  // The server says what this person's role in the project allows: write here, only read, or nothing any more.
+  const [reading, setReading] = useState(false);
+  const [refused, setRefused] = useState(false);
+  useEffect(() => {
+    const onAllowed = ({ scope }: { scope: string }) => (setRefused(false), setReading(scope === "readonly"));
+    const onRefused = () => setRefused(true);
+    provider.on("authenticated", onAllowed);
+    provider.on("authenticationFailed", onRefused);
+    if (provider.authorizedScope) setReading(provider.authorizedScope === "readonly");
+    return () => {
+      provider.off("authenticated", onAllowed);
+      provider.off("authenticationFailed", onRefused);
+    };
+  }, [provider]);
+
   // Who started the document and when, shown under the title.
   useEffect(() => {
-    if (!synced) return;
+    if (!synced || reading) return;
     const m = doc.getMap("meta");
     doc.transact(() => {
       if (!m.get("created_at")) m.set("created_at", new Date().toISOString());
       if (!m.get("created_by")) m.set("created_by", me().name);
     });
-  }, [doc, synced]);
+  }, [doc, synced, reading]);
 
   // ⌘/ : keyboard shortcuts.
   const [keysOpen, setKeysOpen] = useState(false);
@@ -211,7 +226,7 @@ export function DocPage({
   const [itemId, setItemId] = useState<string | null>(null);
   const [incoming, setIncoming] = useState<LibraryEntry[] | null>(null);
   useEffect(() => {
-    if (!synced) return;
+    if (!synced || reading) return;
     let lastSent = "";
     let timer: ReturnType<typeof setTimeout> | undefined;
     let item: string | null = null;
@@ -242,7 +257,7 @@ export function DocPage({
       clearTimeout(timer);
       doc.off("update", onUpdate);
     };
-  }, [doc, id, synced]);
+  }, [doc, id, synced, reading]);
   useEffect(() => {
     if (!itemId) return;
     let alive = true;
@@ -318,7 +333,7 @@ export function DocPage({
   const agentUrl = `${location.origin}${url("/mcp")}`;
 
   return (
-    <div className="doc live-b">
+    <div className={`doc live-b ${reading || refused ? "is-reading" : ""}`}>
       <style>{glowCss}</style>
       <header className="topbar">
         <div className="crumbs">
@@ -398,8 +413,8 @@ export function DocPage({
               </>
             )}
           </TopMenu>
-          <button className={`status ${synced ? "ok" : ""}`} data-dada-nav-extra={synced ? "" : undefined} onClick={() => setHistoryOpen(true)} data-tip="Voir l'historique des versions">
-            {synced ? "Enregistré" : "Connexion…"}
+          <button className={`status ${synced ? "ok" : ""}`} data-dada-nav-extra={synced && !reading && !refused ? "" : undefined} onClick={() => setHistoryOpen(true)} data-tip="Voir l'historique des versions">
+            {refused ? "Accès retiré" : reading ? "Lecture seule" : synced ? "Enregistré" : "Connexion…"}
           </button>
         </div>
         <div className="actions">
@@ -488,6 +503,7 @@ export function DocPage({
           rows={1}
           placeholder="Sans titre"
           value={title}
+          readOnly={reading || refused}
           onChange={(e) => changeTitle(e.target.value)}
           onBlur={onTitleChange}
           onKeyDown={(e) => {
@@ -504,7 +520,7 @@ export function DocPage({
           </span>
           {meta.createdBy && <span className="pill">{meta.createdBy}</span>}
         </div>
-        <PageEditor key={pageId} doc={doc} provider={provider} pageId={pageId} title={title} focusRef={focusEditor} mode={mode} onMode={setMode} onFonts={() => setFontsOpen(true)} fontLabel={fonts.body ?? "Thème"} />
+        <PageEditor key={pageId} doc={doc} provider={provider} pageId={pageId} title={title} focusRef={focusEditor} mode={mode} reading={reading || refused} onMode={setMode} onFonts={() => setFontsOpen(true)} fontLabel={fonts.body ?? "Thème"} />
         {incoming && (
           <section className="backlinks">
             <div className="backlinks-title">Liens vers cette page</div>
@@ -728,6 +744,7 @@ function PageEditor({
   title,
   focusRef,
   mode,
+  reading,
   onMode,
   onFonts,
   fontLabel,
@@ -738,6 +755,8 @@ function PageEditor({
   title: string;
   focusRef: React.RefObject<() => void>;
   mode: Mode;
+  /** This person may only read: no tools, no typing. */
+  reading: boolean;
   onMode: (m: Mode) => void;
   onFonts: () => void;
   fontLabel: string;
@@ -841,16 +860,16 @@ function PageEditor({
 
   return (
     <div ref={wrapRef} className={`editor-wrap mode-${mode}`}>
-      <BlockNoteView editor={editor} theme={dark ? "dark" : "light"} formattingToolbar={false} comments={false}>
-        <SelectionBubble mode={mode} />
+      <BlockNoteView editor={editor} editable={!reading} theme={dark ? "dark" : "light"} formattingToolbar={false} comments={false}>
+        {!reading && <SelectionBubble mode={mode} />}
         <FloatingComposerController floatingComposer={Composer} />
         <FloatingThreadController />
         <SuggestionMenuController triggerCharacter="@" getItems={getMentionItems} />
       </BlockNoteView>
       <Outline editor={editor} title={title} />
-      <Footnotes editor={editor} wrapRef={wrapRef} readOnly={mode === "comment"} />
-      <SuggestionCard editor={editor} doc={doc} wrapRef={wrapRef} avatar={(n) => avatarUrl(n, isAgentName(n) ? "#d9634c" : n === self.name ? self.color : undefined)} />
-      <BottomBar
+      <Footnotes editor={editor} wrapRef={wrapRef} readOnly={reading || mode === "comment"} />
+      {!reading && <SuggestionCard editor={editor} doc={doc} wrapRef={wrapRef} avatar={(n) => avatarUrl(n, isAgentName(n) ? "#d9634c" : n === self.name ? self.color : undefined)} />}
+      {!reading && <BottomBar
         editor={editor}
         mode={mode}
         onMode={onMode}
@@ -874,7 +893,7 @@ function PageEditor({
             </>
           )
         }
-      />
+      />}
     </div>
   );
 }

@@ -48,6 +48,7 @@ export function App() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ title: "" }),
     });
+    if (!r.ok) return alert("Ton rôle ne permet pas de créer un document ici.");
     const { id } = await r.json();
     await refresh();
     navigate(`/d/${id}`);

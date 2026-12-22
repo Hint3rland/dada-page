@@ -1216,3 +1216,6 @@ button.status[data-tip]:hover::after { opacity: 1; transition-delay: 250ms; }
 .topbar:has([data-dada-nav-slot] dada-nav) { align-items: stretch; border-bottom: 1px solid var(--d-line); }
 .topbar:has([data-dada-nav-slot] dada-nav) > * { align-self: center; }
 .topbar:has([data-dada-nav-slot] dada-nav) > .crumbs { align-self: stretch; }
+
+/* Reading only (the person's role in the project): the tabs cannot be changed. */
+.is-reading .page-tools, .is-reading .tab-item.add { display: none !important; }

@@ -32,17 +32,17 @@ describe("visibleDocs", () => {
       asked.push(init.headers);
       return Response.json({ folders: [], items: [{ kind: "write", ref: "doc-camille", folder_id: null }] });
     });
-    const access = new Access("http://core");
-    expect([...(await access.visibleDocs("dada_session=nora"))!.keys()]).toEqual(["doc-camille"]);
-    expect([...(await access.visibleDocsFor("usr_nora", "s3cret"))!.keys()]).toEqual(["doc-camille"]);
+    const access = new Access("http://core", "s3cret");
+    expect([...(await access.visibleDocs({ cookie: "dada_session=nora" }))!.keys()]).toEqual(["doc-camille"]);
+    expect([...(await access.visibleDocs({ user: "usr_nora" }))!.keys()]).toEqual(["doc-camille"]);
     expect(asked).toEqual([{ cookie: "dada_session=nora" }, { "x-dada-user": "usr_nora", "x-dada-internal-secret": "s3cret" }]);
   });
 
   it("gives nothing when nobody is named or core refuses", async () => {
     vi.stubGlobal("fetch", async () => new Response("{}", { status: 401 }));
     const access = new Access("http://core");
-    expect(await access.visibleDocs("dada_session=old")).toBeNull();
-    expect(await access.visibleDocs(undefined)).toBeNull();
-    expect(await access.visibleDocsFor(undefined, "s3cret")).toBeNull();
+    expect(await access.visibleDocs({ cookie: "dada_session=old" })).toBeNull();
+    expect(await access.visibleDocs({ cookie: undefined })).toBeNull();
+    expect(await access.visibleDocs({ user: undefined })).toBeNull();
   });
 });
