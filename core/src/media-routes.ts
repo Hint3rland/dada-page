@@ -4,6 +4,11 @@ import type { Viewer } from "./library.ts";
 import { Media, MediaError, PART_BYTES, cleanName, mediaType } from "./media.ts";
 import { isPrivateAddress } from "./themes-routes.ts";
 import { lookup } from "node:dns/promises";
+import { lookup as dnsLookup, type LookupAddress } from "node:dns";
+import type { IncomingMessage } from "node:http";
+import { get as httpGet } from "node:http";
+import { get as httpsGet } from "node:https";
+import type { LookupFunction } from "node:net";
 import { isIP } from "node:net";
 import { createReadStream, createWriteStream } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -167,31 +172,38 @@ const MAX_REDIRECTS = 5;
  */
 export async function openDownload(raw: string, max: number, allowPrivate = false, check?: (found: { name: string; mime?: string; size: number }) => void) {
   let url = await checkAddress(raw, allowPrivate);
-  let res: globalThis.Response | null = null;
+  let res: IncomingMessage;
   for (let hop = 0; ; hop++) {
-    res = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(10 * 60_000) }).catch((e: unknown) => {
-      throw new MediaError(502, `Could not download the file: ${e instanceof Error ? e.message : e}`);
-    });
-    const to = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
+    res = await request(url, allowPrivate);
+    const status = res.statusCode ?? 0;
+    const to = status >= 300 && status < 400 ? res.headers.location : undefined;
     if (!to) break;
-    await res.body?.cancel().catch(() => {});
+    res.destroy();
     if (hop >= MAX_REDIRECTS) throw new MediaError(502, "Could not download the file: too many redirects.");
     url = await checkAddress(new URL(to, url).toString(), allowPrivate);
   }
-  if (!res.ok || !res.body) throw new MediaError(502, `Could not download the file (${res.status}).`);
-  const name = nameFrom(res.headers.get("content-disposition")) ?? (decodeURIComponent(url.pathname.split("/").pop() || "") || "file");
-  const mime = res.headers.get("content-type") ?? undefined;
-  const said = Number(res.headers.get("content-length") ?? 0);
+  const status = res.statusCode ?? 0;
+  if (status < 200 || status >= 300) {
+    res.destroy();
+    throw new MediaError(502, `Could not download the file (${status}).`);
+  }
+  const header = (key: string) => {
+    const value = res.headers[key];
+    return Array.isArray(value) ? value[0] : value;
+  };
+  const name = nameFrom(header("content-disposition") ?? null) ?? (decodeURIComponent(url.pathname.split("/").pop() || "") || "file");
+  const mime = header("content-type");
+  const said = Number(header("content-length") ?? 0);
   try {
     if (said > max) throw new MediaError(413, "The file is too big.");
     // Checked before the bytes come: a wrong type or a full storage costs no download.
     check?.({ name, mime, size: said });
   } catch (error) {
-    await res.body.cancel().catch(() => {});
+    res.destroy();
     throw error;
   }
-  if (said) return { body: res.body as unknown as AsyncIterable<Uint8Array>, mime, size: said, name, discard: async () => {} };
-  const spooled = await spool(res.body as unknown as AsyncIterable<Uint8Array>, max);
+  if (said) return { body: res as AsyncIterable<Uint8Array>, mime, size: said, name, discard: async () => void res.destroy() };
+  const spooled = await spool(res, max);
   try {
     check?.({ name, mime, size: spooled.size });
   } catch (error) {
@@ -199,6 +211,33 @@ export async function openDownload(raw: string, max: number, allowPrivate = fals
     throw error;
   }
   return { ...spooled, mime, name };
+}
+
+/**
+ * One GET, without following redirects. The address is checked again when the connection is made
+ * (custom DNS lookup), so a name that answers a public address first and a private one next cannot
+ * reach the private network.
+ */
+function request(url: URL, allowPrivate: boolean): Promise<IncomingMessage> {
+  const lookupPublic: LookupFunction = (host, options, done) => {
+    dnsLookup(host, { ...options, all: true }, (error, addresses) => {
+      if (error) return done(error, "", 0);
+      const list = addresses as LookupAddress[];
+      if (!allowPrivate && (!list.length || list.some((a) => isPrivateAddress(a.address)))) {
+        return done(Object.assign(new Error("That address is on a private network."), { code: "EPRIVATE" }), "", 0);
+      }
+      if (options.all) return (done as unknown as (e: null, a: LookupAddress[]) => void)(null, list);
+      done(null, list[0]!.address, list[0]!.family);
+    });
+  };
+  const get = url.protocol === "https:" ? httpsGet : httpGet;
+  return new Promise((resolve, reject) => {
+    const req = get(url, { lookup: lookupPublic, timeout: 10 * 60_000, headers: { "user-agent": "DadaPage" } }, resolve);
+    req.on("timeout", () => req.destroy(new Error("timed out")));
+    req.on("error", (e: Error & { code?: string }) =>
+      reject(e.code === "EPRIVATE" ? new MediaError(400, e.message) : new MediaError(502, `Could not download the file: ${e.message}`)),
+    );
+  });
 }
 
 /** A web address an agent gave: https only, and not on a private network (unless allowed, for tests). */
