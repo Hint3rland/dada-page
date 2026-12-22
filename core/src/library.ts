@@ -106,6 +106,7 @@ CREATE TABLE IF NOT EXISTS lib_items (
   UNIQUE (workspace_id, kind, ref)
 );
 CREATE INDEX IF NOT EXISTS lib_items_folder ON lib_items(workspace_id, folder_id);
+CREATE INDEX IF NOT EXISTS lib_items_ref ON lib_items(ref);
 CREATE TABLE IF NOT EXISTS lib_links (
   workspace_id TEXT NOT NULL,
   from_id TEXT NOT NULL,
@@ -137,6 +138,16 @@ export interface PageSet {
 
 const MAX_NAME = 200;
 
+/** What a person may do with a page. */
+export interface PageRights {
+  /** Whether it is in a library yet (in a folder or not). */
+  filed: boolean;
+  rights: Set<Cap>;
+}
+
+/** A Deck is published as a page: the same id can be listed under both kinds. */
+const sameThing = (kind: ItemKind): readonly ItemKind[] => (kind === "page" || kind === "deck" ? ["page", "deck"] : [kind]);
+
 export class Library {
   readonly access: ProjectAccess;
   constructor(readonly db: DatabaseSync) {
@@ -158,6 +169,78 @@ export class Library {
     return (
       (this.db.prepare("SELECT * FROM lib_items WHERE workspace_id = ? AND kind = ? AND ref = ?").get(workspaceId, kind, ref) as Item | undefined) ?? null
     );
+  }
+
+  /**
+   * What a person may do with a page, by its own id (art_…, sht_…, cnv_…, a Doc's id): every brick asks here.
+   * - Filed in a folder: their rights there. No rights: they may not know it exists.
+   * - Not filed, or not known yet: it belongs to the team, and guests have nothing.
+   * - Filed in another team of the same install: their place in that team counts.
+   * Returns a function that remembers what it read, to ask about many pages in one request.
+   */
+  rightsReader(viewer: Viewer): (ref: string, kinds?: readonly ItemKind[]) => PageRights {
+    const teams = new Map<string, Viewer | null>([[viewer.workspaceId, viewer]]);
+    const inTeam = (workspaceId: string): Viewer | null => {
+      if (!teams.has(workspaceId)) {
+        const m = this.db.prepare("SELECT role FROM memberships WHERE workspace_id = ? AND user_id = ? AND status = 'active'").get(workspaceId, viewer.userId) as { role: Viewer["role"] } | undefined;
+        teams.set(workspaceId, m ? { userId: viewer.userId, workspaceId, role: m.role } : null);
+      }
+      return teams.get(workspaceId)!;
+    };
+    const known = new Map<string, Set<Cap>>();
+    const capsIn = (workspaceId: string, folderId: string | null): Set<Cap> => {
+      const key = `${workspaceId} ${folderId ?? ""}`;
+      if (!known.has(key)) {
+        const at = inTeam(workspaceId);
+        known.set(key, at ? this.capsAt(at, folderId) : new Set());
+      }
+      return known.get(key)!;
+    };
+    return (ref, kinds = ITEM_KINDS) => {
+      const rows = this.itemsByRef(ref, kinds);
+      if (!rows.length) return { filed: false, rights: capsIn(viewer.workspaceId, null) };
+      const rights = new Set<Cap>();
+      for (const row of rows) {
+        // A page can be listed twice (as a page and as a deck): the place where it is filed wins.
+        if (!row.folder_id && rows.some((r) => r.workspace_id === row.workspace_id && r.folder_id)) continue;
+        for (const cap of capsIn(row.workspace_id, row.folder_id)) rights.add(cap);
+      }
+      return { filed: true, rights };
+    };
+  }
+
+  /** The same, for one page. */
+  rightsOn(viewer: Viewer, ref: string, kinds?: readonly ItemKind[]): PageRights {
+    return this.rightsReader(viewer)(ref, kinds);
+  }
+
+  /**
+   * The people a guest works with: themselves, and those added to the projects they see.
+   * Null for a team member, who knows the whole team.
+   */
+  companions(viewer: Viewer): Set<string> | null {
+    if (viewer.role !== "guest") return null;
+    const out = new Set([viewer.userId]);
+    for (const f of this.visibleFolders(viewer).values()) {
+      if (f.parent_id) continue;
+      out.add(f.created_by);
+      for (const m of this.access.members(f.id)) out.add(m.user_id);
+    }
+    return out;
+  }
+
+  /** Every line of the library about a page, in any team. */
+  private itemsByRef(ref: string, kinds: readonly ItemKind[]): Item[] {
+    return this.db.prepare(`SELECT * FROM lib_items WHERE ref = ? AND kind IN (${kinds.map(() => "?").join(", ")})`).all(ref, ...kinds) as unknown as Item[];
+  }
+
+  /** Filing or moving a page changes who sees it: the person must already be able to change it where it is. */
+  private mustHold(viewer: Viewer, kind: ItemKind, ref: string): void {
+    const kinds = sameThing(kind);
+    if (!this.itemsByRef(ref, kinds).length) return;
+    const { rights } = this.rightsOn(viewer, ref, kinds);
+    if (!rights.has("view")) throw new LibraryError(404, "Item not found.");
+    if (!rights.has("edit")) throw new LibraryError(403, "Your role in this project lets you read and comment, not change things.");
   }
 
   allFolders(workspaceId: string): Folder[] {
@@ -474,6 +557,7 @@ export class Library {
     const url = cleanUrl(input.url);
     if (input.folderId) this.mustSeeFolder(viewer, input.folderId);
     if (input.folderId !== undefined) this.mustBeAllowed(viewer, input.folderId || null, "edit");
+    this.mustHold(viewer, kind, ref);
     const now = new Date().toISOString();
     const existing = this.itemByRef(viewer.workspaceId, kind, ref);
     if (existing) {
@@ -497,6 +581,7 @@ export class Library {
     const item = this.item(id);
     if (!item || !this.canSeeItem(viewer, item)) throw new LibraryError(404, "Item not found.");
     this.mustBeAllowed(viewer, item.folder_id, "edit");
+    this.mustHold(viewer, item.kind, item.ref);
     const folderId = patch.folderId !== undefined ? patch.folderId || null : item.folder_id;
     if (folderId) this.mustSeeFolder(viewer, folderId);
     if (folderId !== item.folder_id) this.mustBeAllowed(viewer, folderId, "edit");

@@ -77,4 +77,27 @@ describe("token exchange", () => {
       server.close();
     }
   });
+
+  it("works on pages as the person, or not at all", async () => {
+    const { clientForPerson } = await import("../src/auth.js");
+    const seen: (string | undefined)[] = [];
+    const pages = createMcpExpressApp();
+    pages.post("/mcp", (req, res) => {
+      seen.push(req.headers.authorization);
+      res.json({ jsonrpc: "2.0", id: req.body.id, result: { structuredContent: { ok: true } } });
+    });
+    const server = pages.listen(0);
+    try {
+      const config = { baseUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, token: "service" };
+      const nora = await clientForPerson({ forArtifactServer: async () => "nora" }, config, "person");
+      expect(await nora.callTool("artifact_list", {})).toEqual({ ok: true });
+      const refuse = { forArtifactServer: async () => Promise.reject(new Error("refused")) };
+      for (const nobody of [await clientForPerson(refuse, config, "person"), await clientForPerson(refuse, config, undefined)]) {
+        await expect(nobody.callTool("artifact_list", {})).rejects.toThrow(/could not be checked/);
+      }
+      expect(seen).toEqual(["Bearer nora"]);
+    } finally {
+      server.close();
+    }
+  });
 });

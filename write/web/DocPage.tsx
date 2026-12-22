@@ -18,6 +18,8 @@ import * as Y from "yjs";
 import { url } from "./base.js";
 import { initials, navigate, type DocSummary } from "./App.js";
 import { me } from "./identity.js";
+import { whoIsHere, type Person } from "./presence.js";
+import { TopMenu } from "./TopMenu.js";
 import { currentPageId, type PageInfo } from "./pages.js";
 import { backlinks, goUrl, libraryAvailable, registerDocument, saveLinks, searchTargets, type LibraryEntry } from "./library.js";
 import { KIND_LABELS, kindIcon, schema } from "../shared/schema.js";
@@ -45,17 +47,6 @@ function pagesArray(doc: Y.Doc): Y.Array<PageInfo> {
   const arr = doc.getArray<PageInfo>("pages");
   if (arr.length === 0) arr.insert(0, [{ id: FIRST_PAGE, title: "Page 1" }]);
   return arr;
-}
-
-interface Person {
-  clientId: number;
-  name: string;
-  color: string;
-  agent: boolean;
-  /** An agent's own avatar, the same as in Réglages > Agents. */
-  face?: string;
-  me: boolean;
-  since: number;
 }
 
 interface Activity {
@@ -149,12 +140,10 @@ export function DocPage({
     setTabsPinned(value);
     localStorage.setItem("dada-write-tabs", value ? "pinned" : "folded");
   };
-  const [docsMenu, setDocsMenu] = useState(false);
 
   const [title, setTitle] = useState("");
   const [synced, setSynced] = useState(false);
   const [people, setPeople] = useState<Person[]>([]);
-  const [whoOpen, setWhoOpen] = useState(false);
   const firstSeen = useRef(new Map<number, number>());
   const [activity, setActivity] = useState<Activity | null>(null);
   const [panel, setPanel] = useState<"agent" | null>(null);
@@ -194,15 +183,30 @@ export function DocPage({
     };
   }, [provider]);
 
+  // The server says what this person's role in the project allows: write here, only read, or nothing any more.
+  const [reading, setReading] = useState(false);
+  const [refused, setRefused] = useState(false);
+  useEffect(() => {
+    const onAllowed = ({ scope }: { scope: string }) => (setRefused(false), setReading(scope === "readonly"));
+    const onRefused = () => setRefused(true);
+    provider.on("authenticated", onAllowed);
+    provider.on("authenticationFailed", onRefused);
+    if (provider.authorizedScope) setReading(provider.authorizedScope === "readonly");
+    return () => {
+      provider.off("authenticated", onAllowed);
+      provider.off("authenticationFailed", onRefused);
+    };
+  }, [provider]);
+
   // Who started the document and when, shown under the title.
   useEffect(() => {
-    if (!synced) return;
+    if (!synced || reading) return;
     const m = doc.getMap("meta");
     doc.transact(() => {
       if (!m.get("created_at")) m.set("created_at", new Date().toISOString());
       if (!m.get("created_by")) m.set("created_by", me().name);
     });
-  }, [doc, synced]);
+  }, [doc, synced, reading]);
 
   // ⌘/ : keyboard shortcuts.
   const [keysOpen, setKeysOpen] = useState(false);
@@ -222,7 +226,7 @@ export function DocPage({
   const [itemId, setItemId] = useState<string | null>(null);
   const [incoming, setIncoming] = useState<LibraryEntry[] | null>(null);
   useEffect(() => {
-    if (!synced) return;
+    if (!synced || reading) return;
     let lastSent = "";
     let timer: ReturnType<typeof setTimeout> | undefined;
     let item: string | null = null;
@@ -253,7 +257,7 @@ export function DocPage({
       clearTimeout(timer);
       doc.off("update", onUpdate);
     };
-  }, [doc, id, synced]);
+  }, [doc, id, synced, reading]);
   useEffect(() => {
     if (!itemId) return;
     let alive = true;
@@ -269,25 +273,7 @@ export function DocPage({
   // Who is here: people and agents, from the shared presence.
   useEffect(() => {
     const awareness = provider.awareness!;
-    const update = () => {
-      const list: Person[] = [];
-      awareness.getStates().forEach((state, clientId) => {
-        const u = state.user as { name?: string; color?: string; agent?: string; id?: string } | undefined;
-        if (!u?.name) return;
-        if (!firstSeen.current.has(clientId)) firstSeen.current.set(clientId, Date.now());
-        list.push({
-          clientId,
-          name: u.name,
-          color: u.color ?? "#999",
-          agent: u.agent === "true" || clientId !== awareness.clientID && isAgentName(u.name),
-          face: u.agent === "true" && /^agt_[a-f0-9]{16}$/.test(u.id ?? "") ? `/id/avatars/${u.id}.svg` : undefined,
-          me: clientId === awareness.clientID,
-          since: firstSeen.current.get(clientId)!,
-        });
-      });
-      list.sort((a, b) => Number(b.clientId === awareness.clientID) - Number(a.clientId === awareness.clientID));
-      setPeople(list);
-    };
+    const update = () => setPeople(whoIsHere(awareness.getStates(), awareness.clientID, isAgentName, firstSeen.current));
     update();
     awareness.on("change", update);
     return () => awareness.off("change", update);
@@ -347,7 +333,7 @@ export function DocPage({
   const agentUrl = `${location.origin}${url("/mcp")}`;
 
   return (
-    <div className="doc live-b">
+    <div className={`doc live-b ${reading || refused ? "is-reading" : ""}`}>
       <style>{glowCss}</style>
       <header className="topbar">
         <div className="crumbs">
@@ -367,64 +353,68 @@ export function DocPage({
           <span className="crumb-title" data-dada-nav-title="">{title || "Sans titre"}</span>
           {/* The tabs of the set this document belongs to (core's /id/nav.js draws them here). */}
           <div data-dada-nav-slot="" />
-          <div className="dw-dd">
-            <button className={`icon-btn ${docsMenu ? "on" : ""}`} onClick={() => setDocsMenu(!docsMenu)} title="Tous les documents" aria-label="Tous les documents">
-              <Icon name="dots" />
-            </button>
-            {docsMenu && (
+          <TopMenu
+            className="docs-menu"
+            label="Menu du document"
+            button={(open, toggle) => (
+              <button className={`icon-btn ${open ? "on" : ""}`} onClick={toggle} title="Menu du document" aria-label="Menu du document" aria-expanded={open} type="button">
+                <Icon name="dots" />
+              </button>
+            )}
+          >
+            {(close) => (
               <>
-                <div className="menu-backdrop" onClick={() => setDocsMenu(false)} />
-                <div className="menu docs-menu">
-                  <div className="dw-menu__head">Tous les documents</div>
+                <div className="dw-menu__head">Tous les documents</div>
+                <div className="menu-docs">
                   {docs.map((d) => (
-                    <a key={d.id} href={url(`/d/${d.id}`)} className="menu-item" onClick={(e) => (e.preventDefault(), setDocsMenu(false), navigate(`/d/${d.id}`))}>
+                    <a key={d.id} href={url(`/d/${d.id}`)} className="menu-item" onClick={(e) => (e.preventDefault(), close(), navigate(`/d/${d.id}`))}>
                       <Icon name="doc" />
                       <span className="doc-title">{d.title || "Sans titre"}</span>
                       {d.id === id && <span className="check">✓</span>}
                     </a>
                   ))}
-                  <button className="menu-item" onClick={() => (setDocsMenu(false), onCreateDoc())}>
-                    <Icon name="plus" />
-                    <span>Nouveau document</span>
-                  </button>
-                  <div className="menu-sep" />
-                  <button className="menu-item" onClick={() => (setDocsMenu(false), setPanel("agent"))}>
-                    <Icon name="link" />
-                    <span>Inviter un agent</span>
-                  </button>
-                  <button className="menu-item" onClick={() => (setDocsMenu(false), setHistoryOpen(true))}>
-                    <Icon name="history" />
-                    <span>Historique des versions</span>
-                  </button>
-                  {libraryAvailable() && (
-                    <>
-                      <div className="menu-sep" />
-                      <div className="dw-menu__head">Exporter</div>
-                      {EXPORTS.map((f) => (
-                        <a
-                          key={f.format}
-                          className="menu-item"
-                          href={`/id/export/${encodeURIComponent(id)}/${f.format}`}
-                          {...(f.format === "pdf" ? { target: "_blank", rel: "noopener" } : { download: "" })}
-                          onClick={() => setDocsMenu(false)}
-                        >
-                          <Icon name="download" />
-                          <span>{f.label}</span>
-                        </a>
-                      ))}
-                    </>
-                  )}
-                  <button className="menu-item" onClick={() => (setDocsMenu(false), dispatchEvent(new CustomEvent("dw-shortcuts")))}>
-                    <Icon name="text" />
-                    <span>Raccourcis clavier</span>
-                    <kbd>⌘/</kbd>
-                  </button>
                 </div>
+                <button className="menu-item" onClick={() => (close(), onCreateDoc())}>
+                  <Icon name="plus" />
+                  <span>Nouveau document</span>
+                </button>
+                <div className="menu-sep" />
+                <button className="menu-item" onClick={() => (close(), setPanel("agent"))}>
+                  <Icon name="link" />
+                  <span>Inviter un agent</span>
+                </button>
+                <button className="menu-item" onClick={() => (close(), setHistoryOpen(true))}>
+                  <Icon name="history" />
+                  <span>Historique des versions</span>
+                </button>
+                {libraryAvailable() && (
+                  <>
+                    <div className="menu-sep" />
+                    <div className="dw-menu__head">Exporter</div>
+                    {EXPORTS.map((f) => (
+                      <a
+                        key={f.format}
+                        className="menu-item"
+                        href={`/id/export/${encodeURIComponent(id)}/${f.format}`}
+                        {...(f.format === "pdf" ? { target: "_blank", rel: "noopener" } : { download: "" })}
+                        onClick={() => close()}
+                      >
+                        <Icon name="download" />
+                        <span>{f.label}</span>
+                      </a>
+                    ))}
+                  </>
+                )}
+                <button className="menu-item" onClick={() => (close(), dispatchEvent(new CustomEvent("dw-shortcuts")))}>
+                  <Icon name="text" />
+                  <span>Raccourcis clavier</span>
+                  <kbd>⌘/</kbd>
+                </button>
               </>
             )}
-          </div>
-          <button className={`status ${synced ? "ok" : ""}`} data-dada-nav-extra={synced ? "" : undefined} onClick={() => setHistoryOpen(true)} data-tip="Voir l'historique des versions">
-            {synced ? "Enregistré" : "Connexion…"}
+          </TopMenu>
+          <button className={`status ${synced ? "ok" : ""}`} data-dada-nav-extra={synced && !reading && !refused ? "" : undefined} onClick={() => setHistoryOpen(true)} data-tip="Voir l'historique des versions">
+            {refused ? "Accès retiré" : reading ? "Lecture seule" : synced ? "Enregistré" : "Connexion…"}
           </button>
         </div>
         <div className="actions">
@@ -441,41 +431,43 @@ export function DocPage({
               )}
             </span>
           )}
-          <div className="presence-wrap">
-            <button className="presence" onClick={() => setWhoOpen(!whoOpen)} aria-label="Qui est là" aria-expanded={whoOpen} type="button">
-              {[others.filter((p) => !p.agent), others.filter((p) => p.agent)].map((group, i) => group.length > 0 && (
-                <span className="presence__group" key={i}>
-                  {(group.length > 4 ? group.slice(0, 3) : group).map((p) => (
-                    <span key={p.clientId} className={`avatar ${p.agent ? "agent" : ""}`} style={{ background: p.agent ? undefined : p.color }}>
-                      {initials(p.name)}{p.face && <img alt="" src={p.face} />}
-                    </span>
-                  ))}
-                  {group.length > 4 && <span className="avatar more">+{group.length - 3}</span>}
-                </span>
-              ))}
-            </button>
-            {whoOpen && (
-              <>
-                <div className="menu-backdrop" onClick={() => setWhoOpen(false)} />
-                <div className="menu who-menu" role="dialog" aria-label="Qui est là">
-                  <div className="who-head">Dans le document · {people.length}</div>
-                  {people.map((p) => (
-                    <div key={p.clientId} className="who-row">
-                      <span className={`avatar ${p.agent ? "agent" : ""}`} style={{ background: p.agent ? undefined : p.color }}>
+          <TopMenu
+            className="who-menu"
+            label="Qui est là"
+            button={(open, toggle) => (
+              <button className="presence" onClick={toggle} aria-label="Qui est là" aria-expanded={open} type="button">
+                {[others.filter((p) => !p.agent), others.filter((p) => p.agent)].map((group, i) => group.length > 0 && (
+                  <span className="presence__group" key={i}>
+                    {(group.length > 4 ? group.slice(0, 3) : group).map((p) => (
+                      <span key={p.key} className={`avatar ${p.agent ? "agent" : ""}`} style={{ background: p.agent ? undefined : p.color }}>
                         {initials(p.name)}{p.face && <img alt="" src={p.face} />}
                       </span>
-                      <span className="who-name">
-                        {p.name}
-                        {p.me && <span className="who-me"> (toi)</span>}
-                      </span>
-                      <span className={`who-kind ${p.agent ? "is-agent" : ""}`}>{p.agent ? "Agent" : "Personne"}</span>
-                      <span className="who-since">{p.me ? "" : sinceLabel(p.since)}</span>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                    {group.length > 4 && <span className="avatar more">+{group.length - 3}</span>}
+                  </span>
+                ))}
+              </button>
+            )}
+          >
+            {() => (
+              <>
+                <div className="who-head">Dans le document · {people.length}</div>
+                {people.map((p) => (
+                  <div key={p.key} className="who-row">
+                    <span className={`avatar ${p.agent ? "agent" : ""}`} style={{ background: p.agent ? undefined : p.color }}>
+                      {initials(p.name)}{p.face && <img alt="" src={p.face} />}
+                    </span>
+                    <span className="who-name">
+                      {p.name}
+                      {p.me && <span className="who-me"> (toi)</span>}
+                    </span>
+                    <span className={`who-kind ${p.agent ? "is-agent" : ""}`}>{p.agent ? "Agent" : "Personne"}</span>
+                    <span className="who-since">{p.me ? "" : sinceLabel(p.since)}</span>
+                  </div>
+                ))}
               </>
             )}
-          </div>
+          </TopMenu>
           <button className="ghost" data-dada-nav-extra="" title="Inviter un agent" onClick={() => setPanel(panel ? null : "agent")}>
             <Icon name="link" /> Inviter un agent
           </button>
@@ -511,6 +503,7 @@ export function DocPage({
           rows={1}
           placeholder="Sans titre"
           value={title}
+          readOnly={reading || refused}
           onChange={(e) => changeTitle(e.target.value)}
           onBlur={onTitleChange}
           onKeyDown={(e) => {
@@ -527,7 +520,7 @@ export function DocPage({
           </span>
           {meta.createdBy && <span className="pill">{meta.createdBy}</span>}
         </div>
-        <PageEditor key={pageId} doc={doc} provider={provider} pageId={pageId} title={title} focusRef={focusEditor} mode={mode} onMode={setMode} onFonts={() => setFontsOpen(true)} fontLabel={fonts.body ?? "Thème"} />
+        <PageEditor key={pageId} doc={doc} provider={provider} pageId={pageId} title={title} focusRef={focusEditor} mode={mode} reading={reading || refused} onMode={setMode} onFonts={() => setFontsOpen(true)} fontLabel={fonts.body ?? "Thème"} />
         {incoming && (
           <section className="backlinks">
             <div className="backlinks-title">Liens vers cette page</div>
@@ -751,6 +744,7 @@ function PageEditor({
   title,
   focusRef,
   mode,
+  reading,
   onMode,
   onFonts,
   fontLabel,
@@ -761,6 +755,8 @@ function PageEditor({
   title: string;
   focusRef: React.RefObject<() => void>;
   mode: Mode;
+  /** This person may only read: no tools, no typing. */
+  reading: boolean;
   onMode: (m: Mode) => void;
   onFonts: () => void;
   fontLabel: string;
@@ -789,7 +785,7 @@ function PageEditor({
       collaboration: {
         provider: { awareness: provider.awareness ?? undefined },
         fragment: doc.getXmlFragment(fragmentName(pageId)),
-        user: { name: self.name, color: self.color },
+        user: { name: self.name, color: self.color, ...(self.id ? { id: self.id } : {}) },
         showCursorLabels: "always",
       },
     }),
@@ -864,16 +860,16 @@ function PageEditor({
 
   return (
     <div ref={wrapRef} className={`editor-wrap mode-${mode}`}>
-      <BlockNoteView editor={editor} theme={dark ? "dark" : "light"} formattingToolbar={false} comments={false}>
-        <SelectionBubble mode={mode} />
+      <BlockNoteView editor={editor} editable={!reading} theme={dark ? "dark" : "light"} formattingToolbar={false} comments={false}>
+        {!reading && <SelectionBubble mode={mode} />}
         <FloatingComposerController floatingComposer={Composer} />
         <FloatingThreadController />
         <SuggestionMenuController triggerCharacter="@" getItems={getMentionItems} />
       </BlockNoteView>
       <Outline editor={editor} title={title} />
-      <Footnotes editor={editor} wrapRef={wrapRef} readOnly={mode === "comment"} />
-      <SuggestionCard editor={editor} doc={doc} wrapRef={wrapRef} avatar={(n) => avatarUrl(n, isAgentName(n) ? "#d9634c" : n === self.name ? self.color : undefined)} />
-      <BottomBar
+      <Footnotes editor={editor} wrapRef={wrapRef} readOnly={reading || mode === "comment"} />
+      {!reading && <SuggestionCard editor={editor} doc={doc} wrapRef={wrapRef} avatar={(n) => avatarUrl(n, isAgentName(n) ? "#d9634c" : n === self.name ? self.color : undefined)} />}
+      {!reading && <BottomBar
         editor={editor}
         mode={mode}
         onMode={onMode}
@@ -897,7 +893,7 @@ function PageEditor({
             </>
           )
         }
-      />
+      />}
     </div>
   );
 }

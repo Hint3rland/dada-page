@@ -268,8 +268,7 @@ export class Transfers {
           /* keep it */
         }
         const f = this.d.media.file(id!, name);
-        const row = f ? this.d.media.get(viewer, id!) : null;
-        if (!f || !row) continue;
+        if (!f || !this.d.media.inTeam(viewer.workspaceId, id!)) continue;
         if (mediaBytes + f.bytes > MEDIA_LIMIT) {
           mediaLeft++;
           continue;
@@ -290,6 +289,7 @@ export class Transfers {
     }
 
     // Lists of tags the sheets use, and the people they name.
+    const guest = a.role === "guest";
     const lists: BundleList[] = [];
     for (const id of listIds) {
       const list = this.d.sheets.list(a.workspaceId, id);
@@ -300,7 +300,8 @@ export class Transfers {
         name: list.name,
         kind: list.kind,
         in_project: !!list.folder_id && inside.has(list.folder_id),
-        tags: tags.map((t) => ({ id: t.id, name: t.name, color: t.color, fields: t.fields ?? {}, order: t.order })),
+        // A guest takes along the contacts named in the project, not the team's address book.
+        tags: tags.filter((t) => !guest || list.kind !== "contacts" || texts.some((x) => x.includes(`"t:${t.id}"`))).map((t) => ({ id: t.id, name: t.name, color: t.color, fields: guest && list.kind === "contacts" ? {} : (t.fields ?? {}), order: t.order })),
       });
     }
     const people: BundleManifest["people"] = [];
