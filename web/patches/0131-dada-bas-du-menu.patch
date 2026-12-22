@@ -9,9 +9,9 @@ Subject: [PATCH] Dada: bottom of the menu, one row (account with its menu,
  apps/web/src/dada/dada-shell.tsx    |  34 +++--
  apps/web/src/dada/i18n.ts           |  11 ++
  apps/web/src/dada/settings.tsx      |  21 ++--
- apps/web/src/dada/side-foot.css     |  35 ++++++
+ apps/web/src/dada/side-foot.css     |  42 +++++++
  apps/web/src/dada/side-foot.tsx     | 186 ++++++++++++++++++++++++++++
- 6 files changed, 323 insertions(+), 19 deletions(-)
+ 6 files changed, 330 insertions(+), 19 deletions(-)
  create mode 100644 apps/web/src/dada/side-foot.css
  create mode 100644 apps/web/src/dada/side-foot.tsx
 
@@ -277,10 +277,10 @@ index 52f3d1b..09c0864 100644
  
 diff --git a/apps/web/src/dada/side-foot.css b/apps/web/src/dada/side-foot.css
 new file mode 100644
-index 0000000..ded0ad5
+index 0000000..a4beaab
 --- /dev/null
 +++ b/apps/web/src/dada/side-foot.css
-@@ -0,0 +1,35 @@
+@@ -0,0 +1,42 @@
 +/* Bottom of the menu: one banner at most, then one row: account, usage ring, update button. */
 +.dada-nudge { align-items: center; background: var(--d-bg-raised); border: 1px solid var(--d-line); border-radius: var(--d-radius-lg); box-shadow: var(--d-shadow-card); color: var(--d-ink); display: flex; font: 600 14px/1 var(--d-font); gap: 8px; margin-bottom: 6px; min-height: 44px; padding: 6px 7px 6px 12px; text-decoration: none; transition: border-color var(--d-fast) var(--d-ease); }
 +.dada-nudge:hover { border-color: var(--d-line-strong); }
@@ -316,6 +316,13 @@ index 0000000..ded0ad5
 +}
 +/* Names keep their descenders (« Réglages », « À ranger »): the line was cut at the height of the letters. */
 +.dada-si > span:not(.dada-count):not(.dada-who__av), .dada-fo__name > span { line-height: 1.35; }
++/* Account, ring and button weigh the same (owner, 22 Dec): discs of 26 px, a ring of 22. The avatar stays centred on the
++   menu's icons, open or compact; ring and button keep 30 px to click on. */
++.dada-side__me .dada-who__btn { height: 34px; padding-left: 4px; }
++.dada-side__me .dada-who__btn > .dada-who__av { flex-basis: 26px; font-size: 12px; height: 26px; width: 26px; }
++.dada-round--dark, .dada-round--dark:hover { background-clip: padding-box; border: 2px solid transparent; }
++.dada-round--dark svg { flex: none; height: 15px; width: 15px; }
++.dada-round > .dada-ring { height: 22px; width: 22px; }
 diff --git a/apps/web/src/dada/side-foot.tsx b/apps/web/src/dada/side-foot.tsx
 new file mode 100644
 index 0000000..7ab506d
