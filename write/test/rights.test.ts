@@ -175,3 +175,37 @@ describe("a document no project holds yet", () => {
     expect(r.status).toBe(403);
   });
 });
+
+describe("pictures in a document", () => {
+  // A 1×1 PNG.
+  const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const send = (who: string, body: Buffer | string = png, type = "image/png") =>
+    fetch(`${base}/api/docs/${doc}/files?name=photo.png`, { method: "POST", headers: { ...as(who), "content-type": type }, body: typeof body === "string" ? body : new Uint8Array(body) });
+
+  it("are added only by people who may edit the document", async () => {
+    expect((await send("lea")).status).toBe(403);
+    expect((await send("nora")).status).toBe(404);
+    expect((await send("sam")).status).toBe(404);
+    expect((await fetch(`${base}/api/docs/${doc}/files`, { method: "POST", headers: { "content-type": "image/png" }, body: new Uint8Array(png) })).status).toBe(401);
+    expect((await send("camille", "<html><script>x</script></html>", "image/png")).status).toBe(415);
+    expect((await send("camille", "#!/bin/sh", "text/plain")).status).toBe(415);
+  });
+
+  it("are seen only by people who may read the document", async () => {
+    const r = await send("camille");
+    expect(r.status).toBe(201);
+    const { url } = (await r.json()) as { url: string };
+    const path = new URL(url).pathname;
+    const get = (who?: string) => fetch(`${base}${path}`, { headers: who ? as(who) : {} });
+    const own = await get("camille");
+    expect(own.status).toBe(200);
+    expect(own.headers.get("content-type")).toBe("image/png");
+    expect(Buffer.from(await own.arrayBuffer()).equals(png)).toBe(true);
+    expect((await get("lea")).status).toBe(200);
+    expect((await get("nora")).status).toBe(404);
+    expect((await get("sam")).status).toBe(404);
+    expect((await get()).status).toBe(401);
+    // Another document's address does not reach this file.
+    expect((await fetch(`${base}${path.replace(doc, loose)}`, { headers: as("camille") })).status).toBe(404);
+  });
+});
