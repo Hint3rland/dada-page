@@ -55,8 +55,9 @@ export function mountCanvas(app: Express, deps: CanvasDeps): void {
   /** 404 when the canvas sits in a project this person cannot open. */
   const mayOpen = (a: Actor, id: string) => {
     const item = library.itemByRef(a.workspaceId, "board", id);
-    if (item && !library.canSeeItem(viewer(a), item)) throw new CanvasError(404, "Canvas not found.");
-    return item;
+    const { rights } = library.rightsOn(viewer(a), id, ["board"]);
+    if (!rights.has("view")) throw new CanvasError(404, "Canvas not found.");
+    return { item, rights };
   };
 
   const api =
@@ -66,9 +67,9 @@ export function mountCanvas(app: Express, deps: CanvasDeps): void {
       if (!a) return res.status(401).json({ error: "Sign in first." });
       try {
         if (opts.open && req.params.id) {
-          const item = mayOpen(a, String(req.params.id));
+          const { rights } = mayOpen(a, String(req.params.id));
           // Readers, commenters and clients of a project look at its canvases; they do not change them.
-          if (req.method !== "GET" && item && !library.allowed(viewer(a), item.folder_id, "edit"))
+          if (req.method !== "GET" && !rights.has("edit"))
             throw new CanvasError(403, "Your role in this project lets you look at this canvas, not change it.");
         }
         const out = await fn(a, req, res);
@@ -139,6 +140,7 @@ export function mountCanvas(app: Express, deps: CanvasDeps): void {
     api((a, req) => {
       const body = req.body instanceof Buffer ? new Uint8Array(req.body) : new Uint8Array();
       const f = canvases.addFile(a, String(req.get("content-type") ?? ""), body);
+      canvases.usesFile(String(req.params.id), f.hash);
       return { url: `/id/canvas-files/${f.name}` };
     }),
   );
@@ -148,6 +150,10 @@ export function mountCanvas(app: Express, deps: CanvasDeps): void {
     const hash = String(req.params.name).split(".")[0] ?? "";
     const f = canvases.file(a.workspaceId, hash);
     if (!f) return res.status(404).end();
+    // An image follows the canvases it is on; one on no canvas belongs to the team.
+    const on = canvases.fileCanvases(a.workspaceId, hash);
+    const rightsOn = library.rightsReader(viewer(a));
+    if (!(on.length ? on.some((id) => rightsOn(id, ["board"]).rights.has("view")) : a.role !== "guest")) return res.status(404).end();
     res.set("Cache-Control", "private, max-age=31536000, immutable").set("Content-Security-Policy", "sandbox").type(f.contentType).send(Buffer.from(f.bytes));
   });
 
@@ -164,7 +170,7 @@ export function mountCanvas(app: Express, deps: CanvasDeps): void {
     if (!a) return res.redirect(`/id/login?next=${encodeURIComponent(req.originalUrl)}`);
     const id = String(req.params.id);
     try {
-      const item = mayOpen(a, id);
+      const { item } = mayOpen(a, id);
       const canvas = canvases.info(a, id);
       const folder = item?.folder_id ? library.folder(item.folder_id) : null;
       const boot = {

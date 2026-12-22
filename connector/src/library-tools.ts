@@ -279,6 +279,84 @@ export function registerLibraryTools(server: McpServer, library: LibraryClient):
         return ok(`"${r.name}" is here: ${r.url}${notes}`, r);
       }),
   );
+
+  server.registerTool(
+    "check_move",
+    {
+      title: "Check a move of the whole Dada Page",
+      description:
+        "Moving a WHOLE Dada Page (everyone, every project, page, version, comment and media) between the person's own server and the hosted offer, either way. Says what this one is, how big, what will not follow, and where a move under way is. Read this before start_move, and to follow a move. For one project only, use send_project. Only an owner's agent can use it.",
+      inputSchema: z.object({}),
+    },
+    async () =>
+      guard(async () => {
+        const r = await library.core<MoveState>("GET", "/move");
+        const lines = [
+          `${r.name || "This Dada Page"}: ${r.side === "hosted" ? "hosted by Dada Page" : "on the person's own server"}, version ${r.version}. ${r.projects} projects, ${r.pages} pages, ${r.media} media, ${r.people} people, ${Math.max(1, Math.round(r.bytes / 1e6))} MB.`,
+          "Tell the person before starting:",
+          ...r.stays_behind.map((x) => `- ${x}`),
+        ];
+        const s = r.sending;
+        if (s) {
+          lines.push(`Move to ${s.to.org || s.to.domain} (${s.to.domain}): ${s.status}${s.status === "sending" && s.size ? ` ${Math.round(((s.sent ?? 0) / s.size) * 100)} %` : ""}.${s.message ? ` ${s.message}` : ""}`);
+          if (s.status === "requested" && !r.script_online) lines.push("Next, on the server, in the install folder: ./move.sh send");
+          if (s.status === "done" && !s.redirect) lines.push(`Next: the person checks the new place, then sends the old address there (${r.page}). Then each agent connects again, to https://${s.to.domain}/connect/mcp.`);
+        }
+        if (r.receiving) lines.push(`Receiving here: ${r.receiving.status}.${r.receiving.message ? ` ${r.receiving.message}` : ""}${r.receiving.code ? ` Code for start_move in the Dada Page that leaves: ${r.receiving.code}` : ""}`);
+        if (r.archive) lines.push(`Archive for the person's own server: ${r.archive.status}.${r.archive.message ? ` ${r.archive.message}` : ""}${r.archive.status === "ready" ? ` The command to run on the server is on ${r.page}. It opens the whole content: do not ask for it in the conversation, the person runs it.` : ""}`);
+        if (!s && !r.receiving && !r.archive) {
+          lines.push(
+            r.side === "hosted"
+              ? `No move under way. To go to one's own server: start_move with action "export".${r.empty ? ' This one is empty: to bring a self-hosted Dada Page here, start_move with action "receive".' : " It already has content, so it cannot receive a whole Dada Page."}`
+              : 'No move under way. To go to the hosted offer: the person creates an organisation there, its agent calls start_move with action "receive" in it, then you call start_move here with action "send" and the code.',
+          );
+        }
+        return ok(lines.join("\n"), r);
+      }),
+  );
+
+  server.registerTool(
+    "start_move",
+    {
+      title: "Ask to move the whole Dada Page",
+      description:
+        "Prepares a move of the WHOLE Dada Page; it never starts by itself: you get a link where an owner checks and confirms. Only when the person asked to move everything. Call check_move first and tell them what will not follow. Nothing is deleted in the place it leaves.",
+      inputSchema: z.object({
+        action: z
+          .enum(["send", "receive", "export"])
+          .describe('"send": from this self-hosted one to a hosted organisation, with its code. "receive": this hosted, empty organisation gets a code to receive one. "export": this hosted organisation prepares an archive for the person\'s own server.'),
+        code: z.string().optional().describe('For "send": the code the receiving organisation gave (check_move shows it there once its owner confirmed).'),
+      }),
+    },
+    async ({ action, code }) =>
+      guard(async () => {
+        const r = await library.core<{ status: string; confirm_url: string }>("POST", "/move/request", { action, code });
+        const next = {
+          send: "They check the new address and confirm there. Then follow it with check_move.",
+          receive: "Once they pressed « Préparer la réception », check_move gives you the code.",
+          export: "Once they pressed « Préparer l'archive », check_move says when it is ready.",
+        }[action];
+        return ok(`Nothing has started. Give the person this link: ${r.confirm_url}\n${next}`, r);
+      }),
+  );
+}
+
+interface MoveState {
+  side: "hosted" | "selfhost";
+  name: string;
+  version: string;
+  people: number;
+  projects: number;
+  pages: number;
+  media: number;
+  bytes: number;
+  empty: boolean;
+  stays_behind: string[];
+  page: string;
+  script_online: boolean | null;
+  sending: { status: string; to: { org: string; domain: string }; sent?: number; size?: number; message?: string; redirect: string | null } | null;
+  receiving: { status: string; code?: string; received: number; size?: number; message?: string } | null;
+  archive: { status: string; size?: number; message?: string } | null;
 }
 
 function ok(text: string, data: object): CallToolResult {

@@ -6,7 +6,7 @@ import express, { type Request, type RequestHandler, type Response } from "expre
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ArtifactServerClient } from "./artifact-server.js";
-import { setupAuth, signedInUser, TokenExchange } from "./auth.js";
+import { clientForPerson, setupAuth, signedInUser, TokenExchange } from "./auth.js";
 import { BugSink } from "./bug-reports.js";
 import { createServer } from "./server.js";
 import { loadGuides } from "./skills.js";
@@ -106,15 +106,8 @@ const internalSecret = env("DADA_INTERNAL_SECRET");
 const exchange = issuer && internalSecret ? new TokenExchange({ issuer: env("LIBRARY_URL") ?? issuer, secret: internalSecret }) : undefined;
 
 /** With sign-in and token exchange on, artifact-server acts as the person; otherwise as the connector. */
-async function artifactClientFor(personToken: string | undefined): Promise<ArtifactServerClient> {
-  if (!exchange || !personToken) return serviceClient;
-  try {
-    return new ArtifactServerClient({ ...artifactConfig, token: await exchange.forArtifactServer(personToken), fileToken: artifactConfig.token });
-  } catch (error) {
-    console.warn(`Publishing as the connector: ${error instanceof Error ? error.message : error}`);
-    return serviceClient;
-  }
-}
+const artifactClientFor = (personToken: string | undefined): Promise<ArtifactServerClient> =>
+  exchange ? clientForPerson(exchange, artifactConfig, personToken) : Promise.resolve(serviceClient);
 
 // This connector's public address without /mcp (https://x.example.com/connect): icons are under it.
 const publicBase = env("CONNECTOR_RESOURCE_URL")?.replace(/\/mcp\/?$/, "");

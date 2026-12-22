@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import express, { type Express, type Request, type Response } from "express";
 import type { Role, Store, User } from "./db.ts";
-import type { Library } from "./library.ts";
+import type { Library, Viewer } from "./library.ts";
 import { CAPABILITIES, checkScope, Live, LiveError, type Capability, type LiveActor } from "./live.ts";
 
 /**
@@ -149,16 +149,20 @@ export function mountLive(app: Express, deps: LiveDeps): Live {
     }
   };
 
+  const viewerOf = (res: Response): Viewer => {
+    const actor = actorOf(res);
+    return { userId: actor.userId, workspaceId: actor.workspaceId, role: res.locals.role as Role };
+  };
   /** The page id from the URL, once we know this person may open it. */
   const pageOf = (req: Request, res: Response): string => {
     const page = String(req.params.page ?? "");
     if (!PAGE_ID.test(page)) throw new LiveError(400, "Bad page id.");
-    const actor = actorOf(res);
-    const item = (library.itemByRef(actor.workspaceId, "page", page) ?? library.itemByRef(actor.workspaceId, "board", page) ?? library.itemByRef(actor.workspaceId, "sheet", page));
-    if (item && !library.canSeeItem({ userId: actor.userId, workspaceId: actor.workspaceId, role: res.locals.role as Role }, item)) {
-      throw new LiveError(404, "No such page.");
-    }
+    if (!library.rightsOn(viewerOf(res), page).rights.has("view")) throw new LiveError(404, "No such page.");
     return page;
+  };
+  /** Shared values and questions to the agents are seen by everyone on the page: whoever may comment writes them. */
+  const mustTakePart = (res: Response, page: string) => {
+    if (!library.rightsOn(viewerOf(res), page).rights.has("comment")) throw new LiveError(403, "Your role in this project lets you read this page, not change it.");
   };
 
   /** In the browser, a capability must have been allowed by the person for this page. */
@@ -225,6 +229,7 @@ export function mountLive(app: Express, deps: LiveDeps): Live {
       need(res, page, "data");
       write(res);
       const body = (req.body ?? {}) as Record<string, unknown>;
+      if (checkScope(body.scope) === "shared") mustTakePart(res, page);
       const ifSeq = body.if_seq === undefined || body.if_seq === null ? undefined : Number(body.if_seq);
       if (ifSeq !== undefined && !Number.isInteger(ifSeq)) throw new LiveError(400, "if_seq is a number.");
       return live.set(actorOf(res), page, { key: body.key, value: body.value, scope: body.scope, ifSeq });
@@ -239,6 +244,7 @@ export function mountLive(app: Express, deps: LiveDeps): Live {
       need(res, page, "data");
       write(res);
       const body = (req.body ?? {}) as Record<string, unknown>;
+      if (checkScope(body.scope) === "shared") mustTakePart(res, page);
       return { deleted: live.delete(actorOf(res), page, body.key, body.scope) };
     }),
   );
@@ -248,6 +254,7 @@ export function mountLive(app: Express, deps: LiveDeps): Live {
     json,
     handle((req, res) => {
       const page = pageOf(req, res);
+      mustTakePart(res, page);
       need(res, page, "agent");
       if (!asks.take(actorOf(res).userId)) throw new LiveError(429, "Too many questions this hour.");
       const body = (req.body ?? {}) as Record<string, unknown>;
@@ -286,11 +293,8 @@ export function mountLive(app: Express, deps: LiveDeps): Live {
       const pageParam = req.query.page ? String(req.query.page) : undefined;
       if (pageParam !== undefined && !PAGE_ID.test(pageParam)) throw new LiveError(400, "Bad page id.");
       const actor = actorOf(res);
-      const viewer = { userId: actor.userId, workspaceId: actor.workspaceId, role: res.locals.role as Role };
-      const visible = live.openRequests(actor, { page: pageParam }).filter((r) => {
-        const item = (library.itemByRef(actor.workspaceId, "page", r.page) ?? library.itemByRef(actor.workspaceId, "board", r.page) ?? library.itemByRef(actor.workspaceId, "sheet", r.page));
-        return !item || library.canSeeItem(viewer, item);
-      });
+      const rightsOn = library.rightsReader(viewerOf(res));
+      const visible = live.openRequests(actor, { page: pageParam }).filter((r) => rightsOn(r.page).rights.has("view"));
       return { requests: visible };
     }),
   );
@@ -302,10 +306,8 @@ export function mountLive(app: Express, deps: LiveDeps): Live {
       const actor = actorOf(res);
       const existing = live.request(actor, String(req.params.id));
       if (!existing) throw new LiveError(404, "No such request.");
-      const item = (library.itemByRef(actor.workspaceId, "page", existing.page) ?? library.itemByRef(actor.workspaceId, "board", existing.page) ?? library.itemByRef(actor.workspaceId, "sheet", existing.page));
-      if (item && !library.canSeeItem({ userId: actor.userId, workspaceId: actor.workspaceId, role: res.locals.role as Role }, item)) {
-        throw new LiveError(404, "No such request.");
-      }
+      if (!library.rightsOn(viewerOf(res), existing.page).rights.has("view")) throw new LiveError(404, "No such request.");
+      mustTakePart(res, existing.page);
       return live.answer(actor, existing.id, ((req.body ?? {}) as Record<string, unknown>).answer);
     }),
   );

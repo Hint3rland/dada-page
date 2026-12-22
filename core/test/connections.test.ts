@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.ts";
 import type { CloudJobs } from "../src/cloud-jobs.ts";
 import { loadConfig } from "../src/config.ts";
-import { SecretBox, snippetOf } from "../src/connections.ts";
+import { driveCallbackFromEnv, SecretBox, snippetOf } from "../src/connections.ts";
 import { parseNote } from "../src/connections-routes.ts";
 import { Store } from "../src/db.ts";
 import { Library } from "../src/library.ts";
@@ -98,6 +98,10 @@ describe("connections http", () => {
     expect(to.searchParams.get("code_challenge_method")).toBe("S256");
     expect(to.searchParams.get("redirect_uri")).toBe("http://localhost:4996/id/connections/google-drive/callback");
     const state = to.searchParams.get("state")!;
+
+    // A hosted organisation comes back through the account site, which reads the organisation in "state".
+    expect(driveCallbackFromEnv({ DADA_DRIVE_CALLBACK_URL: "https://account.example.com/id/drive/callback", DADA_CELL_ID: "cell_1" })).toEqual({ url: "https://account.example.com/id/drive/callback", cell: "cell_1" });
+    expect(driveCallbackFromEnv({ DADA_DRIVE_CALLBACK_URL: "https://account.example.com/id/drive/callback" })).toBeNull();
 
     // Someone else cannot finish it.
     const stolen = await get(`/id/connections/google-drive/callback?state=${state}&code=${g.code("camille@gmail.com")}`, sam);

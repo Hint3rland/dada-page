@@ -50,10 +50,12 @@ import { reportRoutes, Reports } from "./reports.ts";
 import { updateRoutes, Updates } from "./updates.ts";
 import { Support, supportGuard, supportRoutes } from "./support.ts";
 import { Usage, usageRoutes } from "./usage.ts";
+import { accessRoutes } from "./access-links.ts";
+import { mountMove } from "./move-routes.ts";
 import { hubButton, hubCellRoutes, hubFromEnv, type HubSide } from "./hub.ts";
 import { HubLink, hubLinkRoutes, linkHubUrl } from "./hub-link.ts";
 import { CloudJobs } from "./cloud-jobs.ts";
-import { Connections, driveAppFromEnv, SecretBox, type DriveApp } from "./connections.ts";
+import { Connections, driveAppFromEnv, driveCallbackFromEnv, SecretBox, type DriveApp } from "./connections.ts";
 import { mountConnections } from "./connections-routes.ts";
 import { Drive, googleUrls, type GoogleUrls } from "./drive.ts";
 import { InstallBackup } from "./install-backup.ts";
@@ -229,7 +231,7 @@ export async function createApp(
   app.use((req, _res, next) => pageScope.run({ embed: req.query.embed === "1" || req.get("sec-fetch-dest") === "iframe" }, next));
   // Opened on their own in a browser tab (often from a link an agent gave), these pages go to their place inside the app, so nobody
   // lands on an older-looking page without the app's sidebar. ?classic=1 keeps the page alone (a core without the app).
-  app.get(/^\/id\/(team|connect|connections|roles|reports|updates|usage|support|inbox|transfers|transfer\/(import|(send|in)\/[\w-]+)|folders\/[\w-]+|hub\/settings|settings\/themes|settings\/skills|skills\/[\w-]+\/edit|agents\/agt_[a-f0-9]+|proposals\/[\w-]+|tasks\/[\w-]+|rules\/questions\/[\w-]+|projects(\/[\w-]+(\/[\w-]+)?)?|versions\/[\w-]+\/[\w.:-]+)$/i, (req, res, next) => {
+  app.get(/^\/id\/(team|connect|connections|roles|reports|updates|usage|support|inbox|transfers|move|transfer\/(import|(send|in)\/[\w-]+)|folders\/[\w-]+|hub\/settings|settings\/themes|settings\/skills|skills\/[\w-]+\/edit|agents\/agt_[a-f0-9]+|proposals\/[\w-]+|tasks\/[\w-]+|rules\/questions\/[\w-]+|projects(\/[\w-]+(\/[\w-]+)?)?|versions\/[\w-]+\/[\w.:-]+)$/i, (req, res, next) => {
     if (req.get("sec-fetch-dest") !== "document" || req.query.embed === "1" || req.query.classic === "1") return next();
     const query = new URLSearchParams(req.query as Record<string, string>).toString();
     const path = `${req.path}${query ? `?${query}` : ""}`;
@@ -240,6 +242,7 @@ export async function createApp(
       "/id/hub/settings": "account",
       "/id/connections": "connections",
       "/id/transfers": "transfers",
+      "/id/move": "advanced",
       "/id/reports": "reports",
       "/id/usage": "usage",
       "/id/support": "support",
@@ -768,6 +771,7 @@ export async function createApp(
     const viewer = { userId: user.id, workspaceId: ws.workspace.id, role: ws.role };
     const folderId = req.body?.folder_id ? String(req.body.folder_id) : null;
     if (folderId && !library.canSeeFolder(viewer, folderId)) return res.status(404).json({ error: "Dossier introuvable." });
+    if (!library.allowed(viewer, folderId, "edit")) return res.status(403).json({ error: "Votre rôle dans ce projet ne permet pas d'y ajouter un deck." });
     try {
       const upstream = await toConnector("/internal/deck/new", user, {
         method: "POST",
@@ -1027,7 +1031,7 @@ export async function createApp(
     if (req.method !== "GET" && req.get("origin") && req.get("origin") !== config.publicUrl) return null;
     return { user, workspaceId: ws.workspace.id, role: ws.role, agent: null };
   };
-  mountVersions(app, { versions, actor });
+  mountVersions(app, { versions, library, actor });
   const work = new Work(store.db);
   mountSkills(app, { store, library, work, versions, actor, form, sameOrigin, notifier });
   mountRuleChecks(app, { store, library, work, versions, checks: new RuleChecks(store.db), actor, form, sameOrigin, notifier });
@@ -1076,7 +1080,7 @@ export async function createApp(
   mountHere(app, { here, library, actor });
   mountWork(app, { here, store, library, work, versions, actor, keyActor, publicUrl: config.publicUrl, form, sameOrigin, notifier, setup: new Setup(store.db), themes, invite: inviteToProject, cloud: (a, p, req) => cloudBlock?.(a, p, req) ?? "" });
   // Comment statuses, intents, priorities, roles and the event feed (artifact-server keeps the comments).
-  mountComments(app, { comments: new Comments(store.db), actor, notifier });
+  mountComments(app, { comments: new Comments(store.db), library, actor, notifier });
   mountInbox(app, { store, notifier, actor, form, sameOrigin });
   // Dada Canvas: the infinite board (pages, sections, Web pages in frames, notes), live and versioned.
   const canvases = new Canvases(store.db);
@@ -1152,10 +1156,10 @@ export async function createApp(
   const driveApp = opts.driveApp !== undefined ? opts.driveApp : driveAppFromEnv(process.env);
   const drive = driveApp ? new Drive(driveApp, connections, opts.googleUrls ?? googleUrls()) : null;
   // The whole install's backup: backup.sh's folder, read-only (deploy/selfhost mounts it on /backups).
-  const installBackup = new InstallBackup(store.db, secretBox, connections, drive, process.env.DADA_INSTALL_BACKUPS?.trim() || null);
+  const installBackup = new InstallBackup(store.db, secretBox, connections, drive, process.env.DADA_INSTALL_BACKUPS?.trim() || null, updates.dir, new URL(config.publicUrl).host);
   const cloudJobs = drive ? new CloudJobs({ store, library, connections, drive, mediatheque, exporter, installBackup }) : null;
   if (cloudJobs && process.env.DADA_CLOUD_JOBS !== "off") cloudJobs.start();
-  cloudBlock = mountConnections(app, { store, library, connections, drive, jobs: cloudJobs, installBackup, mediatheque, exporter, actor, form, sameOrigin, publicUrl: config.publicUrl }).cloudBlock;
+  cloudBlock = mountConnections(app, { store, library, connections, drive, jobs: cloudJobs, installBackup, updaterOnline: () => updates.updaterOnline(), mediatheque, exporter, actor, form, sameOrigin, publicUrl: config.publicUrl, driveCallback: driveCallbackFromEnv(process.env) }).cloudBlock;
   // Sending a project or folder to another organisation, whole (copy or move), or as a .dada file.
   const toConnectorBody = async <T>(a: Actor, path: string, body: Uint8Array | string, headers: Record<string, string>): Promise<T> => {
     const r = await toConnector(path, a.user, { method: "POST", headers, body: typeof body === "string" ? body : new Blob([body as Uint8Array<ArrayBuffer>]), signal: AbortSignal.timeout(10 * 60_000) });
@@ -1209,6 +1213,11 @@ export async function createApp(
     hub: () => hub ?? hubLink?.side() ?? null,
     orgName: () => store.firstWorkspace()?.name ?? "",
   });
+  // The whole Dada Page, to the hosted offer or to one's own server.
+  if (config.mode === "selfhost") {
+    mountMove(app, { config, store, db: store.db, version: updates.current, actor, requireUser, currentWorkspace, form, sameOrigin, hub, storage: () => quota.state(), scriptOnline: () => updates.updaterOnline() });
+    app.use(accessRoutes({ store, form, sameOrigin, enabled: !hub, signIn: setSession }));
+  }
   // Agents that came back under a new sign-in before reconnections were recognised: fold them into one.
   for (const m of store.mergeDuplicateAgents()) console.log(`[agents] merged ${m.merged.join(", ")} into ${m.kept}`);
 

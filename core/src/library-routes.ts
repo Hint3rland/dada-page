@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import { CAPS } from "./project-access.ts";
 import express, { type Express, type NextFunction, type Request, type Response } from "express";
 import type { Role, Store, User } from "./db.ts";
-import { latestUrl, Library, LibraryError, type Entry, type Folder, type Item, type Viewer } from "./library.ts";
+import { ITEM_KINDS, latestUrl, Library, LibraryError, type Entry, type Folder, type Item, type ItemKind, type Viewer } from "./library.ts";
 import { errorBox, esc, page } from "./views.ts";
 import { mentionsRouter, type MentionDeps } from "./mentions.ts";
 import { NAV_CSS, navScript } from "./nav-script.ts";
@@ -14,6 +14,8 @@ import { Covers, coversRouter } from "./covers.ts";
  *
  * JSON API under /id/api/library, for the web app, the connector and Dada Write:
  *   GET    /tree                         every folder and item the caller may see
+ *   GET    /rights?kind=&ref=            what the caller may do with one page
+ *   POST   /rights                       {refs: [ids]}  the same for many pages, of any kind
  *   GET    /search?q=                    projects, folders and items by name (the @ menu)
  *   GET    /resolve/:id                  one project, folder or item
  *   POST   /folders                      {name, parent_id?} or {path: "Projet/Dossier"} (creates missing parents)
@@ -57,7 +59,7 @@ export interface LibraryDeps {
   requireUser: (req: Request, res: Response) => User | null;
   sameOrigin: (req: Request, res: Response, next: NextFunction) => void;
   /** @mentions in comments: who to suggest, and the e-mails. */
-  mentions?: Omit<MentionDeps, "store">;
+  mentions?: Omit<MentionDeps, "store" | "library">;
   /** Sites that show Dada pages in a frame and may ask for annotations (DADA_EMBED_ORIGINS). */
   embedOrigins?: readonly string[];
 }
@@ -96,7 +98,7 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
     }
   };
   api.use(authenticate);
-  if (deps.mentions) app.use("/id/api/mentions", authenticate, mentionsRouter({ store, ...deps.mentions }));
+  if (deps.mentions) app.use("/id/api/mentions", authenticate, mentionsRouter({ store, library, ...deps.mentions }));
   const v = (res: Response) => res.locals.viewer as Viewer;
   const covers = new Covers(library.db, library);
   api.use("/covers", coversRouter(covers, v));
@@ -161,6 +163,41 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
       const role = folder ? library.roleAt(viewer, at) : raw ? (viewer.role === "guest" ? null : "lead") : library.roleAt(viewer, null);
       const caps = folder || !raw ? library.capsAt(viewer, at) : new Set(role ? CAPS : []);
       return { role, rights: [...caps], can: Object.fromEntries(CAPS.map((c) => [c, caps.has(c)])) };
+    }),
+  );
+  /**
+   * What the person may do with one page, by kind and ref: { filed, rights }. No rights: they may not open it.
+   * A page not filed anywhere yet belongs to the team. Dada Write asks before it opens a document.
+   */
+  api.get(
+    "/rights",
+    handle((req, res) => {
+      res.set("cache-control", "no-store");
+      const viewer = v(res);
+      const kind = String(req.query.kind ?? "") as ItemKind;
+      const ref = String(req.query.ref ?? "");
+      if (!(ITEM_KINDS as readonly string[]).includes(kind) || !ref) throw new LibraryError(400, "Give kind and ref.");
+      const { filed, rights } = library.rightsOn(viewer, ref, [kind]);
+      return { filed, rights: [...rights] };
+    }),
+  );
+  /** The same for many pages at once (at most 500): { pages: { <ref>: { filed, rights } } }. The page server asks before it shows one. */
+  api.post(
+    "/rights",
+    json,
+    handle((req, res) => {
+      res.set("cache-control", "no-store");
+      const refs: unknown[] = Array.isArray(req.body?.refs) ? req.body.refs : [];
+      if (!refs.length || refs.length > 500 || !refs.every((r) => typeof r === "string" && r.length > 0 && r.length <= 200)) throw new LibraryError(400, "Send refs: 1 to 500 page ids.");
+      const rightsOn = library.rightsReader(v(res));
+      return {
+        pages: Object.fromEntries(
+          (refs as string[]).map((ref) => {
+            const { filed, rights } = rightsOn(ref);
+            return [ref, { filed, rights: [...rights] }];
+          }),
+        ),
+      };
     }),
   );
   api.get(

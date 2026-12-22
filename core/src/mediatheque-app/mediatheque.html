@@ -48,20 +48,24 @@
 
 <div class="vscrim" id="vScrim" hidden></div>
 <div class="viewer" id="viewer" hidden>
-  <div class="stage">
-    <div class="vtop">
-      <button class="vb" id="vClose"><i data-i="back"></i><span id="vCloseLbl">Médias</span></button>
-      <span class="vpos" id="vPos"></span>
-      <span class="sp"></span>
-      <a class="vb" id="vOriginal" target="_blank" rel="noopener"><span>Ouvrir l'original</span></a>
-      <a class="vb" id="vPage" title="Afficher ce média dans sa propre page"><i data-i="expand"></i><span>Ouvrir la page</span></a>
-    </div>
-    <button class="nav prev" id="vPrev" aria-label="Précédent"><i data-i="left"></i></button>
-    <div class="media" id="vMedia"></div>
-    <button class="nav next" id="vNext" aria-label="Suivant"><i data-i="right"></i></button>
-    <div class="strip" id="vStrip"></div>
+  <div class="vtop">
+    <button class="vb" id="vClose"><i data-i="back"></i><span id="vCloseLbl">Médias</span></button>
+    <span class="vname" id="vName"></span>
+    <span class="vpos" id="vPos"></span>
+    <span class="sp"></span>
+    <a class="vb" id="vOriginal" aria-label="Télécharger l'original" data-tip="Télécharger l'original"><i data-i="download"></i></a>
+    <a class="vb" id="vPage" aria-label="Ouvrir dans sa page" data-tip="Ouvrir dans sa page"><i data-i="expand"></i></a>
+    <button class="vb" id="vInfo" aria-label="Infos" data-tip="Infos"><i data-i="info"></i></button>
   </div>
-  <aside class="side" id="vSide"></aside>
+  <div class="vbody">
+    <div class="stage">
+      <button class="nav prev" id="vPrev" aria-label="Précédent"><i data-i="left"></i></button>
+      <div class="media" id="vMedia"></div>
+      <button class="nav next" id="vNext" aria-label="Suivant"><i data-i="right"></i></button>
+      <div class="strip" id="vStrip"></div>
+    </div>
+    <aside class="side" id="vSide"></aside>
+  </div>
 </div>
 
 <div class="modal" id="up" hidden>

@@ -1,6 +1,6 @@
 import express, { type Request, type Response, type Router } from "express";
 import type { Store } from "./db.ts";
-import type { Viewer } from "./library.ts";
+import type { Library, Viewer } from "./library.ts";
 import { mentionMail, type Mailer } from "./mail.ts";
 import type { Notifier } from "./inbox-routes.ts";
 
@@ -8,6 +8,7 @@ import type { Notifier } from "./inbox-routes.ts";
  * @mentions in comments.
  *
  *   GET  /id/api/mentions/people?q=   who can be mentioned: the team's active members, and the agents
+ *                                      (a guest: the people of their projects, by name only)
  *   POST /id/api/mentions             {url, page_title?, excerpt, people: [user ids or e-mails], page_id?, thread_id?}
  *                                      a line in the inbox of each mentioned member and agent (by name, @Claude, @Agent),
  *                                      and an e-mail to each mentioned member of the same team (not the author)
@@ -24,6 +25,7 @@ export const AGENTS = [
 
 export interface MentionDeps {
   store: Store;
+  library: Library;
   mailer: Mailer | null;
   product: string;
   publicUrl: string;
@@ -44,10 +46,12 @@ export function mentionsRouter(deps: MentionDeps): Router {
     const viewer = viewerOf(res);
     const q = fold(String(req.query.q ?? "").trim().replace(/^@/, ""));
     const match = (...fields: string[]) => !q || fields.some((f) => fold(f).includes(q));
+    const known = deps.library.companions(viewer);
+    const mail = (m: { id: string; email: string }) => (known && m.id !== viewer.userId ? "" : m.email);
     const people = deps.store
       .members(viewer.workspaceId)
-      .filter((m) => m.status === "active" && match(m.name, m.email))
-      .map((m) => ({ id: m.id, name: m.name || m.email.split("@")[0], email: m.email, kind: "person" as const, me: m.id === viewer.userId }));
+      .filter((m) => m.status === "active" && (!known || known.has(m.id)) && match(m.name || m.email.split("@")[0]!, mail(m)))
+      .map((m) => ({ id: m.id, name: m.name || m.email.split("@")[0], email: mail(m), kind: "person" as const, me: m.id === viewer.userId }));
     res.json({ people, agents: AGENTS.filter((a) => match(a.handle, a.name)) });
   });
 
@@ -66,7 +70,9 @@ export function mentionsRouter(deps: MentionDeps): Router {
     const pageTitle = String(body.page_title ?? "").trim().slice(0, 200);
     const wanted = Array.isArray(body.people) ? body.people.map(String).slice(0, 20) : [];
 
-    const members = deps.store.members(viewer.workspaceId).filter((m) => m.status === "active");
+    if (typeof body.page_id === "string" && !deps.library.rightsOn(viewer, body.page_id).rights.has("view")) return res.status(404).json({ error: "No such page." });
+    const known = deps.library.companions(viewer);
+    const members = deps.store.members(viewer.workspaceId).filter((m) => m.status === "active" && (!known || known.has(m.id)));
     const author = members.find((m) => m.id === viewer.userId);
     const targets = members.filter((m) => m.id !== viewer.userId && wanted.some((w) => w === m.id || w.toLowerCase() === m.email.toLowerCase()));
     const authorName = author?.name || author?.email || "Quelqu'un";

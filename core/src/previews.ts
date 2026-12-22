@@ -47,7 +47,7 @@ const TIFFCP = process.env.DADA_TIFFCP ?? "tiffcp";
  * How ffmpeg and ffprobe may read a file: only the containers of the media we accept, and only from
  * the disk. Anything else (playlists, streams, other files) is refused before it is opened.
  */
-export const READ_FORMATS = "image2,image2pipe,png_pipe,jpeg_pipe,webp_pipe,gif,gif_pipe,exr_pipe,svg_pipe,mov,matroska,mp3,aac,wav,ogg,flac";
+export const READ_FORMATS = "image2,image2pipe,png_pipe,jpeg_pipe,webp_pipe,gif,gif_pipe,exr_pipe,svg_pipe,tiff_pipe,bmp_pipe,mov,matroska,mp3,aac,wav,ogg,flac";
 const READ = ["-format_whitelist", READ_FORMATS, "-protocol_whitelist", "file"];
 
 let available: boolean | null = null;

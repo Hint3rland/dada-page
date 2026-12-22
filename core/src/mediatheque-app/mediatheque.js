@@ -18,6 +18,8 @@ const P = {
   plus: '<path d="M 9 4.375 V 13.625 M 4.375 9 H 13.625"/>',
   x: '<path d="M 4.75 4.75 L 13.25 13.25 M 13.25 4.75 L 4.75 13.25"/>',
   moon: '<path d="M 9 2.125 A 6.875 6.875 0 1 0 15.875 9 A 5.25 5.25 0 0 1 9 2.125 Z"/>',
+  download: '<path d="M 9 3 V 11 M 5.75 7.75 L 9 11 L 12.25 7.75 M 3.5 14.5 H 14.5"/>',
+  info: '<rect x="2.5" y="3.5" width="13" height="11" rx="2"/><path d="M 10.5 3.5 V 14.5"/>',
   search: '<circle cx="8" cy="8" r="4.75"/><path d="M 11.5 11.5 L 15 15"/>',
   filter: '<path d="M 3 5 H 15"/><path d="M 5.5 9 H 12.5"/><path d="M 7.5 13 H 10.5"/>',
   expand: '<path d="M 10.5 3.5 H 14.5 V 7.5 M 14.5 3.5 L 10 8 M 7.5 14.5 H 3.5 V 10.5 M 3.5 14.5 L 8 10"/>',
@@ -518,6 +520,8 @@ document.addEventListener("keydown", (e) => {
 // the whole page, with its own address (/id/mediatheque/m/<id>).
 let cur = null;
 let FULL = false;
+// Without its panel, the picture takes all the room. The choice is kept for the next ones.
+let BARE = localStorage.getItem("dada-mtq-bare") === "1";
 function mediaUrl(id, full = FULL) {
   const u = new URL(full ? `/id/mediatheque/m/${encodeURIComponent(id)}` : "/id/mediatheque", location.origin);
   u.search = location.search;
@@ -530,7 +534,11 @@ function drawMode() {
   $("viewer").classList.toggle("peek", !FULL);
   $("vScrim").hidden = !open || FULL;
   $("vPage").hidden = FULL;
-  $("vCloseLbl").textContent = FULL ? "Médias" : "Fermer";
+  $("vCloseLbl").textContent = FULL ? "Médias" : "";
+  $("vCloseLbl").hidden = !FULL;
+  $("vClose").setAttribute("aria-label", FULL ? "Retour à Médias" : "Fermer");
+  $("viewer").classList.toggle("bare", BARE);
+  $("vInfo").classList.toggle("on", !BARE);
   $("vClose").querySelector("i").innerHTML = svg(FULL ? "back" : "x");
 }
 function openViewer(id, push = true, full = FULL) {
@@ -568,6 +576,7 @@ const step = (d) => { const i = ITEMS.findIndex((m) => m.id === cur?.id); const 
 $("vPrev").onclick = () => step(-1);
 $("vNext").onclick = () => step(1);
 $("vClose").onclick = $("vScrim").onclick = () => closeViewer();
+$("vInfo").onclick = () => { BARE = !BARE; localStorage.setItem("dada-mtq-bare", BARE ? "1" : "0"); drawMode(); };
 $("vPage").onclick = (e) => {
   // Cmd or Ctrl + click: the browser opens the link in a new tab. The frame must not catch it.
   e.stopPropagation();
@@ -587,13 +596,20 @@ function drawViewer() {
   const i = ITEMS.findIndex((x) => x.id === m.id);
   const own = `/id/mediatheque/m/${encodeURIComponent(m.id)}`;
   $("vPage").href = EMBED ? `/review/projets?p=${encodeURIComponent(own)}` : own;
+  $("vName").textContent = m.name;
   $("vPos").textContent = ITEMS.length > 1 && i >= 0 ? `${i + 1} / ${ITEMS.length}` : "";
   $("vPrev").disabled = i <= 0;
   $("vNext").disabled = i < 0 || i >= ITEMS.length - 1;
   const o = $("vOriginal");
   const origHref = m.original.download_url || (m.original.where === "link" ? m.original.url : null);
-  // The quick look keeps one way on: the page. The original is there, and in the panel.
-  o.hidden = !origHref || !FULL;
+  o.hidden = !origHref;
+  // Kept here: a download. Kept elsewhere: its link, in a new tab.
+  const link = m.original.where === "link" && !m.original.download_url;
+  o.toggleAttribute("download", !link);
+  o.target = link ? "_blank" : "";
+  o.rel = "noopener";
+  o.dataset.tip = link ? "Ouvrir l'original" : "Télécharger l'original";
+  o.setAttribute("aria-label", o.dataset.tip);
   if (origHref) o.href = origHref;
   const media = $("vMedia");
   const src = m.preview_url;
@@ -625,38 +641,44 @@ function drawSide() {
   const fmt = [m.width && m.height ? `${m.width} × ${m.height}` : "", m.duration ? dur(m.duration) : "", bytes(m.bytes), (m.mime.split("/")[1] || "").toUpperCase()].filter(Boolean).join(" · ");
   const byList = new Map();
   for (const t of m.tags) byList.set(t.list, [...(byList.get(t.list) || []), t]);
-  const tagRows = [...byList.entries()].map(([l, ts]) => `<span class="k">${esc(l)}</span><span class="v">${ts.map((t) => pill(t, ed ? "x" : "")).join("")}</span>`).join("");
+  // A value: a button when the person can change it, plain words when not.
+  const val = (html, attrs = "") => (ed && attrs ? `<button class="val" ${attrs}>${html}</button>` : `<span class="val">${html}</span>`);
+  const add = (id, label) => (ed ? `<button class="val add" id="${id}">${label}</button>` : '<span class="val add">Aucun</span>');
+  const row = (k, v) => `<span class="k">${k}</span><span class="v">${v}</span>`;
+  const tagRows = [...byList.entries()].map(([l, ts]) => row(esc(l), ts.map((t) => val(esc(t.name), `data-tag="${esc(t.id)}"`)).join(""))).join("");
   const o = m.original;
   // Just where each file is: no explanations (owner, 18 Dec). The path stays, it is the address.
-  const row = (dot, label, path = "", action = "") => `<div class="where"><span class="dot ${dot}"></span><span class="w">${label}${path ? `<small>${esc(path)}</small>` : ""}</span>${action}</div>`;
-  const prev = m.preview_url ? row("", "Aperçu · sur Dada")
-    : m.preview_state === "failed" ? `<div title="${esc(m.preview_error || "")}">${row("none", "Aperçu · échec")}</div>`
-    : m.preview_state === "none" ? row("none", "Aperçu · aucun")
-    : row("none", "Aperçu · en cours");
+  const at = (label, path = "") => `<span class="val">${label}${path ? `<small>${esc(path)}</small>` : ""}</span>`;
+  const prev = m.preview_url ? at("Sur Dada")
+    : m.preview_state === "failed" ? `<span class="val" title="${esc(m.preview_error || "")}">Échec</span>`
+    : m.preview_state === "none" ? at("Aucun")
+    : at("En cours");
   const orig =
-    o.where === "here" && o.download_url ? row("", "Original · sur Dada", "", `<a href="${esc(o.download_url)}" download>Télécharger</a>`)
-    : o.where === "disk" ? row("disk", `Original · ${esc(o.label || "disque local")}`, o.path || "")
-    : o.where === "link" ? row("link", `Original · ${esc(o.label || "lien")}`, o.path || "", o.url && /^https:\/\//.test(o.url) ? `<a href="${esc(o.url)}" target="_blank" rel="noopener">Ouvrir</a>` : "")
-    : o.where === "place" ? row("link", `Original · ${esc(o.label || "stockage du projet")}`, o.path || "")
-    : o.where === "page" ? row("link", `Original · dans la page${o.label ? ` « ${esc(o.label)} »` : ""}`)
-    : row("none", "Original · pas gardé");
+    o.where === "here" && o.download_url ? at("Sur Dada")
+    : o.where === "disk" ? at(esc(o.label || "Disque local"), o.path || "")
+    : o.where === "link" ? (o.url && /^https:\/\//.test(o.url) ? `<a class="val" href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.label || "Lien")}${o.path ? `<small>${esc(o.path)}</small>` : ""}</a>` : at(esc(o.label || "Lien"), o.path || ""))
+    : o.where === "place" ? at(esc(o.label || "Stockage du projet"), o.path || "")
+    : o.where === "page" ? at(`Dans la page${o.label ? ` « ${esc(o.label)} »` : ""}`)
+    : at("Pas gardé");
   const KIND_USE = { page: "Web", deck: "Deck", write: "Doc", board: "Canvas", sheet: "Sheet" };
-  const uses = (m.used_in || []).map((u) => `<a class="use" href="${esc(u.link)}" target="_top"><span class="w">${esc(u.title)}</span><small>${KIND_USE[u.kind] || ""}</small></a>`).join("");
+  const uses = (m.used_in || []).map((u) => `<a class="val" href="${esc(u.link)}" target="_top">${esc(u.title)}<small>${KIND_USE[u.kind] || ""}</small></a>`).join("");
   const found = m.source === "page";
   $("vSide").innerHTML = `
     <h2 id="sName" ${ed ? 'contenteditable="plaintext-only" spellcheck="false"' : ""}>${esc(m.name)}</h2>
-    <div class="meta">${[found ? "Trouvé dans les pages" : m.created_by_name ? `Ajouté par ${esc(m.created_by_name)}` : "", day(m.created_at), KIND1[m.kind]].filter(Boolean).join(" · ")}${m.dup_of ? ' · <span class="pill c-orange">Doublon</span>' : ""}</div>
+    <div class="meta">${[found ? "Trouvé dans les pages" : m.created_by_name ? `Ajouté par ${esc(m.created_by_name)}` : "", day(m.created_at), m.dup_of ? "doublon" : ""].filter(Boolean).join(" · ")}</div>
     <div class="props">
-      <span class="k">Statut</span><span class="v">${m.status ? pill(m.status, ed ? "x" : "") : ""}${ed ? `<button class="add" id="sStatus">${m.status ? "Changer" : "+ Statut"}</button>` : m.status ? "" : '<span class="muted">Aucun</span>'}</span>
+      ${row("Statut", m.status ? val(esc(m.status.name), 'id="sStatus"') : add("sStatus", "Choisir"))}
       ${tagRows}
-      <span class="k">${m.tags.length ? "" : "Étiquettes"}</span><span class="v">${ed ? '<button class="add" id="sTag">+ Étiquette</button>' : m.tags.length ? "" : '<span class="muted">Aucune</span>'}</span>
-      <span class="k">Dossier</span><span class="v">${m.folder_path.length ? esc(m.folder_path.join(" / ")) : '<span class="muted">À ranger</span>'}${ed ? '<button class="add" id="sMove">Déplacer</button>' : ""}</span>
-      ${m.taken_at ? `<span class="k">Pris le</span><span class="v">${esc(new Date(m.taken_at).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" }))}</span>` : ""}
-      <span class="k">Format</span><span class="v">${esc(fmt)}</span>
-    </div>
-    ${uses ? `<div class="box"><div class="bh">Utilisé dans</div>${uses}</div>` : ""}
-    <div class="box"><div class="bh">Où est le fichier</div>${prev}${orig}</div>
-    ${ed ? `<button class="b danger" id="sDel">${ic(found ? "x" : "trash")}<span>${found ? "Retirer de la médiathèque" : "Supprimer ce média"}</span></button>` : ""}`;
+      ${row("Étiquettes", add("sTag", "Ajouter"))}
+      ${row("Dossier", val(m.folder_path.length ? esc(m.folder_path.join(" / ")) : "À ranger", 'id="sMove"'))}
+      ${uses ? row("Utilisé dans", uses) : ""}
+      <span class="rule"></span>
+      ${m.taken_at ? row("Pris le", at(esc(new Date(m.taken_at).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" })))) : ""}
+      ${row("Format", at(esc(fmt)))}
+      ${row("Aperçu", prev)}
+      ${row("Original", orig)}
+      ${ed ? `<span class="rule"></span>${row("", `<button class="val add" id="sDel">${found ? "Retirer de la médiathèque" : "Supprimer"}</button>`)}` : ""}
+    </div>`;
   paintIcons($("vSide"));
   const patch = async (body) => { try { cur = await call(`${API}/items/${encodeURIComponent(m.id)}`, { method: "PATCH", body }); const k = ITEMS.findIndex((x) => x.id === cur.id); if (k >= 0) ITEMS[k] = cur; await loadLists(); drawSide(); } catch (e) { toast(e.message); } };
   if (!ed) return;
@@ -666,9 +688,8 @@ function drawSide() {
   $("sStatus").onclick = (e) => statusPicker(e.currentTarget, m.status?.id, (s) => patch({ status: s }));
   $("sTag").onclick = (e) => tagPicker(e.currentTarget, { chosen: m.tags.map((t) => t.id), onPick: (t) => (typeof t === "string" && m.tags.some((x) => x.id === t) ? patch({ remove_tags: [t] }) : patch({ add_tags: [t] })) });
   $("sMove").onclick = (e) => folderPicker(e.currentTarget, (f) => patch({ folder_id: f }));
-  $("vSide").querySelectorAll(".props .pill.x").forEach((p) => (p.onclick = (e) => {
+  $("vSide").querySelectorAll(".props [data-tag]").forEach((p) => (p.onclick = (e) => {
     const id = p.dataset.tag;
-    if (m.status?.id === id) return statusPicker(e.currentTarget, id, (s) => patch({ status: s }));
     openPop(e.currentTarget, mi('data-rm="1"', "Retirer cette étiquette", { icon: "x" }) + mi('data-only="1"', "Voir tous les médias avec", { icon: "filter" }), (pp) => {
       pp.querySelector("[data-rm]").onclick = () => { closePop(); patch({ remove_tags: [id] }); };
       pp.querySelector("[data-only]").onclick = () => { closePop(); closeViewer(); S.view = "all"; S.tags = [id]; S.by = ""; render(true); };

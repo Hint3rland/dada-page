@@ -33,6 +33,8 @@ export interface PublicFetchOptions {
   timeoutMs?: number;
   /** How many redirects to follow. 0 (the default) refuses them. */
   maxRedirects?: number;
+  /** Sent as a Bearer token to the first address only, never after a redirect. */
+  bearer?: string;
 }
 
 /** A GET that only reaches public addresses. Answers a normal Response (status 200 to 299 only). */
@@ -40,7 +42,7 @@ export async function publicFetch(raw: string | URL, options: PublicFetchOptions
   const allowPrivate = options.allowPrivate ?? false;
   let url = checkUrl(String(raw), allowPrivate);
   for (let hop = 0; ; hop++) {
-    const res = await get(url, allowPrivate, options.timeoutMs ?? 60_000);
+    const res = await get(url, allowPrivate, options.timeoutMs ?? 60_000, hop === 0 ? options.bearer : undefined);
     const status = res.statusCode ?? 0;
     const location = status >= 300 && status < 400 ? res.headers.location : undefined;
     if (location) {
@@ -84,7 +86,7 @@ function checkUrl(raw: string, allowPrivate: boolean, kind: DownloadError["kind"
   return url;
 }
 
-function get(url: URL, allowPrivate: boolean, timeoutMs: number): Promise<IncomingMessage> {
+function get(url: URL, allowPrivate: boolean, timeoutMs: number, bearer?: string): Promise<IncomingMessage> {
   const host = url.hostname.replace(/^\[|\]$/g, "");
   // A literal address skips the DNS lookup: check it here.
   if (!allowPrivate && isIP(host) && isPrivateAddress(host)) return Promise.reject(new DownloadError("failed"));
@@ -99,7 +101,7 @@ function get(url: URL, allowPrivate: boolean, timeoutMs: number): Promise<Incomi
   };
   const send = url.protocol === "https:" ? httpsGet : httpGet;
   return new Promise((resolve, reject) => {
-    const req = send(url, { lookup, timeout: timeoutMs, headers: { "user-agent": "DadaPage", "accept-encoding": "identity" } }, resolve);
+    const req = send(url, { lookup, timeout: timeoutMs, headers: { "user-agent": "DadaPage", "accept-encoding": "identity", ...(bearer ? { authorization: `Bearer ${bearer}` } : {}) } }, resolve);
     req.on("timeout", () => req.destroy(new Error("timed out")));
     req.on("error", () => reject(new DownloadError("failed")));
   });
