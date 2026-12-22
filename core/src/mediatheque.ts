@@ -260,6 +260,7 @@ export class Mediatheque {
         /* already there */
       }
     }
+    media.places = (viewer) => this.places(viewer);
     db.exec("CREATE INDEX IF NOT EXISTS mediatheque_items_key ON mediatheque_items (workspace_id, ref_key)");
     // Work cut short by a restart starts again.
     db.prepare("UPDATE mediatheque_items SET preview_state = 'pending' WHERE preview_state = 'working'").run();
@@ -274,6 +275,27 @@ export class Mediatheque {
   private offloadTo: ((workspaceId: string, folderId: string | null) => string | null) | null = null;
   setOffload(fn: ((workspaceId: string, folderId: string | null) => string | null) | null): void {
     this.offloadTo = fn;
+  }
+
+  /** For one person: whether a file (med_…) is in a folder or on a page they may open; null when it is nowhere yet. */
+  private places(viewer: Viewer): (fileId: string) => boolean | null {
+    const items = this.db
+      .prepare("SELECT id, folder_id, source_file, original_file, thumb_file, preview_file, ref_key FROM mediatheque_items WHERE workspace_id = ?")
+      .all(viewer.workspaceId) as unknown as Pick<Row, "id" | "folder_id" | "source_file" | "original_file" | "thumb_file" | "preview_file" | "ref_key">[];
+    const pages = new Map<string, string[]>();
+    for (const u of this.db.prepare("SELECT item_id, src_ref FROM mediatheque_uses WHERE workspace_id = ?").all(viewer.workspaceId) as { item_id: string; src_ref: string }[]) {
+      pages.set(u.item_id, [...(pages.get(u.item_id) ?? []), u.src_ref]);
+    }
+    const folders = this.library.visibleFolders(viewer);
+    const rightsOn = this.library.rightsReader(viewer);
+    const seen = new Map<string, boolean>();
+    for (const it of items) {
+      const on = pages.get(it.id) ?? [];
+      const ok = (it.folder_id ? folders.has(it.folder_id) : !on.length && viewer.role !== "guest") || on.some((ref) => rightsOn(ref).rights.has("view"));
+      const files = [it.source_file, it.original_file, it.thumb_file, it.preview_file, it.ref_key?.startsWith("media:") ? it.ref_key.slice(6) : null];
+      for (const f of files) if (f) seen.set(f, ok || (seen.get(f) ?? false));
+    }
+    return (fileId) => seen.get(fileId) ?? null;
   }
 
   // ---------- adding ----------
@@ -638,7 +660,9 @@ export class Mediatheque {
     if (folderId && !this.library.canSeeFolder(viewer, folderId)) throw new MediathequeError(404, "Folder not found.");
     const status = this.ensureStatusList(actor);
     const { lists, tags } = this.sheets.lists(viewer.workspaceId, this.chain(folderId));
-    return { lists: lists.filter((l) => l.kind !== "contacts"), tags, status_list: status };
+    const shown = lists.filter((l) => l.kind !== "contacts");
+    const ids = new Set(shown.map((l) => l.id));
+    return { lists: shown, tags: tags.filter((t) => ids.has(t.list_id)), status_list: status };
   }
 
   // ---------- changing ----------

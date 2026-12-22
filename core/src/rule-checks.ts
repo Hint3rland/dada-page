@@ -353,7 +353,7 @@ export function mountRuleChecks(app: Express, deps: RuleCheckDeps): void {
     if (typeof b.ref === "string" && b.ref) {
       for (const kind of ["page", "deck", "write", "sheet", "board"] as const) {
         const it = library.itemByRef(a.workspaceId, kind as never, b.ref);
-        if (it) {
+        if (it && library.canSeeItem(v, it)) {
           const pid = library.projectIdOf(it.folder_id);
           return { project: pid ? library.folder(pid) : null, taskId: null };
         }
@@ -408,7 +408,8 @@ export function mountRuleChecks(app: Express, deps: RuleCheckDeps): void {
   const questionIn = (a: Actor, id: string): RuleQuestion => {
     const q = checks.question(id);
     if (!q || q.workspace_id !== a.workspaceId) throw new WorkError(404, "No such question.");
-    if (q.project_id && !library.canSeeFolder(viewerOf(a), q.project_id)) throw new WorkError(404, "No such question.");
+    const seen = q.project_id ? library.canSeeFolder(viewerOf(a), q.project_id) : a.role !== "guest" || q.person_id === a.user.id;
+    if (!seen) throw new WorkError(404, "No such question.");
     return q;
   };
 

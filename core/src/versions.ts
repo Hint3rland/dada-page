@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { dirname, join, normalize, sep } from "node:path";
 import { promisify } from "node:util";
 import express, { type Express, type Request, type Response } from "express";
-import type { Agent, User } from "./db.ts";
+import type { Agent, Role, User } from "./db.ts";
+import type { Library } from "./library.ts";
 
 const run = promisify(execFile);
 
@@ -263,8 +264,9 @@ export class VersionStore {
 
 export interface VersionDeps {
   versions: VersionStore;
+  library: Library;
   /** Person, team and acting agent behind a bearer token, an internal call or a browser session. */
-  actor: (req: Request) => Promise<{ user: User; workspaceId: string; agent: Agent | null } | null>;
+  actor: (req: Request) => Promise<{ user: User; workspaceId: string; role: Role; agent: Agent | null } | null>;
 }
 
 const kinds = new Set(["page", "deck", "write", "sheet"]);
@@ -277,6 +279,9 @@ export function mountVersions(app: Express, deps: VersionDeps): void {
     return a;
   };
 
+  const rightsOn = (a: { user: User; workspaceId: string; role: Role }, ref: string) =>
+    deps.library.rightsOn({ userId: a.user.id, workspaceId: a.workspaceId, role: a.role }, ref);
+
   /** Save a version: { kind, ref, title, file?, content }. */
   app.post("/id/api/versions", json, async (req, res, next) => {
     try {
@@ -285,6 +290,11 @@ export function mountVersions(app: Express, deps: VersionDeps): void {
       const b = (req.body ?? {}) as Record<string, unknown>;
       const kind = String(b.kind ?? "");
       if (!kinds.has(kind) || typeof b.content !== "string" || !b.ref) return res.status(400).json({ error: "Send kind, ref and content." });
+      // The history follows the page's project. A first version comes just before the page is filed: nothing to protect yet.
+      const { filed, rights } = rightsOn(a, String(b.ref));
+      if (!rights.has("edit") && (filed || (await deps.versions.lastTouch(a.workspaceId, kind, String(b.ref))))) {
+        return rights.has("view") ? res.status(403).json({ error: "Your role in this project lets you read and comment, not change things." }) : res.status(404).json({ error: "No such item." });
+      }
       // Agents never change a published item directly: they propose, a person confirms, then the agent pushes.
       // (Write is edited live, together: its own suggestion mode plays that role there.)
       if (a.agent && kind !== "write" && (await deps.versions.lastTouch(a.workspaceId, kind, String(b.ref)))) {
@@ -314,6 +324,9 @@ export function mountVersions(app: Express, deps: VersionDeps): void {
     try {
       const a = await who(req, res);
       if (!a) return;
+      const kind = String(req.params.kind);
+      if (!kinds.has(kind) && kind !== "board") return res.status(404).json({ error: "No such item." });
+      if (!rightsOn(a, String(req.params.ref)).rights.has("view")) return res.status(404).json({ error: "No such item." });
       const list = await deps.versions.history(a.workspaceId, String(req.params.kind), String(req.params.ref), Number(req.query.limit ?? 50));
       res.json({
         versions: list.map((v) => ({ ...v, label: v.agent ? `${v.agent.name} · pour ${v.person.name}` : v.person.name })),

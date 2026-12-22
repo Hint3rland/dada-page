@@ -1,0 +1,822 @@
+From b11ee74eb18237d574e732fcd6b1d174a7f982d1 Mon Sep 17 00:00:00 2001
+From: christophedbr <88616489+christophedbr@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 17:29:33 +0000
+Subject: [PATCH] =?UTF-8?q?Dada:=20les=20pages=20et=20les=20decks=20suiven?=
+ =?UTF-8?q?t=20le=20r=C3=B4le=20de=20la=20personne=20dans=20le=20projet?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- Core says what each person may do with a page; the library list, pages, versions, comments and files follow it.
+- Without a core to ask, nothing changes.
+---
+ src/application/dada-project-rights.ts        | 377 ++++++++++++++++++
+ src/local/create-local-application-layer.ts   |  27 +-
+ tests/conformance/dada-project-rights.test.ts | 359 +++++++++++++++++
+ 3 files changed, 762 insertions(+), 1 deletion(-)
+ create mode 100644 src/application/dada-project-rights.ts
+ create mode 100644 tests/conformance/dada-project-rights.test.ts
+
+diff --git a/src/application/dada-project-rights.ts b/src/application/dada-project-rights.ts
+new file mode 100644
+index 0000000..d4c8ad6
+--- /dev/null
++++ b/src/application/dada-project-rights.ts
+@@ -0,0 +1,377 @@
++import {Effect, Layer} from "effect";
++import {z} from "zod";
++
++import {
++  AgentDispatchNotFound,
++  ArtifactNotFound,
++  AuthorizationDenied,
++} from "../core/errors.js";
++import {isHumanAdministrator, type Principal} from "../core/identity.js";
++import type {AgentDispatchRecord, ArtifactListItem} from "../core/model.js";
++import {AgentDispatchService} from "./agent-dispatch.js";
++import {ArtifactCommentService} from "./artifact-comments.js";
++import {ArtifactManagementService} from "./artifact-management.js";
++import {CompareArtifactService} from "./compare-artifact.js";
++import {ContentAccessService} from "./content-access.js";
++import {GitHistoryAccessService} from "./git-history-access.js";
++import {LinkedArtifactService} from "./linked-artifacts.js";
++import {StagedUploadService} from "./staged-upload.js";
++
++/**
++ * Dada Page: projects and roles live in core. Before a page is read, commented or changed, this asks core,
++ * on the private network, what the person may do with it. It sits in front of the application services,
++ * so the interface, the API and the agents (MCP) all follow the same answer.
++ *
++ * - On only in a Dada install: DADA_OPEN_LOG_URL and DADA_INTERNAL_SECRET set (the address of core).
++ * - The install's own keys (the connector's service token) are not people: they pass.
++ * - Public links need no account and do not come through here.
++ * - Core does not answer: the page stays closed.
++ */
++
++/** What this library checks, among the rights of a project role. */
++export type ProjectRight = "comment" | "edit" | "view";
++
++/** Core's answer for one page. No rights: the person may not know it exists. */
++export interface PageRights {
++  readonly filed: boolean;
++  readonly rights: readonly string[];
++}
++
++const answerSchema = z.object({
++  pages: z.record(
++    z.string(),
++    z.object({filed: z.boolean(), rights: z.array(z.string())}),
++  ),
++});
++
++/** Asks core about some pages, for one person (by e-mail). */
++export type AskPageRights = (
++  email: string,
++  refs: readonly string[],
++) => Promise<ReadonlyMap<string, PageRights>>;
++
++/** What the guard needs to know about the install. */
++export interface ProjectRightsDependencies {
++  readonly ask: AskPageRights;
++  /** The person behind a principal, or null when it is not a person of the install. */
++  readonly findPerson: (
++    memberId: string,
++  ) => Promise<{readonly administrator: boolean; readonly email: string} | null>;
++  readonly now: () => number;
++}
++
++const answerLifetimeMilliseconds = 5_000;
++/** A page is filed right after it is published: until then its author keeps their hands on it. */
++const authorGraceMilliseconds = 15 * 60_000;
++const maximumRemembered = 10_000;
++/** How many pages of the catalogue one list call may read to fill its answer. */
++const maximumListReads = 20;
++
++/** Asks core at the address that already journals opened pages; null outside a Dada install. */
++export function askCoreFrom(
++  environment: Readonly<Record<string, string | undefined>>,
++): AskPageRights | null {
++  const journal = environment["DADA_OPEN_LOG_URL"]?.trim();
++  const secret = environment["DADA_INTERNAL_SECRET"]?.trim();
++  if (!journal || !secret) return null;
++  const url = new URL("/id/api/library/rights", journal);
++  return async (email, refs) => {
++    const response = await fetch(url, {
++      body: JSON.stringify({refs}),
++      headers: {
++        "content-type": "application/json",
++        "x-dada-internal-secret": secret,
++        "x-dada-user": email,
++      },
++      method: "POST",
++      signal: AbortSignal.timeout(5_000),
++    });
++    if (!response.ok) throw new Error(`core answered ${response.status}`);
++    return new Map(Object.entries(answerSchema.parse(await response.json()).pages));
++  };
++}
++
++/** Answers "may this principal do that with this page?", with a short memory. */
++export class ProjectRights {
++  readonly #dependencies: ProjectRightsDependencies;
++  readonly #answers = new Map<string, {readonly page: PageRights; readonly until: number}>();
++  readonly #authors = new Map<string, number>();
++
++  constructor(dependencies: ProjectRightsDependencies) {
++    this.#dependencies = dependencies;
++  }
++
++  /** The pages among these where the principal holds the right. */
++  async allowed(
++    principal: Principal,
++    artifactIds: readonly string[],
++    right: ProjectRight,
++  ): Promise<ReadonlySet<string>> {
++    const person = await this.#personOf(principal);
++    if (person === null) return new Set(artifactIds);
++    const now = this.#dependencies.now();
++    const known = new Map<string, PageRights>();
++    const missing: string[] = [];
++    for (const id of new Set(artifactIds)) {
++      const hit = this.#answers.get(`${person.email} ${id}`);
++      if (hit !== undefined && hit.until > now) known.set(id, hit.page);
++      else missing.push(id);
++    }
++    if (missing.length > 0) {
++      const asked = await this.#dependencies.ask(person.email, missing);
++      if (this.#answers.size > maximumRemembered) this.#answers.clear();
++      for (const id of missing) {
++        const page = asked.get(id) ?? {filed: true, rights: []};
++        known.set(id, page);
++        this.#answers.set(`${person.email} ${id}`, {
++          page,
++          until: now + answerLifetimeMilliseconds,
++        });
++      }
++    }
++    return new Set([...known].filter(([id, page]) =>
++      page.rights.includes(right) ||
++      (!page.filed && (this.#authors.get(`${principal.id} ${id}`) ?? 0) > now)
++    ).map(([id]) => id));
++  }
++
++  /** Remembers who just published a new page. */
++  published(principal: Principal, artifactId: string): void {
++    if (this.#authors.size > maximumRemembered) this.#authors.clear();
++    this.#authors.set(
++      `${principal.id} ${artifactId}`,
++      this.#dependencies.now() + authorGraceMilliseconds,
++    );
++  }
++
++  /** The person to ask about; null for the install's own keys. */
++  async #personOf(principal: Principal): Promise<{readonly email: string} | null> {
++    const memberId = principal.kind === "human"
++      ? principal.id
++      : principal.authorizedByPrincipalId;
++    const person = memberId === null
++      ? null
++      : await this.#dependencies.findPerson(memberId);
++    if (principal.kind === "human") {
++      // A person the install no longer knows has no rights anywhere.
++      if (person === null) throw new Error("unknown person");
++      return person;
++    }
++    return person === null || person.administrator ? null : person;
++  }
++}
++
++function require(
++  projectRights: ProjectRights,
++  right: ProjectRight,
++  principal: Principal,
++  artifactId: string,
++): Effect.Effect<void, ArtifactNotFound | AuthorizationDenied> {
++  return Effect.gen(function*() {
++    if ((yield* ask(projectRights, principal, [artifactId], right)).has(artifactId)) return;
++    if (
++      right !== "view" &&
++      (yield* ask(projectRights, principal, [artifactId], "view")).has(artifactId)
++    ) {
++      yield* new AuthorizationDenied({
++        message: right === "comment"
++          ? "Your role in this project lets you read, not comment."
++          : "Your role in this project does not let you change this page.",
++      });
++    }
++    yield* new ArtifactNotFound({message: "The artifact does not exist."});
++  });
++}
++
++/** A dispatch carries a note about comments of any page: its sender and the administrators read it. */
++function readsDispatch(principal: Principal, dispatch: AgentDispatchRecord): boolean {
++  return principal.kind !== "human" || isHumanAdministrator(principal) ||
++    principal.id === dispatch.sender.principalId;
++}
++
++function ask(
++  projectRights: ProjectRights,
++  principal: Principal,
++  artifactIds: readonly string[],
++  right: ProjectRight,
++): Effect.Effect<ReadonlySet<string>, AuthorizationDenied> {
++  return Effect.tryPromise({
++    catch: () =>
++      new AuthorizationDenied({
++        message: "Your access to this page cannot be checked right now. Try again in a moment.",
++      }),
++    try: () => projectRights.allowed(principal, artifactIds, right),
++  });
++}
++
++/** Puts the check in front of every operation that names a page. */
++export function projectRightsLayer(projectRights: ProjectRights) {
++  const guard = <C extends {readonly artifactId: string; readonly principal: Principal}, A, E>(
++    right: ProjectRight,
++    run: (command: C) => Effect.Effect<A, E>,
++  ) =>
++  (command: C): Effect.Effect<A, ArtifactNotFound | AuthorizationDenied | E> =>
++    Effect.flatMap(
++      require(projectRights, right, command.principal, command.artifactId),
++      () => run(command),
++    );
++
++  const management = Layer.effect(
++    ArtifactManagementService,
++    Effect.map(ArtifactManagementService, (inner) =>
++      ArtifactManagementService.of({
++        changeAccess: guard("edit", inner.changeAccess),
++        changeTags: guard("edit", inner.changeTags),
++        deleteArtifact: guard("edit", inner.deleteArtifact),
++        getArtifact: guard("view", inner.getArtifact),
++        getVersion: guard("view", inner.getVersion),
++        getVersionDetails: guard("view", inner.getVersionDetails),
++        listArtifactActions: guard("view", inner.listArtifactActions),
++        listArtifacts: (command) =>
++          Effect.gen(function*() {
++            const items: ArtifactListItem[] = [];
++            let cursor = command.cursor;
++            for (let read = 0; read < maximumListReads; read += 1) {
++              const page = yield* inner.listArtifacts({
++                ...command,
++                cursor,
++                limit: command.limit - items.length,
++              });
++              const visible = yield* ask(
++                projectRights,
++                command.principal,
++                page.items.map((item) => item.id),
++                "view",
++              );
++              items.push(...page.items.filter((item) => visible.has(item.id)));
++              cursor = page.nextCursor;
++              if (cursor === null || items.length >= command.limit) break;
++            }
++            return {items, nextCursor: cursor};
++          }),
++        listVersions: guard("view", inner.listVersions),
++        restoreVersion: guard("edit", inner.restoreVersion),
++      })),
++  );
++
++  const comments = Layer.effect(
++    ArtifactCommentService,
++    Effect.map(ArtifactCommentService, (inner) =>
++      ArtifactCommentService.of({
++        clearThreads: guard("edit", inner.clearThreads),
++        createReply: guard("comment", inner.createReply),
++        createThread: guard("comment", inner.createThread),
++        deleteReply: guard("comment", inner.deleteReply),
++        deleteThread: guard("comment", inner.deleteThread),
++        getThread: guard("view", inner.getThread),
++        listThreads: guard("view", inner.listThreads),
++        updateReply: guard("comment", inner.updateReply),
++        updateThread: guard("comment", inner.updateThread),
++      })),
++  );
++
++  const comparison = Layer.effect(
++    CompareArtifactService,
++    Effect.map(CompareArtifactService, (inner) =>
++      CompareArtifactService.of({
++        compareVersions: guard("view", inner.compareVersions),
++      })),
++  );
++
++  const content = Layer.effect(
++    ContentAccessService,
++    Effect.map(ContentAccessService, (inner) =>
++      ContentAccessService.of({
++        ...inner,
++        issueContentBootstrap: guard("view", inner.issueContentBootstrap),
++        issuePreviewLease: guard("view", inner.issuePreviewLease),
++      })),
++  );
++
++  const uploads = Layer.effect(
++    StagedUploadService,
++    Effect.map(StagedUploadService, (inner) =>
++      StagedUploadService.of({
++        ...inner,
++        commitUpload: (command) =>
++          command.target.kind === "new_version"
++            ? Effect.flatMap(
++              require(projectRights, "edit", command.principal, command.target.artifactId),
++              () => inner.commitUpload(command),
++            )
++            : Effect.tap(inner.commitUpload(command), (published) =>
++              Effect.sync(() => {
++                projectRights.published(command.principal, published.artifact.id);
++              })),
++      })),
++  );
++
++  const linked = Layer.effect(
++    LinkedArtifactService,
++    Effect.map(LinkedArtifactService, (inner) =>
++      LinkedArtifactService.of({
++        ...inner,
++        captureArtifact: guard("edit", inner.captureArtifact),
++        issueLiveBootstrap: guard("view", inner.issueLiveBootstrap),
++        observeBinding: (command) =>
++          Effect.flatMap(
++            ask(projectRights, command.principal, [command.artifactId], "view"),
++            (visible) =>
++              visible.has(command.artifactId)
++                ? inner.observeBinding(command)
++                : Effect.succeed(null),
++          ),
++        relinkArtifact: guard("edit", inner.relinkArtifact),
++      })),
++  );
++
++  const dispatches = Layer.effect(
++    AgentDispatchService,
++    Effect.map(AgentDispatchService, (inner) => {
++      const readOwn = (command: Parameters<typeof inner.getDispatch>[0]) =>
++        Effect.flatMap(inner.getDispatch(command), (dispatch) =>
++          readsDispatch(command.principal, dispatch)
++            ? Effect.succeed(dispatch)
++            : Effect.fail(new AgentDispatchNotFound({
++              message: "The agent dispatch does not exist.",
++            })));
++      return AgentDispatchService.of({
++        ...inner,
++        cancelDispatch: (command) =>
++          Effect.flatMap(readOwn(command), () => inner.cancelDispatch(command)),
++        getDispatch: readOwn,
++        listDispatches: (command) =>
++          Effect.map(inner.listDispatches(command), (page) => ({
++            ...page,
++            items: page.items.filter((item) => readsDispatch(command.principal, item)),
++          })),
++      });
++    }),
++  );
++
++  // A clone holds every page of the library at once.
++  const history = Layer.effect(
++    GitHistoryAccessService,
++    Effect.map(GitHistoryAccessService, (inner) =>
++      GitHistoryAccessService.of({
++        ...inner,
++        issueCloneCredential: (command) =>
++          command.principal.kind !== "human" || isHumanAdministrator(command.principal)
++            ? inner.issueCloneCredential(command)
++            : Effect.fail(new AuthorizationDenied({
++              message: "An administrator is required.",
++            })),
++      })),
++  );
++
++  return Layer.mergeAll(
++    management,
++    comments,
++    comparison,
++    content,
++    uploads,
++    linked,
++    dispatches,
++    history,
++  );
++}
+diff --git a/src/local/create-local-application-layer.ts b/src/local/create-local-application-layer.ts
+index ebb96bf..cdbd110 100644
+--- a/src/local/create-local-application-layer.ts
++++ b/src/local/create-local-application-layer.ts
+@@ -44,6 +44,11 @@ import {
+ } from "../application/content-access.js";
+ import {ExpiredStagingCleanupService} from
+   "../application/expired-staging-cleanup.js";
++import {
++  askCoreFrom,
++  ProjectRights,
++  projectRightsLayer,
++} from "../application/dada-project-rights.js";
+ import {
+   type GitHistoryAccessDependencies,
+   GitHistoryAccessService,
+@@ -1173,7 +1178,7 @@ export function createApplicationLayer(
+   const comparisonLayer = CompareArtifactService.layer(
+     comparisonDependencies,
+   ).pipe(Layer.provideMerge(Layer.mergeAll(authorizationLayer, projectLayer)));
+-  return Layer.mergeAll(
++  const application = Layer.mergeAll(
+     authenticationLayer,
+     commentLayer,
+     dispatchLayer,
+@@ -1190,6 +1195,26 @@ export function createApplicationLayer(
+     projectGitHistoryLayer,
+     projectLayer,
+   );
++  // Dada Page: each page follows the person's role in its project (core knows it).
++  const askCore = askCoreFrom(process.env);
++  if (askCore === null) return application;
++  const projectRights = new ProjectRights({
++    ask: askCore,
++    findPerson: async (memberId) => {
++      const member = await identityRepository.findMember(
++        adapters.installationId,
++        memberId,
++      );
++      return member === null || member.status !== "active" ? null : {
++        administrator: member.role === "administrator",
++        email: member.email,
++      };
++    },
++    now: () => adapters.clock.now().getTime(),
++  });
++  return projectRightsLayer(projectRights).pipe(
++    Layer.provideMerge(application),
++  );
+ }
+ 
+ /** Backward-compatible local composition name. */
+diff --git a/tests/conformance/dada-project-rights.test.ts b/tests/conformance/dada-project-rights.test.ts
+new file mode 100644
+index 0000000..de77de9
+--- /dev/null
++++ b/tests/conformance/dada-project-rights.test.ts
+@@ -0,0 +1,359 @@
++import {createServer, type Server} from "node:http";
++
++import {Effect, Redacted} from "effect";
++import {afterEach, beforeEach, describe, expect, test} from "vitest";
++import {z} from "zod";
++
++import type {BearerCredentialVerifier} from "../../src/application/authentication.js";
++import {AuthenticationRequired} from "../../src/core/errors.js";
++import type {Principal} from "../../src/core/identity.js";
++import {publishNew, publishVersion, type PublishResponse} from "../support/publishing.js";
++import {
++  createTestInstallation,
++  issueLocalBrowserLogin,
++  removeTestInstallation,
++  type RunningTestServer,
++  startTestServer,
++  type TestInstallation,
++} from "../support/runtime-harness.js";
++
++/** Dada Page: a page follows the role the person holds in its project. A small core answers here. */
++
++const everyRight = ["view", "comment", "edit"];
++const askedSchema = z.object({refs: z.array(z.string())});
++const memberSchema = z.object({member: z.object({id: z.string()}).loose()}).loose();
++const listSchema = z.object({
++  artifacts: z.array(z.object({artifact: z.object({id: z.string()}).loose()}).loose()),
++  nextCursor: z.string().nullable(),
++}).loose();
++const mcpListSchema = z.object({
++  result: z.object({
++    structuredContent: z.object({
++      artifacts: z.array(z.object({id: z.string()}).loose()),
++    }).loose(),
++  }).loose(),
++});
++const mcpResultSchema = z.object({
++  result: z.object({isError: z.boolean().optional()}).loose(),
++});
++const identifiedSchema = z.object({thread: z.object({id: z.string()}).loose()}).loose();
++
++type Input = Readonly<Record<string, string | readonly string[]>>;
++
++describe("Dada project rights", () => {
++  let core: Server;
++  let installation: TestInstallation;
++  let server: RunningTestServer;
++  let people: Map<string, Principal>;
++  /** "e-mail page" -> rights; a page nobody filed is open to the team only. */
++  let filed: Map<string, Map<string, readonly string[]>>;
++  let coreUp: boolean;
++  /** Moves the clock forward, past what the server remembers. */
++  let later: number;
++  let page: PublishResponse;
++
++  beforeEach(async () => {
++    people = new Map();
++    filed = new Map();
++    coreUp = true;
++    later = 0;
++    core = createServer((request, response) => {
++      const chunks: Uint8Array[] = [];
++      request.on("data", (chunk: Uint8Array) => chunks.push(chunk));
++      request.on("end", () => {
++        if (
++          !coreUp || request.url !== "/id/api/library/rights" ||
++          request.headers["x-dada-internal-secret"] !== "s3cret"
++        ) {
++          response.writeHead(503).end();
++          return;
++        }
++        const asked = askedSchema.parse(JSON.parse(Buffer.concat(chunks).toString("utf8")));
++        const user = String(request.headers["x-dada-user"]);
++        const pages = Object.fromEntries(asked.refs.map((ref) => {
++          const roles = filed.get(ref);
++          return [ref, roles === undefined
++            ? {filed: false, rights: user.startsWith("lea@") ? [] : everyRight}
++            : {filed: true, rights: roles.get(user) ?? []}];
++        }));
++        response.writeHead(200, {"content-type": "application/json"})
++          .end(JSON.stringify({pages}));
++      });
++    });
++    await new Promise<void>((resolve) => {
++      core.listen(0, "127.0.0.1", () => {
++        resolve();
++      });
++    });
++    const {port} = z.object({port: z.number()}).parse(core.address());
++    process.env["DADA_OPEN_LOG_URL"] = `http://127.0.0.1:${port}/id/internal/library/opened`;
++    process.env["DADA_INTERNAL_SECRET"] = "s3cret";
++
++    installation = await createTestInstallation();
++    const verifier: BearerCredentialVerifier = {
++      verify: (credential) => {
++        const person = people.get(Redacted.value(credential));
++        return person === undefined
++          ? Effect.fail(new AuthenticationRequired({message: "Unknown."}))
++          : Effect.succeed(person);
++      },
++    };
++    server = await startTestServer(installation, {
++      clock: {now: () => new Date(Date.now() + later)},
++      externalApiBearerVerifier: verifier,
++      externalMcpBearerVerifier: verifier,
++    });
++    await admit(["nora", "lea", "sam"]);
++    page = (await publishNew(server, installation, {
++      accessSetting: "account_required",
++      content: "<!doctype html><title>Repérages</title>",
++      idempotencyKey: "dada-project-rights-page",
++      name: "Repérages",
++    })).body;
++    filed.set(page.artifact.id, new Map([
++      ["nora@studio.test", everyRight],
++      ["sam@studio.test", ["view"]],
++    ]));
++  });
++
++  afterEach(async () => {
++    delete process.env["DADA_OPEN_LOG_URL"];
++    delete process.env["DADA_INTERNAL_SECRET"];
++    await server.stop();
++    await removeTestInstallation(installation);
++    await new Promise((resolve) => {
++      core.close(resolve);
++    });
++  });
++
++  test("a person outside the project finds nothing, in the interface or through their agent", async () => {
++    const artifact = `/api/v1/artifacts/${page.artifact.id}`;
++    const version = `${artifact}/versions/${page.version.id}`;
++    const answers = await Promise.all([
++      call("lea", "GET", artifact),
++      call("lea", "GET", version),
++      call("lea", "GET", `${artifact}/versions`),
++      call("lea", "GET", `${version}/files?path=index.html`),
++      call("lea", "GET", `${version}/archive`),
++      call("lea", "GET", `${version}/media?path=index.html`),
++      call("lea", "GET", `${artifact}/comments`),
++      call("lea", "POST", `${artifact}/content-sessions`, {}),
++      call("lea", "POST", `${version}/comments`, {body: "Bonjour"}),
++    ]);
++    expect(answers.map((answer) => answer.status)).toEqual(answers.map(() => 404));
++    expect(await listed("lea")).toEqual([]);
++    expect(mcpListSchema.parse(await tool("lea", "artifact_list", {})).result.structuredContent.artifacts)
++      .toEqual([]);
++    expect(mcpResultSchema.parse(await tool("lea", "artifact_get", {artifactId: page.artifact.id})).result.isError)
++      .toBe(true);
++  });
++
++  test("a reader reads, and changes nothing", async () => {
++    const artifact = `/api/v1/artifacts/${page.artifact.id}`;
++    expect((await call("sam", "GET", artifact)).status).toBe(200);
++    expect(await listed("sam")).toEqual([page.artifact.id]);
++    expect((await call("sam", "POST", `${artifact}/content-sessions`, {})).status).toBe(201);
++    const refused = await Promise.all([
++      call("sam", "POST", `${artifact}/versions/${page.version.id}/comments`, {body: "Bonjour"}),
++      call("sam", "DELETE", artifact, {expectedCurrentVersionId: page.version.id}),
++      call("sam", "PATCH", `${artifact}/access`, {
++        accessSetting: "public_link",
++        expectedCurrentVersionId: page.version.id,
++      }),
++      call("sam", "PATCH", `${artifact}/tags`, {
++        expectedCurrentVersionId: page.version.id,
++        tags: ["x"],
++      }),
++    ]);
++    expect(refused.map((answer) => answer.status)).toEqual([403, 403, 403, 403]);
++    await expect(newVersion("sam", page)).rejects.toThrow("403");
++    expect(mcpResultSchema.parse(await tool("sam", "artifact_set_tags", {
++      artifactId: page.artifact.id,
++      expectedCurrentVersionId: page.version.id,
++      idempotencyKey: "dada-project-rights-reader",
++      tags: ["x"],
++    })).result.isError).toBe(true);
++  });
++
++  test("an editor comments and publishes a new version", async () => {
++    const comments = `/api/v1/artifacts/${page.artifact.id}/versions/${page.version.id}/comments`;
++    const thread = await call("nora", "POST", comments, {body: "Le plan 3 est trop long."});
++    expect(thread.status).toBe(201);
++    expect(identifiedSchema.parse(await thread.json()).thread.id).toMatch(/^cmt_/u);
++    expect((await newVersion("nora", page)).body.version.number).toBe(2);
++  });
++
++  test("a page not filed yet stays with the team, and with the guest who just made it", async () => {
++    const team = (await publishNew(server, installation, {
++      accessSetting: "account_required",
++      content: "<!doctype html><title>Brouillon</title>",
++      idempotencyKey: "dada-project-rights-unfiled",
++    })).body.artifact.id;
++    expect((await call("nora", "GET", `/api/v1/artifacts/${team}`)).status).toBe(200);
++    expect((await call("lea", "GET", `/api/v1/artifacts/${team}`)).status).toBe(404);
++
++    const own = (await publishNew(server, as("lea"), {
++      accessSetting: "account_required",
++      content: "<!doctype html><title>Retours</title>",
++      idempotencyKey: "dada-project-rights-own",
++    })).body.artifact.id;
++    expect((await call("lea", "GET", `/api/v1/artifacts/${own}`)).status).toBe(200);
++    filed.set(own, new Map());
++    later += 6_000;
++    expect((await call("lea", "GET", `/api/v1/artifacts/${own}`)).status).toBe(404);
++  });
++
++  test("the catalogue fills its pages with what the person may see", async () => {
++    for (let index = 0; index < 6; index += 1) {
++      // oxlint-disable-next-line no-await-in-loop -- the order of publication is what is tested.
++      const hidden = await publishNew(server, installation, {
++        accessSetting: "account_required",
++        content: `<!doctype html><title>${index}</title>`,
++        idempotencyKey: `dada-project-rights-hidden-${index}`,
++      });
++      filed.set(hidden.body.artifact.id, new Map());
++    }
++    const first = await call("nora", "GET", "/api/v1/artifacts?limit=2");
++    expect(listSchema.parse(await first.json())).toMatchObject({
++      artifacts: [{artifact: {id: page.artifact.id}}],
++      nextCursor: null,
++    });
++  });
++
++  test("a public link opens without an account, and core silent closes the rest", async () => {
++    const shared = (await publishNew(server, installation, {
++      accessSetting: "public_link",
++      content: "<!doctype html><title>Affiche</title>",
++      idempotencyKey: "dada-project-rights-public",
++    })).body;
++    filed.set(shared.artifact.id, new Map());
++    coreUp = false;
++    const open = await fetch(`${server.baseUrl}/artifacts/${shared.artifact.id}`, {redirect: "manual"});
++    expect(open.status).toBe(302);
++    expect(open.headers.get("location")).toContain(shared.version.contentToken);
++    expect((await call("nora", "GET", `/api/v1/artifacts/${page.artifact.id}`)).status).toBe(403);
++    // The install's own key does not depend on a person.
++    expect((await fetch(`${server.baseUrl}/api/v1/artifacts/${page.artifact.id}`, {
++      headers: {Authorization: `Bearer ${installation.apiToken}`},
++    })).status).toBe(200);
++  });
++
++  function as(name: string): TestInstallation {
++    return {...installation, apiToken: name};
++  }
++
++  function newVersion(name: string, current: PublishResponse) {
++    return publishVersion(server, as(name), {
++      artifactId: current.artifact.id,
++      content: "<!doctype html><title>Repérages 2</title>",
++      expectedCurrentVersionId: current.version.id,
++      idempotencyKey: `dada-project-rights-version-${name}`,
++    }).then((published) => {
++      if (published.response.status >= 400) throw new Error(`refused: ${published.response.status}`);
++      return published;
++    });
++  }
++
++  function call(name: string, method: string, path: string, body?: Input) {
++    const headers = {
++      Authorization: `Bearer ${name}`,
++      "Content-Type": "application/json",
++      "Idempotency-Key": `rights-${crypto.randomUUID()}`,
++    };
++    return fetch(
++      `${server.baseUrl}${path}`,
++      body === undefined ? {headers, method} : {body: JSON.stringify(body), headers, method},
++    );
++  }
++
++  async function listed(name: string): Promise<string[]> {
++    const response = await call(name, "GET", "/api/v1/artifacts?limit=50");
++    return listSchema.parse(await response.json()).artifacts.map((item) => item.artifact.id);
++  }
++
++  async function tool(name: string, toolName: string, input: Input) {
++    const response = await fetch(`${server.baseUrl}/mcp`, {
++      body: JSON.stringify({
++        id: 1,
++        jsonrpc: "2.0",
++        method: "tools/call",
++        params: {arguments: input, name: toolName},
++      }),
++      headers: {
++        Accept: "application/json, text/event-stream",
++        Authorization: `Bearer ${name}`,
++        "Content-Type": "application/json",
++        "MCP-Protocol-Version": "2025-06-18",
++      },
++      method: "POST",
++    });
++    const text = await response.text();
++    const data = text.split("\n").find((line) => line.startsWith("data:"));
++    return z.json().parse(JSON.parse(data === undefined ? text : data.slice(5)));
++  }
++
++  async function admit(names: readonly string[]): Promise<void> {
++    const token = await issueLocalBrowserLogin(server, installation);
++    const login = await fetch(`${server.baseUrl}/auth/local?token=${token}`, {redirect: "manual"});
++    const cookies = applicationCookies(login.headers.getSetCookie());
++    await Promise.all(names.map(async (name) => {
++      const response = await fetch(`${server.baseUrl}/api/v1/members`, {
++        body: JSON.stringify({displayName: name, email: `${name}@studio.test`}),
++        headers: browserMutationHeaders(server.baseUrl, cookies),
++        method: "POST",
++      });
++      const {member} = memberSchema.parse(await response.json());
++      people.set(name, {
++        authorizedByPrincipalId: null,
++        capabilities: [],
++        displayName: name,
++        id: member.id,
++        installationId: "local",
++        kind: "human",
++        membershipRole: "member",
++      });
++    }));
++  }
++});
++
++interface ApplicationCookies {
++  readonly csrf: string;
++  readonly header: string;
++}
++
++function applicationCookies(
++  setCookieHeaders: readonly string[],
++): ApplicationCookies {
++  const session = setCookieHeaders.find((value) =>
++    value.startsWith("artifact_session=")
++  );
++  const csrf = setCookieHeaders.find((value) =>
++    value.startsWith("artifact_csrf=")
++  );
++  if (session === undefined || csrf === undefined) {
++    throw new Error("The login response did not issue both application cookies.");
++  }
++  const sessionPair = session.split(";", 1)[0];
++  const csrfPair = csrf.split(";", 1)[0];
++  if (sessionPair === undefined || csrfPair === undefined) {
++    throw new Error("The login response issued a malformed application cookie.");
++  }
++  return {
++    csrf: csrfPair.slice(csrfPair.indexOf("=") + 1),
++    header: `${sessionPair}; ${csrfPair}`,
++  };
++}
++
++function browserMutationHeaders(
++  origin: string,
++  cookies: ApplicationCookies,
++): Headers {
++  return new Headers({
++    "Content-Type": "application/json",
++    Cookie: cookies.header,
++    Origin: origin,
++    "Sec-Fetch-Mode": "cors",
++    "Sec-Fetch-Site": "same-origin",
++    "X-CSRF-Token": cookies.csrf,
++  });
++}
+-- 
+2.43.0
+

@@ -201,14 +201,10 @@ export function mountHere(app: Express, deps: HereDeps): void {
   const { here, library } = deps;
   const json = express.json({ limit: "16kb" });
 
-  /** The page must be one this person may open (any kind). Pages not filed anywhere belong to the team. */
+  /** The page must be one this person may open (any kind). Pages not filed anywhere belong to the team, not to guests. */
   const mayOpen = (a: Actor, ref: string): boolean => {
     if (!REF.test(ref)) return false;
-    for (const kind of ["page", "deck", "board", "sheet", "write"] as const) {
-      const item = library.itemByRef(a.workspaceId, kind, ref);
-      if (item) return library.canSeeItem({ userId: a.user.id, workspaceId: a.workspaceId, role: a.role }, item);
-    }
-    return true;
+    return library.rightsOn({ userId: a.user.id, workspaceId: a.workspaceId, role: a.role }, ref).rights.has("view");
   };
 
   const withActor =
