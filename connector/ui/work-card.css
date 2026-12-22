@@ -1,0 +1,58 @@
+:root {
+  --bg: var(--color-background-primary, #fff);
+  --bg2: var(--color-background-secondary, #f7f7f5);
+  --fg: var(--color-text-primary, #141414);
+  --muted: var(--color-text-secondary, #6b6b6b);
+  --line: var(--color-border-primary, #e4e4e4);
+  --accent: #1f5eff;
+  font-family: var(--font-sans, system-ui, sans-serif);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); }
+.card { padding: 16px; display: grid; gap: 12px; }
+header { display: flex; align-items: center; gap: 12px; }
+.badge { width: 32px; height: 32px; border-radius: 8px; flex-shrink: 0; display: grid; place-items: center; }
+.badge svg { width: 32px; height: 32px; display: block; }
+.head { min-width: 0; flex: 1; }
+.eyebrow { margin: 0; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+h1 { margin: 2px 0 0; font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.meta { margin: 2px 0 0; font-size: 13px; color: var(--muted); }
+.actions { flex-shrink: 0; }
+button { font: inherit; font-size: 13px; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--accent); background: var(--accent); color: #fff; cursor: pointer; }
+button:disabled { opacity: .45; cursor: default; }
+.body { border: 1px solid var(--line); border-radius: 10px; overflow: auto; max-height: 340px; }
+/* Sheet */
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+th { font-weight: 500; color: var(--muted); background: var(--bg2); position: sticky; top: 0; }
+tr:last-child td { border-bottom: 0; }
+/* Tag colours, the same as in Dada Sheet. */
+:root { color-scheme: light dark; --t-gray:light-dark(#ebeae6,#373737); --t-gray-i:light-dark(#4b4a46,#cfcfcc); --t-brown:light-dark(#f1e6dc,#3d3029); --t-brown-i:light-dark(#7a5536,#d8b49a); --t-orange:light-dark(#fbe5d3,#4a3020); --t-orange-i:light-dark(#a3541c,#f0a774); --t-yellow:light-dark(#fbf0cc,#463d1c); --t-yellow-i:light-dark(#8a6a0e,#e6c565); --t-green:light-dark(#dff1e6,#1f3a2a); --t-green-i:light-dark(#2a7a4f,#7fd1a2); --t-blue:light-dark(#dde9fb,#1e2f48); --t-blue-i:light-dark(#2a5fb8,#8ab4f5); --t-purple:light-dark(#ebe3f8,#33274a); --t-purple-i:light-dark(#6a45ad,#c3a6f2); --t-pink:light-dark(#f8e1ec,#46253a); --t-pink-i:light-dark(#a43c72,#f09cc6); --t-red:light-dark(#fbe1de,#4a2622); --t-red-i:light-dark(#b23a2e,#f59a90); }
+:root[data-theme=light] { color-scheme: light; }
+:root[data-theme=dark] { color-scheme: dark; }
+.chip { display: inline-block; padding: 1px 8px; border-radius: 99px; font-size: 12px; background: var(--t-gray); color: var(--t-gray-i); }
+.c-gray { background: var(--t-gray); color: var(--t-gray-i); }
+.c-brown { background: var(--t-brown); color: var(--t-brown-i); }
+.c-orange { background: var(--t-orange); color: var(--t-orange-i); }
+.c-yellow { background: var(--t-yellow); color: var(--t-yellow-i); }
+.c-green { background: var(--t-green); color: var(--t-green-i); }
+.c-blue { background: var(--t-blue); color: var(--t-blue-i); }
+.c-purple { background: var(--t-purple); color: var(--t-purple-i); }
+.c-pink { background: var(--t-pink); color: var(--t-pink-i); }
+.c-red { background: var(--t-red); color: var(--t-red-i); }
+.more { padding: 6px 10px; font-size: 12px; color: var(--muted); }
+/* Canvas */
+.map { display: block; width: 100%; height: 260px; background: var(--bg2); }
+/* Doc */
+.doc { padding: 14px 18px; font-size: 14px; line-height: 1.55; }
+.doc h1, .doc h2, .doc h3 { font-size: 15px; margin: 12px 0 4px; white-space: normal; }
+.doc p, .doc ul, .doc ol { margin: 0 0 8px; }
+.doc a { color: var(--accent); }
+/* Tasks */
+.board { display: grid; grid-template-columns: repeat(4, minmax(120px, 1fr)); gap: 8px; padding: 10px; min-width: 520px; }
+.col h2 { margin: 0 0 6px; font-size: 12px; font-weight: 500; color: var(--muted); }
+.task { background: var(--bg2); border: 1px solid var(--line); border-radius: 8px; padding: 7px 9px; margin-bottom: 6px; font-size: 13px; cursor: pointer; }
+.task small { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
+.task.mine { border-color: var(--accent); }
+.one { display: flex; align-items: center; gap: 10px; padding: 12px 14px; font-size: 14px; }
+.pill { padding: 2px 9px; border-radius: 99px; font-size: 12px; background: var(--bg2); border: 1px solid var(--line); }

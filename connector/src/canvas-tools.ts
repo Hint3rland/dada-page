@@ -2,6 +2,7 @@ import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { LibraryClient } from "./library.js";
 import { afterWork } from "./reminders.js";
+import { CARD_META, type CanvasCard } from "./cards.js";
 
 /**
  * Dada Canvas for agents: an infinite board shared with people (served by core, /id/api/canvas).
@@ -85,6 +86,32 @@ const short = (s: unknown, max = 120) => {
   const t = String(s ?? "").replace(/\s+/g, " ").trim();
   return t.length > max ? `${t.slice(0, max)}…` : t;
 };
+
+/** The card's small map: the first page's elements (not arrows' text, not the page itself), at most 300. */
+export function canvasCard(data: CanvasJson, link: string): CanvasCard {
+  const pages = data.nodes.filter((x) => x.type === "page" && !x.deleted).sort((a, b) => Number(a.order ?? 0) - Number(b.order ?? 0));
+  const first = pages[0];
+  const on = data.nodes.filter((x) => !x.deleted && x.type !== "page" && (!first || x.page === first.id)).slice(0, 300);
+  return {
+    kind: "canvas",
+    title: data.canvas.title,
+    link,
+    page: String(first?.name ?? ""),
+    pages: pages.length,
+    nodes: on.map((e) => ({
+      id: e.id,
+      type: e.type,
+      x: e.x ?? 0,
+      y: e.y ?? 0,
+      w: e.w ?? (e.type === "text" ? 600 : 200),
+      h: e.h ?? 60,
+      ...(e.text || e.name || e.title ? { text: short(e.text ?? e.name ?? e.title, 60) } : {}),
+      ...(typeof e.color === "string" ? { color: e.color } : {}),
+      ...(e.type === "arrow" ? { from: String(e.from ?? ""), to: String(e.to ?? "") } : {}),
+    })),
+  };
+}
+const withCard = (r: CallToolResult, card: CanvasCard): CallToolResult => ({ ...r, _meta: { ...r._meta, [CARD_META]: card } });
 
 function describeNode(e: NodeJson): string {
   const at = e.type === "arrow" || e.type === "page" ? "" : ` at (${Math.round(e.x ?? 0)}, ${Math.round(e.y ?? 0)})${e.w ? ` ${Math.round(e.w)}×${Math.round(e.h ?? 0)}` : ""}`;
@@ -184,11 +211,12 @@ export function registerCanvasTools(server: McpServer, library: LibraryClient): 
         }
         const board = await afterWork(library, { kind: "board", ref: made.canvas.id, title: made.canvas.title, path, task_id });
         const page = made.nodes.find((x) => x.type === "page")!;
-        return ok(`Canvas "${made.canvas.title}" created ${where} [canvas_id ${made.canvas.id}], first page "${String(page.name)}" [${page.id}]. Link: ${link(made.canvas.id)}${board}`, {
+        const created = ok(`Canvas "${made.canvas.title}" created ${where} [canvas_id ${made.canvas.id}], first page "${String(page.name)}" [${page.id}]. Link: ${link(made.canvas.id)}${board}`, {
           canvas_id: made.canvas.id,
           page_id: page.id,
           link: link(made.canvas.id),
         });
+        return withCard(created, canvasCard(made, link(made.canvas.id)));
       }),
   );
 
@@ -313,9 +341,12 @@ export function registerCanvasTools(server: McpServer, library: LibraryClient): 
           }
         }
         const out = await api<CanvasJson>("POST", `/${canvas_id}/ops`, { ops });
-        return ok(`${changes.length} change${changes.length > 1 ? "s" : ""} saved${made.length ? ` (added: ${made.join(", ")})` : ""}. People with the canvas open see them within seconds. Link: ${link(canvas_id)}`, {
+        const saved = ok(`${changes.length} change${changes.length > 1 ? "s" : ""} saved${made.length ? ` (added: ${made.join(", ")})` : ""}. People with the canvas open see them within seconds. Link: ${link(canvas_id)}`, {
           nodes: out.nodes.map((x) => ({ id: x.id, type: x.type, deleted: x.deleted ?? false })),
         });
+        // The answer may hold only what changed: the card draws the whole board.
+        const whole = out.canvas && out.nodes.some((x) => x.type === "page") ? out : await api<CanvasJson>("GET", `/${canvas_id}`).catch(() => null);
+        return whole ? withCard(saved, canvasCard(whole, link(canvas_id))) : saved;
       }),
   );
 
@@ -381,8 +412,10 @@ export function registerCanvasTools(server: McpServer, library: LibraryClient): 
           : { id, type: "card", page: pg.id, x, y, w, h, kind, title, url: `/id/library/go/${item!.id}`, item_id: item!.id };
         const ops: unknown[] = [...extra, { op: "put", node }];
         if (input.lineage_from) ops.push({ op: "put", node: { id: newId("arrow"), type: "arrow", page: pg.id, from: input.lineage_from, to: id, dash: true, label: "vient de" } });
-        await api("POST", `/${input.canvas_id}/ops`, { ops });
-        return ok(`"${title}" placed as a ${isFrame ? `${desk ? "desktop" : "phone"} frame` : "link card"} [${id}] at (${Math.round(x!)}, ${Math.round(y!)}) on page "${String(pg.name)}". Link: ${link(input.canvas_id)}`, { id, x, y });
+        const after = await api<CanvasJson>("POST", `/${input.canvas_id}/ops`, { ops });
+        const whole = after?.canvas && after.nodes?.some((x) => x.type === "page") ? after : await api<CanvasJson>("GET", `/${input.canvas_id}`).catch(() => null);
+        const placed = ok(`"${title}" placed as a ${isFrame ? `${desk ? "desktop" : "phone"} frame` : "link card"} [${id}] at (${Math.round(x!)}, ${Math.round(y!)}) on page "${String(pg.name)}". Link: ${link(input.canvas_id)}`, { id, x, y });
+        return whole ? withCard(placed, canvasCard(whole, link(input.canvas_id))) : placed;
       }),
   );
 }

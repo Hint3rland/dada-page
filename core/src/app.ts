@@ -561,7 +561,7 @@ export async function createApp(
         // A new registration from the same app (Codex on another window): one click, no name to confirm.
         // A click stays: any site could register under the name "Codex" and send the person a link.
         const sure = sameApp.length === 1 ? sameApp[0] : undefined;
-        return res.send(consentPage(details.uid, clientName, user, active?.workspace.name ?? "", known?.name ?? clientName, known || sure ? [] : mine, guess?.id, sure));
+        return res.send(consentPage(details.uid, clientName, user, active?.workspace.name ?? "", known?.name ?? clientName, known || sure ? [] : mine, guess?.id, sure, clientOrigin(client)));
       }
       res.status(400).send("Étape de connexion inconnue");
     } catch (error) {
@@ -1339,7 +1339,35 @@ async function revokeGrants(_provider: Provider, store: Store, userId: string) {
 
 
 
-function consentPage(uid: string, clientName: string, user: User | null, team: string, agentName: string, mine: Agent[] = [], guess?: string, sure?: Agent) {
+/**
+ * Where an agent comes from, for the consent screen. Its name is whatever it says it is; this is not:
+ * - an agent signed in by metadata document: the host of its https client_id (that site published it);
+ * - another agent: where the sign-in goes back to (the person's computer, or a site).
+ */
+function clientOrigin(client: { clientId: string; redirectUris?: readonly string[] } | undefined): { host: string; verified: boolean } | undefined {
+  if (!client) return undefined;
+  if (/^https:\/\//.test(client.clientId) && (client as { clientIdMetadataDocument?: boolean }).clientIdMetadataDocument) {
+    try {
+      return { host: new URL(client.clientId).host, verified: true };
+    } catch {
+      return undefined;
+    }
+  }
+  const first = client.redirectUris?.[0];
+  if (!first) return undefined;
+  try {
+    const u = new URL(first);
+    if (["127.0.0.1", "[::1]", "localhost"].includes(u.hostname)) return { host: "ton ordinateur", verified: false };
+    return { host: u.host, verified: false };
+  } catch {
+    return undefined;
+  }
+}
+
+function consentPage(uid: string, clientName: string, user: User | null, team: string, agentName: string, mine: Agent[] = [], guess?: string, sure?: Agent, origin?: { host: string; verified: boolean }) {
+  const from = origin
+    ? `<p class="lead" style="text-align:center;margin-top:-6px;font-size:14px">${origin.verified ? `Vient de <b>${esc(origin.host)}</b> (adresse vérifiée)` : `Revient vers <b>${esc(origin.host)}</b>`}</p>`
+    : "";
   const perm = (text: string) => `<li>${icons.check}${esc(text)}</li>`;
   if (sure) {
     return authPage({
@@ -1347,7 +1375,7 @@ function consentPage(uid: string, clientName: string, user: User | null, team: s
       signedIn: true,
       body: `<div style="display:flex;justify-content:center;margin-bottom:14px">${avatar({ key: sure.id, name: sure.name, owner: user?.name ?? "" }, 48)}</div>
 <h1 style="text-align:center;font-size:28px">${esc(sure.name)} se reconnecte</h1>
-<p class="lead" style="text-align:center">C'est le même agent, avec le même identifiant${team ? ` dans ${esc(team)}` : ""}. Connecté en tant que <b>${esc(user?.name ?? "")}</b>.</p>
+${from}<p class="lead" style="text-align:center">C'est le même agent, avec le même identifiant${team ? ` dans ${esc(team)}` : ""}. Connecté en tant que <b>${esc(user?.name ?? "")}</b>.</p>
 <form method="post" action="/id/interaction/${esc(uid)}/consent" style="display:flex;flex-direction:column;gap:12px"><input type="hidden" name="agent" value="${esc(sure.id)}">
 <button class="btn primary" name="decision" value="allow" autofocus>Continuer</button>
 <button class="btn quiet" name="decision" value="other">C'est un autre agent</button>
@@ -1370,7 +1398,7 @@ function consentPage(uid: string, clientName: string, user: User | null, team: s
     signedIn: true,
     body: `<div class="apps"><span class="ic">${/claude/i.test(clientName) ? icons.claude : `<b>${esc(clientName.slice(0, 1).toUpperCase())}</b>`}</span><span class="dots">· · ·</span><span class="ic">${logoSvg("width:30px;height:30px")}</span></div>
 <h1 style="text-align:center;font-size:28px">${esc(clientName)} veut rejoindre ${team ? esc(team) : esc(PRODUCT)} comme ton agent</h1>
-<p class="lead" style="text-align:center">Connecté en tant que <b>${esc(user?.name ?? "")}</b>. ${mine.length ? "Une reconnexion garde le même agent, avec le même identifiant." : `Ce que fera l'agent s'affichera « ${esc(agentName)} · pour ${esc(user?.name ?? "toi")} ».`}</p>
+${from}<p class="lead" style="text-align:center">Connecté en tant que <b>${esc(user?.name ?? "")}</b>. ${mine.length ? "Une reconnexion garde le même agent, avec le même identifiant." : `Ce que fera l'agent s'affichera « ${esc(agentName)} · pour ${esc(user?.name ?? "toi")} ».`}</p>
 <ul class="perm">${perm("Publier et mettre à jour des pages en ton nom")}${perm("Lire les pages et les commentaires de ton espace")}${perm("Jamais supprimer une page, ni changer qui y a accès")}</ul>
 <form method="post" action="/id/interaction/${esc(uid)}/consent" style="display:flex;flex-direction:column;gap:12px">
 ${choice}

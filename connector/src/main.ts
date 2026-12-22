@@ -2,7 +2,7 @@ import { createMcpExpressApp } from "@modelcontextprotocol/express";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import cors from "cors";
-import type { Request, RequestHandler, Response } from "express";
+import express, { type Request, type RequestHandler, type Response } from "express";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ArtifactServerClient } from "./artifact-server.js";
@@ -19,6 +19,7 @@ import { MediaClient } from "./media-tools.js";
 import { SetupClient } from "./setup-tools.js";
 import { SourceClient } from "./source-tools.js";
 import { UsageMeter } from "./usage.js";
+import { ICON_NAMES, iconSvg, type IconName } from "./icons.js";
 
 /**
  * Runs the Dada Page connector as a remote MCP server over HTTP.
@@ -43,6 +44,8 @@ import { UsageMeter } from "./usage.js";
  *   DECK_EDITOR_BASE        optional: where people edit a deck's text (default <OAUTH_ISSUER>/deck/)
  *   FRAME_DOMAINS           optional, comma-separated origins the page card may frame
  *   DADA_ORG_NAME           optional, hosted offer: the organisation's name, told to the agent
+ *   DADA_WEBSITE_URL        optional: the website shown next to the connector in the agent's list (default https://dadapage.com, or the organisation's)
+ *   CONNECTOR_BODY_LIMIT    optional: the biggest request an agent may send (default 16mb; Express's own default is 100kb)
  *   PORT                    default 3001
  */
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -70,11 +73,20 @@ meter.start();
 const writeUrl = env("WRITE_MCP_URL");
 const write = writeUrl ? new WriteBridge(new URL(writeUrl)) : undefined;
 
-const app = createMcpExpressApp({ host: "0.0.0.0" });
+// A page with pictures inlined, a long deck or a big sheet is well over Express's 100 kB default.
+// 16 MB matches what core accepts for a proposal (12 MB of content, plus JSON around it).
+const app = createMcpExpressApp({ host: "0.0.0.0", jsonLimit: env("CONNECTOR_BODY_LIMIT") ?? "16mb" });
 app.use(cors({ exposedHeaders: ["WWW-Authenticate", "Mcp-Session-Id"] }));
 app.get("/healthz", (_req: Request, res: Response) => {
   res.json({ ok: true });
 });
+// The icons the agents' lists show: PNG files, and the SVGs they are made from.
+app.get("/icons/:name.svg", (req: Request, res: Response) => {
+  const name = String(req.params.name) as IconName;
+  if (!ICON_NAMES.includes(name)) return res.status(404).end();
+  res.type("image/svg+xml").set("Cache-Control", "public, max-age=604800").send(iconSvg(name));
+});
+app.use("/icons", express.static(path.join(HERE, "..", "assets", "icons"), { maxAge: "7d" }));
 
 const issuer = env("OAUTH_ISSUER");
 const secret = env("CONNECTOR_SECRET");
@@ -104,6 +116,8 @@ async function artifactClientFor(personToken: string | undefined): Promise<Artif
   }
 }
 
+// This connector's public address without /mcp (https://x.example.com/connect): icons are under it.
+const publicBase = env("CONNECTOR_RESOURCE_URL")?.replace(/\/mcp\/?$/, "");
 const deckEditorBase = env("DECK_EDITOR_BASE") ?? (issuer ? `${issuer.replace(/\/+$/, "")}/deck/` : undefined);
 if (internalSecret) {
   // core forwards the browser editor here (it holds the person's session).
@@ -190,6 +204,8 @@ const mcp = createMcpHandler(
       caller,
       // The agent app only ("Claude", "ChatGPT"), never the name a person gave their agent.
       usage: { meter, client: agentName(userAgent) ?? "autre" },
+      publicBase,
+      websiteUrl: env("DADA_WEBSITE_URL"),
       organisation: env("DADA_ORG_NAME") ? { name: env("DADA_ORG_NAME")!, url: env("OAUTH_ISSUER")?.replace(/\/id\/?$/, "") } : undefined,
     });
   },
