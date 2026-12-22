@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import express, { type Express, type Request, type Response } from "express";
+import type { Library } from "./library.ts";
 import type { Actor } from "./work-routes.ts";
 import { whoOf, type Notifier } from "./inbox-routes.ts";
 
@@ -331,8 +332,10 @@ export function actorOf(a: Actor): { name: string; role: Role } {
  *   POST /id/api/comments/threads/:threadId      { page_id, type?, message_id?, status?, intent?, priority?, anchor? }
  *   GET  /id/api/comments/events?after=N         the event feed; with Accept: text/event-stream, a live stream
  */
-export function mountComments(app: Express, deps: { comments: Comments; actor: (req: Request) => Promise<Actor | null>; notifier?: Notifier }): void {
-  const { comments } = deps;
+export function mountComments(app: Express, deps: { comments: Comments; library: Library; actor: (req: Request) => Promise<Actor | null>; notifier?: Notifier }): void {
+  const { comments, library } = deps;
+  /** What the person may do with a page: comments follow the page's project. */
+  const rightsOf = (a: Actor) => library.rightsReader({ userId: a.user.id, workspaceId: a.workspaceId, role: a.role });
   const json = express.json({ limit: "64kb" });
   const api =
     (fn: (a: Actor, req: Request, res: Response) => unknown) =>
@@ -352,20 +355,31 @@ export function mountComments(app: Express, deps: { comments: Comments; actor: (
   app.get("/id/api/comments/page/:pageId", api((a, req) => {
     const pageId = String(req.params.pageId);
     if (!ID.test(pageId)) throw new CommentError(400, "Bad page id.");
+    if (!rightsOf(a)(pageId).rights.has("view")) throw new CommentError(404, "No such page.");
     return comments.page(a.workspaceId, pageId);
   }));
 
   app.post("/id/api/comments/threads/batch", json, api((a, req) => {
     const ids = Array.isArray(req.body?.thread_ids) ? (req.body.thread_ids as unknown[]).filter((x): x is string => typeof x === "string") : [];
-    return { threads: comments.many(a.workspaceId, ids) };
+    const rightsOn = rightsOf(a);
+    return { threads: Object.fromEntries(Object.entries(comments.many(a.workspaceId, ids)).filter(([, t]) => rightsOn(t.page_id).rights.has("view"))) };
   }));
 
   app.post("/id/api/comments/threads/:threadId", json, api((a, req) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const type = b.type === "created" || b.type === "reply" ? b.type : undefined;
+    const threadId = String(req.params.threadId);
+    // The page named, and the page the thread is really on.
+    const rightsOn = rightsOf(a);
+    for (const pageId of new Set([String(b.page_id ?? ""), comments.many(a.workspaceId, [threadId])[threadId]?.page_id])) {
+      if (!pageId) continue;
+      const { rights } = rightsOn(pageId);
+      if (!rights.has("view")) throw new CommentError(404, "No such page.");
+      if (!rights.has("comment")) throw new CommentError(403, "Your role in this project lets you read, not comment.");
+    }
     const meta = comments.record(a.workspaceId, actorOf(a), {
       page_id: String(b.page_id ?? ""),
-      thread_id: String(req.params.threadId),
+      thread_id: threadId,
       ...(type ? { type } : {}),
       ...(typeof b.message_id === "string" ? { message_id: b.message_id } : {}),
       ...(typeof b.status === "string" ? { status: b.status } : {}),
@@ -384,17 +398,26 @@ export function mountComments(app: Express, deps: { comments: Comments; actor: (
   app.get("/id/api/comments/events", api((a, req, res) => {
     const after = Math.max(0, Number(req.query.after ?? 0) || 0);
     if (!String(req.get("accept") ?? "").includes("text/event-stream")) {
-      const events = comments.events(a.workspaceId, after, Number(req.query.limit ?? 100) || 100);
-      return { events, next: events.at(-1)?.seq ?? Math.max(after, 0), last: comments.lastSeq(a.workspaceId) };
+      const all = comments.events(a.workspaceId, after, Number(req.query.limit ?? 100) || 100);
+      const rightsOn = rightsOf(a);
+      // `next` counts the events left out too, so the reader goes on after them.
+      return { events: all.filter((e) => rightsOn(e.page_id).rights.has("view")), next: all.at(-1)?.seq ?? Math.max(after, 0), last: comments.lastSeq(a.workspaceId) };
     }
     // Live stream: replays what was missed after ?after= (or Last-Event-ID), then follows.
     const from = Math.max(after, Number(req.get("last-event-id") ?? 0) || 0);
     res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive", "x-accel-buffering": "no" });
     res.flushHeaders();
     res.write(": connected\n\n");
-    const send = (e: CommentEvent) => res.write(`id: ${e.seq}\nevent: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`);
-    for (const e of comments.events(a.workspaceId, from, 500)) send(e);
-    const off = comments.subscribe(a.workspaceId, send);
+    const write = (e: CommentEvent) => res.write(`id: ${e.seq}\nevent: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`);
+    const missed = rightsOf(a);
+    for (const e of comments.events(a.workspaceId, from, 500)) if (missed(e.page_id).rights.has("view")) write(e);
+    let last = Promise.resolve();
+    // Read again at each event, one after the other: a role can change while the stream is open.
+    const follow = async (e: CommentEvent) => {
+      const now = await deps.actor(req).catch(() => null);
+      if (now && rightsOf(now)(e.page_id).rights.has("view")) write(e);
+    };
+    const off = comments.subscribe(a.workspaceId, (e) => void (last = last.then(() => follow(e))));
     const ping = setInterval(() => res.write(": ping\n\n"), 25_000);
     req.on("close", () => {
       clearInterval(ping);

@@ -768,6 +768,7 @@ export async function createApp(
     const viewer = { userId: user.id, workspaceId: ws.workspace.id, role: ws.role };
     const folderId = req.body?.folder_id ? String(req.body.folder_id) : null;
     if (folderId && !library.canSeeFolder(viewer, folderId)) return res.status(404).json({ error: "Dossier introuvable." });
+    if (!library.allowed(viewer, folderId, "edit")) return res.status(403).json({ error: "Votre rôle dans ce projet ne permet pas d'y ajouter un deck." });
     try {
       const upstream = await toConnector("/internal/deck/new", user, {
         method: "POST",
@@ -1027,7 +1028,7 @@ export async function createApp(
     if (req.method !== "GET" && req.get("origin") && req.get("origin") !== config.publicUrl) return null;
     return { user, workspaceId: ws.workspace.id, role: ws.role, agent: null };
   };
-  mountVersions(app, { versions, actor });
+  mountVersions(app, { versions, library, actor });
   const work = new Work(store.db);
   mountSkills(app, { store, library, work, versions, actor, form, sameOrigin, notifier });
   mountRuleChecks(app, { store, library, work, versions, checks: new RuleChecks(store.db), actor, form, sameOrigin, notifier });
@@ -1076,7 +1077,7 @@ export async function createApp(
   mountHere(app, { here, library, actor });
   mountWork(app, { here, store, library, work, versions, actor, keyActor, publicUrl: config.publicUrl, form, sameOrigin, notifier, setup: new Setup(store.db), themes, invite: inviteToProject, cloud: (a, p, req) => cloudBlock?.(a, p, req) ?? "" });
   // Comment statuses, intents, priorities, roles and the event feed (artifact-server keeps the comments).
-  mountComments(app, { comments: new Comments(store.db), actor, notifier });
+  mountComments(app, { comments: new Comments(store.db), library, actor, notifier });
   mountInbox(app, { store, notifier, actor, form, sameOrigin });
   // Dada Canvas: the infinite board (pages, sections, Web pages in frames, notes), live and versioned.
   const canvases = new Canvases(store.db);

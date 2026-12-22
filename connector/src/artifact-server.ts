@@ -17,6 +17,8 @@ export interface ArtifactServerConfig {
    * has checked that they can see the page.
    */
   fileToken?: string;
+  /** Set when the person could not be recognised: every call stops with this message. */
+  refused?: string;
 }
 
 export interface PublishLinks {
@@ -74,6 +76,7 @@ export class ArtifactServerClient {
 
   /** Calls one tool on artifact-server's MCP endpoint and returns its structured result. */
   async callTool<T = any>(name: string, args: Record<string, unknown>): Promise<T> {
+    if (this.config.refused) throw new ArtifactServerError(this.config.refused);
     const res = await fetch(new URL("/mcp", this.config.baseUrl), {
       method: "POST",
       headers: {
