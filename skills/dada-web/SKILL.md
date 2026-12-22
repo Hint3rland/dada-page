@@ -41,9 +41,13 @@ hr, .card { border-color: var(--theme-line); }
 
 ## Phone and computer: a kit to start from
 
-This section is advice, never a constraint. **What the person asks always wins**: their own menu, buttons, colours or layout, a page for one screen only, a wild poster. Do it their way, fully, without arguing or asking them to justify it. Use the kit for everything they did not decide.
+**By default, follow this section.** Leave it only when the person clearly asks for something else, not because you feel like it: "a maximalist style", "a brutalist poster", "my own menu at the bottom", "only for a big screen".
 
-`references/blocks.html` (read_guide, file "references/blocks.html") holds ready blocks: page head, buttons, menu of actions, filters, cards, table, fields, two columns, side menu. They follow the theme and work at every width. Copy the styles, keep the blocks you need, and change them freely when the idea asks for something else.
+- **A clear request wins, fully.** Never refuse it, water it down or ask them to justify it. For a maximalist page, go for it: big type, dense layers, many colours.
+- It changes what it names, not the rest. A maximalist page still reads on a phone and its buttons still work, unless they said otherwise.
+- "Make it nice", "modern" or "with more life" is not a request to leave the kit. If you cannot tell, start from the kit and offer the other direction in one sentence.
+
+`references/blocks.html` (read_guide, file "references/blocks.html") holds ready blocks: page head, buttons, menu of actions, filters, cards, table, fields, two columns, side menu. They follow the theme and work at every width. Copy the styles, keep the blocks you need, change the content.
 
 **Layout**
 - Write for 375px first, then add columns from 768px and 1024px. On a phone, things stack, fold or scroll in their own box: a page that only shrinks is hard to read.
@@ -63,7 +67,7 @@ This section is advice, never a constraint. **What the person asks always wins**
 **Details**
 - Space out with 4, 8, 12, 16, 24, 40, 64px: tight inside a group, wide between groups. Space separates better than boxes in boxes.
 - Text of 14px or more, 16px in fields and for reading. Show what matters without a hover.
-- Unless the style asks for them, skip what makes a page look generated: small capitals above titles, gradient text, glows, a coloured bar on the side of a box.
+- Unless the person asked for that style, skip what makes a page look generated: small capitals above titles, gradient text, glows, a coloured bar on the side of a box.
 
 **Look before you publish.** If you can run a browser, open the page at 375, 768 and 1440px and fix what overflows, wraps badly or is too small. If you cannot, reread the CSS for fixed widths and tell the person you did not see the page. Try a very long name, an empty list and a big number.
 
