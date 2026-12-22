@@ -21,21 +21,24 @@ function filmProject(): ReadinessFacts {
       { id: "fld_s1", name: "Scène 1", parent_id: "fld_film" },
       { id: "fld_s2", name: "Scène 2", parent_id: "fld_film" },
       { id: "fld_src", name: "Références", parent_id: "fld_film" },
+      { id: "fld_trials", name: "Horlogerie", parent_id: "fld_film" },
     ],
     items: [
-      { id: "itm_sb1", title: "Planches", folder_id: "fld_sb" },
-      { id: "itm_sb2", title: "Notes", folder_id: "fld_sb" },
-      { id: "itm_e1", title: "Essai", folder_id: "fld_s1" },
-      { id: "itm_f1", title: "Fiche", folder_id: "fld_s1" },
-      { id: "itm_c1", title: "Carnet", folder_id: "fld_s1" },
-      { id: "itm_e2", title: "Essai", folder_id: "fld_s2" },
-      { id: "itm_f2", title: "Fiche", folder_id: "fld_s2" },
+      { id: "itm_sb1", title: "Planches", folder_id: "fld_sb", kind: "page" },
+      { id: "itm_sb2", title: "Notes", folder_id: "fld_sb", kind: "write" },
+      { id: "itm_e1", title: "Essai", folder_id: "fld_s1", kind: "page" },
+      { id: "itm_f1", title: "Fiche", folder_id: "fld_s1", kind: "write" },
+      { id: "itm_c1", title: "Carnet", folder_id: "fld_s1", kind: "sheet" },
+      { id: "itm_e2", title: "Essai", folder_id: "fld_s2", kind: "page" },
+      { id: "itm_f2", title: "Fiche", folder_id: "fld_s2", kind: "write" },
+      // A pile of trials of one kind is a collection, not a set.
+      ...Array.from({ length: 21 }, (_, n) => ({ id: `itm_h${n}`, title: `Essai ${n + 1}`, folder_id: "fld_trials", kind: "page" })),
     ],
     sets: [{ folder_id: "fld_sb", item_ids: ["itm_sb1", "itm_sb2"] }],
     theme: null,
     places: null,
     tasks: [
-      { id: "tsk_1", title: "Scène 1", status: "todo", assignee: null, holder: null, updated_at: daysAgo(2), waits_for: ["Repérages"] },
+      { id: "tsk_1", title: "Scène 1", status: "todo", assignee: null, holder: null, updated_at: daysAgo(2), waits_for: [{ id: "tsk_2", title: "Repérages" }] },
       { id: "tsk_2", title: "Repérages", status: "doing", assignee: "usr_sam", holder: "usr_sam", updated_at: daysAgo(1), waits_for: [] },
       { id: "tsk_3", title: "Essai scène 2", status: "review", assignee: "agt_x", holder: "agt_x", updated_at: daysAgo(3), waits_for: [] },
       { id: "tsk_4", title: "Essai scène 3", status: "review", assignee: "agt_x", holder: "agt_x", updated_at: daysAgo(0.2), waits_for: [] },
@@ -44,7 +47,7 @@ function filmProject(): ReadinessFacts {
   };
 }
 
-describe("prêt à reprendre", () => {
+describe("prêt pour l'équipe", () => {
   it("finds what another person would miss", () => {
     const r = assessReadiness(filmProject(), NOW);
     const by = Object.fromEntries(r.checks.map((c) => [c.id, c]));
@@ -56,10 +59,21 @@ describe("prêt à reprendre", () => {
     expect(by.tabs!.state).toBe("todo");
     expect(by.tabs!.things.map((t) => t.title)).toEqual(["Scène 1", "Scène 2"]);
     expect(by.owners!.things.map((t) => t.title)).toEqual(["Scène 1"]);
-    expect(by.blocked!.things[0]).toMatchObject({ title: "Scène 1", note: "attend « Repérages »" });
-    expect(by.review!.detail).toBe("2 tâches attendent une validation, la plus ancienne depuis 3 jours.");
+    expect(by.blocked!.detail).toBe("1 tâche attend, à cause d'une seule : « Repérages ».");
+    expect(by.blocked!.things[0]).toMatchObject({ title: "Repérages", note: "débloque 1 tâche", link: "/id/tasks/tsk_2" });
+    expect(by.theme!.action).toMatchObject({ label: "Choisir un thème" });
+    expect(by.review!.detail).toBe("2 tâches sont finies et attendent ton accord, la plus ancienne depuis 3 jours.");
     expect(by.proposals!.things[0]).toMatchObject({ title: "Skill · Aube", note: "depuis 2 jours", link: "/id/proposals/prp_1" });
-    expect(r.summary).toBe("Prêt à reprendre : 2 sur 8.");
+    expect(r.summary).toBe("Prêt pour l'équipe : 2 sur 8.");
+  });
+
+  it("finds the one task that holds a whole chain", () => {
+    const f = filmProject();
+    const t = (id: string, title: string, waits: string[] = []) => ({ id, title, status: "todo" as const, assignee: "usr_sam", holder: null, updated_at: daysAgo(1), waits_for: waits.map((w) => ({ id: w, title: w })) });
+    f.tasks = [t("valid", "valid"), t("cut", "cut", ["valid"]), t("voice", "voice", ["valid"]), t("s1", "s1", ["cut"]), t("s3", "s3", ["cut"]), t("mix", "mix", ["voice"]), t("edit", "edit", ["s1", "s3", "mix"])];
+    const blocked = assessReadiness(f, NOW).checks.find((c) => c.id === "blocked")!;
+    expect(blocked.detail).toBe("6 tâches attendent, à cause d'une seule : « valid ».");
+    expect(blocked.things).toEqual([{ title: "valid", link: "/id/tasks/valid", note: "débloque 6 tâches" }]);
   });
 
   it("tells the agent what it can fix itself first", () => {
@@ -76,7 +90,7 @@ describe("prêt à reprendre", () => {
     f.tasks = f.tasks.filter((t) => t.status === "doing");
     f.proposals = [];
     const r = assessReadiness(f, NOW);
-    expect(r).toMatchObject({ ready: true, ok: 8, summary: "Prêt à reprendre." });
+    expect(r).toMatchObject({ ready: true, ok: 8, summary: "Prêt pour l'équipe." });
     expect(readinessForAgent(r, "")).toContain("is ready to hand over");
   });
 
@@ -93,7 +107,7 @@ describe("prêt à reprendre", () => {
 });
 
 const PORT = 4961;
-describe("prêt à reprendre, in the app and for agents", () => {
+describe("prêt pour l'équipe, in the app and for agents", () => {
   const config = loadConfig({ DADA_PUBLIC_URL: `http://localhost:${PORT}`, DADA_DATA_DIR: ":memory:", DADA_INTERNAL_SECRET: "s3cret" });
   const store = new Store(":memory:");
   const mailer = new LogMailer();
@@ -137,9 +151,9 @@ describe("prêt à reprendre, in the app and for agents", () => {
   it("shows people the same list in Réglages du projet, and its score on the board", async () => {
     const pageHtml = await (await owner.get(`/id/projects/${projectId}/readiness?embed=1`)).text();
     expect(pageHtml).toContain("Pages reliées en onglets");
-    expect(pageHtml).toContain("Copier pour l\u2019agent");
-    expect(pageHtml).toContain(">Reprise<");
+    expect(pageHtml).toContain("Copier la demande");
+    expect(pageHtml).toContain(">Pour l&#39;équipe<");
     const board = await (await owner.get(`/id/projects/${projectId}?embed=1`)).text();
-    expect(board).toMatch(/Prêt à reprendre : \d sur 8/);
+    expect(board).toMatch(/Prêt pour l&#39;équipe : \d sur 8/);
   });
 });

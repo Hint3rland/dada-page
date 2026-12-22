@@ -57,7 +57,7 @@ export interface WorkDeps {
   here?: Here;
   /** This server's address, written into what agents are asked to install. */
   publicUrl?: string;
-  /** The team's themes: tells the "prêt à reprendre" check whether a project has its own. */
+  /** The team's themes: tells the "prêt pour l'équipe" check whether a project has its own. */
   themes?: Themes;
   /** Invites someone into a project by e-mail (adds a team member right away; anyone else gets a link). */
   invite?: (a: Actor, project: Folder, email: string, role: string) => Promise<ProjectInviteResult>;
@@ -884,7 +884,7 @@ ${list.length ? `<div class="cards">${cards}</div>` : `<p class="lead">Pas encor
       if (tab === "members" || tab === "files") return "";
       // Réglages du projet: its parts as tabs.
       const settings = [
-        ["readiness", "Reprise", `/id/projects/${p.id}/readiness`],
+        ["readiness", "Pour l'équipe", `/id/projects/${p.id}/readiness`],
         ["rules", "Règles", `/id/projects/${p.id}/rules`],
         ["skills", "Skills", `/id/projects/${p.id}/skills`],
         ...(deps.setup
@@ -903,7 +903,7 @@ ${list.length ? `<div class="cards">${cards}</div>` : `<p class="lead">Pas encor
       ["proposals", "Propositions", `/id/projects/${p.id}/proposals`],
       ["skills", "Skills", `/id/projects/${p.id}/skills`],
       ["members", "Membres", `/id/projects/${p.id}/members`],
-      ["readiness", "Reprise", `/id/projects/${p.id}/readiness`],
+      ["readiness", "Pour l'équipe", `/id/projects/${p.id}/readiness`],
       ["rules", "Règles", `/id/projects/${p.id}/rules`],
       ...(deps.setup
         ? [
@@ -1040,7 +1040,7 @@ ${embedded(req) ? "" : `<p class="hint">Une tâche n'a qu'un responsable à la f
     });
   }));
 
-  // ---------- Prêt à reprendre: can someone else take this project over? ----------
+  // ---------- Prêt pour l'équipe: can someone else take this project over? ----------
   /** What Dada knows about a project, for assessReadiness (it only reads). */
   const readinessFacts = async (a: Actor, p: Folder): Promise<ReadinessFacts> => {
     const v = viewerOf(a);
@@ -1068,7 +1068,7 @@ ${embedded(req) ? "" : `<p class="hint">Une tâche n'a qu'un responsable à la f
       project: { id: p.id, name: p.name },
       skill: skill === null ? null : { content: skill },
       folders: folders.map((f) => ({ id: f.id, name: f.name, parent_id: f.parent_id })),
-      items: items.map((i) => ({ id: i.id, title: i.title, folder_id: i.folder_id })),
+      items: items.map((i) => ({ id: i.id, title: i.title, folder_id: i.folder_id, kind: i.kind })),
       sets,
       theme,
       places: deps.setup ? deps.setup.places(a.workspaceId, p.id).map((x) => ({ name: x.name, backup: x.backup })) : null,
@@ -1079,7 +1079,7 @@ ${embedded(req) ? "" : `<p class="hint">Une tâche n'a qu'un responsable à la f
         assignee: t.assignee,
         holder: t.holder,
         updated_at: t.updated_at,
-        waits_for: t.status === "done" ? [] : work.waitingOn(t).map((w) => w.title),
+        waits_for: t.status === "done" ? [] : work.waitingOn(t).map((w) => ({ id: w.id, title: w.title })),
       })),
       proposals: work.proposals(a.workspaceId, { projectId: p.id, status: ["open"] }).map((x) => ({ id: x.id, title: x.title, kind: x.kind, created_at: x.created_at })),
     };
@@ -1095,25 +1095,40 @@ ${embedded(req) ? "" : `<p class="hint">Une tâche n'a qu'un responsable à la f
 
   const READY_CSS = `<style>
 .rd{max-width:760px}
-.rd-head{display:flex;gap:16px;align-items:flex-start;margin:0 0 14px}.rd-head .t{flex:1}
-.rd-head h2{margin:0 0 4px}.rd-head p{margin:0;color:var(--d-ink-2);font-size:14px;line-height:1.45}
-.rd-score{display:flex;align-items:center;gap:12px;margin:0 0 10px;font-size:14px;color:var(--d-ink-2)}
-.rd-score b{color:var(--d-ink);font-weight:500}
-.rd-bar{flex:1;max-width:240px;height:6px;border-radius:3px;background:var(--d-bg-soft);overflow:hidden}.rd-bar i{display:block;height:100%;background:#2b8a3e;border-radius:3px}
-.rd-row{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:12px;padding:11px 4px;border-top:1px solid var(--d-line);align-items:start}
+.rd-top{display:flex;gap:18px;align-items:center;margin:4px 0 22px}
+.rd-ring{flex:none;width:58px;height:58px;border-radius:50%;display:grid;place-items:center;background:conic-gradient(#2b8a3e calc(var(--p)*1%),var(--d-bg-soft) 0)}
+.rd-ring span{width:46px;height:46px;border-radius:50%;background:var(--d-bg);display:grid;place-items:center;font:500 14px/1 var(--d-font);color:var(--d-ink)}
+.rd-top h2{margin:0 0 3px}.rd-top p{margin:0;color:var(--d-ink-2);font-size:14px;line-height:1.45}
+.rd-sec{margin:0 0 22px}
+.rd-sh{display:flex;align-items:center;gap:10px;padding:0 4px 8px}
+.rd-sh h3{margin:0;font:500 13px/1.3 var(--d-font);color:var(--d-ink-2);text-transform:none;letter-spacing:0}
+.rd-sh .sp{flex:1}
+.rd-box{border:1px solid var(--d-line);border-radius:12px;overflow:hidden}
+.rd-row{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:12px;padding:12px 14px;align-items:start}
+.rd-row+.rd-row{border-top:1px solid var(--d-line)}
 .rd-row .mk{width:18px;height:18px;margin-top:1px;border-radius:50%;display:grid;place-items:center}
 .rd-row .mk svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .rd-row.rs-ok .mk{background:#2b8a3e;color:#fff}
 .rd-row.rs-warn .mk{background:#f3a73b;color:#fff}
 .rd-row.rs-todo .mk{box-shadow:inset 0 0 0 1.5px var(--d-accent);color:var(--d-accent)}
-.rd-row b{font-weight:500;font-size:14px}.rd-row .d{display:block;font-size:13px;color:var(--d-ink-2);line-height:1.4;margin-top:1px}
+.rd-row b{font-weight:500;font-size:14px}.rd-row .d{display:block;font-size:13px;color:var(--d-ink-2);line-height:1.45;margin-top:2px}
 .rd-row.rs-ok b{color:var(--d-ink-2);font-weight:400}.rd-row.rs-ok .d{color:var(--d-ink-3)}
-.rd-row ul{list-style:none;margin:6px 0 0;padding:0;font-size:13px;line-height:1.4}
-.rd-row li{display:flex;gap:8px;padding:2px 0}.rd-row li a{color:var(--d-ink);text-decoration:none;border-bottom:1px solid var(--d-line);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rd-row ul{list-style:none;margin:7px 0 0;padding:0;font-size:13px;line-height:1.4}
+.rd-row li{display:flex;gap:8px;padding:2px 0;min-width:0}
+.rd-row li a{color:var(--d-ink);text-decoration:none;border-bottom:1px solid var(--d-line);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rd-row li a:hover{border-color:var(--d-ink-2)}.rd-row li span{color:var(--d-ink-3);white-space:nowrap}
-.rd-who{font-size:12px;color:var(--d-ink-3);white-space:nowrap;padding-top:2px}
+.rd-row details>summary{list-style:none;cursor:pointer;font-size:13px;color:var(--d-ink-2);padding:2px 0}
+.rd-row details>summary::-webkit-details-marker{display:none}.rd-row details>summary:hover{color:var(--d-ink)}
+.rd-row details[open]>summary{display:none}
+.rd-go{font-size:13px;white-space:nowrap;color:var(--d-ink);text-decoration:none;padding:5px 10px;border:1px solid var(--d-line-strong);border-radius:8px;line-height:1.2}
+.rd-go:hover{background:var(--d-hover)}
+.rd-ok>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;padding:6px 4px;font-size:13px;color:var(--d-ink-2);border-radius:6px}
+.rd-ok>summary::-webkit-details-marker{display:none}.rd-ok>summary:hover{color:var(--d-ink)}
+.rd-ok>summary i{font-style:normal;transition:transform .15s}.rd-ok[open]>summary i{transform:rotate(90deg)}
+.rd-ok .rd-box{margin-top:6px}
+.rd-done{display:flex;gap:12px;align-items:center;padding:16px;border-radius:12px;background:light-dark(#eef7f0,#1d2a20);font-size:14px;margin:0 0 22px}
 .rd-foot{font-size:12px;color:var(--d-ink-3);margin:18px 0 0}
-@media(max-width:640px){.rd-head{flex-direction:column}.rd-row{grid-template-columns:22px minmax(0,1fr)}.rd-who{grid-column:2;padding:0}}
+@media(max-width:640px){.rd-row{grid-template-columns:22px minmax(0,1fr)}.rd-go{grid-column:2;justify-self:start}.rd-sh{flex-wrap:wrap}}
 </style>`;
   const MARK: Record<string, string> = {
     ok: `<svg viewBox="0 0 12 12"><path d="m3 6.2 2 2 4-4.4"/></svg>`,
@@ -1123,38 +1138,62 @@ ${embedded(req) ? "" : `<p class="hint">Une tâche n'a qu'un responsable à la f
   app.get("/id/projects/:id/readiness", html(async (a, req) => {
     const p = project(a, String(req.params.id));
     const r = await readinessOf(a, p);
-    const href = (link: string) => {
-      const folder = /^\/id\/library\/f\/(.+)$/.exec(link);
-      return folder ? folderHref(req, decodeURIComponent(folder[1]!)) : `${link}${q(req)}`;
+    const inApp = embedded(req);
+    // Links open where they belong: a folder or the team's themes in the app itself, the rest in this frame.
+    const link = (to: string) => {
+      const folder = /^\/id\/library\/f\/(.+)$/.exec(to);
+      if (folder) return { href: folderHref(req, decodeURIComponent(folder[1]!)), top: false };
+      if (to === "/id/settings/themes" && inApp) return { href: "/review/settings/themes", top: true };
+      return { href: `${to}${q(req)}`, top: false };
+    };
+    const a_ = (to: string, cls: string, text: string) => {
+      const l = link(to);
+      return `<a${cls ? ` class="${cls}"` : ""} href="${esc(l.href)}"${l.top ? ` target="_top"` : ""}>${text}</a>`;
+    };
+    const thing = (t: { title: string; link: string; note?: string }) => `<li>${a_(t.link, "", esc(t.title))}${t.note ? `<span>${esc(t.note)}</span>` : ""}</li>`;
+    const row = (c: (typeof r.checks)[number]) => {
+      const first = c.things.slice(0, 4);
+      const rest = c.things.slice(4);
+      const list = first.length
+        ? `<ul>${first.map(thing).join("")}</ul>${rest.length ? `<details><summary>Voir les ${rest.length} autre${rest.length > 1 ? "s" : ""}</summary><ul>${rest.map(thing).join("")}</ul></details>` : ""}`
+        : "";
+      const go = c.state !== "ok" && c.action ? a_(c.action.link, "rd-go", esc(c.action.label)) : "<span></span>";
+      return `<div class="rd-row rs-${c.state}"><span class="mk">${MARK[c.state]}</span><div><b>${esc(c.label)}</b><span class="d">${esc(c.detail)}</span>${list}</div>${go}</div>`;
     };
     const order = { todo: 0, warn: 1, ok: 2 } as const;
-    const rows = [...r.checks]
-      .sort((x, y) => order[x.state] - order[y.state])
-      .map((c) => {
-        const shown = c.things.slice(0, 5);
-        const more = c.things.length - shown.length;
-        const list = shown.length
-          ? `<ul>${shown.map((t) => `<li><a href="${esc(href(t.link))}">${esc(t.title)}</a>${t.note ? `<span>${esc(t.note)}</span>` : ""}</li>`).join("")}${more > 0 ? `<li><span>et ${more} autre${more > 1 ? "s" : ""}</span></li>` : ""}</ul>`
-          : "";
-        const by = c.state === "ok" ? "" : c.fix_by === "agent" ? "Un agent peut le faire" : "À décider par l'équipe";
-        return `<div class="rd-row rs-${c.state}"><span class="mk">${MARK[c.state]}</span><div><b>${esc(c.label)}</b><span class="d">${esc(c.detail)}</span>${list}</div><span class="rd-who">${by}</span></div>`;
-      })
-      .join("");
+    const left = r.checks.filter((c) => c.state !== "ok").sort((x, y) => order[x.state] - order[y.state]);
+    const forAgent = left.filter((c) => c.fix_by === "agent");
+    const forPeople = left.filter((c) => c.fix_by === "person");
+    const done = r.checks.filter((c) => c.state === "ok");
     const ask = readinessAsk(p.name);
-    const copy = r.ready
-      ? ""
-      : `<button type="button" class="btn sm" data-ask="${esc(ask)}" onclick="navigator.clipboard.writeText(this.dataset.ask).then(()=>{this.textContent='Copié';setTimeout(()=>this.textContent='Copier pour l\u2019agent',1600)})" title="Copie une demande à coller à ton agent : il fait ce qui se défait facilement et te pose une seule question pour le reste.">Copier pour l\u2019agent</button>`;
+    const copy = `<button type="button" class="btn sm" data-ask="${esc(ask)}" onclick="navigator.clipboard.writeText(this.dataset.ask).then(()=>{this.textContent='Copié, colle-la à ton agent';setTimeout(()=>this.textContent='Copier la demande',2200)})" title="Une demande toute prête : ton agent fait ce qui se défait facilement et te pose une seule question pour le reste.">Copier la demande</button>`;
+    const title = r.ready ? "Prêt pour l'équipe" : r.total - r.ok <= 2 ? "Presque prêt pour l'équipe" : "Pas encore prêt pour l'équipe";
+    const lead = r.ready
+      ? "Quelqu'un de l'équipe, ou son agent, peut continuer ce projet demain sans rien te demander."
+      : `Si quelqu'un de l'équipe, ou son agent, continuait ce projet demain, voici ce qui lui manquerait. ${plural(left.length, "point reste", "points restent")} à régler.`;
+    const sections = [
+      forAgent.length
+        ? `<section class="rd-sec"><div class="rd-sh"><h3>Un agent peut s'en occuper</h3><span class="sp"></span>${copy}</div><div class="rd-box">${forAgent.map(row).join("")}</div></section>`
+        : "",
+      forPeople.length
+        ? `<section class="rd-sec"><div class="rd-sh"><h3>À décider par toi ou l'équipe</h3>${forAgent.length ? "" : `<span class="sp"></span>${copy}`}</div><div class="rd-box">${forPeople.map(row).join("")}</div></section>`
+        : "",
+      done.length
+        ? r.ready
+          ? `<div class="rd-box">${done.map(row).join("")}</div>`
+          : `<details class="rd-ok"><summary><i>›</i>Déjà en ordre (${done.length})</summary><div class="rd-box">${done.map(row).join("")}</div></details>`
+        : "",
+    ].join("");
     return page({
-      title: `${p.name} · Reprise`,
+      title: `${p.name} · Prêt pour l'équipe`,
       user: a.user,
       up: `/id/projects/${p.id}${q(req)}`,
       full: true,
-      embed: embedded(req),
+      embed: inApp,
       body: `${projectHeader(a, p, "readiness", req)}${READY_CSS}<div class="rd">
-<div class="rd-head"><div class="t"><h2>${r.ready ? "Prêt à reprendre" : "Prêt à reprendre ?"}</h2><p>Ce qu'il faut pour qu'une autre personne de l'équipe, ou son agent, reprenne le projet sans rien demander.</p></div>${copy}</div>
-<div class="rd-score"><b>${r.ok} sur ${r.total}</b><span class="rd-bar"><i style="width:${Math.round((100 * r.ok) / r.total)}%"></i></span></div>
-${rows}
-<p class="rd-foot">Les agents reçoivent ce contrôle au début de leur travail dans le projet. Vérifié à ${esc(new Date(r.checked_at).toLocaleTimeString("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit" }))}.</p></div>`,
+<div class="rd-top"><div class="rd-ring" style="--p:${Math.round((100 * r.ok) / r.total)}"><span>${r.ok}/${r.total}</span></div><div><h2>${title}</h2><p>${esc(lead)}</p></div></div>
+${sections}
+<p class="rd-foot">Les agents voient ce contrôle à chaque fois qu'ils commencent à travailler dans le projet. Vérifié à ${esc(new Date(r.checked_at).toLocaleTimeString("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit" }))}.</p></div>`,
     });
   }));
 
