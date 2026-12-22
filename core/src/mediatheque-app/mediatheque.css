@@ -18,6 +18,7 @@
   --d-font:var(--theme-font-body,Inter),ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;
   --d-display:var(--theme-font-titles,"Instrument Serif"),"Iowan Old Style",ui-serif,Georgia,serif;
   --d-radius-sm:4px;--d-radius:6px;--d-radius-lg:10px;
+  --d-chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10' fill='none' stroke='%23888' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4l2.5 2.5L7.5 4'/%3E%3C/svg%3E");
   --d-shadow-menu:0 0 0 1px light-dark(rgba(15,15,15,.05),rgba(255,255,255,.07)),0 3px 6px light-dark(rgba(15,15,15,.08),rgba(0,0,0,.3)),0 9px 24px light-dark(rgba(15,15,15,.14),rgba(0,0,0,.4));
   --d-ease:cubic-bezier(.2,0,0,1);--d-fast:120ms;
   --t-gray:light-dark(#ebeae6,#373737);--t-gray-i:light-dark(#4b4a46,#cfcfcc);
@@ -239,7 +240,7 @@ main{flex:1;overflow:auto;padding:0 0 120px}
 .up-folder{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 4px 0 9px;border-radius:var(--d-radius);border:1px solid var(--d-line-strong);font-size:13px;max-width:100%}
 .up-folder:hover{background:var(--d-hover)}
 .up-folder .k{color:var(--d-ink-3)}
-.up-folder select{border:0;background:transparent;height:26px;font-size:13px;max-width:240px;cursor:pointer;outline:0}
+.up-folder select{appearance:none;-webkit-appearance:none;border:0;background:var(--d-chevron) no-repeat right 5px center;height:26px;padding:0 20px 0 0;font-size:13px;max-width:240px;text-overflow:ellipsis;cursor:pointer;outline:0}
 .up-seg{display:inline-flex;border-radius:var(--d-radius);background:var(--d-bg-soft);padding:2px;font-size:13px}
 .up-seg label{cursor:pointer}
 .up-seg input{position:absolute;opacity:0;pointer-events:none}

@@ -143,15 +143,15 @@ function disposition(name: string): string {
 }
 
 const STYLE = `<style>
-.tr{max-width:560px}.tr h1{margin:0 0 4px}.tr .sub{color:var(--muted,#73726E);margin:0 0 20px}
-.tr .opt{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border:1px solid #EBEAE6;border-radius:8px;margin:0 0 8px;cursor:pointer}
-.tr .opt:has(input:checked){border-color:#1F1E1C}.tr .opt b{font-weight:500;display:block}.tr .opt span{color:#73726E;font-size:13px}
-.tr .opt input{margin-top:3px}.tr h2{font-size:13px;font-weight:500;color:#73726E;margin:20px 0 8px;text-transform:none}
-.tr .acts{display:flex;gap:8px;align-items:center;margin-top:20px;flex-wrap:wrap}.tr .note{color:#73726E;font-size:13px;margin:12px 0 0}
-.tr .done{padding:12px 14px;border-radius:8px;background:rgba(55,53,47,.04);margin:0 0 12px}.tr ul.notes{color:#73726E;font-size:13px;padding-left:18px}
-.tr select{width:100%;padding:8px 10px;border:1px solid #EBEAE6;border-radius:8px;font:inherit;background:transparent}
-.tr .busy{display:none;color:#73726E;font-size:13px}.tr form.wait .busy{display:inline}.tr form.wait button{opacity:.5;pointer-events:none}
-.tr table{width:100%;border-collapse:collapse;font-size:13px}.tr td,.tr th{text-align:left;padding:6px 4px;border-bottom:1px solid #EBEAE6;font-weight:400}.tr th{color:#73726E}
+.tr{max-width:560px}.tr h1{margin:0 0 4px}.tr .sub{color:var(--d-ink-2);margin:0 0 20px}
+.tr .opt{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border:1px solid var(--d-line);border-radius:8px;margin:0 0 8px;cursor:pointer}
+.tr .opt:has(input:checked){border-color:var(--d-ink)}.tr .opt b{font-weight:500;display:block}.tr .opt span{color:var(--d-ink-2);font-size:13px}
+.tr .opt input{margin-top:3px}.tr h2{font-family:var(--d-font);font-size:13px;font-weight:500;color:var(--d-ink-2);margin:20px 0 8px;text-transform:none}
+.tr .acts .btn{width:auto}.tr .acts{display:flex;gap:8px;align-items:center;margin-top:20px;flex-wrap:wrap}.tr .note{color:var(--d-ink-2);font-size:13px;margin:12px 0 0}
+.tr .done{padding:12px 14px;border-radius:8px;background:var(--d-hover);margin:0 0 12px}.tr ul.notes{color:var(--d-ink-2);font-size:13px;padding-left:18px}
+.tr select{width:100%;padding:8px 28px 8px 10px;border-radius:8px;font:inherit;background-color:transparent}
+.tr .busy{display:none;color:var(--d-ink-2);font-size:13px}.tr form.wait .busy{display:inline}.tr form.wait button{opacity:.5;pointer-events:none}
+.tr table{width:100%;border-collapse:collapse;font-size:13px}.tr td,.tr th{text-align:left;padding:6px 4px;border-bottom:1px solid var(--d-line);font-weight:400}.tr th{color:var(--d-ink-2)}
 </style>`;
 
 const WAIT_JS = `<script>document.querySelectorAll("form[data-wait]").forEach(f=>f.addEventListener("submit",()=>f.classList.add("wait")));</script>`;
@@ -264,7 +264,7 @@ export function mountTransfers(app: Express, deps: TransferRouteDeps): void {
         const radios = orgs
           .map((o, i) => `<label class="opt"><input type="radio" name="to" value="${esc(o.cell)}"${i === 0 ? " checked" : ""}><div><b>${esc(o.name)}</b><span>${esc(hostOf(o.url))}</span></div></label>`)
           .join("");
-        body = `<form method="post" action="/id/transfer/send/${esc(folder.id)}" data-wait>
+        body = `<form method="post" action="/id/transfer/send/${esc(folder.id)}" target="_top" data-wait>
 <h2>Vers</h2>${radios}
 <h2>Comment</h2>
 <label class="opt"><input type="radio" name="mode" value="copy" checked><div><b>Copier</b><span>Une copie part. L'original reste ici, inchangé.</span></div></label>
@@ -524,7 +524,7 @@ ${r.notes.length ? `<ul class="notes">${r.notes.map((n) => `<li>${esc(n)}</li>`)
 const f=document.getElementById("imp"),out=document.getElementById("out");
 f.addEventListener("submit",async e=>{e.preventDefault();const file=f.file.files[0];if(!file)return;f.classList.add("wait");out.textContent="";
 try{const r=await fetch("/id/api/transfers/import?folder="+encodeURIComponent(f.folder.value),{method:"POST",headers:{"content-type":"application/octet-stream"},body:file});
-const j=await r.json();if(!r.ok)throw new Error(j.error||("Erreur "+r.status));location.href=j.url;}catch(err){const d=document.createElement("div");d.className="error";d.textContent=err.message;out.append(d);f.classList.remove("wait");}});
+const j=await r.json();if(!r.ok)throw new Error(j.error||("Erreur "+r.status));top.location.href=j.url;}catch(err){const d=document.createElement("div");d.className="error";d.textContent=err.message;out.append(d);f.classList.remove("wait");}});
 </script>`
       : errorBox("Cette organisation ne reçoit pas de projets d'autres organisations.");
     res.set("Cache-Control", "no-store").send(page({ title: "Importer un projet", user: a.user, embed, body: `${STYLE}<div class="tr"><h1>Importer un projet</h1>${body}</div>` }));

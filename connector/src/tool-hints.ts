@@ -65,6 +65,7 @@ export const TOOL_HINTS: Record<string, Hint> = {
   remove_tab: W,
   open_tab: W,
   set_cover: W,
+  export_file: R, // makes a file from what exists; changes nothing
   // Living pages
   read_page_data: R,
   write_page_data: D, // can delete a value

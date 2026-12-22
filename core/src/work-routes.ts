@@ -849,7 +849,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
       user: a.user,
       embed: embedded(req),
       body: `<h1>Projets</h1><p class="lead">Un projet regroupe des dossiers, ses membres, ses tâches et ses règles de validation.</p>
-${list.length ? `<div class="cards">${cards}</div>` : `<p class="lead">Pas encore de projet. <a class="link" href="/id/library">Crée un dossier</a> à la racine de la bibliothèque : il devient un projet.</p>`}`,
+${list.length ? `<div class="cards">${cards}</div>` : `<p class="lead">Pas encore de projet. <a class="link" href="/">Crée un dossier</a> à la racine de la bibliothèque : il devient un projet.</p>`}`,
     });
   }));
 
@@ -922,8 +922,8 @@ ${list.length ? `<div class="cards">${cards}</div>` : `<p class="lead">Pas encor
 
   const KIND_ICON: Record<string, string> = { page: "◩", deck: "▭", write: "≡", sheet: "▦", board: "▧" };
   const KIND_NAME: Record<string, string> = { page: "Web", deck: "Deck", write: "Doc", sheet: "Sheet", board: "Canvas" };
-  /** Inside the app a folder opens in the app's own library; alone, in core's. */
-  const folderHref = (req: Request, id: string) => (embedded(req) ? `/review?folder=${encodeURIComponent(id)}` : `/id/library/f/${encodeURIComponent(id)}`);
+  /** A folder opens in the app's library. */
+  const folderHref = (id: string) => `/review?folder=${encodeURIComponent(id)}`;
   const itemHref = (i: { id: string; url: string | null }) => i.url ?? `/id/library/i/${i.id}`;
 
   const taskCard = (t: Task, req: Request) => {
@@ -1010,7 +1010,7 @@ ${embedded(req) ? "" : `<p class="hint">Une tâche n'a qu'un responsable à la f
           .map((f) => {
             const inner = level(f.id, depth + 1);
             const n = items.filter((i) => i.folder_id === f.id).length;
-            return `<details class="fdir" open><summary style="--d:${depth}"><span class="chev">›</span><span class="fic">▤</span><span class="ft">${esc(f.name)}</span><span class="fk">${n ? plural(n, "page", "pages") : "Vide"}</span><a class="fm link" href="${esc(folderHref(req, f.id))}">Ouvrir</a></summary>${inner}</details>`;
+            return `<details class="fdir" open><summary style="--d:${depth}"><span class="chev">›</span><span class="fic">▤</span><span class="ft">${esc(f.name)}</span><span class="fk">${n ? plural(n, "page", "pages") : "Vide"}</span><a class="fm link" href="${esc(folderHref(f.id))}">Ouvrir</a></summary>${inner}</details>`;
           })
           .join("") + here.map((i) => row(i, depth)).join("")
       );
@@ -1024,7 +1024,7 @@ ${embedded(req) ? "" : `<p class="hint">Une tâche n'a qu'un responsable à la f
       up: `/id/projects/${p.id}${q(req)}`,
       full: true,
       embed: embedded(req),
-      body: `${projectHeader(a, p, "files", req)}${body}<p class="hint"><a class="link" href="${esc(folderHref(req, p.id))}">Ouvrir le projet dans la bibliothèque</a></p>`,
+      body: `${projectHeader(a, p, "files", req)}${body}<p class="hint"><a class="link" href="${esc(folderHref(p.id))}">Ouvrir le projet dans la bibliothèque</a></p>`,
     });
   }));
 
@@ -1125,7 +1125,7 @@ ${embedded(req) ? "" : `<p class="hint">Une tâche n'a qu'un responsable à la f
     const r = await readinessOf(a, p);
     const href = (link: string) => {
       const folder = /^\/id\/library\/f\/(.+)$/.exec(link);
-      return folder ? folderHref(req, decodeURIComponent(folder[1]!)) : `${link}${q(req)}`;
+      return folder ? folderHref(decodeURIComponent(folder[1]!)) : `${link}${q(req)}`;
     };
     const order = { todo: 0, warn: 1, ok: 2 } as const;
     const rows = [...r.checks]

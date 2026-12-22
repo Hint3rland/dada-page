@@ -57,18 +57,14 @@ export async function checkRules(
     task_id?: string;
     checks?: { rule: string; status: string; note?: string }[];
     question_id?: string;
-    /** What Dada Page's own checks found on a page (menu of tabs, theme), with what to do about each. */
-    found?: { rule: string; note: string; fix: string }[];
   },
 ): Promise<string> {
   // Without a library (or with a stand-in that has no rule checks), nothing to check.
   if (!library || typeof library.coreWithStatus !== "function") return "";
-  const { status, data } = await library.coreWithStatus<CheckJson>("POST", "/rule-checks", { ...input, folder: input.folder ?? undefined, checks: input.checks ?? [], found: (input.found ?? []).map(({ rule, note }) => ({ rule, note })) });
+  const { status, data } = await library.coreWithStatus<CheckJson>("POST", "/rule-checks", { ...input, folder: input.folder ?? undefined, checks: input.checks ?? [] });
   if (status === 404 && !data.result) return ""; // An older Dada Page without rule checks.
   if (status >= 400 && !data.result) throw new Error(data.error ?? `rule check error ${status}`);
   const line = (r: RuleJson) => `- [${r.id}] (${r.source}) ${r.text}`;
-  const found = input.found ?? [];
-  const fixes = found.length ? `\nDada Page found on the page:\n${found.map((f) => `- ${f.fix}`).join("\n")}\n` : "";
   switch (data.result) {
     case "pass":
       return data.out_of_rule
@@ -81,18 +77,11 @@ export async function checkRules(
       );
     case "held":
       throw new Error(
-        `${what[input.moment]}: a rule blocks, so a person must decide.${fixes}` +
-          (found.length
-            ? `Best: fix the page and publish again (without question_id). If the person wants it as it is, give them this link: ${library.link(data.question!.link)} . A team admin chooses: ${found.some((f) => f.rule === "d-theme") ? "update the project's theme to this look" : "make real tabs (a set)"}, go on this once, or stop. When they answer, do the same call again with question_id "${data.question!.id}".`
-            : `Give them this link: ${library.link(data.question!.link)} . They will choose: update the rule, go on this once, or stop. When they answer, do the same call again with question_id "${data.question!.id}".`),
+        `${what[input.moment]}: a rule blocks, so a person must decide. Give them this link: ${library.link(data.question!.link)} . They will choose: update the rule, go on this once, or stop. When they answer, do the same call again with question_id "${data.question!.id}".`,
       );
     case "stop":
       throw new Error(
-        data.question?.status === "rule" && found.some((f) => f.rule === "d-theme")
-          ? `${what[input.moment]}: ${data.question.decided_by} wants the project's theme updated to this look. Make a theme from the page's colours and fonts with save_theme, ask them to apply it to the project in Réglages > Thèmes, then make the page use var(--theme-*) and publish again (without question_id).${data.question.decided_note ? ` Their note: "${data.question.decided_note}".` : ""}`
-          : data.question?.status === "rule" && found.length
-          ? `${what[input.moment]}: ${data.question.decided_by} wants real tabs. Publish each tab as its own page in the same folder, call make_set on the folder, and remove the menu from the pages.${data.question.decided_note ? ` Their note: "${data.question.decided_note}".` : ""}`
-          : data.question?.status === "rule"
+        data.question?.status === "rule"
           ? `${what[input.moment]}: ${data.question.decided_by} wants the rule updated first. Propose the change with propose_skill, then do the call again following the new rule (without question_id).${data.question.decided_note ? ` Their note: "${data.question.decided_note}".` : ""}`
           : `${what[input.moment]}: ${data.question?.decided_by ?? "a person"} said not to go on.${data.question?.decided_note ? ` Their note: "${data.question.decided_note}".` : ""}`,
       );

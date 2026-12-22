@@ -1,6 +1,6 @@
-From fcb3802a7c43dd211984d0ea595d6b583626f9ac Mon Sep 17 00:00:00 2001
+From b0ecf7d47757265e81b20006f801bd43bab5e847 Mon Sep 17 00:00:00 2001
 From: christophedbr <88616489+christophedbr@users.noreply.github.com>
-Date: Tue, 22 Dec 2026 15:38:29 +0000
+Date: Tue, 22 Dec 2026 17:09:39 +0000
 Subject: [PATCH] =?UTF-8?q?Dada:=20=C2=AB=20M=C3=A9dias=20=C2=BB,=20un=20l?=
  =?UTF-8?q?ieu=20=C3=A0=20part=20dans=20le=20menu=20;=20une=20seule=20lign?=
  =?UTF-8?q?e=20en=20haut=20;=20adresse=20gard=C3=A9e=20quand=20on=20rechar?=
@@ -16,15 +16,15 @@ Content-Transfer-Encoding: 8bit
  3 files changed, 68 insertions(+), 14 deletions(-)
 
 diff --git a/apps/web/src/dada/core-pages.tsx b/apps/web/src/dada/core-pages.tsx
-index 787bcfc..2c1ebc1 100644
+index cd913bc..081cfa4 100644
 --- a/apps/web/src/dada/core-pages.tsx
 +++ b/apps/web/src/dada/core-pages.tsx
 @@ -35,9 +35,11 @@ export function withoutEmbed(path: string): string {
  }
  
  function isCorePage(path: string): boolean {
--  return /^\/id\/(projects|tasks|proposals|versions|inbox|agents|roles|reports|updates|settings\/skills|rules\/questions)(\/|$|\?)/.test(path);
-+  return /^\/id\/(projects|mediatheque|tasks|proposals|versions|inbox|agents|roles|reports|updates|settings\/skills|rules\/questions)(\/|$|\?)/.test(path);
+-  return /^\/id\/(projects|tasks|proposals|versions|inbox|agents|roles|folders|transfer\/(send|in|import)|skills|settings\/skills|rules\/questions)(\/|$|\?)/.test(path);
++  return /^\/id\/(projects|mediatheque|tasks|proposals|versions|inbox|agents|roles|folders|transfer\/(send|in|import)|skills|settings\/skills|rules\/questions)(\/|$|\?)/.test(path);
  }
  
 +const isMedia = (path: string): boolean => /^\/id\/mediatheque(\/|\?|$)/.test(path);
@@ -128,7 +128,7 @@ index 787bcfc..2c1ebc1 100644
          ) : null}
        </header>
 diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
-index 009398e..5d8d0d3 100644
+index 3a8b40b..57cfc8e 100644
 --- a/apps/web/src/dada/dada-shell.tsx
 +++ b/apps/web/src/dada/dada-shell.tsx
 @@ -208,6 +208,7 @@ export function DadaShell({

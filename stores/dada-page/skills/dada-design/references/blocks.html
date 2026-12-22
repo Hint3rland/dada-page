@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blocs prêts à l'emploi</title>
+<!-- Copy all the styles below, then only the blocks you need. Each block starts with "block:".
+     Colours and fonts come from the theme (--theme-*), added when the page is published.
+     More blocks (key numbers, choice, gallery, steps, bars, folding parts, dialog, message, long page): blocks-more.html. -->
+<style>
+/* Values for a page opened alone: a test, a download. The team's theme always wins over this layer. */
+@layer alone { :root { --theme-bg: #fff; --theme-text: #191919; --theme-muted: #787774; --theme-accent: #2e6fd8; --theme-on-accent: #fff; --theme-line: rgba(55, 53, 47, .12);
+  --theme-font-titles: Inter, system-ui, sans-serif; --theme-font-body: Inter, system-ui, sans-serif; --theme-title-weight: 700; --theme-title-tracking: -.02em; } }
+
+/* Base. Written for a phone first; wider screens add to it. Spacing: 4 8 12 16 24 40 64, nothing else.
+   --soft: the only grey at rest. --press: only while a finger is on the button. */
+:root { --soft: color-mix(in srgb, var(--theme-text) 5%, var(--theme-bg)); --press: color-mix(in srgb, var(--theme-text) 12%, var(--theme-bg));
+  --edge: color-mix(in srgb, var(--theme-text) 55%, var(--theme-bg)); --r: 10px; --tap: 44px; --side: 16px;
+  /* The main button: the text colour. With a theme the team chose for its brand, use var(--theme-accent) and var(--theme-on-accent). */
+  --main: var(--theme-text); --on-main: var(--theme-bg);
+  /* An error, something late or refused. Always with a word. It fits a light and a dark theme. */
+  --red: color-mix(in srgb, #d92d20 82%, var(--theme-text)); }
+@media (min-width: 768px) { :root { --side: 32px; } }
+@media (min-width: 768px) and (pointer: fine) { :root { --tap: 36px; } }
+*, ::before, ::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; -webkit-tap-highlight-color: transparent; }
+body { margin: 0; background: var(--theme-bg); color: var(--theme-text); font: 16px/1.55 var(--theme-font-body); overflow-wrap: break-word; }
+h1, h2, h3, p, ul { margin: 0; }
+h1, h2, h3 { font-family: var(--theme-font-titles); font-weight: var(--theme-title-weight); letter-spacing: var(--theme-title-tracking); line-height: 1.2; text-wrap: balance; }
+h1 { font-size: clamp(28px, 20px + 2.2vw, 44px); } h2 { font-size: 22px; } h3 { font-size: 16px; letter-spacing: 0; line-height: 1.35; }
+img, video, canvas, svg { display: block; max-width: 100%; } img, video { height: auto; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button, a { touch-action: manipulation; }
+:focus-visible { outline: 2px solid var(--theme-text); outline-offset: 2px; }
+[hidden] { display: none !important; }
+a { color: inherit; text-decoration-color: var(--theme-accent); text-underline-offset: 3px; }
+.muted { color: var(--theme-muted); font-size: 14px; } .num { font-variant-numeric: tabular-nums; }
+.page { max-width: 1184px; margin: 0 auto; padding: 24px var(--side) 64px; display: grid; gap: 40px; } .page > * { min-width: 0; }
+.section { display: grid; gap: 16px; align-content: start; } .section > * { min-width: 0; } .read { max-width: 68ch; display: grid; gap: 16px; }
+@media (min-width: 768px) { .page { padding-top: 56px; gap: 56px; } }
+
+/* Buttons: .btn, plus .primary (one per area), .text or .icon. */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: var(--tap); padding: 0 16px; border: 1px solid var(--theme-line); border-radius: var(--r);
+  background: var(--theme-bg); color: var(--theme-text); font-size: 15px; font-weight: 500; line-height: 1.2; text-decoration: none; white-space: nowrap; cursor: pointer; user-select: none; }
+.btn svg { flex: none; width: 18px; height: 18px; }
+.btn.primary { background: var(--main); border-color: transparent; color: var(--on-main); }
+.btn.text { border-color: transparent; background: none; }
+.btn.icon { width: var(--tap); padding: 0; flex: none; }
+.btn:active { background: var(--press); } .btn.primary:active { background: color-mix(in srgb, var(--main) 72%, var(--theme-bg)); }
+.btn:disabled { opacity: .45; cursor: default; }
+@media (hover: hover) { .btn:not(.primary):hover { background: var(--soft); } .btn.primary:hover { background: color-mix(in srgb, var(--main) 85%, var(--theme-bg)); } }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Head of the page. */
+.head { display: grid; gap: 16px; } .head p { max-width: 60ch; color: var(--theme-muted); margin-top: 8px; }
+@media (max-width: 767px) { .head .btn.primary { flex: 1; } }
+@media (min-width: 768px) { .head { grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 24px; } }
+
+/* Menu of actions behind a button. A sheet at the bottom on a phone, next to its button on a computer. */
+.menu { position: fixed; inset: auto 0 0; width: auto; max-width: none; margin: 0; padding: 8px 8px max(8px, env(safe-area-inset-bottom)); border: 0; border-radius: 16px 16px 0 0;
+  background: var(--theme-bg); color: var(--theme-text); box-shadow: 0 0 0 1px var(--theme-line), 0 12px 32px rgba(0, 0, 0, .18); }
+.menu::backdrop { background: rgba(0, 0, 0, .3); }
+.menu button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: var(--tap); padding: 0 12px; border: 0; border-radius: 8px; background: none; text-align: left; font-size: 15px; cursor: pointer; }
+.menu button:active { background: var(--press); } @media (hover: hover) { .menu button:hover { background: var(--soft); } }
+.menu hr { margin: 8px 12px; border: 0; border-top: 1px solid var(--theme-line); }
+@media (min-width: 768px) { @supports (position-area: bottom) {
+  .menu { inset: auto; position-area: bottom span-left; position-try-fallbacks: flip-block, flip-inline; min-width: 220px; margin: 4px 0; border-radius: 12px; padding: 4px; }
+  .menu::backdrop { background: none; } } }
+
+/* Filters or a choice: one line that scrolls sideways, never two or three lines. */
+.filters { display: flex; gap: 8px; overflow-x: auto; margin: 0 calc(-1 * var(--side)); padding: 3px var(--side); scrollbar-width: none; }
+.filters button { flex: none; min-height: var(--tap); padding: 0 14px; border: 1px solid var(--theme-line); border-radius: 999px; background: none; font-size: 15px; white-space: nowrap; cursor: pointer; }
+.filters button span { margin-left: 4px; color: var(--theme-muted); font-variant-numeric: tabular-nums; }
+.filters [aria-pressed="true"] { border-color: var(--theme-text); background: var(--theme-text); color: var(--theme-bg); font-weight: 600; } .filters [aria-pressed="true"] span { color: inherit; }
+@media (hover: hover) { .filters [aria-pressed="false"]:hover { background: var(--soft); } }
+
+/* Cards: as many columns as fit. The title's link covers the whole card. */
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 256px), 1fr)); gap: 24px 16px; padding: 0; list-style: none; }
+.cards.small { grid-template-columns: repeat(auto-fill, minmax(min(46%, 180px), 1fr)); }
+.card { position: relative; display: grid; gap: 4px; align-content: start; min-width: 0; }
+.card .pic { aspect-ratio: 3 / 2; width: 100%; margin-bottom: 8px; border-radius: var(--r); object-fit: cover; background: var(--soft); }
+.card a { text-decoration: none; } .card a::after { content: ""; position: absolute; inset: 0; border-radius: var(--r); }
+@media (hover: hover) { .card a:hover { text-decoration: underline; } }
+
+/* Table: a list on a phone (each cell shows its data-label), a table on a wider screen. */
+.table { width: 100%; border-collapse: collapse; font-size: 15px; } .table td, .table th { text-align: left; vertical-align: top; }
+.table .num { text-align: right; }
+@media (max-width: 767px) {
+  .table, .table tbody, .table tr, .table td { display: block; } .table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .table tr { padding: 12px 0; border-top: 1px solid var(--theme-line); } .table td { display: flex; justify-content: space-between; gap: 16px; padding: 4px 0; text-align: right; }
+  .table td::before { content: attr(data-label); flex: none; color: var(--theme-muted); text-align: left; } .table td:first-child { font-weight: 600; text-align: left; } .table td:first-child::before { content: none; } }
+@media (min-width: 768px) { .table th { padding: 8px 16px 8px 0; color: var(--theme-muted); font-size: 14px; font-weight: 500; } .table td { padding: 12px 16px 12px 0; border-top: 1px solid var(--theme-line); } .table :last-child { padding-right: 0; } }
+
+/* Fields: the label above, the help or the error below. */
+.fields { display: grid; gap: 16px; max-width: 480px; } .field { display: grid; gap: 4px; } .field label { font-weight: 500; font-size: 15px; }
+.field :is(input, select, textarea) { width: 100%; min-height: var(--tap); padding: 8px 12px; border: 1px solid var(--edge); border-radius: var(--r); background: var(--theme-bg); font-size: 16px; }
+.field .error { color: var(--red); font-size: 14px; font-weight: 500; } .field .error::before { content: "! "; } .field:has(.error:not([hidden])) :is(input, select, textarea) { border: 2px solid var(--red); }
+
+/* Two columns on a computer, one on a phone. */
+.split { display: grid; gap: 40px; } .split > * { min-width: 0; }
+@media (min-width: 1024px) { .split { grid-template-columns: minmax(0, 1fr) 320px; gap: 56px; } }
+.empty { display: grid; gap: 12px; justify-items: start; padding: 24px; border-radius: var(--r); background: var(--soft); }
+
+/* Side menu, for the mockup of an app. A drawer behind a "Menu" button on a phone, always there on a computer. */
+.bar { display: flex; align-items: center; gap: 8px; min-height: 56px; padding: 0 8px; border-bottom: 1px solid var(--theme-line); font-weight: 600; }
+.side { position: fixed; inset: 0 auto 0 0; width: min(300px, 84vw); height: 100dvh; max-height: none; margin: 0; padding: 16px 8px; border: 0; overflow-y: auto; overscroll-behavior: contain; background: var(--theme-bg); color: var(--theme-text); }
+.side::backdrop { background: rgba(0, 0, 0, .3); }
+.side p { padding: 16px 12px 4px; color: var(--theme-muted); font-size: 14px; }
+.side button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: var(--tap); padding: 0 12px; border: 0; border-radius: 8px; background: none; text-align: left; font-size: 15px; cursor: pointer; }
+.side svg, .menu svg { flex: none; width: 20px; height: 20px; }
+.side button span { margin-left: auto; color: var(--theme-muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+.side [aria-current] { background: var(--soft); font-weight: 600; } @media (hover: hover) { .side button:not([aria-current]):hover { background: var(--soft); } }
+@media (min-width: 1024px) { .app { display: grid; grid-template-columns: 248px minmax(0, 1fr); } .app > .bar { display: none; }
+  .side { display: block; position: sticky; top: 0; width: auto; height: 100dvh; border-right: 1px solid var(--theme-line); } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<main class="page">
+
+  <!-- block: head. One title, one sentence, one main action. What is used less goes in the menu. -->
+  <header class="head">
+    <div><h1>Repérages de Nuit Blanche</h1><p>Trois lieux à visiter avant le 15 janvier, avec leur accès et leur contact.</p></div>
+    <div class="actions">
+      <button class="btn primary">Ajouter un lieu</button>
+      <button class="btn">Partager</button>
+      <!-- block: menu. Give each button and its menu the same names (id, --anchor). -->
+      <button class="btn icon" popovertarget="more" style="anchor-name: --more" aria-label="Autres actions">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
+      <div class="menu" id="more" popover style="position-anchor: --more">
+        <button>Dupliquer la liste</button><button>Télécharger les photos</button><hr><button>Archiver…</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- block: filters + cards -->
+  <section class="section">
+    <h2>Lieux</h2>
+    <div class="filters" role="group" aria-label="Filtrer par état">
+      <button aria-pressed="true" data-show="">Tous <span>3</span></button><button aria-pressed="false" data-show="vu">Visités <span>2</span></button>
+      <button aria-pressed="false" data-show="a-voir">À visiter <span>1</span></button><button aria-pressed="false" data-show="refus">Refusés <span>0</span></button>
+    </div>
+    <ul class="cards">
+      <li class="card" data-is="vu"><div class="pic"></div><h3><a href="#quai">Quai de Seine</a></h3><p class="muted">Accès camion, contact Nora</p></li>
+      <li class="card" data-is="vu"><div class="pic"></div><h3><a href="#toit">Toit de l'ancienne imprimerie municipale</a></h3><p class="muted">Escalier seulement, contact Sam</p></li>
+      <li class="card" data-is="a-voir"><div class="pic"></div><h3><a href="#halle">Halle aux grains</a></h3><p class="muted">Clés à demander, contact Léa</p></li>
+    </ul>
+    <!-- block: empty. Say what is missing and what to do. -->
+    <div class="empty" hidden><p>Aucun lieu ici pour l'instant.</p><button class="btn" data-all>Voir tous les lieux</button></div>
+  </section>
+
+  <!-- block: split + table + fields -->
+  <div class="split">
+    <section class="section">
+      <h2>Budget des visites</h2>
+      <table class="table">
+        <thead><tr><th>Lieu</th><th>Date</th><th>Contact</th><th class="num">Coût</th></tr></thead>
+        <tbody>
+          <tr><td data-label="Lieu">Quai de Seine</td><td data-label="Date">8 janvier</td><td data-label="Contact">Nora</td><td data-label="Coût" class="num">120 €</td></tr>
+          <tr><td data-label="Lieu">Toit de l'ancienne imprimerie municipale</td><td data-label="Date">12 janvier</td><td data-label="Contact">Sam</td><td data-label="Coût" class="num">1 450 €</td></tr>
+        </tbody>
+      </table>
+    </section>
+    <!-- No form element: submitting is blocked in a page. Use the button's click, and Enter in the last field. -->
+    <aside class="section">
+      <h2>Proposer un lieu</h2>
+      <div class="fields">
+        <div class="field"><label for="place">Nom du lieu</label><input id="place" autocomplete="off" aria-describedby="place-error"><p class="error" id="place-error" role="alert" hidden>Écris le nom du lieu.</p></div>
+        <div class="field"><label for="why">Pourquoi ce lieu ?</label><textarea id="why" rows="3" aria-describedby="why-help"></textarea><p class="muted" id="why-help">Une phrase suffit.</p></div>
+        <div class="actions"><button class="btn primary" id="send">Proposer</button></div>
+      </div>
+    </aside>
+  </div>
+</main>
+
+<!-- block: side menu, only for the mockup of an app. Pages that exist in Dada Page are linked with make_set, never with this.
+     It replaces <main class="page"> above: the bar, the menu, then the page.
+<div class="app">
+  <div class="bar"><button class="btn text icon" popovertarget="side" aria-label="Ouvrir le menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>Atelier Aube</div>
+  <aside class="side" id="side" popover aria-label="Menu">
+    <button aria-current="page">Boîte de réception <span>4</span></button><button>Projets</button>
+    <p>Dossiers</p><button>Nuit Blanche</button>
+  </aside>
+  <main class="page">…</main>
+</div> -->
+
+<script>
+// Filters: one choice at a time, and the empty message when nothing matches.
+document.querySelectorAll(".filters").forEach((bar) => {
+  const area = bar.closest("section") || document, empty = area.querySelector(".empty");
+  const pick = (b) => {
+    bar.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    let left = 0;
+    area.querySelectorAll("[data-is]").forEach((x) => { x.hidden = !!b.dataset.show && x.dataset.is !== b.dataset.show; if (!x.hidden) left++; });
+    if (empty) empty.hidden = left > 0;
+    b.scrollIntoView({ block: "nearest", inline: "nearest" });
+  };
+  bar.addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) pick(b); });
+  empty?.querySelector("[data-all]")?.addEventListener("click", () => pick(bar.querySelector("button")));
+});
+// Menus close when something is chosen.
+document.querySelectorAll(".menu, .side").forEach((m) => m.addEventListener("click", (e) => { if (e.target.closest("button") && m.matches(":popover-open")) m.hidePopover(); }));
+// Fields: check on click, show the error next to the field and go to it.
+document.getElementById("send")?.addEventListener("click", () => {
+  const input = document.getElementById("place"), missing = !input.value.trim();
+  document.getElementById("place-error").hidden = !missing;
+  if (missing) input.focus();
+});
+</script>
+</body>
+</html>

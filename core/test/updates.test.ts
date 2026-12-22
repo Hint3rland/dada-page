@@ -69,8 +69,8 @@ describe("update banner and page (self-host)", () => {
     fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  it("shows nothing before the first check", async () => {
-    expect(await (await owner.get("/id")).text()).not.toContain("Nouvelle version");
+  it("announces nothing before the first check", async () => {
+    expect(await (await owner.get("/id/api/updates")).json()).toEqual({ version: null, manage: true });
   });
 
   it("looks at the public repository when nothing is set, or set to nothing", () => {
@@ -82,15 +82,13 @@ describe("update banner and page (self-host)", () => {
 
   it("tells the menu's button about a release, owners and admins only", async () => {
     await updates.check();
-    expect(await (await owner.get("/id/api/updates")).json()).toEqual({ version: "v1.1.0" });
-    expect(await (await member.get("/id/api/updates")).json()).toEqual({ version: null });
+    expect(await (await owner.get("/id/api/updates")).json()).toEqual({ version: "v1.1.0", manage: true });
+    expect(await (await member.get("/id/api/updates")).json()).toEqual({ version: null, manage: false });
     expect((await fetch(`${base}/id/api/updates`)).status).toBe(401);
   });
 
-  it("shows owners a banner and the notes, and members nothing", async () => {
+  it("shows owners the notes, and members nothing", async () => {
     await updates.check();
-    expect(await (await owner.get("/id")).text()).toContain("Nouvelle version disponible : v1.1.0");
-    expect(await (await member.get("/id")).text()).not.toContain("Nouvelle version");
     const pageHtml = await (await owner.get("/id/updates")).text();
     expect(pageHtml).toContain("Mise à jour en un clic");
     // update.sh is not installed on this server yet: the page gives the command, not the button.
