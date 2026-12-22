@@ -45,7 +45,7 @@ hr, .card { border-color: var(--theme-line); }
 
 - **A clear request wins, fully.** Never refuse it, water it down or ask them to justify it. For a maximalist page, go for it: big type, dense layers, many colours.
 - It changes what it names, not the rest. A maximalist page still reads on a phone and its buttons still work, unless they said otherwise.
-- "Make it nice", "modern" or "with more life" is not a request to leave the kit. If you cannot tell, start from the kit and offer the other direction in one sentence.
+- **A vague request uses the kit.** "Make it nice", "modern", "with more life", or nothing said about the look: start from the kit. If you see another direction, offer it in one sentence after.
 
 `references/blocks.html` (read_guide, file "references/blocks.html") holds ready blocks: page head, buttons, menu of actions, filters, cards, table, fields, two columns, side menu. They follow the theme and work at every width. Copy the styles, keep the blocks you need, change the content.
 
