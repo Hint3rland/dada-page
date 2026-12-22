@@ -1,10 +1,12 @@
 import express, { type Express, type Request, type Response } from "express";
 import type { User } from "./db.ts";
 import type { Viewer } from "./library.ts";
-import { Media, MediaError, PART_BYTES } from "./media.ts";
-import { isPrivateAddress } from "./themes-routes.ts";
-import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
+import { Media, MediaError, PART_BYTES, cleanName, mediaType } from "./media.ts";
+import { createReadStream } from "node:fs";
+import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
+import { DOWNLOAD_FAILED, DownloadError, publicFetch, saveTo, TooBig } from "./public-fetch.ts";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 /**
  * HTTP for media files (images, videos, sounds a page shows).
@@ -121,17 +123,20 @@ export function mountMedia(app: Express, deps: MediaDeps): void {
         return media.put(v(res), { name: String(b.name ?? ""), mime: b.mime ? String(b.mime) : undefined, bytes });
       }
       if (typeof b.url === "string") {
-        const { body, mime, size, name } = await openDownload(b.url, media.maxBytes, deps.allowPrivateFetch);
+        const given = { name: b.name ? String(b.name) : undefined, mime: b.mime ? String(b.mime) : undefined };
+        const got = await openDownload(b.url, media.maxBytes, deps.allowPrivateFetch, (found) => {
+          mediaType(cleanName(given.name ?? found.name), given.mime ?? found.mime);
+          if (found.size) deps.checkRoom?.(found.size);
+        });
         try {
-          deps.checkRoom?.(size);
+          const up = media.start(v(res), { name: given.name ?? got.name, size: got.size, mime: given.mime ?? got.mime });
+          const token = new URL(up.upload_url).searchParams.get("t")!;
+          res.status(201);
+          return await media.receive(up.id, token, 0, got.body);
         } catch (error) {
-          await (body as unknown as ReadableStream).cancel?.().catch(() => {});
+          await got.discard();
           throw error;
         }
-        const up = media.start(v(res), { name: b.name ? String(b.name) : name, size, mime: b.mime ? String(b.mime) : mime });
-        const token = new URL(up.upload_url).searchParams.get("t")!;
-        res.status(201);
-        return media.receive(up.id, token, 0, body);
       }
       throw new MediaError(400, "Send url (https) or data_base64. For big files, open an upload (POST /uploads) and send the bytes in parts.");
     }),
@@ -139,7 +144,11 @@ export function mountMedia(app: Express, deps: MediaDeps): void {
   app.use("/id/api/media", api);
 
   // Unfinished uploads go away once their address expired.
-  const sweep = setInterval(() => media.sweep(), 3600_000);
+  void sweepSpools();
+  const sweep = setInterval(() => {
+    media.sweep();
+    void sweepSpools();
+  }, 3600_000);
   sweep.unref();
 }
 
@@ -149,30 +158,117 @@ function reply(res: Response, error: unknown) {
   res.status(500).json({ error: "Something went wrong." });
 }
 
-/** Opens a download from a public https address, for a file whose size the server says. */
-async function openDownload(raw: string, max: number, allowPrivate = false) {
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    throw new MediaError(400, "url is not a web address.");
-  }
-  if (url.protocol !== "https:" && !(allowPrivate && url.protocol === "http:")) throw new MediaError(400, "url must start with https://.");
-  if (!allowPrivate) {
-    const host = url.hostname.replace(/^\[|\]$/g, "");
-    const addresses = isIP(host) ? [host] : (await lookup(host, { all: true }).catch(() => [])).map((a) => a.address);
-    if (!addresses.length) throw new MediaError(400, `Could not find ${url.hostname}.`);
-    if (addresses.some(isPrivateAddress)) throw new MediaError(400, "That address is on a private network.");
-  }
-  const res = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(10 * 60_000) }).catch((e: unknown) => {
-    throw new MediaError(502, `Could not download the file: ${e instanceof Error ? e.message : e}`);
+/** How many redirects a download may follow (signed links of render farms and storage often redirect once). */
+const MAX_REDIRECTS = 5;
+/** A file whose size the server does not say is kept on disk first: at most this much. */
+export const UNSIZED_MAX = 2 * 1024 ** 3;
+/** The longest a download may take, start to end. */
+const DOWNLOAD_HOURS = 2;
+const SPOOL_PREFIX = "dada-download-";
+
+/**
+ * Opens a download from a public https address: a file an agent points to, often the result of another
+ * service (a render, a transcript, a video). Only public addresses are reached, at each redirect too
+ * (see public-fetch.ts). When the server does not say the size, the file is first saved to a
+ * temporary file (up to UNSIZED_MAX), then handed over with its real size.
+ */
+export async function openDownload(raw: string, max: number, allowPrivate = false, check?: (found: { name: string; mime?: string; size: number }) => void) {
+  const res = await publicFetch(raw, { allowPrivate, timeoutMs: 60_000, maxRedirects: MAX_REDIRECTS }).catch((e: unknown) => {
+    throw e instanceof DownloadError && e.kind === "address" ? new MediaError(400, e.message) : new MediaError(502, DOWNLOAD_FAILED);
   });
-  if (!res.ok || !res.body) throw new MediaError(502, `Could not download the file (${res.status}).`);
-  const size = Number(res.headers.get("content-length") ?? 0);
-  if (!size) throw new MediaError(400, "That server does not say the file's size. Download it and send it in parts instead.");
-  if (size > max) throw new MediaError(413, "The file is too big.");
-  const name = decodeURIComponent(url.pathname.split("/").pop() || "file");
-  return { body: res.body as unknown as AsyncIterable<Uint8Array>, mime: res.headers.get("content-type") ?? undefined, size, name };
+  const body = res.body as unknown as ReadableStream<Uint8Array> & AsyncIterable<Uint8Array>;
+  const name = nameFrom(res.headers.get("content-disposition")) ?? (safeDecode(res.finalUrl.pathname.split("/").pop() ?? "") || "file");
+  const mime = res.headers.get("content-type") ?? undefined;
+  const said = Number(res.headers.get("content-length") ?? 0);
+  try {
+    if (said > max) throw new MediaError(413, "The file is too big.");
+    // Checked before the bytes come: a wrong type or a full storage costs no download.
+    check?.({ name, mime, size: said });
+  } catch (error) {
+    await body.cancel().catch(() => {});
+    throw error;
+  }
+  if (said) return { body: body as AsyncIterable<Uint8Array>, mime, size: said, name, discard: () => body.cancel().catch(() => {}) };
+  const spooled = await spool(body, Math.min(max, UNSIZED_MAX), (bytes) => check?.({ name, mime, size: bytes }));
+  return { ...spooled, mime, name };
+}
+
+/** The file name a server gives in Content-Disposition, if any. */
+export function nameFrom(header: string | null): string | null {
+  if (!header) return null;
+  const star = /filename\*\s*=\s*(?:[\w-]+)?'[^']*'([^;]+)/i.exec(header);
+  if (star) {
+    const decoded = safeDecode(star[1]!.trim().replace(/^"|"$/g, ""));
+    if (decoded) return decoded;
+  }
+  const plain = /filename\s*=\s*("([^"]*)"|[^;]+)/i.exec(header);
+  const value = (plain?.[2] ?? plain?.[1] ?? "").trim();
+  return value || null;
+}
+
+/** decodeURIComponent that keeps the text as it is when a "%" is malformed. */
+function safeDecode(text: string): string {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
+/**
+ * Saves a download of unknown size to a temporary file, then reads it back once its size is known.
+ * `check` sees the size as it grows (the storage quota), so a full storage stops the download early.
+ */
+async function spool(body: AsyncIterable<Uint8Array>, max: number, check: (bytesSoFar: number) => void): Promise<{ body: AsyncIterable<Uint8Array>; size: number; discard: () => Promise<void> }> {
+  const dir = await mkdtemp(join(tmpdir(), SPOOL_PREFIX));
+  const discard = () => rm(dir, { recursive: true, force: true });
+  const path = join(dir, "file");
+  const deadline = Date.now() + DOWNLOAD_HOURS * 3600_000;
+  let size: number;
+  let asked = 0;
+  try {
+    size = await saveTo(body, path, max, (bytes) => {
+      if (Date.now() > deadline) throw new MediaError(504, DOWNLOAD_FAILED);
+      // The quota is asked every 8 MB, not at every chunk.
+      if (bytes - asked >= 8 * 1024 * 1024) {
+        asked = bytes;
+        check(bytes);
+      }
+    });
+    check(size);
+  } catch (error) {
+    await discard();
+    if (error instanceof TooBig) throw new MediaError(413, "The file is too big.");
+    if (error instanceof MediaError) throw error;
+    throw new MediaError(502, DOWNLOAD_FAILED);
+  }
+  if (!size) {
+    await discard();
+    throw new MediaError(400, "The file is empty.");
+  }
+  async function* read() {
+    try {
+      yield* createReadStream(path) as AsyncIterable<Uint8Array>;
+    } finally {
+      await discard();
+    }
+  }
+  return { body: read(), size, discard };
+}
+
+/** Removes temporary downloads left by a stop in the middle (older than a day). */
+export async function sweepSpools(now = Date.now()): Promise<number> {
+  let removed = 0;
+  for (const entry of await readdir(tmpdir()).catch(() => [] as string[])) {
+    if (!entry.startsWith(SPOOL_PREFIX)) continue;
+    const path = join(tmpdir(), entry);
+    const info = await stat(path).catch(() => null);
+    if (info && now - info.mtimeMs > 24 * 3600_000) {
+      await rm(path, { recursive: true, force: true });
+      removed++;
+    }
+  }
+  return removed;
 }
 
 export { PART_BYTES };

@@ -47,7 +47,8 @@ Each project has its media: photos, videos and sounds in its folders, with light
 3. **Sort with the project's own lists.** Read the project's documents (script, breakdown, schedule, a Sheet of scenes) and `list_tags` first. Tag with those lists (`Scènes/S3 · La cabane`, `Personnes/Inès`, `Lieux/Cabane`) rather than inventing new ones. Use `list_media` with `untagged: true` to find what is left to sort, and `tag_media` to sort many at once. Set a status (Brouillon, Référence, Sélection, Validé, Livré) only when the person tells you or it is obvious.
 4. When unsure about a tag, ask with a short list of what you would do, then apply it in one `tag_media`.
 5. Give the link from the tool's answer (`/id/mediatheque?folder=…`).
-6. Images and videos used in the project's pages, decks, docs and canvases join the library by themselves (source `page`, with "Used in"). Do not add them again with `add_media`.
+6. **Results of other services** (a render farm, a transcription, a video tool): do not download them yourself. Give their download link as `url` to `add_media` (images, videos, sounds) or `add_file` (also subtitles, GLB, BLEND, EXR, ZIP). The server fetches them straight from the service, signed links and redirects included. Set `origin` to `link` with the service's name as label.
+7. Images and videos used in the project's pages, decks, docs and canvases join the library by themselves (source `page`, with "Used in"). Do not add them again with `add_media`.
 
 ## The team's skills
 

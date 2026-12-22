@@ -90,10 +90,10 @@ export function registerMediaTools(server: McpServer, media: MediaClient): void 
     {
       title: "Add an image, video or sound for a page",
       description:
-        "Store an image, video, sound or PDF on the team's server and get its address, to show it in a page with <img>, <video> or <audio>. Send url (public https) or data_base64 for a small file. For a big file, send size (bytes) only: you get the address at once and an upload command to run in your shell, which sends the bytes in parts. Then check it with file_status.",
+        "Store an image, video, sound, PDF, subtitle (VTT, SRT), 3D file (GLB, BLEND), EXR or ZIP on the team's server and get its address, to show it in a page with <img>, <video> or <audio> or to link it. Send url (public https) or data_base64 for a small file. url fits the result of another service (a render farm, a transcription, a video tool): the server downloads it straight from there, follows redirects and signed links, so the bytes never pass through you. Give name with the right extension when the link has none. For a big file, send size (bytes) only: you get the address at once and an upload command to run in your shell, which sends the bytes in parts. Then check it with file_status.",
       inputSchema: z.object({
         name: z.string().min(1).describe('The file name with its extension, e.g. "clip-04-540p.mp4".'),
-        url: z.string().optional().describe("A public https address of the file."),
+        url: z.string().optional().describe("A public https address of the file, e.g. the download link of a render or a transcript."),
         data_base64: z.string().optional().describe("The file itself, base64 (small files only)."),
         size: z.number().int().positive().optional().describe("For an upload from your shell: the file's size in bytes."),
         local_path: z.string().optional().describe("For an upload: the file's path in your shell, written into the upload command."),

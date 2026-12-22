@@ -26,6 +26,7 @@ import { Inbox } from "./inbox.ts";
 import { mountInbox, Notifier } from "./inbox-routes.ts";
 import { Canvases } from "./canvas.ts";
 import { mountCanvas } from "./canvas-routes.ts";
+import { Here, mountHere } from "./here.ts";
 import { Sheets } from "./sheet.ts";
 import { mountSheets } from "./sheet-routes.ts";
 import { Exporter } from "./export.ts";
@@ -268,7 +269,9 @@ export async function createApp(
   const linkedButton = hubLink ? (next: string) => (hubLink.get() ? hubButton(next) : "") : undefined;
   const signIn = signInRoutes({ ...ctx, bridge, mailer, social, afterSpace, extraButtons: hub ? hubButton : linkedButton, hubSignIn: hub ? { orgName: process.env["DADA_ORG_NAME"]?.trim() || "Mon équipe" } : undefined });
   app.use(signIn.router);
-  if (hub) app.use(hubCellRoutes({ config, store, currentUser, finish: signIn.finish }, hub));
+  // Hosted organisations have a storage limit (base + the "Stockage" option); self-hosted installs do not.
+  const quota = new StorageQuota(store, config.dataDir, Boolean(hub));
+  if (hub) app.use(hubCellRoutes({ config, store, currentUser, finish: signIn.finish, storage: () => quota.state() }, hub));
   if (hubLink) {
     app.use(hubCellRoutes({ config, store, currentUser, finish: signIn.finish }, () => hubLink.side()));
     app.use(hubLinkRoutes({ config, store, form, sameOrigin, requireUser, pushNow: () => usage.push() }, hubLink));
@@ -278,7 +281,7 @@ export async function createApp(
   app.use(agentPanelRoutes({ config: opts.agentPanel !== undefined ? opts.agentPanel : agentPanelConfig(process.env), currentUser, sameOrigin }));
   // New versions for self-hosted installs (banner, notes, one-click update through deploy/selfhost/update.sh).
   const updates = opts.updates ?? Updates.fromEnv(process.env, config.dataDir);
-  if (config.mode === "selfhost") app.use(updateRoutes(ctx, updates));
+  if (config.mode === "selfhost") app.use(updateRoutes({ ...ctx, currentUser }, updates, Boolean(hub)));
 
   app.get("/id/switch/:ws", (req, res) => {
     const user = requireUser(req, res);
@@ -647,7 +650,7 @@ export async function createApp(
         const filed = library.itemByRef(ws.workspace.id, "deck", id);
         html = html.replace(
           "<!--dada:banner-->",
-          `<!--dada:banner--><meta name="dada-export" content="${esc(filed?.id ?? id)}" data-project="${esc(filed?.folder_id ? (library.pathOf(filed.folder_id)[0]?.id ?? "") : "")}"><script src="/id/export-menu.js" defer></script>`,
+          `<!--dada:banner--><meta name="dada-export" content="${esc(filed?.id ?? id)}" data-project="${esc(filed?.folder_id ? (library.pathOf(filed.folder_id)[0]?.id ?? "") : "")}"><script src="/id/export-menu.js" defer></script><script src="/id/here.js"></script><script src="/id/deck-here.js" data-ref="${esc(id)}" defer></script>`,
         );
         const current = parseDeckTheme(upstream.headers.get("x-dada-deck-theme"));
         const offer = current && !themes.isDismissed(viewer, id) ? themes.offer(viewer, current, deckFolderChain(viewer, id)) : null;
@@ -1000,8 +1003,6 @@ export async function createApp(
 
   // Images, videos and sounds pages show, sent on the side in parts (see media.ts).
   const media = new Media(store.db, config.dataDir, config.publicUrl, Number(process.env.DADA_MEDIA_MAX_BYTES) || undefined);
-  // Hosted organisations have a storage limit (base + the "Stockage" option); self-hosted installs do not.
-  const quota = new StorageQuota(store, config.dataDir, Boolean(hub));
   mountMedia(app, {
     media,
     checkRoom: (bytes) => quota.check(bytes),
@@ -1093,7 +1094,10 @@ export async function createApp(
   };
   // A project's Google Drive block in Réglages du projet > Stockage (set below, once connections exist).
   let cloudBlock: ((a: Actor, p: Folder, req: Request) => string) | null = null;
-  mountWork(app, { store, library, work, versions, actor, keyActor, publicUrl: config.publicUrl, form, sameOrigin, notifier, setup: new Setup(store.db), themes, invite: inviteToProject, cloud: (a, p, req) => cloudBlock?.(a, p, req) ?? "" });
+  // Who is on a page now, and where: avatars and cursors of people and agents (here.ts).
+  const here = new Here();
+  mountHere(app, { here, library, actor });
+  mountWork(app, { here, store, library, work, versions, actor, keyActor, publicUrl: config.publicUrl, form, sameOrigin, notifier, setup: new Setup(store.db), themes, invite: inviteToProject, cloud: (a, p, req) => cloudBlock?.(a, p, req) ?? "" });
   // Comment statuses, intents, priorities, roles and the event feed (artifact-server keeps the comments).
   mountComments(app, { comments: new Comments(store.db), actor, notifier });
   mountInbox(app, { store, notifier, actor, form, sameOrigin });
@@ -1101,6 +1105,7 @@ export async function createApp(
   const canvases = new Canvases(store.db);
   const sheets = new Sheets(store.db);
   mountCanvas(app, {
+    here,
     canvases,
     library,
     actor,
@@ -1132,6 +1137,7 @@ export async function createApp(
     },
   });
   mountSheets(app, {
+    here,
     sheets,
     library,
     store,

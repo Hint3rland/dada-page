@@ -37,7 +37,8 @@ export interface CloudJobsDeps {
 
 export class CloudJobs {
   private timer: NodeJS.Timeout | null = null;
-  private busy = false;
+  private running: Promise<void> | null = null;
+  private next: Promise<void> | null = null;
   private tries = new Map<string, number>();
 
   constructor(private readonly d: CloudJobsDeps) {
@@ -64,10 +65,26 @@ export class CloudJobs {
     this.timer = null;
   }
 
-  /** One round: originals, then backups due, then changed sources. */
-  async tick(now = new Date()): Promise<void> {
-    if (this.busy) return;
-    this.busy = true;
+  /**
+   * One round at a time. Asked while one runs: one more follows it, shared by everyone who asked meanwhile,
+   * so what was asked is done when this ends.
+   */
+  tick(now?: Date): Promise<void> {
+    if (this.running) {
+      this.next ??= this.running.then(() => {
+        this.next = null;
+        return this.tick(now);
+      });
+      return this.next;
+    }
+    this.running = this.round(now ?? new Date()).finally(() => {
+      this.running = null;
+    });
+    return this.running;
+  }
+
+  /** Originals, then backups due, then changed sources. Never throws. */
+  private async round(now: Date): Promise<void> {
     try {
       while (await this.offloadOne()) {
         /* next */
@@ -83,8 +100,6 @@ export class CloudJobs {
       await this.d.installBackup?.tick(now.getTime()).catch((e) => console.error("[cloud] install backup:", e instanceof Error ? e.message : e));
     } catch (error) {
       console.error("[cloud]", error);
-    } finally {
-      this.busy = false;
     }
   }
 

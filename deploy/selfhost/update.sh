@@ -12,7 +12,7 @@
 #                                "Mettre à jour maintenant" button, and the nightly update when it is on
 #
 # Settings (in .env, all optional):
-#   DADA_UPDATE_REPO=Hint3rland/open-base     where releases are published
+#   DADA_UPDATE_REPO=Hint3rland/dada-page     where releases are published
 #   DADA_IMAGE_PREFIX=ghcr.io/hint3rland/dada-pages
 #   DADA_AUTO_UPDATE_HOUR=4                   hour of the nightly update, server time
 #
@@ -32,7 +32,7 @@ env_set() {
 }
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*"; }
 
-repo=$(env_get DADA_UPDATE_REPO); repo=${repo:-Hint3rland/open-base}
+repo=$(env_get DADA_UPDATE_REPO); repo=${repo:-Hint3rland/dada-page}
 prefix=$(env_get DADA_IMAGE_PREFIX); prefix=${prefix:-ghcr.io/hint3rland/dada-pages}
 current=$(env_get DADA_VERSION); current=${current:-dev}
 

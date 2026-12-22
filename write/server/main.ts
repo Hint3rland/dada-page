@@ -246,11 +246,13 @@ app.all(mcpPath, async (req: Request, res: Response) => {
   const ua = String(req.headers["user-agent"] ?? "").toLowerCase();
   const agentName = process.env.AGENT_NAME ?? (ua.includes("openai") || ua.includes("chatgpt") ? "ChatGPT" : "Claude");
   const user = typeof req.headers["x-dada-user"] === "string" ? req.headers["x-dada-user"] : undefined;
+  const agentId = /^agt_[a-f0-9]{16}$/.exec(String(req.headers["x-dada-agent-id"] ?? ""))?.[0];
   const server = createMcpServer({
     hocuspocus: collab.hocuspocus,
     store,
     publicUrl,
     agentName,
+    agentId,
     beforeAgentEdit: (id) => history.beforeAgentEdit(id),
     createDocument: async (title) => {
       const id = await createDocument(title);

@@ -37,6 +37,13 @@ export const PREVIEW = { thumbPx: 480, imagePx: 2048, videoLines: 720 };
 const FFMPEG = process.env.DADA_FFMPEG ?? "ffmpeg";
 const FFPROBE = process.env.DADA_FFPROBE ?? "ffprobe";
 
+/**
+ * How ffmpeg and ffprobe may read a file: only the containers of the media we accept, and only from
+ * the disk. Anything else (playlists, streams, other files) is refused before it is opened.
+ */
+export const READ_FORMATS = "image2,image2pipe,png_pipe,jpeg_pipe,webp_pipe,gif,gif_pipe,exr_pipe,svg_pipe,mov,matroska,mp3,aac,wav,ogg,flac";
+const READ = ["-format_whitelist", READ_FORMATS, "-protocol_whitelist", "file"];
+
 let available: boolean | null = null;
 /** Whether ffmpeg runs here. Checked once. */
 export async function ffmpegAvailable(): Promise<boolean> {
@@ -67,13 +74,13 @@ export async function makePreviews(input: string, mime: string, bytes: number, w
       return out;
     }
     const thumb = join(work, "thumb.jpg");
-    await run(FFMPEG, ["-v", "error", "-y", "-i", input, "-frames:v", "1", "-vf", scale(PREVIEW.thumbPx), "-q:v", "4", thumb]);
+    await run(FFMPEG, ["-v", "error", "-y", ...READ, "-i", input, "-frames:v", "1", "-vf", scale(PREVIEW.thumbPx), "-q:v", "4", thumb]);
     out.thumb = thumb;
     const big = Math.max(probe.width ?? 0, probe.height ?? 0);
     if (WEB_IMAGES.has(mime) && (big <= PREVIEW.imagePx || mime === "image/gif") && bytes < 8 * 1024 * 1024) out.original_is_preview = true;
     else {
       const prev = join(work, "preview.jpg");
-      await run(FFMPEG, ["-v", "error", "-y", "-i", input, "-frames:v", "1", "-vf", scale(PREVIEW.imagePx), "-q:v", "3", prev]);
+      await run(FFMPEG, ["-v", "error", "-y", ...READ, "-i", input, "-frames:v", "1", "-vf", scale(PREVIEW.imagePx), "-q:v", "3", prev]);
       out.preview = prev;
     }
     return out;
@@ -81,15 +88,15 @@ export async function makePreviews(input: string, mime: string, bytes: number, w
   if (kind === "video") {
     const at = probe.duration ? Math.min(probe.duration * 0.1, 5) : 0;
     const thumb = join(work, "thumb.jpg");
-    await run(FFMPEG, ["-v", "error", "-y", "-ss", at.toFixed(2), "-i", input, "-frames:v", "1", "-vf", scale(PREVIEW.thumbPx), "-q:v", "4", thumb]).catch(() =>
-      run(FFMPEG, ["-v", "error", "-y", "-i", input, "-frames:v", "1", "-vf", scale(PREVIEW.thumbPx), "-q:v", "4", thumb]),
+    await run(FFMPEG, ["-v", "error", "-y", "-ss", at.toFixed(2), ...READ, "-i", input, "-frames:v", "1", "-vf", scale(PREVIEW.thumbPx), "-q:v", "4", thumb]).catch(() =>
+      run(FFMPEG, ["-v", "error", "-y", ...READ, "-i", input, "-frames:v", "1", "-vf", scale(PREVIEW.thumbPx), "-q:v", "4", thumb]),
     );
     if (existsSync(thumb)) out.thumb = thumb;
     const light = mime === "video/mp4" && probe.codec === "h264" && (probe.height ?? 9999) <= PREVIEW.videoLines && bytes < 200 * 1024 * 1024;
     if (light) out.original_is_preview = true;
     else {
       const prev = join(work, "preview.mp4");
-      const args = ["-v", "error", "-y", "-i", input, "-map", "0:v:0", "-vf", `scale=-2:'min(${PREVIEW.videoLines},ih)'`, "-c:v", "libx264", "-preset", "veryfast", "-crf", "27", "-pix_fmt", "yuv420p"];
+      const args = ["-v", "error", "-y", ...READ, "-i", input, "-map", "0:v:0", "-vf", `scale=-2:'min(${PREVIEW.videoLines},ih)'`, "-c:v", "libx264", "-preset", "veryfast", "-crf", "27", "-pix_fmt", "yuv420p"];
       if (probe.has_audio) args.push("-map", "0:a:0?", "-c:a", "aac", "-b:a", "96k");
       args.push("-movflags", "+faststart", prev);
       await run(FFMPEG, args, 6 * 3600_000);
@@ -101,7 +108,7 @@ export async function makePreviews(input: string, mime: string, bytes: number, w
     if (mime === "audio/mpeg" || mime === "audio/mp4" || mime === "audio/aac") out.original_is_preview = true;
     else {
       const prev = join(work, "preview.mp3");
-      await run(FFMPEG, ["-v", "error", "-y", "-i", input, "-vn", "-c:a", "libmp3lame", "-b:a", "160k", prev], 3600_000);
+      await run(FFMPEG, ["-v", "error", "-y", ...READ, "-i", input, "-vn", "-c:a", "libmp3lame", "-b:a", "160k", prev], 3600_000);
       out.preview = prev;
     }
     return out;
@@ -112,7 +119,7 @@ export async function makePreviews(input: string, mime: string, bytes: number, w
 /** Size, length and date of shooting, as far as ffprobe can tell. */
 export async function probeFile(input: string): Promise<Probe> {
   const empty: Probe = { width: null, height: null, duration: null, taken_at: null, has_audio: false, codec: null };
-  const text = await run(FFPROBE, ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", input], 60_000).catch(() => "");
+  const text = await run(FFPROBE, ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", ...READ, input], 60_000).catch(() => "");
   if (!text) return empty;
   try {
     const j = JSON.parse(text) as { streams?: Record<string, unknown>[]; format?: { duration?: string; tags?: Record<string, string> } };

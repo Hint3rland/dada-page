@@ -18,7 +18,7 @@ DADA_INTERNAL_SECRET=$secret
 ENV
 chmod 600 .env
 # Use the latest published release when there is one (ready-made images), else build from this folder.
-latest=$(curl -fsSL https://api.github.com/repos/${DADA_UPDATE_REPO:-Hint3rland/open-base}/releases/latest 2>/dev/null \
+latest=$(curl -fsSL https://api.github.com/repos/${DADA_UPDATE_REPO:-Hint3rland/dada-page}/releases/latest 2>/dev/null \
   | sed -n 's/.*"tag_name": *"\(v[0-9][0-9.]*\)".*/\1/p' | head -1 || true)
 if [ -n "$latest" ]; then
   printf 'DADA_VERSION=%s\nARTIFACT_SERVER_IMAGE=ghcr.io/hint3rland/dada-pages-library:%s\n' "$latest" "$latest" >> .env
