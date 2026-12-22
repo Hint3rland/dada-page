@@ -58,19 +58,29 @@ docker run --rm --user 0 --entrypoint chown -v "$work:/out" "$core_image" -R -h 
 chmod -R go-rwx "$work"
 cp "${BACKUP_ENV_FILE:-.env}" "$work/env" 2>/dev/null && chmod 600 "$work/env" || true
 
-# Step 2: tar follows the links (-h) and reads the media straight from the volumes, into one compressed stream.
-# It is written to a .part file first: a failed night never leaves a broken archive that looks good.
+# Step 2: tar follows the links (-h) and reads the media straight from the volumes.
+# It writes the archive itself into the backup folder, never through the container's output:
+# Docker would also keep that output in its own log, a second copy on the same disk.
+# The archive is a .part file until it is checked: a failed night never leaves a broken archive that looks good.
 out="$dir/dada-$stamp.tar.gz"
+fail() {
+  rm -f "$out.part"
+  echo "Backup FAILED ($(date)): $1. No archive written. Free space: $(df -h "$dir" | awk 'NR==2{print $4}')." >&2
+  exit 1
+}
 # tar exits with 1 when a file changed or went away during the night: that is fine, the rest is saved.
+# 2 or more (a full disk, a read error) is a failure.
 status=0
 # shellcheck disable=SC2086
-docker run --rm --user 0 --entrypoint tar $vols -v "$work:/out:ro" "$core_image" \
-  -C /out --ignore-failed-read -chzf - . > "$out.part" || status=$?
-if [ "$status" -gt 1 ]; then
-  rm -f "$out.part"
-  echo "Backup FAILED ($(date)): no archive written. Free space: $(df -h "$dir" | awk 'NR==2{print $4}')." >&2
-  exit 1
-fi
+docker run --rm --log-driver none --user 0 --entrypoint tar $vols -v "$work:/out:ro" -v "$dir:/dest" "$core_image" \
+  -C /out --ignore-failed-read -chzf "/dest/dada-$stamp.tar.gz.part" . || status=$?
+[ "$status" -le 1 ] || fail "tar stopped with status $status"
+[ -s "$out.part" ] || fail "the archive is empty"
+# Read the whole archive back before trusting it.
+docker run --rm --log-driver none --user 0 --entrypoint gzip -v "$dir:/dest:ro" "$core_image" \
+  -t "/dest/dada-$stamp.tar.gz.part" || fail "the archive is damaged"
+docker run --rm --log-driver none --user 0 --entrypoint chown -v "$dir:/dest" "$core_image" \
+  "$(id -u):$(id -g)" "/dest/dada-$stamp.tar.gz.part"
 mv "$out.part" "$out"
 chmod 600 "$out"
 echo "Backup: $out ($(du -h "$out" | cut -f1))"
