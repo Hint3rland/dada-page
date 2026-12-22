@@ -1,0 +1,256 @@
+From 136c52e6e8c7540875fed21667a0fb574824de6f Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 20 Dec 2026 22:00:22 +0000
+Subject: [PATCH] =?UTF-8?q?Dada:=20le=20chat=20avec=20l'agent=20de=20l'?=
+ =?UTF-8?q?=C3=A9quipe,=20=C3=A0=20gauche=20des=20pages=20(=C3=A9cran=20pa?=
+ =?UTF-8?q?rtag=C3=A9,=20sans=20cadre)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/web/src/dada/agent-panel.tsx | 137 ++++++++++++++++++++++++++++++
+ apps/web/src/dada/dada-shell.tsx  |   5 ++
+ apps/web/src/dada/dada.css        |  15 ++++
+ apps/web/src/dada/i18n.ts         |   4 +
+ src/http/create-http-app.ts       |   3 +-
+ 5 files changed, 163 insertions(+), 1 deletion(-)
+ create mode 100644 apps/web/src/dada/agent-panel.tsx
+
+diff --git a/apps/web/src/dada/agent-panel.tsx b/apps/web/src/dada/agent-panel.tsx
+new file mode 100644
+index 0000000..df8598a
+--- /dev/null
++++ b/apps/web/src/dada/agent-panel.tsx
+@@ -0,0 +1,137 @@
++import { useCallback, useEffect, useRef, useState } from "react";
++import { Icon } from "./icons.tsx";
++import { lang, t } from "./i18n.ts";
++
++/**
++ * The chat with the team's own agent, on the left of the pages (split screen), with no frame.
++ * Core says if this install has one (/id/agent/config). The agent's own script draws the chat inside our
++ * element; its calls go through core (/id/agent/…), which signs them for the person who is signed in.
++ */
++
++const OPEN_KEY = "dada-agent-open";
++const WIDTH_KEY = "dada-agent-width";
++const MIN = 320;
++const MAX_SHARE = 0.6;
++
++interface Mounted { unmount: () => void }
++interface PanelScript { mount: (el: HTMLElement, opts: { base: string; lang?: string; openPage?: (url: string) => void }) => Mounted }
++
++declare global {
++  interface Window { DadaAgentPanel?: PanelScript }
++}
++
++let scriptLoad: Promise<PanelScript> | null = null;
++
++function loadScript(): Promise<PanelScript> {
++  scriptLoad ??= new Promise((resolve, reject) => {
++    if (window.DadaAgentPanel) return resolve(window.DadaAgentPanel);
++    const s = document.createElement("script");
++    s.src = "/id/agent/dada-panel.js";
++    s.async = true;
++    s.onload = () => (window.DadaAgentPanel ? resolve(window.DadaAgentPanel) : reject(new Error("no panel")));
++    s.onerror = () => {
++      scriptLoad = null;
++      reject(new Error("panel script failed"));
++    };
++    document.head.appendChild(s);
++  });
++  return scriptLoad;
++}
++
++/** Open a page the agent made: in the app when it is ours, else nothing (another site). */
++function openPage(url: string): void {
++  let next: URL;
++  try {
++    next = new URL(url, window.location.href);
++  } catch {
++    return;
++  }
++  if (next.origin !== window.location.origin) return;
++  const path = next.pathname + next.search;
++  if (next.pathname.startsWith("/review")) {
++    window.history.pushState(null, "", path);
++    window.dispatchEvent(new PopStateEvent("popstate"));
++  } else {
++    window.location.assign(path);
++  }
++}
++
++export function useAgentPanel(): { enabled: boolean; name: string } {
++  const [state, setState] = useState({ enabled: false, name: "" });
++  useEffect(() => {
++    let current = true;
++    fetch("/id/agent/config", { credentials: "same-origin", cache: "no-store" })
++      .then((r) => (r.ok ? (r.json() as Promise<{ enabled: boolean; name: string }>) : { enabled: false, name: "" }))
++      .then((d) => current && setState({ enabled: d.enabled, name: d.name ?? "" }))
++      .catch(() => {});
++    return () => { current = false; };
++  }, []);
++  return state;
++}
++
++export function AgentPanel({ name }: { readonly name: string }) {
++  const [open, setOpen] = useState(() => localStorage.getItem(OPEN_KEY) !== "0");
++  const [width, setWidth] = useState(() => Number(localStorage.getItem(WIDTH_KEY)) || 440);
++  const [dragging, setDragging] = useState(false);
++  const [failed, setFailed] = useState(false);
++  const host = useRef<HTMLDivElement>(null);
++
++  useEffect(() => {
++    if (!open || host.current === null) return;
++    let mounted: Mounted | null = null;
++    let current = true;
++    loadScript()
++      .then((panel) => {
++        if (current && host.current) mounted = panel.mount(host.current, { base: "/id/agent", lang, openPage });
++      })
++      .catch(() => current && setFailed(true));
++    return () => {
++      current = false;
++      mounted?.unmount();
++    };
++  }, [open]);
++
++  const toggle = useCallback(() => {
++    setOpen((o) => {
++      localStorage.setItem(OPEN_KEY, o ? "0" : "1");
++      return !o;
++    });
++  }, []);
++
++  const startDrag = (event: React.PointerEvent) => {
++    event.preventDefault();
++    setDragging(true);
++    const startX = event.clientX;
++    const startW = width;
++    let last = startW;
++    const move = (e: PointerEvent) => {
++      last = Math.round(Math.min(window.innerWidth * MAX_SHARE, Math.max(MIN, startW + e.clientX - startX)));
++      setWidth(last);
++    };
++    const up = () => {
++      setDragging(false);
++      localStorage.setItem(WIDTH_KEY, String(last));
++      window.removeEventListener("pointermove", move);
++      window.removeEventListener("pointerup", up);
++    };
++    window.addEventListener("pointermove", move);
++    window.addEventListener("pointerup", up);
++  };
++
++  if (!open) {
++    return (
++      <button aria-label={t("Ouvrir {name}", { name })} className="dada-agent-tab" onClick={toggle} title={t("Ouvrir {name}", { name })} type="button">
++        <Icon name="spark" />
++      </button>
++    );
++  }
++  return (
++    <aside aria-label={name} className={`dada-agent ${dragging ? "is-dragging" : ""}`} style={{ width }}>
++      <button aria-label={t("Fermer {name}", { name })} className="dada-agent__close dada-b dada-b--icon" onClick={toggle} title={t("Fermer {name}", { name })} type="button">
++        <Icon name="side" />
++      </button>
++      {failed ? <p className="dada-agent__fail">{t("{name} ne répond pas pour le moment.", { name })}</p> : <div className="dada-agent__host" ref={host} />}
++      <div aria-orientation="vertical" className="dada-agent__grip" onPointerDown={startDrag} role="separator" />
++    </aside>
++  );
++}
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index d5b4002..6790c9c 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -42,6 +42,7 @@ import "./pond.css";
+ import "./pond2.css";
+ import { installPond, isTyping, Kbd, Swap, toast, ToastHost, type ToastAction } from "./pond.tsx";
+ import { lang, t } from "./i18n.ts";
++import { AgentPanel, useAgentPanel } from "./agent-panel.tsx";
+ import { Empty, type Jump, JumpChip, KeySheet, PickBox, ProposalCard, QuickLook, SelectionBar, useJumps, useSelection } from "./pond2.tsx";
+ 
+ installPond();
+@@ -128,6 +129,7 @@ export function DadaShell({
+   readonly session: Session;
+   readonly theme: "dawn" | "moon";
+ }) {
++  const agent = useAgentPanel();
+   const [route, setRoute] = useState<Route>(readRoute);
+   // Pages kept alive while one moves between pages (tabs of a set): at most ALIVE_MAX, in a stable order (moving an
+   // iframe in the document would reload it); the one used longest ago leaves first. Back in the library, all go.
+@@ -424,6 +426,8 @@ export function DadaShell({
+   );
+ 
+   return (
++    <div className="dada-split">
++    {agent.enabled ? <AgentPanel name={agent.name} /> : null}
+     <div className={`dada-app ${sideOpen ? "" : "is-closed"} ${mobileSide ? "is-mobile-open" : ""} ${editing !== null || (settingsPath === null && corePath === null && route.artifactId !== null) ? "is-page" : ""}`}>
+       {editing !== null || (settingsPath === null && corePath === null && route.artifactId !== null) ? null : sidebar}
+       {mobileSide ? <button aria-label={t("Fermer le menu")} className="dada-scrim" onClick={() => setMobileSide(false)} type="button" /> : null}
+@@ -519,6 +523,7 @@ export function DadaShell({
+       <JumpChip jumps={jumps} waiting={jumpWaiting} />
+       {keySheet ? <KeySheet jumps={jumps} onClose={() => setKeySheet(false)} /> : null}
+     </div>
++    </div>
+   );
+ }
+ 
+diff --git a/apps/web/src/dada/dada.css b/apps/web/src/dada/dada.css
+index 8853293..1b5d145 100644
+--- a/apps/web/src/dada/dada.css
++++ b/apps/web/src/dada/dada.css
+@@ -362,3 +362,18 @@
+ .dada-find--top { margin-right: 6px; }
+ .dada-find--top input { width: 120px; }
+ @media (max-width: 760px) { .dada-find--top input { width: 90px; } .dada-find--top .dada-kbd, .dada-find--top kbd { display: none; } }
++
++/* The agent panel: the chat on the left of the pages (agent-panel.tsx). */
++.dada-split { display: flex; height: calc(100dvh - var(--dada-nav-h, 0px)); }
++.dada-split > .dada-app { flex: 1; min-width: 0; height: 100%; }
++.dada-agent { background: var(--d-bg); border-right: 1px solid var(--d-line); display: flex; flex: none; flex-direction: column; height: 100%; position: relative; }
++.dada-agent__host { flex: 1; min-height: 0; }
++.dada-agent__close { position: absolute; right: 8px; top: 10px; z-index: 2; }
++.dada-agent__fail { color: var(--d-ink-3); margin: auto; padding: 24px; text-align: center; }
++.dada-agent__grip { bottom: 0; cursor: col-resize; position: absolute; right: -4px; top: 0; width: 8px; z-index: 3; }
++.dada-agent__grip:hover, .dada-agent.is-dragging .dada-agent__grip { background: color-mix(in srgb, var(--d-ink) 12%, transparent); }
++.dada-agent.is-dragging { user-select: none; }
++.dada-agent.is-dragging ~ .dada-app iframe { pointer-events: none; }
++.dada-agent-tab { align-items: center; background: var(--d-bg-side); border: 0; border-right: 1px solid var(--d-line); color: var(--d-ink-2); cursor: pointer; display: flex; flex: none; justify-content: center; padding: 14px 0 0; align-self: stretch; width: 40px; }
++.dada-agent-tab:hover { color: var(--d-ink); background: var(--d-hover); }
++@media (max-width: 760px) { .dada-agent, .dada-agent-tab { display: none; } }
+diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
+index 5b8f5e8..3808390 100644
+--- a/apps/web/src/dada/i18n.ts
++++ b/apps/web/src/dada/i18n.ts
+@@ -29,6 +29,10 @@ export function t(fr: string, vars?: Readonly<Record<string, string | number>>):
+ }
+ 
+ const EN: Readonly<Record<string, string>> = {
++  // Agent panel (agent-panel.tsx)
++  "Ouvrir {name}": "Open {name}",
++  "Fermer {name}": "Close {name}",
++  "{name} ne répond pas pour le moment.": "{name} is not answering right now.",
+   // Réglages > Compte Dada Page (self-host linked to an account)
+   "Compte Dada Page": "Dada Page account",
+   "Retrouver cette Dada Page avec vos autres organisations, et choisir ce qui part.": "Find this Dada Page with your other organisations, and choose what is sent.",
+diff --git a/src/http/create-http-app.ts b/src/http/create-http-app.ts
+index 6cf42ee..115321d 100644
+--- a/src/http/create-http-app.ts
++++ b/src/http/create-http-app.ts
+@@ -4154,9 +4154,10 @@ function isContentBootstrapRequest(requestUrl: URL): boolean {
+  * Dada Page: the shell may frame page thumbnails from the content domain.
+  * Those frames are sandboxed without same-origin rights by the shell itself.
+  * Card covers may show a page's first https picture (sent with no referrer).
++ * The agent panel previews the photos a person adds before they are sent (blob: pictures).
+  */
+ function applicationShellContentSecurityPolicy(contentDomain: string): string {
+-  return `default-src 'self'; base-uri 'none'; connect-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; frame-src 'self' http://*.${contentDomain}:* https://*.${contentDomain}; img-src 'self' data: https:; media-src 'self' data: blob: https:; object-src 'none'; script-src 'self'; style-src 'self'`;
++  return `default-src 'self'; base-uri 'none'; connect-src 'self'; font-src 'self'; form-action 'self'; frame-ancestors 'none'; frame-src 'self' http://*.${contentDomain}:* https://*.${contentDomain}; img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; object-src 'none'; script-src 'self'; style-src 'self'`;
+ }
+ 
+ function reviewFrameContentSecurityPolicy(contentDomain: string): string {
+-- 
+2.43.0
+

@@ -12,17 +12,16 @@
 </head>
 <body>
 <header class="top">
-  <a class="b icon" id="back" aria-label="Retour à la bibliothèque" title="Retour"><i data-i="back"></i></a>
+  <a class="b icon" id="back" data-dada-nav-extra aria-label="Retour à la bibliothèque" title="Retour"><i data-i="back"></i></a>
   <div class="crumb" data-dada-nav-title><span class="folder" id="folder"></span><span class="brick"><i data-i="sheet"></i></span><b id="crumbTitle"></b></div>
   <div data-dada-nav-slot></div>
   <span class="when" id="when" data-dada-nav-title></span>
   <span class="sp"></span>
-  <span class="sync" id="sync" title="Enregistré"></span>
-  <button class="b icon" id="themeBtn" aria-label="Clair ou sombre" title="Clair ou sombre"><i data-i="moon"></i></button>
-  <button class="b icon" id="exportBtn" aria-label="Exporter" title="Exporter (Excel, PDF, CSV…)"><i data-i="download"></i></button>
-  <button class="b icon" id="verBtn" aria-label="Versions" title="Versions"><i data-i="clock"></i></button>
-  <button class="b icon cmt" id="cmtBtn" aria-label="Commentaires" title="Commentaires"><i data-i="cmt"></i><span class="count" id="cmtCount"></span></button>
-  <button class="b primary" id="shareBtn" title="Partager"><i data-i="share"></i><span class="hide-s">Partager</span></button>
+  <span class="here-slot" id="hereSlot"></span>
+  <span class="sync" id="sync"></span>
+  <button class="b icon" id="themeBtn" data-dada-nav-extra aria-label="Clair ou sombre" title="Clair ou sombre"><i data-i="moon"></i></button>
+  <button class="b primary" id="shareBtn" aria-label="Partager"><i data-i="share"></i><span class="hide-s">Partager</span></button>
+  <button class="b icon" id="exportBtn" aria-label="Exporter" data-tip="Exporter (Excel, PDF, CSV…)"><i data-i="dots"></i></button>
 </header>
 
 <div class="head">
@@ -44,6 +43,10 @@
 
 <div class="float" id="float">
   <div class="tools" id="floatTools">
+    <!-- The same start as a Web page's bar: versions, all the comments. The top keeps only where you are and Partager. -->
+    <button class="ib" id="verBtn" aria-label="Versions" data-tip="Versions"><i data-i="clock"></i></button>
+    <button class="ib cmt" id="cmtBtn" aria-label="Commentaires" data-tip="Tous les commentaires"><i data-i="list"></i><span class="count" id="cmtCount"></span></button>
+    <span class="sepv"></span>
     <button class="ib" data-tip="Insérer une puce (@)" id="insChip"><i data-i="at"></i></button>
     <button class="ib" data-tip="Nouvelle ligne" id="insRow"><i data-i="row"></i></button>
     <button class="ib" data-tip="Nouvelle colonne" id="insCol"><i data-i="col"></i></button>
@@ -72,6 +75,7 @@
 <div class="hcard" id="hcard"></div>
 <div class="bubble" id="bubble"></div>
 <div class="toast" id="toast"><span id="toastText"></span><button class="b" id="toastUndo">Annuler</button></div>
+<script src="/id/here.js"></script>
 <script src="/id/sheet-app/sheet.js"></script>
 <script src="/id/export-menu.js" defer></script>
 <script src="/id/nav.js" defer></script>

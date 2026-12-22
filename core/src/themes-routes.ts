@@ -1,5 +1,4 @@
-import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
+import { DOWNLOAD_FAILED, DownloadError, isPrivateAddress, publicFetch } from "./public-fetch.ts";
 import express, { type Express, type NextFunction, type Request, type Response } from "express";
 import type { User } from "./db.ts";
 import type { Library, Viewer } from "./library.ts";
@@ -284,38 +283,20 @@ export function mountThemes(app: Express, deps: ThemesDeps): void {
 
 /** Downloads an image or font from a public https address. Refuses the private network. */
 async function download(raw: string, allowPrivate = false): Promise<{ bytes: Uint8Array; mime?: string }> {
-  let url: URL;
-  try {
-    url = new URL(raw);
-  } catch {
-    throw new ThemeError(400, "url is not a web address.");
-  }
-  if (url.protocol !== "https:" && !(allowPrivate && url.protocol === "http:")) throw new ThemeError(400, "url must start with https://.");
-  if (!allowPrivate) {
-    const host = url.hostname.replace(/^\[|\]$/g, "");
-    const addresses = isIP(host) ? [host] : (await lookup(host, { all: true }).catch(() => [])).map((a) => a.address);
-    if (!addresses.length) throw new ThemeError(400, `Could not find ${url.hostname}.`);
-    if (addresses.some(isPrivateAddress)) throw new ThemeError(400, "That address is on a private network.");
-  }
-  const res = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(15_000) }).catch((e: unknown) => {
-    throw new ThemeError(502, `Could not download the file: ${e instanceof Error ? e.message : e}`);
+  const res = await publicFetch(raw, { allowPrivate, timeoutMs: 15_000 }).catch((e: unknown) => {
+    throw new ThemeError(e instanceof DownloadError && e.kind === "address" ? 400 : 502, e instanceof Error ? e.message : DOWNLOAD_FAILED);
   });
-  if (!res.ok) throw new ThemeError(502, `Could not download the file (${res.status}).`);
   const length = Number(res.headers.get("content-length") ?? 0);
-  if (length > MAX_FILE_BYTES) throw new ThemeError(413, "The file is bigger than 5 MB.");
+  if (length > MAX_FILE_BYTES) {
+    await res.body?.cancel().catch(() => {});
+    throw new ThemeError(413, "The file is bigger than 5 MB.");
+  }
   const bytes = new Uint8Array(await res.arrayBuffer());
+  if (bytes.byteLength > MAX_FILE_BYTES) throw new ThemeError(413, "The file is bigger than 5 MB.");
   return { bytes, mime: res.headers.get("content-type")?.split(";")[0]?.trim() };
 }
 
-export function isPrivateAddress(ip: string): boolean {
-  if (ip.includes(":")) {
-    const v6 = ip.toLowerCase();
-    if (v6.startsWith("::ffff:")) return isPrivateAddress(v6.slice(7));
-    return v6 === "::1" || v6 === "::" || v6.startsWith("fc") || v6.startsWith("fd") || v6.startsWith("fe8") || v6.startsWith("fe9") || v6.startsWith("fea") || v6.startsWith("feb");
-  }
-  const [a, b] = ip.split(".").map(Number);
-  return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b! >= 16 && b! <= 31) || (a === 192 && b === 168) || (a === 100 && b! >= 64 && b! <= 127) || a! >= 224;
-}
+export { isPrivateAddress };
 
 // ---------- the page ----------
 

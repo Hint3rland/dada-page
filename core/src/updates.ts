@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import express from "express";
 import type { PageContext } from "./app.ts";
+import type { User } from "./db.ts";
 import { errorBox, esc, page } from "./views.ts";
 
 /**
@@ -94,7 +95,8 @@ export class Updates {
     const off = (env.DADA_UPDATE_CHECK ?? "").trim().toLowerCase() === "off";
     return new Updates({
       current: env.DADA_VERSION ?? "dev",
-      repo: off ? null : (env.DADA_UPDATE_REPO ?? "Hint3rland/open-base").trim() || null,
+      // The compose file passes an empty value when nothing is set: same as not set.
+      repo: off ? null : (env.DADA_UPDATE_REPO ?? "").trim() || "Hint3rland/dada-page",
       dir: dataDir === ":memory:" ? null : path.join(dataDir, "update"),
       autoDefault: (env.DADA_AUTO_UPDATE ?? "").trim().toLowerCase() === "on",
     });
@@ -236,24 +238,14 @@ export function renderNotes(markdown: string): string {
   return out.join("\n");
 }
 
-/** The banner on the home page, for owners and admins. Empty when there is nothing new. */
-export function updateBanner(updates: Updates): string {
-  const status = updates.status();
-  if (status?.state === "running") {
-    return `<div class="note">Mise à jour vers ${esc(status.version ?? "")} en cours. <a href="/id/updates">Suivre</a></div>`;
-  }
-  const next = updates.available();
-  if (!next) return "";
-  return `<div class="note"><b>Nouvelle version disponible : ${esc(next.version)}</b> (tu as ${esc(updates.current)}). <a href="/id/updates">Voir les nouveautés et mettre à jour</a></div>`;
-}
-
 const when = (iso: string | undefined) => {
   if (!iso) return "";
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" });
 };
 
-export function updateRoutes(ctx: PageContext, updates: Updates): express.Router {
+/** `hosted`: an organisation of the hosted offer, updated by its host. Its people have nothing to install. */
+export function updateRoutes(ctx: PageContext & { currentUser: (req: express.Request) => User | null }, updates: Updates, hosted = false): express.Router {
   const { form, sameOrigin, requireUser, currentWorkspace } = ctx;
   const router = express.Router();
 
@@ -321,6 +313,17 @@ ${
       body: `<h1>Mises à jour</h1>${version}${msg.ok ? `<div class="ok">${esc(msg.ok)}</div>` : ""}${errorBox(msg.error)}${statusBox}${body}${autoBox}`,
     });
   };
+
+  // The interface shows a button at the bottom of its menu when there is a release to install. Owners and admins only.
+  router.get("/id/api/updates", (req, res) => {
+    const user = ctx.currentUser(req);
+    if (!user) return res.status(401).json({ error: "sign in" });
+    const role = currentWorkspace(req, user)?.role;
+    // `manage`: this person has the updates page in the settings.
+    const manage = !hosted && (role === "owner" || role === "admin");
+    const next = manage ? updates.available() : null;
+    res.set("cache-control", "no-store").json({ version: next?.version ?? null, manage });
+  });
 
   router.get("/id/updates", async (req, res) => {
     const user = admin(req, res);

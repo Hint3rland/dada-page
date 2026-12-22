@@ -1,0 +1,276 @@
+From 675afe0c226ce1ed4b8bfe03a675b555e94af39b Mon Sep 17 00:00:00 2001
+From: christophedbr <88616489+christophedbr@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 18:12:37 +0000
+Subject: [PATCH] =?UTF-8?q?Dada:=20la=20page=20se=20construit=20en=20direc?=
+ =?UTF-8?q?t=20pendant=20que=20l'agent=20l'=C3=A9crit=20;=20un=20deck=20pr?=
+ =?UTF-8?q?opos=C3=A9=20s'ouvre=20sur=20la=20slide=20chang=C3=A9e?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/web/src/dada/core-pages.tsx |  2 +
+ apps/web/src/dada/dada-shell.tsx |  9 ++--
+ apps/web/src/dada/dada.css       |  4 ++
+ apps/web/src/dada/i18n.ts        |  1 +
+ apps/web/src/dada/live-draft.tsx | 80 +++++++++++++++++++++++++++++++-
+ tests/browser/dada-streaming.ts  | 68 +++++++++++++++++++++++++++
+ 6 files changed, 159 insertions(+), 5 deletions(-)
+ create mode 100644 tests/browser/dada-streaming.ts
+
+diff --git a/apps/web/src/dada/core-pages.tsx b/apps/web/src/dada/core-pages.tsx
+index 3aaf1dd..787bcfc 100644
+--- a/apps/web/src/dada/core-pages.tsx
++++ b/apps/web/src/dada/core-pages.tsx
+@@ -87,6 +87,8 @@ export interface OpenProposal {
+   readonly status?: string;
+   /** Changes each time the agent revises its draft: the page view reloads the draft then. */
+   readonly updated_at?: string;
++  /** A deck's proposal opens on the slide it changes first. */
++  readonly focus?: string | null;
+ }
+ 
+ /** How often the page view looks for the agent's draft and presence (ms). */
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index 3c4839f..746508d 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -20,7 +20,7 @@ import { ReviewPreview } from "../review/review-preview.tsx";
+ import { setTabIcon } from "./favicon.ts";
+ 
+ import { CoreView, coreHref, readCorePath, useCore, useInboxCount, useOpenProposals, usePresence } from "./core-pages.tsx";
+-import { AgentsHere, DraftFrame, publishKept } from "./live-draft.tsx";
++import { AgentsHere, DraftFrame, publishKept, StreamFrame, useStreamingDraft } from "./live-draft.tsx";
+ import { Icon, type IconName } from "./icons.tsx";
+ import { footPlanLabel, SideFoot, useUsage } from "./side-foot.tsx";
+ import { notifyMentions } from "./mentions.ts";
+@@ -1140,6 +1140,7 @@ function PageView({
+   const allProposals = useOpenProposals(hasCore && details !== null, coreKind, artifactId);
+   const proposals = useMemo(() => allProposals.filter((p) => (p.status ?? "open") === "open"), [allProposals]);
+   const agentsHere = usePresence(hasCore && details !== null, artifactId);
++  const streaming = useStreamingDraft(hasCore && details !== null, artifactId);
+   // The agent's draft shows on the page by itself; the person can look at the published page instead.
+   const [draftHidden, setDraftHidden] = useState(false);
+   const setNotice = useCallback((text: string): void => { toast(text); }, []);
+@@ -1438,8 +1439,10 @@ function PageView({
+               version={selected}
+             />
+           ) : null}
+-          {liveDraft !== null ? (
+-            <DraftFrame proposalId={liveDraft.id} revision={liveDraft.updated_at ?? liveDraft.id} title={name} />
++          {streaming !== null && !isOld && !textEditing ? (
++            <StreamFrame draft={streaming} title={name} />
++          ) : liveDraft !== null ? (
++            <DraftFrame focus={liveDraft.focus} proposalId={liveDraft.id} revision={liveDraft.updated_at ?? liveDraft.id} title={name} />
+           ) : deckLive ? (
+             <div className="dada-frame dada-frame--deck">
+               <iframe className="dada-deck-frame" ref={deckRef} src={`/id/deck/${encodeURIComponent(artifactId)}`} title={name} />
+diff --git a/apps/web/src/dada/dada.css b/apps/web/src/dada/dada.css
+index d7853c0..f9a82cc 100644
+--- a/apps/web/src/dada/dada.css
++++ b/apps/web/src/dada/dada.css
+@@ -492,3 +492,7 @@
+ /* Réglages > Abonnement, sold by the team's agent: plan tiles and top-ups (same look as the hosted plan page). */
+ /* On a phone the menu is out of the page's flow: it took a row of its own and pushed an open page down the screen. */
+ @media (max-width: 760px) { .dada-app.is-page:not(.is-mobile-open) > .dada-side { display: none; } }
++/* The page growing as the agent writes it (21 Dec 2026). */
++.dada-frame--writing { position: relative; }
++.d-writing { align-items: center; background: var(--d-bg-raised, var(--d-bg)); border-radius: 999px; box-shadow: var(--d-shadow-menu, 0 4px 16px rgb(0 0 0 / 0.12)); color: var(--d-ink-2); display: inline-flex; font: 500 12px/1 var(--d-font); gap: 6px; left: 12px; padding: 7px 11px; position: absolute; top: 12px; z-index: 2; }
++:root:not([data-motion="reduce"]) .d-writing .d-here__dot { animation: d-here-pulse 1.4s ease-in-out infinite; }
+diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
+index 43544b1..1fffae1 100644
+--- a/apps/web/src/dada/i18n.ts
++++ b/apps/web/src/dada/i18n.ts
+@@ -225,6 +225,7 @@ const EN: Readonly<Record<string, string>> = {
+   "{n} agents travaillent ici": "{n} agents are working here",
+   "{who} modifie cette page": "{who} is changing this page",
+   "{who} lit cette page": "{who} is reading this page",
++  "{who} écrit…": "{who} is writing…",
+   "{n} propositions": "{n} proposals",
+   "Qui a fait quoi : la frise des versions": "Who did what: the versions timeline",
+   "Répondre": "Reply",
+diff --git a/apps/web/src/dada/live-draft.tsx b/apps/web/src/dada/live-draft.tsx
+index 6bfd6ae..34d7594 100644
+--- a/apps/web/src/dada/live-draft.tsx
++++ b/apps/web/src/dada/live-draft.tsx
+@@ -7,6 +7,7 @@
+  * agent has nothing more to do). A deck sent by an older connector, without its page, is still
+  * published by the agent (push_proposal).
+  */
++import { useEffect, useRef, useState } from "react";
+ import { t } from "./i18n.ts";
+ import { publishFiles, utf8 } from "./publish.ts";
+ import type { AgentHere } from "./core-pages.tsx";
+@@ -51,14 +52,14 @@ export async function publishKept(input: {
+ }
+ 
+ /** The draft itself, sandboxed: served by core with its own strict rules, no access to the app. */
+-export function DraftFrame({ proposalId, revision, title }: { readonly proposalId: string; readonly revision: string; readonly title: string }) {
++export function DraftFrame({ focus, proposalId, revision, title }: { readonly focus?: string | null | undefined; readonly proposalId: string; readonly revision: string; readonly title: string }) {
+   return (
+     <div className="dada-frame dada-frame--draft">
+       <iframe
+         className="dada-draft-frame"
+         key={revision}
+         sandbox="allow-scripts allow-popups allow-modals allow-forms"
+-        src={`/id/api/proposals/${encodeURIComponent(proposalId)}/draft?v=${encodeURIComponent(revision)}`}
++        src={`/id/api/proposals/${encodeURIComponent(proposalId)}/draft?v=${encodeURIComponent(revision)}${focus ? `#${encodeURIComponent(focus)}` : ""}`}
+         title={t("Brouillon : {name}", { name: title })}
+       />
+     </div>
+@@ -80,3 +81,78 @@ export function AgentsHere({ agents }: { readonly agents: readonly AgentHere[] }
+     </span>
+   );
+ }
++
++export interface StreamingDraft {
++  readonly seq: number;
++  readonly by: string;
++  readonly html: string;
++}
++
++/**
++ * The page as the agent writes it, passed on by its chat card (20 Dec 2026). Polled fast while
++ * something comes in, slower when nothing does. Null when nobody is writing.
++ */
++export function useStreamingDraft(enabled: boolean, ref: string): StreamingDraft | null {
++  const [draft, setDraft] = useState<StreamingDraft | null>(null);
++  const seq = useRef(0);
++  useEffect(() => {
++    if (!enabled) return;
++    let alive = true;
++    let timer = 0;
++    let quiet = 0;
++    const tick = async (): Promise<void> => {
++      try {
++        if (document.visibilityState === "visible") {
++          const r = await fetch(`/id/api/drafts/live?ref=${encodeURIComponent(ref)}&since=${seq.current}`, { credentials: "same-origin" });
++          const data = r.ok ? ((await r.json()) as { draft: { seq: number; by: string; done: boolean; html?: string } | null }) : { draft: null };
++          const d = data.draft;
++          if (d === null || d.done) {
++            quiet += 1;
++            seq.current = 0;
++            if (alive) setDraft(null);
++          } else if (d.html !== undefined) {
++            quiet = 0;
++            seq.current = d.seq;
++            const next = { by: d.by, html: d.html, seq: d.seq };
++            if (alive) setDraft(next);
++          }
++        }
++      } catch {
++        // Try again at the next tick.
++      }
++      if (alive) timer = window.setTimeout(() => void tick(), quiet > 3 ? 2500 : 700);
++    };
++    void tick();
++    return () => {
++      alive = false;
++      window.clearTimeout(timer);
++    };
++  }, [enabled, ref]);
++  return draft;
++}
++
++/** The page growing as the agent writes it: core's sandboxed frame, fed by messages (no reload, no flash). */
++export function StreamFrame({ draft, title }: { readonly draft: StreamingDraft; readonly title: string }) {
++  const frame = useRef<HTMLIFrameElement>(null);
++  const ready = useRef(false);
++  const latest = useRef(draft);
++  latest.current = draft;
++  useEffect(() => {
++    const onMessage = (event: MessageEvent): void => {
++      if (event.source !== frame.current?.contentWindow || (event.data as { type?: string } | null)?.type !== "dada-draft-ready") return;
++      ready.current = true;
++      frame.current?.contentWindow?.postMessage({ html: latest.current.html, seq: latest.current.seq, type: "dada-draft" }, "*");
++    };
++    window.addEventListener("message", onMessage);
++    return () => window.removeEventListener("message", onMessage);
++  }, []);
++  useEffect(() => {
++    if (ready.current) frame.current?.contentWindow?.postMessage({ html: draft.html, seq: draft.seq, type: "dada-draft" }, "*");
++  }, [draft]);
++  return (
++    <div className="dada-frame dada-frame--draft dada-frame--writing">
++      <span className="d-writing"><span className="d-here__dot" />{t("{who} écrit…", { who: agentName(draft.by) })}</span>
++      <iframe className="dada-draft-frame" ref={frame} sandbox="allow-scripts" src="/id/drafts/stream-frame" title={t("Brouillon : {name}", { name: title })} />
++    </div>
++  );
++}
+diff --git a/tests/browser/dada-streaming.ts b/tests/browser/dada-streaming.ts
+new file mode 100644
+index 0000000..e95a2f1
+--- /dev/null
++++ b/tests/browser/dada-streaming.ts
+@@ -0,0 +1,68 @@
++// Captures for the page growing as the agent writes it (21 Dec 2026).
++// Needs core's test/dev-live.ts running (/tmp/devlive/info.json). /id/* is sent to it.
++import {mkdir, readFile} from "node:fs/promises";
++import {chromium, type Page} from "@playwright/test";
++import {createTestInstallation, removeTestInstallation, startTestServer} from "../support/runtime-harness.js";
++import {publishNew} from "../support/publishing.js";
++
++const out = process.argv[2] ?? "/tmp/stream-shots";
++const theme = (process.argv[3] ?? "light") as "light" | "dark";
++const info = JSON.parse(await readFile("/tmp/devlive/info.json", "utf8")) as {port: number; cookie: string; token: string; folder: string};
++const core = `http://localhost:${info.port}`;
++const installation = await createTestInstallation();
++const server = await startTestServer(installation);
++const browser = await chromium.launch({headless: true, executablePath: "/opt/pw-browsers/chromium"});
++const errors: string[] = [];
++const sessionCookie = info.cookie.split("; ").find((c) => c.startsWith("dada_session="))!;
++const asPerson = (method: string, path: string, body?: unknown) =>
++  fetch(`${core}${path}`, {method, headers: {cookie: sessionCookie, origin: core, "content-type": "application/json"}, body: body === undefined ? undefined : JSON.stringify(body)}).then(async (r) => ({status: r.status, body: await r.json().catch(() => null) as any}));
++const asAgent = (method: string, path: string, body?: unknown) =>
++  fetch(`${core}${path}`, {method, headers: {authorization: `Bearer ${info.token}`, "content-type": "application/json"}, body: body === undefined ? undefined : JSON.stringify(body)}).then(async (r) => ({status: r.status, body: await r.json().catch(() => null) as any}));
++const shot = async (page: Page, name: string) => { await page.mouse.move(1430, 890); await page.screenshot({path: `${out}/${name}-${theme === "dark" ? "sombre" : "clair"}.png`}); };
++
++const style = `<style>body{margin:0;font:19px/1.65 Georgia,serif;color:#222;background:#fbf8f3}main{max-width:720px;margin:0 auto;padding:64px 24px}h1{font-weight:500;font-size:46px;margin:0 0 6px}h2{font-weight:500;font-size:26px;margin:40px 0 8px;color:#c2410c}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:16px 0}.grid div{height:110px;border-radius:8px;background:#e8e3da}</style>`;
++const v1 = `<!doctype html><title>Repérages</title>${style}<main><h1>Repérages</h1><p>Trois lieux retenus pour Film Nord.</p></main>`;
++const full = `<!doctype html><title>Repérages</title>${style}<main><h1>Repérages</h1><p>Trois lieux retenus pour Film Nord, visités le 18 décembre.</p><h2>1. Le pont des Arts</h2><p>Lumière rasante à l'aube, peu de passage avant 7 h. Autorisation de la Ville à demander.</p><div class="grid"><div></div><div></div><div></div></div><h2>2. La forge</h2><p>Grand volume, sol en terre battue. Le son résonne : prévoir des couvertures.</p><div class="grid"><div></div><div></div><div></div></div><h2>3. Le marché couvert</h2><p>Disponible le lundi seulement. Néons à garder tels quels.</p><ul><li>Accès camion par la rue arrière</li><li>Électricité sur place, 32 A</li><li>Loges dans l'ancienne fromagerie</li></ul></main>`;
++
++try {
++  await mkdir(out, {recursive: true});
++  const pub = await publishNew(server, installation, {accessSetting: "account_required", content: v1, idempotencyKey: `dada-stream-key-${theme}`, name: "Repérages", tags: []});
++  const id = pub.body.artifact.id as string;
++  const projectId = pub.body.artifact.projectId as string;
++  await asPerson("POST", "/id/api/library/items", {kind: "page", ref: id, title: "Repérages", url: `/review?artifact=${id}&project=${projectId}`, folder_id: info.folder});
++  await asAgent("POST", "/id/api/versions", {kind: "page", ref: id, title: "Repérages", content: v1});
++
++  const ctx = await browser.newContext({colorScheme: theme, viewport: {height: 900, width: 1440}, deviceScaleFactor: 2});
++  await ctx.addInitScript((t) => { try { localStorage.setItem("artifact-review-theme", t === "dark" ? "moon" : "sun"); } catch {} }, theme);
++  const page = await ctx.newPage();
++  page.on("pageerror", (e) => { if (!/ViewTransition/.test(e.message)) errors.push(e.message); });
++  page.on("console", (m) => { if (m.type() === "error" && !/favicon|401|404|ViewTransition/.test(m.text())) errors.push(m.text()); });
++  await page.route(/\/id\//, async (route) => {
++    const url = new URL(route.request().url());
++    if (url.origin === core) return route.continue();
++    const response = await route.fetch({url: `${core}${url.pathname}${url.search}`, headers: {...route.request().headers(), cookie: sessionCookie, origin: core}});
++    await route.fulfill({response});
++  });
++  await page.goto(`${server.baseUrl}/review?artifact=${id}&project=${projectId}`);
++  await page.locator(".dada-pagename").waitFor();
++  await page.waitForTimeout(1500);
++
++  // The agent writes: its card passes the page on as it grows.
++  const steps = 14;
++  for (let i = 1; i <= steps; i++) {
++    const cut = Math.round((full.length * i) / steps);
++    await asAgent("POST", "/id/api/drafts/live", {ref: id, html: full.slice(0, cut)});
++    await page.waitForTimeout(500);
++    if (i === 1) await page.locator(".dada-frame--writing").waitFor({timeout: 10000});
++    if (i === 5) { await page.waitForTimeout(400); await shot(page, "1-ecrit-debut"); }
++    if (i === 10) { await page.waitForTimeout(400); await shot(page, "2-ecrit-milieu"); }
++  }
++  // Sent for good: the draft to keep or set aside.
++  await asAgent("POST", "/id/api/proposals", {kind: "page", ref: id, title: "Repérages", content: full, summary: "Les trois lieux, avec les notes de visite"});
++  await page.locator(".dada-frame--draft:not(.dada-frame--writing)").waitFor({timeout: 10000});
++  await page.waitForTimeout(1500);
++  await shot(page, "3-brouillon-fini");
++  console.log("errors:", JSON.stringify(errors.slice(0, 10)));
++} finally {
++  await browser.close(); await server.stop?.(); await removeTestInstallation(installation);
++}
+-- 
+2.43.0
+

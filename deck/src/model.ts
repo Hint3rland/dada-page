@@ -197,7 +197,13 @@ function idsExcept(deck: Deck, id: string): Set<string> {
 
 function cleanId(id: unknown): string | undefined {
   if (typeof id !== "string") return undefined;
-  const clean = id.trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+  const dashed = id.slice(0, 200).trim().toLowerCase().replace(/[^a-z0-9_-]+/g, "-");
+  // Trim dashes at both ends without a regex (CodeQL: slow regex on long input).
+  let start = 0;
+  let end = dashed.length;
+  while (start < end && dashed[start] === "-") start++;
+  while (end > start && dashed[end - 1] === "-") end--;
+  const clean = dashed.slice(start, end).slice(0, 40);
   return clean || undefined;
 }
 

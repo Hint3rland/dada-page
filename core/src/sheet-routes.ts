@@ -2,9 +2,11 @@ import { readFileSync } from "node:fs";
 import express, { type Express, type Request, type Response } from "express";
 import type { Store } from "./db.ts";
 import type { Item, Library, Viewer } from "./library.ts";
+import type { Cap } from "./project-access.ts";
 import { norm, Sheets, SheetError, type ColumnKind, type ItemOut, type Op, type SheetActor, type SheetItem, type Tag, type TagList } from "./sheet.ts";
 import { errorBox, esc, page } from "./views.ts";
 import type { Actor } from "./work-routes.ts";
+import type { Here } from "./here.ts";
 
 /**
  * HTTP for Dada Sheet. JSON under /id/api/sheet (the browser and the connector use the same calls),
@@ -33,6 +35,8 @@ export interface SheetDeps {
   store: Store;
   actor: (req: Request) => Promise<Actor | null>;
   themeCss?: (a: Actor, folderId: string | null) => string;
+  /** Who is on the sheet now (here.ts): an agent that changes cells shows where. */
+  here?: Here;
 }
 
 export interface Person {
@@ -47,6 +51,7 @@ export interface Person {
 const APP_DIR = new URL("./sheet-app/", import.meta.url);
 const asset = (name: string) => readFileSync(new URL(name, APP_DIR), "utf8");
 const themeStyle = (css: string) => (css ? `<style id="dada-theme">${css.replace(/<\//g, "<\\/")}</style>` : "");
+const READ_ONLY = "Your role in this project lets you look at its sheets, not change them.";
 const ROLE_FR: Record<string, string> = { owner: "Propriétaire", admin: "Admin", member: "Membre" };
 
 export function mountSheets(app: Express, deps: SheetDeps): void {
@@ -62,16 +67,53 @@ export function mountSheets(app: Express, deps: SheetDeps): void {
   /** For records that do not need to say who acted (making the team's contacts list). */
   const plain = (a: Actor): SheetActor => ({ userId: a.user.id, userName: a.user.name || a.user.email, workspaceId: a.workspaceId, agent: a.agent?.name ?? null });
   const viewer = (a: Actor): Viewer => ({ userId: a.user.id, workspaceId: a.workspaceId, role: a.role });
-  const mayOpen = (a: Actor, id: string): Item | null => {
+  const mayOpen = (a: Actor, id: string): { item: Item | null; rights: Set<Cap> } => {
     const item = library.itemByRef(a.workspaceId, "sheet", id);
-    if (item && !library.canSeeItem(viewer(a), item)) throw new SheetError(404, "Sheet not found.");
-    return item;
+    const { rights } = library.rightsOn(viewer(a), id, ["sheet"]);
+    if (!rights.has("view")) throw new SheetError(404, "Sheet not found.");
+    return { item, rights };
   };
   const chainOf = (folderId: string | null) => (folderId ? library.pathOf(folderId).map((f) => f.id) : []);
   const folderOfSheet = (a: Actor, id: string) => library.itemByRef(a.workspaceId, "sheet", id)?.folder_id ?? null;
 
+  /**
+   * What a guest sees of the team in a sheet: the people of their projects and whoever is already in its cells,
+   * by name. No e-mail, no phone, no other contact. Null for a team member.
+   */
+  const guestView = (a: Actor, id: string | null) => {
+    const known = library.companions(viewer(a));
+    if (!known) return null;
+    const inCells = new Set<string>();
+    if (id) {
+      for (const it of sheets.read(a, id).items) {
+        if (it.type !== "row") continue;
+        for (const v of Object.values((it.cells ?? {}) as Record<string, unknown>)) if (Array.isArray(v)) for (const x of v) inCells.add(String(x));
+      }
+    }
+    const contacts = sheets.contactsList(plain(a)).id;
+    const mine = (p: Person) => p.ref === `u:${a.user.id}`;
+    return {
+      people: (all: Person[]): Person[] =>
+        all
+          .filter((p) => inCells.has(p.ref) || (p.kind === "member" && known.has(p.ref.slice(2))) || (p.kind === "agent" && known.has(store.agentById(p.ref.slice(2))?.owner_user_id ?? "")))
+          .map((p) => (mine(p) ? p : { ref: p.ref, name: p.name, kind: p.kind, ...(p.kind === "contact" ? {} : { role: p.kind === "agent" ? "Agent" : "Équipe" }) })),
+      tags: (all: Tag[]): Tag[] => all.filter((t) => t.list_id !== contacts || inCells.has(`t:${t.id}`)).map((t) => (t.list_id === contacts ? { ...t, fields: {} } : t)),
+    };
+  };
+  /** A list belongs to the team or to a project: changing it asks for the right to edit there. */
+  const mayChangeList = (a: Actor, listId: string): TagList => {
+    const list = sheets.list(a.workspaceId, listId);
+    if (!list || (list.folder_id && !library.canSeeFolder(viewer(a), list.folder_id))) throw new SheetError(404, "List not found.");
+    if (!library.allowed(viewer(a), list.folder_id, "edit")) throw new SheetError(403, READ_ONLY);
+    return list;
+  };
+
   /** Everyone a people cell can hold: the team, its agents, and its contacts. */
-  const people = (a: Actor): Person[] => {
+  const people = (a: Actor, id: string | null = null): Person[] => {
+    const all = everyone(a);
+    return guestView(a, id)?.people(all) ?? all;
+  };
+  const everyone = (a: Actor): Person[] => {
     const out: Person[] = [];
     for (const m of store.members(a.workspaceId)) {
       if ((m as { status?: string }).status && (m as { status?: string }).status !== "active") continue;
@@ -106,7 +148,21 @@ export function mountSheets(app: Express, deps: SheetDeps): void {
     // make sure the team's contacts list exists before listing
     sheets.contactsList(plain(a));
     const { lists, tags } = sheets.lists(a.workspaceId, chain);
-    return { ...data, lists, tags, tags_seq: sheets.tagSeq(a.workspaceId), people: people(a), links: linked(a, data.items), link: `/id/sheet/${id}` };
+    const guest = guestView(a, id);
+    return { ...data, lists, tags: guest ? guest.tags(tags) : tags, tags_seq: sheets.tagSeq(a.workspaceId), people: guest ? guest.people(everyone(a)) : everyone(a), links: linked(a, data.items), link: `/id/sheet/${id}` };
+  };
+
+  /** Whether a request only adds comments or answers to them (what a commenter may write in a sheet). */
+  const onlyComments = (a: Actor, id: string, req: Request): boolean => {
+    if (req.path.endsWith("/edit")) return Array.isArray(req.body?.changes) && req.body.changes.length > 0 && (req.body.changes as Record<string, unknown>[]).every((c) => c?.action === "comment");
+    if (!req.path.endsWith("/ops") || !Array.isArray(req.body?.ops) || !req.body.ops.length) return false;
+    const items = new Map(sheets.read(a, id).items.map((x) => [x.id, x]));
+    const isComment = (x: unknown) => (items.get(String(x)) as { type?: string } | undefined)?.type === "comment";
+    return (req.body.ops as Op[]).every((op) => {
+      if (op?.op === "put") return op.item?.type === "comment" && !items.has(op.item.id);
+      if (op?.op === "patch") return isComment(op.id) && Object.keys(op.set ?? {}).every((k) => k === "thread" || k === "resolved");
+      return false;
+    });
   };
 
   const api =
@@ -115,7 +171,12 @@ export function mountSheets(app: Express, deps: SheetDeps): void {
       const a = await deps.actor(req);
       if (!a) return res.status(401).json({ error: "Sign in first." });
       try {
-        if (opts.open && req.params.id) mayOpen(a, String(req.params.id));
+        if (opts.open && req.params.id) {
+          const id = String(req.params.id);
+          const { rights } = mayOpen(a, id);
+          // Readers and clients of a project look at its sheets; whoever may comment writes comments, nothing else.
+          if (req.method !== "GET" && !rights.has("edit") && !(rights.has("comment") && onlyComments(a, id, req))) throw new SheetError(403, READ_ONLY);
+        }
         const out = await fn(a, req, res);
         if (!res.headersSent) res.json(out);
       } catch (error) {
@@ -136,6 +197,7 @@ export function mountSheets(app: Express, deps: SheetDeps): void {
       (a, req, res) => {
         const folderId = req.body?.folder_id ? String(req.body.folder_id) : null;
         if (folderId && !library.canSeeFolder(viewer(a), folderId)) throw new SheetError(404, "Folder not found.");
+        if (!library.allowed(viewer(a), folderId, "edit")) throw new SheetError(403, READ_ONLY);
         const actor = who(a, req);
         const columns = Array.isArray(req.body?.columns) ? resolveNewColumns(actor, req.body.columns, chainOf(folderId)) : undefined;
         const made = sheets.create(actor, { title: req.body?.title, columns });
@@ -166,10 +228,21 @@ export function mountSheets(app: Express, deps: SheetDeps): void {
       const tagsSince = Number(req.query.tags_since) || 0;
       const t = sheets.listChanges(a.workspaceId, chainOf(folderOfSheet(a, id)), tagsSince);
       const newRefs = out.items.some((x) => x.type === "row");
-      return { ...out, lists: t.lists, tags: t.tags, tags_seq: t.seq, ...(newRefs ? { links: linked(a, out.items) } : {}), ...(t.tags.length ? { people: people(a) } : {}) };
+      const guest = t.tags.length || newRefs ? guestView(a, id) : null;
+      const tags = guest ? guest.tags(t.tags) : t.tags;
+      return { ...out, lists: t.lists, tags, tags_seq: t.seq, ...(newRefs ? { links: linked(a, out.items) } : {}), ...(t.tags.length || (guest && newRefs) ? { people: people(a, id) } : {}) };
     }),
   );
-  app.post("/id/api/sheet/:id/ops", json, api((a, req) => sheets.apply(who(a, req), String(req.params.id), (req.body?.ops ?? []) as Op[])));
+  /** An agent's changes: everyone on the sheet sees the cell (or line) it changed last. */
+  const agentAt = (a: Actor, id: string, ops: Op[]) => {
+    if (!a.agent || !deps.here) return;
+    deps.here.agent(a.workspaceId, id, a.agent, "writing", agentSpot(ops));
+  };
+  app.post("/id/api/sheet/:id/ops", json, api((a, req) => {
+    const ops = (req.body?.ops ?? []) as Op[];
+    agentAt(a, String(req.params.id), ops);
+    return sheets.apply(who(a, req), String(req.params.id), ops);
+  }));
   app.post(
     "/id/api/sheet/:id/edit",
     json,
@@ -177,6 +250,7 @@ export function mountSheets(app: Express, deps: SheetDeps): void {
       const id = String(req.params.id);
       const actor = who(a, req);
       const { ops, created, warnings } = readableOps(a, actor, id, req.body?.changes);
+      if (ops.length) agentAt(a, id, ops);
       const out = ops.length ? sheets.apply(actor, id, ops) : sheets.read(a, id);
       return { ...out, created_tags: created, warnings, link: `/id/sheet/${id}` };
     }),
@@ -202,6 +276,7 @@ export function mountSheets(app: Express, deps: SheetDeps): void {
     api(
       (a, req) => {
         let chain: string[] = [];
+        const sheet = req.query.sheet ? String(req.query.sheet) : null;
         if (req.query.sheet) {
           mayOpen(a, String(req.query.sheet));
           chain = chainOf(folderOfSheet(a, String(req.query.sheet)));
@@ -212,7 +287,8 @@ export function mountSheets(app: Express, deps: SheetDeps): void {
         }
         sheets.statusList(who(a, req));
         sheets.contactsList(who(a, req));
-        return { ...sheets.lists(a.workspaceId, chain), tags_seq: sheets.tagSeq(a.workspaceId) };
+        const { lists, tags } = sheets.lists(a.workspaceId, chain);
+        return { lists, tags: guestView(a, sheet)?.tags(tags) ?? tags, tags_seq: sheets.tagSeq(a.workspaceId) };
       },
       { open: false },
     ),
@@ -222,10 +298,8 @@ export function mountSheets(app: Express, deps: SheetDeps): void {
     api(
       (a, req) => {
         const value = String(req.query.value ?? "");
-        const rows = sheets.uses(a.workspaceId, value).filter((r) => {
-          const item = library.itemByRef(a.workspaceId, "sheet", r.sheet_id);
-          return !item || library.canSeeItem(viewer(a), item);
-        });
+        const rightsOn = library.rightsReader(viewer(a));
+        const rows = sheets.uses(a.workspaceId, value).filter((r) => rightsOn(r.sheet_id, ["sheet"]).rights.has("view"));
         return { uses: rows };
       },
       { open: false },
@@ -238,18 +312,19 @@ export function mountSheets(app: Express, deps: SheetDeps): void {
       (a, req, res) => {
         const folderId = req.body?.folder_id ? String(req.body.folder_id) : null;
         if (folderId && !library.canSeeFolder(viewer(a), folderId)) throw new SheetError(404, "Folder not found.");
+        if (!library.allowed(viewer(a), folderId, "edit")) throw new SheetError(403, READ_ONLY);
         res.status(201);
         return { list: sheets.createList(who(a, req), { name: req.body?.name, kind: req.body?.kind, folder_id: folderId }) };
       },
       { open: false },
     ),
   );
-  app.patch("/id/api/tags/lists/:list", json, api((a, req) => ({ list: sheets.renameList(who(a, req), String(req.params.list), String(req.body?.name ?? "")) }), { open: false }));
+  app.patch("/id/api/tags/lists/:list", json, api((a, req) => ({ list: sheets.renameList(who(a, req), mayChangeList(a, String(req.params.list)).id, String(req.body?.name ?? "")) }), { open: false }));
   app.delete(
     "/id/api/tags/lists/:list",
     api(
       (a, req) => {
-        sheets.deleteList(who(a, req), String(req.params.list));
+        sheets.deleteList(who(a, req), mayChangeList(a, String(req.params.list)).id);
         return { ok: true };
       },
       { open: false },
@@ -258,7 +333,20 @@ export function mountSheets(app: Express, deps: SheetDeps): void {
   app.post(
     "/id/api/tags/lists/:list/tags",
     json,
-    api((a, req) => ({ tag: sheets.saveTag(who(a, req), String(req.params.list), { name: req.body?.name, color: req.body?.color, fields: req.body?.fields }) }), { open: false }),
+    api(
+      (a, req) => {
+        const listId = String(req.params.list);
+        const list = sheets.list(a.workspaceId, listId);
+        const input = { name: req.body?.name, color: req.body?.color, fields: req.body?.fields };
+        // A guest who edits a project's sheets adds words to the team's lists, without changing or reading the others.
+        const addsOnly = list && !list.folder_id && a.role === "guest" && [...library.visibleFolders(viewer(a)).keys()].some((f) => library.allowed(viewer(a), f, "edit"));
+        if (!addsOnly) return { tag: sheets.saveTag(who(a, req), mayChangeList(a, listId).id, input) };
+        const existed = sheets.findTag(listId, String(input.name ?? ""));
+        const tag = existed ?? sheets.saveTag(who(a, req), listId, input);
+        return { tag: existed && list.kind === "contacts" ? { ...tag, fields: {} } : tag };
+      },
+      { open: false },
+    ),
   );
   app.patch(
     "/id/api/tags/:tag",
@@ -267,6 +355,7 @@ export function mountSheets(app: Express, deps: SheetDeps): void {
       (a, req) => {
         const t = sheets.tag(a.workspaceId, String(req.params.tag));
         if (!t) throw new SheetError(404, "Tag not found.");
+        mayChangeList(a, t.list_id);
         return { tag: sheets.saveTag(who(a, req), t.list_id, { tag_id: t.id, name: req.body?.name, color: req.body?.color, fields: req.body?.fields }) };
       },
       { open: false },
@@ -276,7 +365,10 @@ export function mountSheets(app: Express, deps: SheetDeps): void {
     "/id/api/tags/:tag",
     api(
       (a, req) => {
-        sheets.deleteTag(who(a, req), String(req.params.tag));
+        const t = sheets.tag(a.workspaceId, String(req.params.tag));
+        if (!t) throw new SheetError(404, "Tag not found.");
+        mayChangeList(a, t.list_id);
+        sheets.deleteTag(who(a, req), t.id);
         return { ok: true };
       },
       { open: false },
@@ -296,7 +388,7 @@ export function mountSheets(app: Express, deps: SheetDeps): void {
     if (!a) return res.redirect(`/id/login?next=${encodeURIComponent(req.originalUrl)}`);
     const id = String(req.params.id);
     try {
-      const item = mayOpen(a, id);
+      const { item } = mayOpen(a, id);
       const sheet = sheets.info(a, id);
       const folder = item?.folder_id ? library.folder(item.folder_id) : null;
       const boot = {
@@ -360,7 +452,7 @@ export function mountSheets(app: Express, deps: SheetDeps): void {
     const created: string[] = [];
     const warnings: string[] = [];
     let dir: Person[] | null = null;
-    const directory = () => (dir ??= people(a));
+    const directory = () => (dir ??= people(a, id));
     let n = 0;
     const newId = (p: string) => `${p}${Date.now().toString(36)}${(n++).toString(36)}${Math.random().toString(36).slice(2, 5)}`;
 
@@ -545,3 +637,14 @@ export function mountSheets(app: Express, deps: SheetDeps): void {
 }
 
 export type { Tag };
+
+/** Where an agent's changes land: the last cell it wrote, else the last line it added or changed. */
+export function agentSpot(ops: readonly Op[]): { cell: { row: string; col?: string } } | undefined {
+  for (let i = ops.length - 1; i >= 0; i--) {
+    const op = ops[i]!;
+    if (op.op === "cell") return { cell: { row: op.row, col: op.col } };
+    if (op.op === "put" && (op.item as { type?: string }).type === "row") return { cell: { row: op.item.id } };
+    if (op.op === "patch") return { cell: { row: op.id } };
+  }
+  return undefined;
+}

@@ -29,7 +29,7 @@ export type Moment = "publish" | "take" | "hand";
 interface RuleJson {
   id: string;
   text: string;
-  source: "team" | "project";
+  source: "team" | "project" | "dada";
 }
 interface CheckJson {
   result?: "pass" | "missing" | "held" | "stop";
@@ -48,14 +48,23 @@ const what: Record<Moment, string> = { publish: "Not published", take: "Task not
  */
 export async function checkRules(
   library: LibraryClient | undefined,
-  input: { moment: Moment; title: string; ref?: string; folder?: string | null; project?: string; task_id?: string; checks?: { rule: string; status: string; note?: string }[]; question_id?: string },
+  input: {
+    moment: Moment;
+    title: string;
+    ref?: string;
+    folder?: string | null;
+    project?: string;
+    task_id?: string;
+    checks?: { rule: string; status: string; note?: string }[];
+    question_id?: string;
+  },
 ): Promise<string> {
   // Without a library (or with a stand-in that has no rule checks), nothing to check.
   if (!library || typeof library.coreWithStatus !== "function") return "";
   const { status, data } = await library.coreWithStatus<CheckJson>("POST", "/rule-checks", { ...input, folder: input.folder ?? undefined, checks: input.checks ?? [] });
   if (status === 404 && !data.result) return ""; // An older Dada Page without rule checks.
   if (status >= 400 && !data.result) throw new Error(data.error ?? `rule check error ${status}`);
-  const line = (r: RuleJson) => `- [${r.id}] (${r.source === "team" ? "team" : "project"}) ${r.text}`;
+  const line = (r: RuleJson) => `- [${r.id}] (${r.source}) ${r.text}`;
   switch (data.result) {
     case "pass":
       return data.out_of_rule

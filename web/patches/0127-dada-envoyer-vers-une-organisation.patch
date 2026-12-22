@@ -1,0 +1,56 @@
+From 847b270b689a9a0292d9c24a2fa8a5397f7271a9 Mon Sep 17 00:00:00 2001
+From: christophedbr <88616489+christophedbr@users.noreply.github.com>
+Date: Mon, 21 Dec 2026 18:27:59 +0000
+Subject: [PATCH] Dada: envoyer un projet ou un dossier vers une autre
+ organisation, et importer un projet (.dada)
+
+---
+ apps/web/src/dada/dada-shell.tsx  | 4 ++++
+ apps/web/src/dada/folder-tree.tsx | 2 ++
+ apps/web/src/dada/i18n.ts         | 2 ++
+ 3 files changed, 8 insertions(+)
+
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index 14f75ef..625e5e6 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -1811,6 +1811,10 @@ function NewPageMenu({ anchor, folderId, onClose, onConnector, onCreated, onFold
+       <button className="dada-newmenu__it" disabled={busy !== null} onClick={() => fileRef.current?.click()} role="menuitem" type="button">
+         <Icon name="upload" /><span>{busy === "import" ? t("Import…") : t("Importer")}</span><kbd>HTML, image, PDF</kbd>
+       </button>
++      {/* A whole project from another Dada Page (.dada file): core makes it again here. */}
++      <button className="dada-newmenu__it" disabled={busy !== null} onClick={() => window.location.assign("/id/transfer/import")} role="menuitem" type="button">
++        <Icon name="folder" /><span>{t("Importer un projet")}</span><kbd>.dada</kbd>
++      </button>
+       <input accept=".html,.htm,text/html,image/*,application/pdf" hidden onChange={(event) => { const file = event.target.files?.[0]; if (file !== undefined) void importFile(file); event.target.value = ""; }} ref={fileRef} type="file" />
+       {error === null ? null : <p className="dada-newmenu__error">{error}</p>}
+       <div className="dada-newmenu__sep" />
+diff --git a/apps/web/src/dada/folder-tree.tsx b/apps/web/src/dada/folder-tree.tsx
+index c44fe86..d2f7978 100644
+--- a/apps/web/src/dada/folder-tree.tsx
++++ b/apps/web/src/dada/folder-tree.tsx
+@@ -203,6 +203,8 @@ export function FolderTree({
+               {flat ? null : <button onClick={() => { setMenu(null); setCreatingIn(folder.id); toggle(folder.id, true); }} type="button">{t("Nouveau sous-dossier")}</button>}
+               {/* Every page of the folder in its format (Word, Excel, PowerPoint, Markdown…), as one .zip made by core. */}
+               <button onClick={() => { setMenu(null); window.location.assign(`/id/export/${encodeURIComponent(folder.id)}/zip`); }} type="button">{isProject ? t("Exporter le projet (.zip)") : t("Exporter le dossier (.zip)")}</button>
++              {/* Copy or move it, whole, to another organisation of the same person (core: /id/transfer). */}
++              <button onClick={() => { setMenu(null); window.location.assign(`/id/transfer/send/${encodeURIComponent(folder.id)}`); }} type="button">{t("Envoyer vers une organisation…")}</button>
+               <button className="is-danger" onClick={() => { setMenu(null); void run(() => deleteFolder(folder.id), t("Dossier « {title} » supprimé.", { title: folder.title }), () => createFolder(folder.title, folder.parent_id)); }} type="button">{t("Supprimer (si vide)")}</button>
+             </Menu>
+           ) : null}
+diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
+index adc4c6f..52234b0 100644
+--- a/apps/web/src/dada/i18n.ts
++++ b/apps/web/src/dada/i18n.ts
+@@ -398,6 +398,8 @@ const EN: Readonly<Record<string, string>> = {
+   "Exporter en Markdown": "Export as Markdown",
+   "Exporter le projet (.zip)": "Export the project (.zip)",
+   "Exporter le dossier (.zip)": "Export the folder (.zip)",
++  "Envoyer vers une organisation…": "Send to an organisation…",
++  "Importer un projet": "Import a project",
+   "Sélectionne un texte du deck puis « Commenter », ou appuie sur C.": "Select text in the deck, then “Comment”, or press C.",
+   "Une nouvelle version est arrivée entre-temps. Rien n'a changé ; la liste est à jour.": "A newer version arrived in the meantime. Nothing changed; the list is up to date.",
+   "Aucune page ici pour l'instant": "No pages here yet",
+-- 
+2.43.0
+

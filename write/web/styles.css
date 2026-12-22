@@ -209,8 +209,10 @@ button {
   display: flex;
   margin-right: 4px;
 }
+.presence__group { display: flex; align-items: center; }
+.presence__group + .presence__group { margin-left: 8px; }
 .presence .avatar + .avatar {
-  margin-left: -6px;
+  margin-left: -3px;
 }
 .ghost {
   border: 1px solid var(--line);
@@ -458,9 +460,7 @@ button {
   z-index: 41;
 }
 .menu {
-  position: fixed;
-  top: 50px;
-  left: 14px;
+  position: absolute;
   z-index: 42;
   width: 300px;
   background: white;
@@ -633,10 +633,6 @@ button {
 .chev {
   flex: none;
   opacity: 0.7;
-}
-.docs-menu {
-  top: 50px;
-  left: 14px;
 }
 
 /* Tabs of a document */
@@ -863,8 +859,8 @@ body { background: var(--d-bg); color: var(--d-ink); }
 button { color: inherit; }
 kbd { font: 12px var(--d-font); color: var(--d-ink-3); }
 
-/* Top bar: 44px, no border until scrolled content passes under it */
-.topbar { height: var(--d-topbar); padding: 0 12px; background: color-mix(in srgb, var(--d-bg) 94%, transparent); }
+/* Top bar: 44px, no border until scrolled content passes under it. Above the tabs pill, so that its menus are too. */
+.topbar { z-index: 20; height: var(--d-topbar); padding: 0 12px; background: color-mix(in srgb, var(--d-bg) 94%, transparent); }
 .crumbs { gap: 6px; min-width: 0; }
 .crumb-icon { display: inline-flex; color: var(--d-write); }
 .crumb-title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40vw; }
@@ -874,9 +870,18 @@ kbd { font: 12px var(--d-font); color: var(--d-ink-3); }
 .ghost { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 0; border-radius: 7px; background: none; color: var(--d-ink); font-size: 14px; }
 .ghost:hover { background: var(--d-hover); }
 .ghost svg { color: var(--d-ink-2); }
+/* « Partager » stands out, the same in every brick; what sits beside it is ink, not grey. */
+.ghost.share { background: var(--d-primary); color: var(--d-on-primary); border-radius: 6px; font-size: 13px; font-weight: 500; height: 28px; padding: 0 10px; }
+.ghost.share:hover { background: var(--d-primary); opacity: .88; }
+.ghost.share svg { color: inherit; display: none; }
+html[data-dada-column] .topbar .icon-btn { color: var(--d-ink); }
 .status { font-size: 12px; color: var(--d-ink-3); }
-.docs-menu { left: 0; top: calc(100% + 6px); min-width: 280px; }
-.docs-menu .menu-item { display: flex; align-items: center; gap: 10px; }
+/* A menu of the top bar sits under its button (TopMenu.tsx keeps it inside the window) and scrolls when the window is short. */
+.top-menu { position: relative; flex: none; }
+.top-menu > .menu { left: 0; top: calc(100% + 6px); max-width: calc(100vw - 16px); max-height: calc(100vh - 60px); overflow-y: auto; }
+.docs-menu .menu-docs { max-height: 40vh; }
+.docs-menu .menu-item { justify-content: flex-start; }
+.docs-menu .menu-item > span:not(.check) { flex: 1; min-width: 0; }
 .docs-menu .menu-item svg { color: var(--d-ink-2); flex: none; }
 .docs-menu .menu-item kbd { margin-left: auto; }
 .menu { background: var(--d-bg-raised); border: 0; box-shadow: var(--d-shadow-menu); border-radius: var(--d-radius-lg); }
@@ -1079,12 +1084,14 @@ kbd { font: 12px var(--d-font); color: var(--d-ink-3); }
 .dw-tools .dw-tb[data-tip]::after { content: attr(data-tip); position: absolute; bottom: calc(100% + 10px); left: 50%; translate: -50% 3px; white-space: nowrap; padding: 5px 9px; border-radius: 7px; background: var(--d-ink); color: var(--d-bg); font: 500 12px var(--d-font); opacity: 0; pointer-events: none; transition: opacity 120ms, translate 160ms var(--d-snap); }
 .dw-tools .dw-tb[data-tip]:hover::after { opacity: 1; translate: -50% 0; }
 
-/* Who is here: avatars open a small list (person or agent, since when). Agents = initial in a rounded square, no star */
+/* Who is here: avatars open a small list (person or agent, since when). Agents: their own avatar, round like the people; no star */
 .presence { border: 0; background: none; padding: 2px; border-radius: 999px; cursor: pointer; display: flex; align-items: center; }
 .presence:hover { background: var(--d-hover); }
-.avatar.agent { border-radius: 7px; background: var(--d-ink) !important; color: var(--d-bg); font-size: 11px; box-shadow: none; }
+.avatar, .live-chip__av { position: relative; }
+.avatar img, .live-chip__av img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; }
+.avatar.agent { background: var(--d-ink) !important; color: var(--d-bg); font-size: 11px; box-shadow: none; }
 .avatar.more { background: var(--d-bg-soft); color: var(--d-ink-2); }
-.who-menu { left: auto; right: 14px; width: 320px; padding: 6px; }
+.who-menu { width: 320px; padding: 6px; }
 .who-head { padding: 6px 8px 8px; font: 600 12px var(--d-font); color: var(--d-ink-3); }
 .who-row { display: grid; grid-template-columns: 26px 1fr auto; grid-template-rows: auto auto; column-gap: 10px; align-items: center; padding: 6px 8px; border-radius: 8px; }
 .who-row:hover { background: var(--d-hover); }
@@ -1115,7 +1122,7 @@ kbd { font: 12px var(--d-font); color: var(--d-ink-3); }
 
 /* Live edits by an agent or a person: chip near the avatars, rail + soft reveal on the block */
 .live-chip { display: inline-flex; align-items: center; gap: 7px; height: 28px; padding: 0 10px 0 4px; border-radius: 8px; background: var(--d-bg-soft); color: var(--d-ink-2); font: 500 12.5px var(--d-font); max-width: 340px; animation: live-chip 6s ease forwards; }
-.live-chip__av { width: 20px; height: 20px; border-radius: 6px; background: var(--d-ink); color: var(--d-bg); display: grid; place-items: center; font: 600 10px var(--d-font); flex: none; }
+.live-chip__av { width: 20px; height: 20px; border-radius: 50%; background: var(--d-ink); color: var(--d-bg); display: grid; place-items: center; font: 600 10px var(--d-font); flex: none; }
 .live-chip__text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .live-chip__go { border: 0; background: none; color: var(--d-ink); font: 600 12.5px var(--d-font); cursor: pointer; padding: 0 2px; }
 @keyframes live-chip { 0% { opacity: 0; translate: 0 -3px; } 6% { opacity: 1; translate: 0 0; } 85% { opacity: 1; } 100% { opacity: 0; } }
@@ -1198,6 +1205,7 @@ button.status[data-tip]:hover::after { opacity: 1; transition-delay: 250ms; }
 @media (max-width: 900px) {
   .topbar .ghost { font-size: 0; gap: 0; padding: 6px; }
   .topbar .ghost svg { width: 16px; height: 16px; }
+  .topbar .ghost.share svg { display: block; }
 }
 @media (max-width: 600px) {
   .topbar button.status { font-size: 0; padding: 6px; }
@@ -1208,6 +1216,9 @@ button.status[data-tip]:hover::after { opacity: 1; transition-delay: 250ms; }
 .topbar:has([data-dada-nav-slot] dada-nav) { align-items: stretch; border-bottom: 1px solid var(--d-line); }
 .topbar:has([data-dada-nav-slot] dada-nav) > * { align-self: center; }
 .topbar:has([data-dada-nav-slot] dada-nav) > .crumbs { align-self: stretch; }
+
+/* Reading only (the person's role in the project): the tabs cannot be changed. */
+.is-reading .page-tools, .is-reading .tab-item.add { display: none !important; }
 
 /* Dropping a picture or a file on the document. */
 .editor-wrap.is-dropping .bn-editor {

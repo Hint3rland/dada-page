@@ -41,8 +41,31 @@ links on yourself. Google and Microsoft sign-in are optional too (see `.env.exam
 50 a week per domain, so if your content domain's DNS is at Cloudflare, switch to one wildcard certificate:
 see `compose.cloudflare.yaml`.
 
-**Backups.** `./backup.sh` takes a consistent copy of accounts and library while running (keeps 14). Run it
-nightly with cron, and set `BACKUP_RCLONE_REMOTE` to copy it off the server (e.g. Cloudflare R2).
+**Show pages in another site.** By default no other site can show Dada pages in a frame. To let one
+site do it (a client portal, for example), set `DADA_EMBED=on` and `DADA_EMBED_ORIGINS=https://portal.example.com`
+in `.env` (several addresses: separated by spaces), then `docker compose up -d caddy`. People still need to be
+signed in to Dada to see private pages. If that site shares your parent domain, the sign-in comes along by itself.
+That site (and its agent) can also drive the tab bar of a set shown in the frame: list the tabs, open one, add
+or remove one, with `postMessage` (`{type: "dada-tabs", action: "list" | "open" | "add" | "remove"}`). The
+messages are described at the top of the tab bar's code, in `core/src/nav-script.ts`. Restart core after a change:
+`docker compose up -d core caddy`.
+
+**Backups.** `./backup.sh` takes a consistent copy of accounts and library while running (keeps 14). Media are read
+straight from the volumes, so the disk only needs free space for one new archive. It stops
+before writing when the disk is too full. If several installs share a server, each saves the one started from its folder.
+
+*To Google Drive, from the settings.* Once, on the server: `./update.sh --install-cron` (`setup.sh` offers it) and a
+Google access in `.env` (`DADA_DRIVE_*`, see `.env.example`). Then an admin opens Réglages > Outils reliés, links
+their Drive and ticks « Sauvegarde complète ». Each night (`DADA_BACKUP_HOUR`, 3 by default) the server makes an
+archive and Dada Page sends it encrypted, then checks that Google holds exactly the same file. The copies go to
+"Dada Page/Sauvegardes du serveur", or to a folder you pick, also in a shared drive. With « Libérer la place sur le
+serveur », the archive here is removed once its copy is checked, so the disk needs room for one archive only.
+Keep the recovery key shown there: nothing is removed here before you have opened it. `./decrypt-backup.sh
+file.dadaenc` opens a copy with openssl alone.
+
+*Without Google Drive.* Run `./backup.sh` nightly with cron, and set `BACKUP_RCLONE_REMOTE` to copy it off the
+server (e.g. Cloudflare R2). If such a line is in place, the settings use its archives and do not make a second one.
+
 Open the library once, then invite your team from **Équipe**.
 
 To connect Claude or ChatGPT, start the agents too:

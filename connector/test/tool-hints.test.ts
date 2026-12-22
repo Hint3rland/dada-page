@@ -9,9 +9,11 @@ import type { LibraryClient } from "../src/library.js";
 import type { MediaClient } from "../src/media-tools.js";
 import { createServer } from "../src/server.js";
 import type { SetupClient } from "../src/setup-tools.js";
+import type { SourceClient } from "../src/source-tools.js";
 import { loadGuides } from "../src/skills.js";
 import type { ThemeClient } from "../src/themes.js";
 import { hintsFor, TOOL_HINTS } from "../src/tool-hints.js";
+import { CARD_TOOLS, WORK_CARD_URI } from "../src/cards.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
@@ -26,13 +28,19 @@ describe("tool hints", () => {
       themes: {} as ThemeClient,
       media: {} as MediaClient,
       setup: {} as SetupClient,
+      sources: {} as SourceClient,
       bugs: {} as BugSink,
       caller: { agent: "Claude" },
+      publicBase: "https://pages.example.com/connect",
     });
     const [a, b] = InMemoryTransport.createLinkedPair();
     await server.connect(a);
     const client = new Client({ name: "test", version: "0" });
     await client.connect(b);
+    // The connector's own logo and website, for the agent's list of connectors.
+    const info = client.getServerVersion();
+    expect(info?.icons?.[0]?.src).toBe("https://pages.example.com/connect/icons/logo.png");
+    expect(info?.websiteUrl).toBe("https://dadapage.com");
     const tools = (await client.listTools()).tools;
     expect(tools.length).toBeGreaterThan(50);
     for (const tool of tools) {
@@ -43,6 +51,13 @@ describe("tool hints", () => {
       for (const key of ["readOnlyHint", "destructiveHint", "openWorldHint"] as const) {
         expect(typeof tool.annotations?.[key], `${tool.name}.${key}`).toBe("boolean");
       }
+      // Each tool shows the icon of its format: a PNG at a public address and the SVG inline.
+      expect(tool.icons?.length, `${tool.name}.icons`).toBe(2);
+      expect(tool.icons?.[0]?.src, tool.name).toMatch(/^https:\/\/pages\.example\.com\/connect\/icons\/[a-z]+\.png$/);
+      // Each tool says what it answers as data.
+      expect(tool.outputSchema?.type, `${tool.name}.outputSchema`).toBe("object");
+      // Sheets, canvases, documents and tasks show the work card in the chat.
+      if (CARD_TOOLS.has(tool.name)) expect((tool._meta?.ui as { resourceUri?: string })?.resourceUri, tool.name).toBe(WORK_CARD_URI);
       // A tool cannot be both read-only and destructive.
       expect(tool.annotations?.readOnlyHint && tool.annotations?.destructiveHint, tool.name).toBe(false);
       // Claude's directory asks for a type on every parameter.

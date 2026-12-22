@@ -1,0 +1,34 @@
+From f3428265012f87d9081403cd725ed002a21ba064 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Tue, 22 Dec 2026 09:18:38 +0000
+Subject: [PATCH] Dada: compact menu keeps the button that opens it always
+ visible, in place of the logo
+
+---
+ apps/web/src/dada/dada.css | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/apps/web/src/dada/dada.css b/apps/web/src/dada/dada.css
+index 5b8882f..bc06533 100644
+--- a/apps/web/src/dada/dada.css
++++ b/apps/web/src/dada/dada.css
+@@ -399,12 +399,12 @@
+ .dada-app--3col .dada-side { overflow: hidden auto; }
+ .dada-app--3col .dada-ws { gap: 6px; padding: 0; }
+ .dada-app--3col .dada-side__toggle { flex: none; height: 30px; justify-content: center; padding: 0; width: 30px; }
+-/* Compact: the logo stays at its place; the toggle shows over it when the pointer is on the top row. */
++/* Ouvert : le bouton est à droite du nom. Replié : il prend la place du logo. */
+ .dada-app--3col .dada-ws { padding-left: 5px; position: relative; }
+ .dada-app--3col .dada-ws > .dada-sp { flex: 1; }
+-.dada-app--3col.is-compact .dada-side__toggle { left: 1px; opacity: 0; position: absolute; top: 3px; }
+-.dada-app--3col.is-compact .dada-ws:hover .dada-side__toggle, .dada-app--3col.is-compact .dada-side__toggle:focus-visible { opacity: 1; }
+-.dada-app--3col.is-compact .dada-ws:hover > .dada-logo, .dada-app--3col.is-compact .dada-ws:has(.dada-side__toggle:focus-visible) > .dada-logo { opacity: 0; }
++/* Menu replié : le bouton pour le rouvrir reste toujours visible, à la place du logo. */
++.dada-app--3col.is-compact .dada-side__toggle { left: 1px; position: absolute; top: 3px; }
++.dada-app--3col.is-compact .dada-ws > .dada-logo { opacity: 0; }
+ .dada-app--3col .dada-side__rule { border-top: 1px solid var(--d-line); flex: none; margin: 8px 4px 0; }
+ .dada-app--3col .dada-si, .dada-app--3col .dada-fo { position: relative; white-space: nowrap; }
+ .dada-app--3col .dada-fo__name { padding-left: 4px; }
+-- 
+2.43.0
+

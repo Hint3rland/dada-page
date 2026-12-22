@@ -198,6 +198,11 @@ interface Row {
   ref_key: string | null;
   /** 1 when a person took a found media out of the library: indexing does not bring it back. */
   ignored: number;
+  /** The Drive connection the original goes to or is on, its file there, and how sending went. */
+  ext_conn: string | null;
+  ext_file_id: string | null;
+  offload_state: "pending" | "done" | "failed" | null;
+  offload_error: string | null;
   created_by: string;
   created_at: string;
   updated_at: string;
@@ -247,13 +252,15 @@ export class Mediatheque {
   ) {
     db.exec(SCHEMA);
     // Columns added after the first release (18 Dec 2026): media found in pages.
-    for (const col of ["source_kind TEXT NOT NULL DEFAULT 'upload'", "owns_source INTEGER NOT NULL DEFAULT 1", "ref_key TEXT", "ignored INTEGER NOT NULL DEFAULT 0"]) {
+    // 20 Dec 2026: originals sent to the project's Google Drive (see cloud-jobs.ts).
+    for (const col of ["source_kind TEXT NOT NULL DEFAULT 'upload'", "owns_source INTEGER NOT NULL DEFAULT 1", "ref_key TEXT", "ignored INTEGER NOT NULL DEFAULT 0", "ext_conn TEXT", "ext_file_id TEXT", "offload_state TEXT", "offload_error TEXT"]) {
       try {
         db.exec(`ALTER TABLE mediatheque_items ADD COLUMN ${col}`);
       } catch {
         /* already there */
       }
     }
+    media.places = (viewer) => this.places(viewer);
     db.exec("CREATE INDEX IF NOT EXISTS mediatheque_items_key ON mediatheque_items (workspace_id, ref_key)");
     // Work cut short by a restart starts again.
     db.prepare("UPDATE mediatheque_items SET preview_state = 'pending' WHERE preview_state = 'working'").run();
@@ -262,6 +269,33 @@ export class Mediatheque {
 
   stop(): void {
     this.stopped = true;
+  }
+
+  /** Where a folder's originals go instead of staying here: a Drive connection id, or null. */
+  private offloadTo: ((workspaceId: string, folderId: string | null) => string | null) | null = null;
+  setOffload(fn: ((workspaceId: string, folderId: string | null) => string | null) | null): void {
+    this.offloadTo = fn;
+  }
+
+  /** For one person: whether a file (med_…) is in a folder or on a page they may open; null when it is nowhere yet. */
+  private places(viewer: Viewer): (fileId: string) => boolean | null {
+    const items = this.db
+      .prepare("SELECT id, folder_id, source_file, original_file, thumb_file, preview_file, ref_key FROM mediatheque_items WHERE workspace_id = ?")
+      .all(viewer.workspaceId) as unknown as Pick<Row, "id" | "folder_id" | "source_file" | "original_file" | "thumb_file" | "preview_file" | "ref_key">[];
+    const pages = new Map<string, string[]>();
+    for (const u of this.db.prepare("SELECT item_id, src_ref FROM mediatheque_uses WHERE workspace_id = ?").all(viewer.workspaceId) as { item_id: string; src_ref: string }[]) {
+      pages.set(u.item_id, [...(pages.get(u.item_id) ?? []), u.src_ref]);
+    }
+    const folders = this.library.visibleFolders(viewer);
+    const rightsOn = this.library.rightsReader(viewer);
+    const seen = new Map<string, boolean>();
+    for (const it of items) {
+      const on = pages.get(it.id) ?? [];
+      const ok = (it.folder_id ? folders.has(it.folder_id) : !on.length && viewer.role !== "guest") || on.some((ref) => rightsOn(ref).rights.has("view"));
+      const files = [it.source_file, it.original_file, it.thumb_file, it.preview_file, it.ref_key?.startsWith("media:") ? it.ref_key.slice(6) : null];
+      for (const f of files) if (f) seen.set(f, ok || (seen.get(f) ?? false));
+    }
+    return (fileId) => seen.get(fileId) ?? null;
   }
 
   // ---------- adding ----------
@@ -305,6 +339,13 @@ export class Mediatheque {
         t,
         t,
       );
+    // The project sends its originals to its Drive: kept here until they are there.
+    const ext = this.offloadTo?.(viewer.workspaceId, folderId) ?? null;
+    if (ext && file.bytes > 0) {
+      this.db
+        .prepare("UPDATE mediatheque_items SET original_file = source_file, keep_original = 1, origin_kind = 'here', ext_conn = ?, offload_state = 'pending' WHERE id = ?")
+        .run(ext, id);
+    }
     this.markDuplicate(viewer.workspaceId, id, file.sha256);
     if (input.status) this.setStatus(actor, id, input.status, folderId);
     if (input.tags?.length) this.addTags(actor, id, input.tags, folderId);
@@ -619,7 +660,9 @@ export class Mediatheque {
     if (folderId && !this.library.canSeeFolder(viewer, folderId)) throw new MediathequeError(404, "Folder not found.");
     const status = this.ensureStatusList(actor);
     const { lists, tags } = this.sheets.lists(viewer.workspaceId, this.chain(folderId));
-    return { lists: lists.filter((l) => l.kind !== "contacts"), tags, status_list: status };
+    const shown = lists.filter((l) => l.kind !== "contacts");
+    const ids = new Set(shown.map((l) => l.id));
+    return { lists: shown, tags: tags.filter((t) => ids.has(t.list_id)), status_list: status };
   }
 
   // ---------- changing ----------
@@ -696,6 +739,80 @@ export class Mediatheque {
     // A page's own file (owns_source 0) stays: the page still shows it.
     const kept = row.owns_source ? null : row.source_file;
     for (const f of new Set([row.thumb_file, row.preview_file, row.original_file, row.source_file])) if (f && f !== kept) this.media.remove(row.workspace_id, f);
+  }
+
+  // ---------- originals sent to a Drive (see cloud-jobs.ts) ----------
+
+  /** The next original waiting to go to a Drive, once its previews are made. */
+  nextOffload(): { id: string; workspace_id: string; folder_id: string | null; name: string; mime: string; bytes: number; ext_conn: string; path: string | null } | null {
+    const r = this.db
+      .prepare(
+        `SELECT * FROM mediatheque_items WHERE offload_state = 'pending' AND deleted = 0 AND preview_state NOT IN ('pending', 'working')
+         ORDER BY created_at LIMIT 1`,
+      )
+      .get() as Row | undefined;
+    if (!r) return null;
+    const file = r.original_file ?? r.source_file;
+    return { id: r.id, workspace_id: r.workspace_id, folder_id: r.folder_id, name: r.name, mime: r.mime, bytes: r.bytes, ext_conn: r.ext_conn!, path: file ? this.media.localPath(r.workspace_id, file) : null };
+  }
+
+  /** The original is on the Drive: the copy here goes, unless it is also the preview. */
+  offloaded(id: string, to: { file_id: string; url: string | null; path: string; label: string }): void {
+    const r = this.row(id);
+    if (!r) return;
+    const local = r.original_file;
+    const keepLocal = !!local && (local === r.preview_file || local === r.thumb_file);
+    this.db
+      .prepare(
+        `UPDATE mediatheque_items SET ext_file_id = ?, offload_state = 'done', offload_error = NULL, origin_kind = 'place', origin_label = ?, origin_path = ?, origin_url = ?,
+           original_file = CASE WHEN ? THEN original_file ELSE NULL END, keep_original = 0,
+           source_file = CASE WHEN ? THEN source_file ELSE NULL END, updated_at = ? WHERE id = ?`,
+      )
+      .run(to.file_id, to.label, to.path, to.url, keepLocal ? 1 : 0, keepLocal ? 1 : 0, now(), id);
+    if (r.deleted) return;
+    if (local && !keepLocal && r.owns_source) this.media.remove(r.workspace_id, local);
+  }
+
+  offloadFailed(id: string, error: string, giveUp: boolean): void {
+    this.db.prepare("UPDATE mediatheque_items SET offload_state = ?, offload_error = ? WHERE id = ?").run(giveUp ? "failed" : "pending", error.slice(0, 300), id);
+  }
+
+  /** Originals already here, in these folders, go to the Drive too. Returns how many. */
+  queueOffload(workspaceId: string, folderIds: string[], connectionId: string): number {
+    if (!folderIds.length) return 0;
+    const marks = folderIds.map(() => "?").join(",");
+    return Number(
+      this.db
+        .prepare(
+          `UPDATE mediatheque_items SET ext_conn = ?, offload_state = 'pending', offload_error = NULL
+           WHERE workspace_id = ? AND deleted = 0 AND source_kind = 'upload' AND original_file IS NOT NULL AND ext_file_id IS NULL
+             AND (offload_state IS NULL OR offload_state = 'failed') AND folder_id IN (${marks})`,
+        )
+        .run(connectionId, workspaceId, ...folderIds).changes,
+    );
+  }
+
+  /** How many originals of these folders are here, waiting or on a Drive. */
+  offloadCounts(workspaceId: string, folderIds: string[]): { here: number; waiting: number; failed: number; sent: number } {
+    if (!folderIds.length) return { here: 0, waiting: 0, failed: 0, sent: 0 };
+    const marks = folderIds.map(() => "?").join(",");
+    const r = this.db
+      .prepare(
+        `SELECT SUM(CASE WHEN original_file IS NOT NULL AND ext_file_id IS NULL AND offload_state IS NULL THEN 1 ELSE 0 END) AS here,
+                SUM(CASE WHEN offload_state = 'pending' THEN 1 ELSE 0 END) AS waiting,
+                SUM(CASE WHEN offload_state = 'failed' THEN 1 ELSE 0 END) AS failed,
+                SUM(CASE WHEN offload_state = 'done' THEN 1 ELSE 0 END) AS sent
+         FROM mediatheque_items WHERE workspace_id = ? AND deleted = 0 AND source_kind = 'upload' AND folder_id IN (${marks})`,
+      )
+      .get(workspaceId, ...folderIds) as Record<string, number | null>;
+    return { here: r.here ?? 0, waiting: r.waiting ?? 0, failed: r.failed ?? 0, sent: r.sent ?? 0 };
+  }
+
+  /** Where to fetch an original kept on a Drive, for someone who can see the media. */
+  externalOriginal(viewer: Viewer, id: string): { connection_id: string; file_id: string; name: string; mime: string } | null {
+    const item = this.get(viewer, id);
+    const r = this.row(item.id);
+    return r?.ext_conn && r.ext_file_id ? { connection_id: r.ext_conn, file_id: r.ext_file_id, name: r.name, mime: r.mime } : null;
   }
 
   // ---------- media found in the project's pages (see media-index.ts) ----------
@@ -977,7 +1094,7 @@ export class Mediatheque {
         path.unshift(f.name);
         f = f.parent_id ? visible.get(f.parent_id) : undefined;
       }
-      const original = this.fileUrl(r.original_file);
+      const original = this.fileUrl(r.original_file) ?? (r.ext_file_id ? `/id/api/mediatheque/items/${r.id}/original` : null);
       return {
         id: r.id,
         name: r.name,

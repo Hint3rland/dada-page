@@ -1,8 +1,11 @@
 import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import type { LibraryClient } from "./library.js";
 import { fileAfterPublish, folderField, whyCannotAdd } from "./library-tools.js";
+import { findTwin, newPageField, twinMessage } from "./duplicates.js";
+import { workingOn } from "./presence.js";
 import { checkRules, checksField, questionField, withNote } from "./rule-checks.js";
 import { proposeChange } from "./work-tools.js";
+import { askInChat } from "./chat-confirm.js";
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import {
@@ -146,14 +149,18 @@ export function registerDeckTools(server: McpServer, client: ArtifactServerClien
         share_by_link: z.boolean().optional().describe("true: anyone with the link can open it. Default: signed-in members only."),
         folder: folderField,
         task_id: z.string().optional().describe("The task this work is for (see list_tasks)."),
+        new_page: newPageField,
         checks: checksField,
         question_id: questionField,
       }),
       outputSchema: publishedSchema,
       _meta: { ui: { resourceUri: cardUri } },
     },
-    async ({ deck, share_by_link, folder, task_id, checks, question_id }): Promise<CallToolResult> =>
+    async ({ deck, share_by_link, folder, task_id, new_page, checks, question_id }): Promise<CallToolResult> =>
       guard(async () => {
+        // A deck with this name already here: change it instead of making a second one.
+        const twin = new_page ? null : await findTwin({ title: (deck as DeckInput).title ?? "", folder, kind: "deck" }, library, client);
+        if (twin) return { content: [{ type: "text", text: twinMessage(twin, "deck") }], isError: true };
         const ruleNote = await checkRules(library, { moment: "publish", title: (deck as DeckInput).title ?? "Deck", folder, task_id, checks, question_id });
         const blocked = await whyCannotAdd(library, folder);
         if (blocked) return { content: [{ type: "text", text: blocked }], isError: true };
@@ -174,6 +181,7 @@ export function registerDeckTools(server: McpServer, client: ArtifactServerClien
     },
     async ({ deck_id }): Promise<CallToolResult> =>
       guard(async () => {
+        workingOn(library, deck_id, "reading");
         const { deck, versionId } = await loadDeck(client, deck_id);
         const comments = await client.listComments(deck_id, "open");
         const bySlide = groupComments(deck, comments);
@@ -201,7 +209,7 @@ export function registerDeckTools(server: McpServer, client: ArtifactServerClien
     {
       title: "Edit a slide deck",
       description:
-        "Change an existing deck with a list of edits (update, insert, delete, move slides, or change the theme), or replace it whole with `deck`. With Dada Page projects on, this sends a proposal a person confirms (then push_proposal publishes it); otherwise it publishes a new version behind the same link.",
+        "Change an existing deck with a list of edits (update, insert, delete, move slides, or change the theme), or replace it whole with `deck`. With Dada Page projects on, this sends a draft people see live on the deck; when a person keeps it, it is published by itself; otherwise it publishes a new version behind the same link.",
       inputSchema: z.object({
         deck_id: z.string().describe("The deck's id (its page_id)."),
         edits: z.array(editSchema).optional().describe("Edits applied in order. Prefer this to resending the whole deck."),
@@ -212,12 +220,13 @@ export function registerDeckTools(server: McpServer, client: ArtifactServerClien
         checks: checksField,
         question_id: questionField,
       }),
-      outputSchema: publishedSchema.partial().extend({ proposal_id: z.string().optional(), status: z.string().optional() }),
+      outputSchema: publishedSchema.partial().extend({ proposal_id: z.string().optional(), status: z.string().optional(), summary: z.string().optional(), kind: z.string().optional(), review_link: z.string().optional(), page_id: z.string().optional(), name: z.string().optional() }),
       _meta: { ui: { resourceUri: cardUri } },
     },
-    async ({ deck_id, edits, deck, share_by_link, task_id, summary, checks, question_id }): Promise<CallToolResult> =>
+    async ({ deck_id, edits, deck, share_by_link, task_id, summary, checks, question_id }, ctx): Promise<CallToolResult> =>
       guard(async () => {
         if (!edits?.length && !deck) throw new Error("Send edits or a whole deck.");
+        workingOn(library, deck_id, "writing");
         let next: Deck;
         const ops = await Promise.all(((edits ?? []) as DeckOp[]).map((e) => (e.op === "set_deck" && e.theme ? withTheme(e) : e)));
         if (deck) {
@@ -235,7 +244,14 @@ export function registerDeckTools(server: McpServer, client: ArtifactServerClien
           next = applyOps(current.deck, ops);
         }
         const ruleNote = await checkRules(library, { moment: "publish", title: next.title, ref: deck_id, task_id, checks, question_id });
-        if (library) return withNote(await proposeChange(library, { kind: "deck", ref: deck_id, title: next.title, content: JSON.stringify(next, null, 2), summary, task_id }), ruleNote);
+        if (library) {
+          // The rendered page goes along, so people see the draft live and keeping it publishes it at once.
+          const render = await deckPageHtml(deck_id, next, editorBase).catch(() => undefined);
+          // The deck opens on the first slide this change touches.
+          const focus = firstSlideTouched(ops, next);
+          const proposed = withNote(await proposeChange(library, { kind: "deck", ref: deck_id, title: next.title, content: JSON.stringify(next, null, 2), summary, task_id, render, ...(focus ? { focus } : {}) }), ruleNote);
+          return (await askInChat(ctx, library, client, editorBase, proposed)) ?? proposed;
+        }
         const r = await publishDeck(client, deck_id, next, editorBase, share_by_link);
         return withFiling(published(r, next, "Updated", editorBase), await fileAfterPublish(library, { kind: "deck", ref: r.pageId, title: r.name, url: r.links.review, content: JSON.stringify(next, null, 2) }));
       }),
@@ -262,6 +278,26 @@ export async function loadDeck(
 }
 
 /** Publishes a new version of an existing deck. The page links to its editor, since its id is known. */
+/** The id of the first slide an edit changes, adds or moves (null for a deck-wide change). */
+export function firstSlideTouched(ops: readonly DeckOp[], next: Deck): string | null {
+  for (const op of ops) {
+    if (op.op === "update_slide" || op.op === "move_slide") return op.id;
+    if (op.op === "insert_slide") {
+      const id = (op.slide as { id?: string }).id;
+      if (id) return id;
+      const at = op.after ? next.slides.findIndex((s) => s.id === op.after) + 1 : 0;
+      return next.slides[at]?.id ?? null;
+    }
+    if (op.op === "delete_slide") continue;
+  }
+  return null;
+}
+
+/** The deck as the page people open (the same HTML publishDeck sends). */
+export async function deckPageHtml(deckId: string, deck: Deck, editorBase?: string): Promise<string> {
+  return renderDeck(deck, { assets: await deckAssets(deck), links: { edit: editorBase ? editorBase + encodeURIComponent(deckId) : undefined } });
+}
+
 export async function publishDeck(
   client: ArtifactServerClient,
   deckId: string,
@@ -271,7 +307,7 @@ export async function publishDeck(
 ): Promise<PublishResult> {
   const r = await client.publishHtml({
     title: deck.title,
-    html: renderDeck(deck, { assets: await deckAssets(deck), links: { edit: editorBase ? editorBase + encodeURIComponent(deckId) : undefined } }),
+    html: await deckPageHtml(deckId, deck, editorBase),
     pageId: deckId,
     shareByLink,
   });
@@ -280,7 +316,7 @@ export async function publishDeck(
 }
 
 /** The "deck" tag tells the library and the page view that this page is a deck (they show "Modifier"). */
-async function tagAsDeck(client: ArtifactServerClient, deckId: string): Promise<void> {
+export async function tagAsDeck(client: ArtifactServerClient, deckId: string): Promise<void> {
   try {
     await client.addTag(deckId, "deck");
   } catch (error) {

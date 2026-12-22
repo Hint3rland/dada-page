@@ -12,11 +12,12 @@ const POND = {
   side: '<path d="M 4.625 3.375 L 13.375 3.375 A 2.25 2.25 0 0 1 15.625 5.625 L 15.625 12.375 A 2.25 2.25 0 0 1 13.375 14.625 L 4.625 14.625 A 2.25 2.25 0 0 1 2.375 12.375 L 2.375 5.625 A 2.25 2.25 0 0 1 4.625 3.375 Z"/><path d="M 6.625 3.375 V 14.625"/>',
   plus: '<path d="M 9 4.375 V 13.625 M 4.375 9 H 13.625"/>',
   download: '<path d="M 9 2.75 V 11.25"/><path d="M 5.5 7.75 L 9 11.25 L 12.5 7.75"/><path d="M 3 14.75 H 15"/>',
+  list: '<path d="M 2.375 4.5 A 1 1 0 1 0 4.375 4.5 A 1 1 0 1 0 2.375 4.5 Z" fill="currentColor" stroke="none"/><path d="M 6.625 4.5 H 15.625"/><path d="M 2.375 9 A 1 1 0 1 0 4.375 9 A 1 1 0 1 0 2.375 9 Z" fill="currentColor" stroke="none"/><path d="M 6.625 9 H 15.625"/><path d="M 2.375 13.5 A 1 1 0 1 0 4.375 13.5 A 1 1 0 1 0 2.375 13.5 Z" fill="currentColor" stroke="none"/><path d="M 6.625 13.5 H 15.625"/>',
   clock: '<path d="M 2.125 9 A 6.875 6.875 0 1 0 15.875 9 A 6.875 6.875 0 1 0 2.125 9 Z"/><path d="M 9 5.25 L 9 8.625 A 0.75 0.75 0 0 0 9.375 9.25 L 11.5 10.5"/>',
   cmt: '<path d="M 4.625 3 L 13.375 3 A 2.25 2.25 0 0 1 15.625 5.25 L 15.625 10.75 A 2.25 2.25 0 0 1 13.375 13 L 9 13 A 0.625 0.625 0 0 0 8.625 13.125 L 6.5 14.75 A 0.625 0.625 0 0 1 5.5 14.375 L 5.5 13 L 4 13 A 1.5 1.5 0 0 1 2.375 11.5 L 2.375 5.25 A 2.25 2.25 0 0 1 4.625 3 Z"/>',
   dots: '<g fill="currentColor" stroke="none"><path d="M 3 9 A 1.25 1.25 0 1 0 5.5 9 A 1.25 1.25 0 1 0 3 9 Z"/><path d="M 7.75 9 A 1.25 1.25 0 1 0 10.25 9 A 1.25 1.25 0 1 0 7.75 9 Z"/><path d="M 12.5 9 A 1.25 1.25 0 1 0 15 9 A 1.25 1.25 0 1 0 12.5 9 Z"/></g>',
   play: '<path d="M 7.375 4.375 L 13.25 7.875 A 1.25 1.25 0 0 1 13.25 10.125 L 7.375 13.625 A 1.25 1.25 0 0 1 5.5 12.5 L 5.5 5.5 A 1.25 1.25 0 0 1 7.375 4.375 Z"/>',
-  share: '<path d="M 2.375 9 A 2 2 0 1 0 6.375 9 A 2 2 0 1 0 2.375 9 Z"/><path d="M 11.625 4.375 A 2 2 0 1 0 15.625 4.375 A 2 2 0 1 0 11.625 4.375 Z"/><path d="M 11.625 13.625 A 2 2 0 1 0 15.625 13.625 A 2 2 0 1 0 11.625 13.625 Z"/><path d="M 6.125 8.125 L 11.875 5.25"/><path d="M 6.125 9.875 L 11.875 12.75"/>',
+  share: '<path d="M 9 10.75 V 2.375"/><path d="M 5.5 5.875 L 8.125 3.25 A 1.25 1.25 0 0 1 9.875 3.25 L 12.5 5.875"/><path d="M 2.375 11.25 L 2.375 13.375 A 2.25 2.25 0 0 0 4.625 15.625 L 13.375 15.625 A 2.25 2.25 0 0 0 15.625 13.375 L 15.625 11.25"/>',
   back: '<path d="M 14.625 9 H 3.375"/><path d="M 7.875 4.5 L 4.25 8.125 A 1.25 1.25 0 0 0 4.25 9.875 L 7.875 13.5"/>',
   code: '<path d="M 6.5 4.75 L 3.25 8.125 A 1.25 1.25 0 0 0 3.25 9.875 L 6.5 13.25"/><path d="M 11.5 4.75 L 14.75 8.125 A 1.25 1.25 0 0 1 14.75 9.875 L 11.5 13.25"/><path d="M 9 3.375 V 14.625"/>',
   board: '<path d="M 4.625 2.375 L 13.375 2.375 A 2.25 2.25 0 0 1 15.625 4.625 L 15.625 13.375 A 2.25 2.25 0 0 1 13.375 15.625 L 4.625 15.625 A 2.25 2.25 0 0 1 2.375 13.375 L 2.375 4.625 A 2.25 2.25 0 0 1 4.625 2.375 Z"/><path d="M 6 6 L 10.75 6 A 1.25 1.25 0 0 1 12 7.25 L 12 12"/><path d="M 4.75 6 A 1.25 1.25 0 1 0 7.25 6 A 1.25 1.25 0 1 0 4.75 6 Z" fill="currentColor" stroke="none"/><path d="M 10.75 12 A 1.25 1.25 0 1 0 13.25 12 A 1.25 1.25 0 1 0 10.75 12 Z" fill="currentColor" stroke="none"/>',
@@ -83,15 +84,15 @@ function absorb(nodes) {
 /** Sends changes; the screen already shows them. On error, reload the truth from the server. */
 async function send(ops) {
   if (!ops.length) return;
-  inflight++; syncDot.className = "sync busy";
+  inflight++;
   try {
     const out = await call("POST", "/ops", { ops });
     absorb(out.nodes);
     if (out.canvas) seq = Math.max(seq, out.canvas.seq);
     markWhen();
-    syncDot.className = "sync"; syncDot.title = "Enregistré";
+    syncDot.className = "sync"; delete syncDot.dataset.tip;
   } catch (e) {
-    syncDot.className = "sync err"; syncDot.title = e.message;
+    syncDot.className = "sync err"; syncDot.dataset.tip = `Pas enregistré : ${e.message}`;
     toast(`Pas enregistré : ${e.message}`, false);
     await reload();
   } finally { inflight--; }
@@ -167,6 +168,7 @@ function applyView() {
   dots.style.opacity = view.z < 0.3 ? 0.6 : 1;
   $("pct").textContent = `${Math.round(view.z * 100)} %`;
   if (curPg) VIEWS[curPg] = { ...view };
+  room?.redraw();
 }
 function toWorld(cx, cy) { const r = stage.getBoundingClientRect(); return { x: (cx - r.left - view.x) / view.z, y: (cy - r.top - view.y) / view.z }; }
 function zoomAt(f, cx, cy) {
@@ -350,6 +352,7 @@ function markSel() {
   for (const [id, x] of DOM) x.el.classList.toggle("sel", sel.has(id));
   drawLinks();
   document.querySelectorAll("#outline [data-go]").forEach((b) => b.classList.toggle("sel", sel.has(b.dataset.go)));
+  room?.select(sel.size ? { page: curPg, ids: [...sel].slice(0, 20) } : null);
 }
 function setTool(t) {
   tool = t; document.querySelectorAll("[data-tool]").forEach((b) => b.classList.toggle("on", b.dataset.tool === t));
@@ -529,7 +532,9 @@ const menu = $("menu");
 function closeMenus() { document.querySelectorAll(".menu.open,.bubble.open").forEach((m) => m.classList.remove("open")); bubbleFor = null; for (const p of onPage().filter((n) => n.type === "pin" && !n.thread?.length && !n.seq)) { NODES.delete(p.id); world.querySelector(`[data-pin="${p.id}"]`)?.remove(); } }
 function openMenu(html, btn, onClick) {
   closeMenus(); menu.innerHTML = html; paintIcons(menu);
-  const r = btn.getBoundingClientRect(); menu.style.left = `${Math.min(r.left, innerWidth - 260)}px`; menu.style.top = `${r.bottom + 6}px`; menu.classList.add("open");
+  const r = btn.getBoundingClientRect(); menu.classList.add("open"); menu.style.left = `${Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8))}px`;
+  // From the bar at the bottom, the menu opens upwards.
+  menu.style.top = r.bottom + 6 + menu.offsetHeight > innerHeight ? `${Math.max(8, r.top - 6 - menu.offsetHeight)}px` : `${r.bottom + 6}px`;
   menu.onclick = (ev) => { const a = ev.target.closest("[data-a]"); if (!a) return; closeMenus(); onClick(a.dataset.a, a); };
 }
 function openFrameMenu(e, btn) {
@@ -703,4 +708,37 @@ setTimeout(() => ($("hint").style.opacity = 0), 7000);
   $("folder").textContent = BOOT.folder ? BOOT.folder.name : "Hors projet";
 })();
 addEventListener("resize", () => applyView());
+/* ---------- who else is here (here.js) ----------
+   A spot is a point of the board (its own coordinates), so it is the same at any zoom. What someone
+   has selected gets a frame in their colour. Agents show by their zone (claims, drawn above). */
+var room = window.dadaHere ? window.dadaHere.join({
+  ref: BOOT.id, kind: "board", slot: $("hereSlot"),
+  anchor(cx, cy) {
+    const r = stage.getBoundingClientRect();
+    if (cx < r.left || cy < r.top || cx > r.right || cy > r.bottom || !curPg) return null;
+    const w = toWorld(cx, cy);
+    return { page: curPg, x: Math.round(w.x), y: Math.round(w.y) };
+  },
+  place(c) {
+    if (!c.p || c.p.page !== curPg) return null;
+    const r = stage.getBoundingClientRect();
+    const x = r.left + view.x + c.p.x * view.z, y = r.top + view.y + c.p.y * view.z;
+    return x < r.left - 20 || y < r.top - 20 || x > r.right || y > r.bottom ? null : { x, y };
+  },
+  box(c, p) {
+    if (p.kind === "agent" || !c.s || c.s.page !== curPg) return null;
+    let x1 = Infinity, y1 = Infinity, x2 = -Infinity, y2 = -Infinity;
+    for (const id of c.s.ids || []) {
+      const d = DOM.get(id); if (!d) continue;
+      const b = d.el.getBoundingClientRect();
+      x1 = Math.min(x1, b.left); y1 = Math.min(y1, b.top); x2 = Math.max(x2, b.right); y2 = Math.max(y2, b.bottom);
+    }
+    return x1 === Infinity ? null : { x: x1 - 4, y: y1 - 4, w: x2 - x1 + 8, h: y2 - y1 + 8 };
+  },
+  follow(c) {
+    const at = c.p || null;
+    if (at && at.page !== curPg) goPage(at.page);
+    if (at) animateView({ x: stage.clientWidth / 2 - at.x * view.z, y: stage.clientHeight / 2 - at.y * view.z, z: view.z });
+  },
+}) : null;
 })();

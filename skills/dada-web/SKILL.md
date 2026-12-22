@@ -16,6 +16,7 @@ The published page **cannot load anything from another website**: no CDN scripts
 - Images: `https://` image URLs work. Small drawings: inline `<svg>`. Small generated images: `data:image/...` URLs (keep the page under a few MB).
 - Bigger images, videos and sounds: call `add_file`. You get the file's address at once (`/id/media/...`): put it in `<img src>`, `<video src controls>` or `<audio src controls>`. The file comes from a public https address, from base64 (small files), or from your shell with the upload command `add_file` gives (it sends the bytes in parts, so a 2 GB file is fine). `file_status` tells when it is ready. Prefer light previews (a 540p video, a 1600 px image) to original camera files.
 - Fonts: use system stacks. Sans: `Inter, system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif`. Serif: `"Source Serif 4", Georgia, "Times New Roman", serif`.
+- A font of their own: `@font-face` with a `data:` address works (if its licence allows it).
 - Charts: draw them with inline SVG or `<canvas>`, not a library.
 
 Start from a full document: `<!DOCTYPE html>`, `<meta charset="utf-8">`, `<meta name="viewport" content="width=device-width, initial-scale=1">`, and a `<title>`.
@@ -30,38 +31,47 @@ main { max-width: 860px; margin: 0 auto; padding: 56px 24px; }
 h1, h2 { font-family: var(--theme-font-titles); font-weight: var(--theme-title-weight); letter-spacing: var(--theme-title-tracking); line-height: 1.15; }
 .muted { color: var(--theme-muted); }
 hr, .card { border-color: var(--theme-line); }
-.button { background: var(--theme-accent); color: var(--theme-on-accent); }
+.button { background: var(--theme-text); color: var(--theme-bg); }
 .logo { width: 120px; height: 32px; background: var(--theme-logo) no-repeat left center / contain; }
 /* charts: var(--theme-chart-1) … var(--theme-chart-6) */
 ```
 
 - Call `read_theme` for the theme's guidance (tone, what the accent is for) and follow it.
-- One accent colour, used sparingly. Big titles, short paragraphs, lots of space.
+- One accent colour, used sparingly. The main button is in the text colour (black on a white page). Give it the accent colour only with a theme the team chose for its brand, never with the default one (`read_theme` says "applies from: default").
 - Do not write your own `dada-theme` block: it is replaced. To publish outside the brand (the person asked for it), add `<meta name="dada-theme" content="none">`.
+
+## How it looks: read `dada-design`
+
+Before you draw or restyle a page, read the guide `dada-design` (`read_guide`, name "dada-design"). It has ready blocks (head, menus, buttons, filters, cards, table, fields, gallery, dialog…) that follow the theme and work on a phone and on a computer, and one short file per subject. It also says how to follow the person's own style, and how to turn it into their own templates.
+
+In short: what the person clearly asks wins, then their project's skill and templates, then our blocks. Write for a phone first, use the width of a computer, one main button per area, and look at the page before you publish.
 
 ## Good pages
 
-- **Works on a phone.** Use flexible grids (`grid-template-columns: repeat(auto-fit, minmax(240px, 1fr))`), no fixed widths over 360px, no hover-only actions.
 - **Readable for comments.** People comment by pinning on text and images. Use real text, not text baked into images, and give sections clear headings.
 - **Stable when edited.** Give main sections an `id` (`#concept`, `#budget`), so links and comments still point at the right place in the next version.
 - **Interactive only when useful.** A small tool (calculator, filter, quiz) is welcome. To keep answers between visits or share them with the team, make it a living page (below).
-- **No `<form>` submit.** Pages run in a sandbox where submitting a form is blocked. Use a button's `onclick` (and Enter on the input) instead.
+- **Two things are blocked in the page's frame**, even if they work in a file opened alone:
+  - Submitting a `<form>`: use a button's click, and Enter in the field.
+  - `navigator.clipboard`: select the text and call `document.execCommand("copy")`.
 
 ## Living pages: shared data and questions to you
 
 A page can remember things between visits, share them with everyone who opens it, and send you questions. Use it for polls, sign-up sheets, plannings, checklists, trackers, feedback forms. The page gets a ready-made `dada` object (nothing to load).
 
 ```js
-// 1. Ask once what the page needs. The person sees "Cette page veut : ..." and clicks Autoriser.
+// 1. Ask what the page needs, at the first click that writes. The person sees "Cette page veut : ..." and clicks Autoriser.
 const r = await dada.use(["data", "agent"]);   // r.granted: what was allowed; r.me: {id, name}
-// Without "data" the page can still READ data; writing and asking need the person's yes.
+// READING needs no yes: load the data first. Calling dada.use() on opening asks every reader for nothing.
 
 // 2. Shared data: small JSON values under keys (letters, digits, _ . : - /), 64 KB each.
 await dada.data.set("options", ["Jeudi", "Vendredi"]);        // one value for everyone
 await dada.data.set("vote", "Jeudi", {scope: "mine"});        // one value per person; everyone reads it
 await dada.data.set("notes", {text: "..."}, {scope: "private"}); // only this person
 const opts = await dada.data.get("options");                 // the value, or undefined
-const votes = await dada.data.list("vote", {scope: "mine"}); // [{key, value, owner: {name}, updated_by, ...}]
+const votes = await dada.data.list("vote", {scope: "mine"}); // everyone's: [{key, value, seq, owner: {id, name}, updated_by: {id, name, agent}, updated_at}]
+const yours = await dada.data.get("vote", {scope: "mine"});  // only this person's
+const all = await dada.data.list("task:");                   // every key that starts with "task:"; no argument = all
 await dada.data.delete("vote", {scope: "mine"});
 const stop = dada.data.watch(() => reload());                 // someone (or you) changed something
 
@@ -76,7 +86,9 @@ const text = await dada.ai.complete("Résume ces votes : ...");  // needs dada.u
 
 Rules that make a good living page:
 
-- **Pick the scope for each piece.** Each person's answer (vote, availability, RSVP) goes in `mine`: two people never overwrite each other. Things everyone edits together (the list of options, a shared note) go in `shared`. To avoid losing a concurrent edit of a shared value, pass `{ifSeq: item.seq}` from `dada.data.item(key)`; a conflict rejects with code `"conflict"`: read again and retry.
+- **Pick the scope for each piece.** Each person's answer (vote, availability, RSVP) goes in `mine`: two people never overwrite each other. Things everyone edits together (the list of options, a shared note) go in `shared`. To avoid losing a concurrent edit of a shared value, pass `{ifSeq: item.seq}` from `dada.data.item(key)`; a conflict rejects with code `"conflict"`: read again and retry. `item()` gives `null` when the key does not exist, and `ifSeq: 0` writes only then.
+- **A limited number of places**: one shared key for each place (`place:1` … `place:180`), written with `{ifSeq: 0}`. On a conflict, try the next one. Counting the answers first lets two people take the last place.
+- **People without an account** on this Dada Page cannot read or write the data (`signed_out`). Show the page without it, and give them another way: a link, an e-mail.
 - **Show the page before dada answers.** Render defaults first, then load the data. Outside Dada Page (`dada.available` false) say "Ouvrez cette page dans Dada Page".
 - **Say who did what.** Values carry `owner.name` and `updated_by` (`agent: true` when you wrote it).
 - **Handle refusals.** Every call can reject (`not_allowed`, `signed_out`, `too_big`, `rate_limited`): show a short message, never a blank page.
@@ -87,7 +99,7 @@ You can read and change a page's data yourself with `read_page_data` and `write_
 ## Publishing and versions
 
 1. First publish: `publish_page` with `title` and `html`. Give the link from the result.
-2. Changes: `publish_page` again with the same `page_id` and the whole new HTML. Same link, new version.
+2. Changes: `publish_page` again with the same `page_id` and the whole new HTML. Same link, new version. People see it live on the page as your draft until a person keeps it. Never publish a new page to change one.
 3. After people comment: `read_comments` with the `page_id`, change the page to answer each comment, publish the new version, then list what you changed.
 
-Before publishing, check: no `<script src="http`, no `<link href="http`, no `@import url(http`. If you find one, inline it or remove it.
+Before publishing, check: the `viewport` tag is there, no `<script src="http`, no `<link href="http`, no `@import url(http`. If you find one, inline it or remove it.

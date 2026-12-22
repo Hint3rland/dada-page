@@ -4,6 +4,7 @@ import { Canvases, CanvasError, type CanvasActor, type Op } from "./canvas.ts";
 import type { Library, Viewer } from "./library.ts";
 import { errorBox, esc, page } from "./views.ts";
 import type { Actor } from "./work-routes.ts";
+import type { Here } from "./here.ts";
 
 /**
  * HTTP for Dada Canvas. JSON under /id/api/canvas (the board in the browser and the connector use
@@ -30,6 +31,8 @@ export interface CanvasDeps {
   actor: (req: Request) => Promise<Actor | null>;
   /** The team's theme as CSS for a board in this folder (its project's, else the team's). */
   themeCss?: (a: Actor, folderId: string | null) => string;
+  /** Who is on the board now (here.ts): an agent that changes it shows in the avatars. */
+  here?: Here;
 }
 
 const themeStyle = (css: string) => (css ? `<style id="dada-theme">${css.replace(/<\//g, "<\\/")}</style>` : "");
@@ -52,8 +55,9 @@ export function mountCanvas(app: Express, deps: CanvasDeps): void {
   /** 404 when the canvas sits in a project this person cannot open. */
   const mayOpen = (a: Actor, id: string) => {
     const item = library.itemByRef(a.workspaceId, "board", id);
-    if (item && !library.canSeeItem(viewer(a), item)) throw new CanvasError(404, "Canvas not found.");
-    return item;
+    const { rights } = library.rightsOn(viewer(a), id, ["board"]);
+    if (!rights.has("view")) throw new CanvasError(404, "Canvas not found.");
+    return { item, rights };
   };
 
   const api =
@@ -63,9 +67,9 @@ export function mountCanvas(app: Express, deps: CanvasDeps): void {
       if (!a) return res.status(401).json({ error: "Sign in first." });
       try {
         if (opts.open && req.params.id) {
-          const item = mayOpen(a, String(req.params.id));
+          const { rights } = mayOpen(a, String(req.params.id));
           // Readers, commenters and clients of a project look at its canvases; they do not change them.
-          if (req.method !== "GET" && item && !library.allowed(viewer(a), item.folder_id, "edit"))
+          if (req.method !== "GET" && !rights.has("edit"))
             throw new CanvasError(403, "Your role in this project lets you look at this canvas, not change it.");
         }
         const out = await fn(a, req, res);
@@ -109,8 +113,18 @@ export function mountCanvas(app: Express, deps: CanvasDeps): void {
     }),
   );
   app.get("/id/api/canvas/:id/changes", api((a, req) => canvases.changes(a, String(req.params.id), Number(req.query.since) || 0)));
-  app.post("/id/api/canvas/:id/ops", json, api((a, req) => canvases.apply(who(a, req), String(req.params.id), (req.body?.ops ?? []) as Op[])));
-  app.post("/id/api/canvas/:id/claims", json, api((a, req) => ({ claim: canvases.claim(who(a, req), String(req.params.id), req.body ?? {}) })));
+  /** An agent at work shows on the board's avatars (its zone is drawn by the board itself, from its claim). */
+  const agentAt = (a: Actor, id: string) => {
+    if (a.agent) deps.here?.agent(a.workspaceId, id, a.agent, "writing");
+  };
+  app.post("/id/api/canvas/:id/ops", json, api((a, req) => {
+    agentAt(a, String(req.params.id));
+    return canvases.apply(who(a, req), String(req.params.id), (req.body?.ops ?? []) as Op[]);
+  }));
+  app.post("/id/api/canvas/:id/claims", json, api((a, req) => {
+    agentAt(a, String(req.params.id));
+    return { claim: canvases.claim(who(a, req), String(req.params.id), req.body ?? {}) };
+  }));
   app.post(
     "/id/api/canvas/:id/claims/:cid/finish",
     json,
@@ -126,6 +140,7 @@ export function mountCanvas(app: Express, deps: CanvasDeps): void {
     api((a, req) => {
       const body = req.body instanceof Buffer ? new Uint8Array(req.body) : new Uint8Array();
       const f = canvases.addFile(a, String(req.get("content-type") ?? ""), body);
+      canvases.usesFile(String(req.params.id), f.hash);
       return { url: `/id/canvas-files/${f.name}` };
     }),
   );
@@ -135,6 +150,10 @@ export function mountCanvas(app: Express, deps: CanvasDeps): void {
     const hash = String(req.params.name).split(".")[0] ?? "";
     const f = canvases.file(a.workspaceId, hash);
     if (!f) return res.status(404).end();
+    // An image follows the canvases it is on; one on no canvas belongs to the team.
+    const on = canvases.fileCanvases(a.workspaceId, hash);
+    const rightsOn = library.rightsReader(viewer(a));
+    if (!(on.length ? on.some((id) => rightsOn(id, ["board"]).rights.has("view")) : a.role !== "guest")) return res.status(404).end();
     res.set("Cache-Control", "private, max-age=31536000, immutable").set("Content-Security-Policy", "sandbox").type(f.contentType).send(Buffer.from(f.bytes));
   });
 
@@ -151,7 +170,7 @@ export function mountCanvas(app: Express, deps: CanvasDeps): void {
     if (!a) return res.redirect(`/id/login?next=${encodeURIComponent(req.originalUrl)}`);
     const id = String(req.params.id);
     try {
-      const item = mayOpen(a, id);
+      const { item } = mayOpen(a, id);
       const canvas = canvases.info(a, id);
       const folder = item?.folder_id ? library.folder(item.folder_id) : null;
       const boot = {

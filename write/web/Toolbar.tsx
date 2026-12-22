@@ -1,4 +1,5 @@
 import type { BlockNoteEditor } from "@blocknote/core";
+import { useMenuInWindow } from "./TopMenu.js";
 import {
   BasicTextStyleButton,
   ColorStyleButton,
@@ -100,6 +101,8 @@ export function Dropdown({
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  useMenuInWindow(open, ref, menu);
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent | KeyboardEvent) => {
@@ -122,7 +125,7 @@ export function Dropdown({
         </span>
       </button>
       {open && (
-        <div className="dw-menu" role="menu">
+        <div className="dw-menu" role="menu" ref={menu}>
           {header && <div className="dw-menu__head">{header}</div>}
           {choices.map((c) => (
             <button

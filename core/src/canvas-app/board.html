@@ -28,16 +28,13 @@
   <section class="main">
     <header class="top">
       <button class="b icon" id="openSide" aria-label="Ouvrir le panneau" style="display:none"><i data-i="side"></i></button>
-      <a class="b icon" id="back" aria-label="Retour à la bibliothèque" title="Retour"><i data-i="back"></i></a>
+      <a class="b icon" id="back" data-dada-nav-extra aria-label="Retour à la bibliothèque" title="Retour"><i data-i="back"></i></a>
       <div class="crumb" data-dada-nav-title><span class="cur"><span id="crumbTitle"></span><i>/</i><span id="curPage"></span></span><span class="when" id="when"></span></div>
       <div data-dada-nav-slot></div>
-      <span class="sync" id="sync" title="Enregistré"></span>
-      <button class="b icon" id="exportBtn" aria-label="Exporter" title="Exporter (PDF, image, Markdown)"><i data-i="download"></i></button>
-      <button class="b icon" id="verBtn" aria-label="Versions" title="Versions"><i data-i="clock"></i></button>
-      <button class="b icon" id="cmtBtn" aria-label="Commentaires" title="Commentaires"><i data-i="cmt"></i></button>
-      <span class="sepv2"></span>
-      <button class="b icon" id="playBtn" aria-label="Présenter" title="Présenter les sections une par une"><i data-i="play"></i></button>
-      <button class="b primary" id="shareBtn" title="Partager"><i data-i="share"></i>Partager</button>
+      <span class="here-slot" id="hereSlot"></span>
+      <span class="sync" id="sync"></span>
+      <button class="b primary" id="shareBtn" aria-label="Partager"><i data-i="share"></i>Partager</button>
+      <button class="b icon" id="exportBtn" aria-label="Exporter" data-tip="Exporter (PDF, image, Markdown)"><i data-i="dots"></i></button>
     </header>
 
     <div class="stage" id="stage">
@@ -50,6 +47,11 @@
     <div class="hud hintbar" id="hint">Glisser le fond pour bouger · <kbd>⌘</kbd> + molette pour zoomer · double-clic sur une page pour l'utiliser, <kbd>Échap</kbd> pour sortir</div>
 
     <div class="hud tools" id="tools" role="toolbar" aria-label="Outils">
+      <!-- The same start as a Web page's bar: versions, the comments, present. -->
+      <button class="b tip" id="verBtn" aria-label="Versions" data-tip="Versions"><i data-i="clock"></i></button>
+      <button class="b tip" id="cmtBtn" aria-label="Commentaires" data-tip="Voir les commentaires"><i data-i="list"></i></button>
+      <button class="b tip" id="playBtn" aria-label="Présenter" data-tip="Présenter les sections une par une"><i data-i="play"></i></button>
+      <span class="sepv"></span>
       <button class="b tip on" data-tool="select" data-tip="Sélection · V"><svg width="18" height="18" viewBox="0 0 18 18" fill="currentColor"><path d="M4 2.5l10 6.2-4.4 1 2.6 4.6-1.8 1-2.6-4.6L4.6 14z"/></svg></button>
       <button class="b tip" data-tool="hand" data-tip="Main · H"><svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M6 9V4.5a1.2 1.2 0 012.4 0V8m0-4.5V3a1.2 1.2 0 012.4 0v5m0-4a1.2 1.2 0 012.4 0v5.5c0 3-2 5.5-5 5.5-2.2 0-3.4-1-4.6-3L3 10.6a1.2 1.2 0 012-1.3L6 10.5"/></svg></button>
       <span class="sepv"></span>
@@ -93,6 +95,7 @@
   <p class="phelp">Une page Web ou un deck se pose dans un cadre vivant ; un Doc, un Canvas ou un Sheet se pose comme une carte de lien. Rien n'est copié : la page garde ses versions.</p>
 </div></div>
 <div class="big" id="big"><div class="box"><iframe id="bigFrame" sandbox="allow-scripts allow-forms allow-popups" title="Page en grand"></iframe><button class="x" id="bigClose" aria-label="Fermer">✕</button></div></div>
+<script src="/id/here.js"></script>
 <script src="/id/canvas-app/board.js"></script>
 <script src="/id/export-menu.js" defer></script>
 <script src="/id/nav.js" defer></script>

@@ -18,7 +18,7 @@ DADA_INTERNAL_SECRET=$secret
 ENV
 chmod 600 .env
 # Use the latest published release when there is one (ready-made images), else build from this folder.
-latest=$(curl -fsSL https://api.github.com/repos/${DADA_UPDATE_REPO:-Hint3rland/open-base}/releases/latest 2>/dev/null \
+latest=$(curl -fsSL https://api.github.com/repos/${DADA_UPDATE_REPO:-Hint3rland/dada-page}/releases/latest 2>/dev/null \
   | sed -n 's/.*"tag_name": *"\(v[0-9][0-9.]*\)".*/\1/p' | head -1 || true)
 if [ -n "$latest" ]; then
   printf 'DADA_VERSION=%s\nARTIFACT_SERVER_IMAGE=ghcr.io/hint3rland/dada-pages-library:%s\n' "$latest" "$latest" >> .env
@@ -34,7 +34,9 @@ for i in $(seq 1 60); do
   if [ -n "$link" ]; then
     echo "  $link"
     echo
-    echo "Updates: run ./update.sh --install-cron once, to update from the admin page and, if you want, every night."
+    printf "Allow backups and updates from the settings page? It adds one line to this server's crontab. [Y/n] "
+    read -r cron || cron=n
+    case $cron in [nN]*) echo "Later: ./update.sh --install-cron" ;; *) ./update.sh --install-cron || echo "Later: ./update.sh --install-cron" ;; esac
     exit 0
   fi
   sleep 2

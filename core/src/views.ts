@@ -26,6 +26,7 @@ const TOKENS = `
 --d-font:Inter,ui-sans-serif,-apple-system,BlinkMacSystemFont,"Segoe UI Variable","Segoe UI",Helvetica,Arial,sans-serif;
 --d-display:"Instrument Serif","Iowan Old Style",ui-serif,Georgia,serif;--d-mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
 --d-radius-sm:4px;--d-radius:6px;--d-radius-lg:10px;
+--d-chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10' fill='none' stroke='%23888' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2.5 4l2.5 2.5L7.5 4'/%3E%3C/svg%3E");
 --d-shadow-menu:0 0 0 1px light-dark(rgba(15,15,15,.05),rgba(255,255,255,.07)),0 3px 6px light-dark(rgba(15,15,15,.08),rgba(0,0,0,.3)),0 9px 24px light-dark(rgba(15,15,15,.14),rgba(0,0,0,.4))}`;
 
 const STYLE = `${TOKENS}
@@ -49,7 +50,12 @@ h2{font:400 25px/1.2 var(--d-display);margin:36px 0 12px}
 .lead b{color:var(--d-ink);font-weight:500}
 label{display:block;font-size:13px;color:var(--d-ink-2);margin:12px 0 6px}
 .in,input[type=email],input[type=text],select{height:42px;border-radius:var(--d-radius);border:0;box-shadow:inset 0 0 0 1px var(--d-line-strong);padding:0 12px;background:var(--d-bg);width:100%;font-size:16px}
-.in:focus,input:focus,select:focus{outline:0;box-shadow:inset 0 0 0 2px var(--d-ink)}
+.in:focus,input:focus{outline:0;box-shadow:inset 0 0 0 2px var(--d-ink)}
+/* Every list draws its own arrow: the browser's sits against the right edge once the border is gone.
+   A rule that restyles a list sets background-color, not background, and keeps 24px free on the right. */
+select,select.in{appearance:none;-webkit-appearance:none;padding-right:28px;background:var(--d-bg) var(--d-chevron) no-repeat right 10px center;text-overflow:ellipsis;cursor:pointer}
+/* A list keeps the focus once a choice is made, so its ring stays thin and grey. */
+select:focus,select.in:focus{outline:0;box-shadow:inset 0 0 0 1px var(--d-ink-2)}
 .btn,button.btn{display:flex;align-items:center;justify-content:center;gap:10px;height:42px;padding:0 16px;border-radius:var(--d-radius);border:0;background:var(--d-bg);box-shadow:inset 0 0 0 1px var(--d-line-strong);font-weight:500;width:100%;text-decoration:none;color:var(--d-ink)}
 .btn:hover{background:var(--d-hover)}
 .btn.primary{background:var(--d-primary);color:var(--d-on-primary);box-shadow:none}
@@ -143,13 +149,13 @@ details.addtask[open]>summary{display:none}
 .addform{background:var(--d-bg);border-radius:8px;padding:10px;box-shadow:0 0 0 1px var(--d-line-strong);display:flex;flex-direction:column;gap:8px}
 .addform input[type=text]{border:0;padding:2px 0;font-size:14px;background:transparent;box-shadow:none;outline:none}
 .addform .row2{display:grid;grid-template-columns:1fr;gap:6px}
-.addform select{font-size:12px;padding:4px 6px;height:28px;width:100%;min-width:0;border-radius:6px;margin:0}
+.addform select{font-size:12px;padding:4px 24px 4px 6px;height:28px;width:100%;min-width:0;border-radius:6px;margin:0}
 .addform .btn{justify-self:end;margin:0}
 .props{display:grid;grid-template-columns:140px 1fr;gap:2px 12px;margin:18px 0 22px;font-size:14px;align-items:center}
 .props dt{color:var(--d-ink-2);padding:7px 0}
 .props dd{margin:0;padding:4px 0;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .props form{display:inline-flex;gap:6px;align-items:center;margin:0}
-.props select{font-size:13px;padding:5px 8px;height:auto;width:auto;border-radius:6px}
+.props select{font-size:13px;padding:5px 26px 5px 8px;height:auto;width:auto;border-radius:6px}
 .seg.st a,.seg.st button,.seg.st span{display:block;border:0;background:none;font:inherit;font-size:13px;line-height:20px;margin:0;cursor:pointer;padding:4px 10px;border-radius:6px;color:var(--d-ink-2);box-sizing:border-box;height:28px}
 .seg.st .on{background:var(--d-bg);color:var(--d-ink);box-shadow:0 0 0 1px var(--d-line),0 1px 2px rgba(0,0,0,.06)}
 .seg.st form{display:block;margin:0}
@@ -313,6 +319,14 @@ details.sess .inner{margin-left:18px;padding-left:12px;border-left:2px solid var
 .rv-notes{margin:4px 0 10px 40px;font-size:12.5px;color:var(--d-ink-2)}
 .rv-notes b{font-weight:500;color:var(--d-ink-3);margin-right:4px}
 .rv-page{flex:1;min-height:520px}
+.rv-wide .paper{position:relative}.rv-wide .paper iframe{position:absolute;left:0;top:0;width:var(--w,100%);height:calc(100% / var(--k,1));transform:scale(var(--k,1));transform-origin:0 0}
+.rv-media{display:flex;flex-direction:column;gap:14px;margin:0 0 16px}.rv-media h4{margin:0 0 8px;font:600 12px/1.4 var(--d-sans,system-ui);color:var(--d-ink-2)}.rv-media h4 span{color:var(--d-ink-3,#8b8984);font-weight:500}
+.rv-media-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
+.rv-media-it{margin:0;display:flex;flex-direction:column;gap:4px}.rv-media-it img,.rv-media-it video{display:block;width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:6px;background:var(--d-bg-soft)}
+.rv-media-it.add img,.rv-media-it.add video{box-shadow:0 0 0 2px #2f62c9}.rv-media-it.del img,.rv-media-it.del video{opacity:.45;filter:grayscale(1)}
+.rv-media-it figcaption{font-size:11px;color:var(--d-ink-3,#8b8984);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rv-media-it.del figcaption{text-decoration:line-through}
+.rv-media-none{display:flex;align-items:center;justify-content:center;aspect-ratio:16/10;border-radius:6px;background:var(--d-bg-soft);font-size:12px;color:var(--d-ink-2);padding:8px;text-align:center}
+.rv-code{margin:0 0 14px;padding:10px 14px;border-radius:8px;background:var(--d-bg-soft);color:var(--d-ink-2);font-size:13px;line-height:1.5}
 .rv-side{font-size:13.5px}
 .rv-side .vw-sec{padding:14px 16px}
 .rv-side .status{margin-bottom:8px}
@@ -555,7 +569,7 @@ if(ins.every(x=>x.value))box.closest('form').requestSubmit();});
 i.addEventListener('keydown',e=>{if(e.key==='Backspace'&&!i.value&&ins[n-1])ins[n-1].focus();});});});
 </script>`;
 
-/** Extra navigation links (the hosted offer adds "Abonnement"). */
+/** Extra links of the old top menu, now gone. The hosted offer still fills it; nothing shows it. */
 export const navExtras: { href: string; label: string }[] = [];
 
 function head(title: string): string {
@@ -571,9 +585,9 @@ export function logoSvg(style = ""): string {
 /** The browser tab icon: the same logo, as a data URL so it does not depend on another service. */
 export const FAVICON = `<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,${encodeURIComponent(logoSvg().replace(' class="logo"', ' xmlns="http://www.w3.org/2000/svg"').replace(' aria-hidden="true"', ""))}">`;
 
-const brand = `<a class="brand" href="/id">${logoSvg()}${esc(PRODUCT)}</a>`;
+const brand = `<a class="brand" href="/">${logoSvg()}${esc(PRODUCT)}</a>`;
 
-/** App pages (home, team, connect, billing). */
+/** App pages (team, connect, billing). They show inside the app; alone, they have the logo and one link to the app. */
 export function page(opts: { title: string; body: string; user?: { name: string } | null; narrow?: boolean; wide?: boolean; embed?: boolean; viewer?: boolean; full?: boolean; up?: string }): string {
   if (opts.narrow) return authPage({ title: opts.title, body: opts.body });
   if (!opts.embed && pageScope.getStore()?.embed) opts = { ...opts, embed: true };
@@ -583,7 +597,7 @@ export function page(opts: { title: string; body: string; user?: { name: string 
   const up = opts.up ? `<link rel="up" href="${esc(opts.up)}">` : "";
   if (opts.embed) return `${head(opts.title)}${up}<main class="${main}">${opts.body}</main>${SCRIPT}</body></html>`;
   const nav = opts.user
-    ? `<nav><a href="/">Bibliothèque</a><a href="/id/projects">Projets</a><a href="/id/team">Équipe</a><a href="/id/agents">Agents</a><a href="/id/settings/themes">Thèmes</a><a href="/id/settings/skills">Skills</a><a href="/id/connect">Relier Claude</a><a href="/id/reports">Signalements</a>${navExtras.map((l) => `<a href="${esc(l.href)}">${esc(l.label)}</a>`).join("")}<a href="/id/logout">Se déconnecter</a></nav>`
+    ? `<nav><a href="/">Ouvrir Dada Page</a></nav>`
     : "";
   return `${head(opts.title)}${up}<div class="wrap"><header class="top">${brand}${nav}</header>
 <main class="${main}">${opts.body}</main></div>${SCRIPT}</body></html>`;

@@ -1,6 +1,7 @@
 import express, { type Express, type Request, type Response } from "express";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Agent, Role, Store, User } from "./db.ts";
-import type { Folder, Library, Viewer } from "./library.ts";
+import { ITEM_KINDS, type Folder, type Library, type Viewer } from "./library.ts";
 import type { VersionStore } from "./versions.ts";
 import { proposalStatusLabel, reviewOfProposal, TASK_STATUSES, taskStatusLabel, Work, WorkError, type Proposal, type Task, type TaskStatus } from "./work.ts";
 import { esc, icons, page } from "./views.ts";
@@ -14,6 +15,15 @@ import { SKILL_KIND, skillRules, skillsTab, TEAM_SCOPE } from "./skills.ts";
 import { ago, CHECK_APP, Setup, SetupError, type Report } from "./setup.ts";
 import { CHECK_SCRIPT, checkAsk, setupAsk } from "./setup-check.ts";
 import { agentFaceUrl, avatar, changeList, dayLabel, previewOf, timeOf, whoLine, type Who } from "./viewer.ts";
+import { assessReadiness, readinessAsk, readinessForAgent, type Readiness, type ReadinessFacts } from "./readiness.ts";
+import type { Themes } from "./themes.ts";
+import type { Here } from "./here.ts";
+
+/**
+ * Side by side, each page is drawn at a desktop width and scaled down to its half of the screen, so a rich
+ * page (a player, a row of tabs) keeps its real layout instead of folding into a narrow column.
+ */
+const WIDE_SCRIPT = `<script>(()=>{const fit=()=>document.querySelectorAll(".rv-wide .paper").forEach((p)=>{const w=p.clientWidth,W=Math.max(1280,w);p.style.setProperty("--w",W+"px");p.style.setProperty("--k",String(w/W))});fit();addEventListener("resize",fit);})();</script>`;
 
 /**
  * Projects, their task board, proposals and the versions timeline.
@@ -33,6 +43,8 @@ export interface WorkDeps {
   work: Work;
   versions: VersionStore;
   actor: (req: Request) => Promise<Actor | null>;
+  /** Chat tickets (tests pass their own to control time). */
+  chatTickets?: ChatTickets;
   form: express.RequestHandler;
   sameOrigin: express.RequestHandler;
   /** Writes inbox lines for people and agents (optional: tests may leave it out). */
@@ -41,10 +53,16 @@ export interface WorkDeps {
   setup?: Setup;
   /** A machine's check script, signed with its agent's permanent key (setup reports only). */
   keyActor?: (req: Request) => Actor | null;
+  /** Who is on a page now (avatars and cursors). Optional: tests may leave it out. */
+  here?: Here;
   /** This server's address, written into what agents are asked to install. */
   publicUrl?: string;
+  /** The team's themes: tells the "prêt à reprendre" check whether a project has its own. */
+  themes?: Themes;
   /** Invites someone into a project by e-mail (adds a team member right away; anyone else gets a link). */
   invite?: (a: Actor, project: Folder, email: string, role: string) => Promise<ProjectInviteResult>;
+  /** The project's Google Drive block, at the top of Réglages du projet > Stockage (connections-routes.ts). */
+  cloud?: (a: Actor, project: Folder, req: Request) => string;
 }
 
 export type ProjectInviteResult =
@@ -53,6 +71,127 @@ export type ProjectInviteResult =
   | { kind: "error"; email: string; error: string };
 
 const ITEM_FILE: Record<string, string> = { page: "index.html", deck: "deck.json", write: "doc.md", sheet: "sheet.json", skill: "SKILL.md", roles: "roles.json" };
+/** Next to a deck's deck.json in a proposal: the page it makes, ready to publish. */
+const RENDER_FILE = "render.html";
+const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+
+/**
+ * Chat tickets: the person keeps or refuses an agent's proposal from the agent's own chat (a card with
+ * buttons in Claude or ChatGPT, or a yes/no question the agent app asks), without opening Dada Page.
+ * The connector asks for a ticket when it proposes, and gives it only to the card, never to the model:
+ * the model can propose, it cannot confirm. The ticket is bound to the proposal and the agent, works once,
+ * and a new draft of the same proposal makes the old ticket useless. Kept in memory: after a restart the
+ * button says to open the proposal instead.
+ */
+export class ChatTickets {
+  private readonly tickets = new Map<string, { hash: Buffer; agent: string; until: number }>();
+  constructor(private readonly ttlMs = 7 * 24 * 3600 * 1000) {}
+  issue(proposalId: string, agentId: string): string {
+    const ticket = randomBytes(24).toString("base64url");
+    this.tickets.set(proposalId, { hash: createHash("sha256").update(ticket).digest(), agent: agentId, until: Date.now() + this.ttlMs });
+    return ticket;
+  }
+  valid(proposalId: string, agentId: string, ticket: unknown): boolean {
+    const t = this.tickets.get(proposalId);
+    if (!t || typeof ticket !== "string" || !ticket) return false;
+    if (t.until < Date.now()) {
+      this.tickets.delete(proposalId);
+      return false;
+    }
+    return t.agent === agentId && timingSafeEqual(t.hash, createHash("sha256").update(ticket).digest());
+  }
+  drop(proposalId: string): void {
+    this.tickets.delete(proposalId);
+  }
+}
+
+/** Who works on which page right now. In memory: it only matters for the next minute or two. */
+class Presence {
+  /** The live room of the page (here.ts): agents show there too, next to the people. */
+  constructor(private readonly here?: Here) {}
+  private readonly at_ = new Map<string, Map<string, { name: string; doing: "reading" | "writing"; since: number; seen: number }>>();
+  private static readonly TTL = 120_000;
+  mark(workspaceId: string, ref: string, agent: { id: string; name: string }, doing: "reading" | "writing"): void {
+    const { name } = agent;
+    const key = `${workspaceId}/${ref}`;
+    const here = this.at_.get(key) ?? new Map();
+    const prev = here.get(name);
+    here.set(name, { name, doing: doing === "writing" || prev?.doing !== "writing" || Date.now() - prev.seen > 30_000 ? doing : prev.doing, since: prev?.since ?? Date.now(), seen: Date.now() });
+    this.at_.set(key, here);
+    this.here?.agent(workspaceId, ref, agent, here.get(name)!.doing);
+    if (this.at_.size > 5000) for (const [k, m] of this.at_) if ([...m.values()].every((v) => Date.now() - v.seen > Presence.TTL)) this.at_.delete(k);
+  }
+  /** The work on this page is over (kept and published, or set aside). */
+  clear(workspaceId: string, ref: string): void {
+    this.at_.delete(`${workspaceId}/${ref}`);
+    this.here?.agentsDone(workspaceId, ref);
+  }
+  at(workspaceId: string, ref: string): { name: string; doing: string; since: string }[] {
+    const here = this.at_.get(`${workspaceId}/${ref}`);
+    if (!here) return [];
+    return [...here.values()].filter((v) => Date.now() - v.seen < Presence.TTL).map((v) => ({ name: v.name, doing: v.doing, since: new Date(v.since).toISOString() }));
+  }
+}
+
+/**
+ * What an agent is writing right now, before it sends it (20 Dec 2026). The chat card sees the page
+ * grow as the agent writes it, and passes it on here; the page view shows it as it grows. In memory:
+ * it only matters while the agent writes.
+ */
+class LiveDrafts {
+  private readonly at_ = new Map<string, { html: string; seq: number; by: string; at: number; done: boolean }>();
+  private seq = 0;
+  private static readonly TTL = 60_000;
+  put(workspaceId: string, ref: string, html: string, by: string, done: boolean): number {
+    const key = `${workspaceId}/${ref}`;
+    const next = { html, seq: ++this.seq, by, at: Date.now(), done };
+    this.at_.set(key, next);
+    if (this.at_.size > 2000) for (const [k, v] of this.at_) if (Date.now() - v.at > LiveDrafts.TTL) this.at_.delete(k);
+    return next.seq;
+  }
+  get(workspaceId: string, ref: string): { html: string; seq: number; by: string; at: number; done: boolean } | null {
+    const d = this.at_.get(`${workspaceId}/${ref}`);
+    if (!d || Date.now() - d.at > LiveDrafts.TTL) return null;
+    return d;
+  }
+  clear(workspaceId: string, ref: string): void {
+    this.at_.delete(`${workspaceId}/${ref}`);
+  }
+}
+
+/**
+ * The frame that shows a page while it is being written. Sandboxed (no access to the app or a session).
+ * The page view sends it the HTML as it grows; it swaps the body in place (no flash) and follows the
+ * end of the text, where the agent writes. Scripts of the page run only once it is sent for good.
+ */
+const STREAM_FRAME = `<!doctype html><html><head><meta charset="utf-8"><style id="dada-s"></style><style>
+@keyframes dada-in{from{background:rgba(217,99,76,.18)}to{background:transparent}}
+.dada-new{animation:dada-in 1.6s ease-out}
+.dada-caret{display:inline-block;width:.5em;height:1em;margin-left:2px;vertical-align:-.12em;background:#d9634c;border-radius:2px;animation:dada-blink 1s steps(2) infinite}
+@keyframes dada-blink{50%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.dada-new,.dada-caret{animation:none}}
+</style></head><body><script>
+(function(){
+  var last=0, seen=0;
+  function apply(html){
+    var doc=new DOMParser().parseFromString(html,"text/html");
+    var css="";doc.querySelectorAll("style").forEach(function(s){css+=s.textContent+"\\n";});
+    document.getElementById("dada-s").textContent=css;
+    doc.querySelectorAll("script,style").forEach(function(n){n.remove();});
+    var b=doc.body;
+    for(var i=0;i<b.attributes.length;i++)document.body.setAttribute(b.attributes[i].name,b.attributes[i].value);
+    document.body.innerHTML=b.innerHTML;
+    var all=document.body.querySelectorAll("h1,h2,h3,h4,p,li,td,th,figure,img,section,article,blockquote,pre");
+    for(var j=seen;j<all.length;j++)all[j].classList.add("dada-new");
+    if(all.length){var end=all[all.length-1];var c=document.createElement("span");c.className="dada-caret";end.appendChild(c);
+      var r=end.getBoundingClientRect();if(r.bottom>innerHeight-40||r.top<0)end.scrollIntoView({block:"center",behavior:"smooth"});}
+    seen=all.length;
+  }
+  addEventListener("message",function(e){var d=e.data;if(!d||d.type!=="dada-draft"||typeof d.html!=="string"||d.seq<=last)return;last=d.seq;apply(d.html);});
+  parent.postMessage({type:"dada-draft-ready"},"*");
+})();
+</script></body></html>`;
+
 const KIND_LABEL: Record<string, string> = { page: "Page", deck: "Deck", write: "Document", sheet: "Tableur", skill: "Skill", roles: "Rôles" };
 
 /** Who acts, as stored on tasks and events: the agent when there is one. */
@@ -144,6 +283,11 @@ export function mountWork(app: Express, deps: WorkDeps): void {
     decided: (p: Proposal, a: Actor) => notifier?.proposalDecided(p, whoOf(a)),
   };
   const json = express.json({ limit: "12mb" });
+  const presence = new Presence(deps.here);
+  const liveDrafts = new LiveDrafts();
+  /** The slide a deck proposal opens on: the first one it changes. */
+  const focusOf = new Map<string, string>();
+  const chatTickets = deps.chatTickets ?? new ChatTickets();
   const skills = skillRules({ store, library, versions, work, notifier });
 
   const viewerOf = (a: Actor): Viewer => ({ userId: a.user.id, workspaceId: a.workspaceId, role: a.role });
@@ -183,15 +327,33 @@ export function mountWork(app: Express, deps: WorkDeps): void {
     const item = library.itemByRef(workspaceId, kind as never, ref);
     return item?.folder_id ? (library.pathOf(item.folder_id)[0] ?? null) : null;
   };
+  const rightsOn = (a: Actor, ref: string): Set<Cap> => library.rightsOn(viewerOf(a), ref).rights;
+  /** Filed somewhere this person does not see. A page not filed yet is not hidden: its author's agent works on it. */
+  const hidden = (a: Actor, ref: string): boolean => {
+    const { filed, rights } = library.rightsOn(viewerOf(a), ref);
+    return filed && !rights.has("view");
+  };
   const taskIn = (a: Actor, id: string): Task => {
     const t = work.task(id);
     if (!t || t.workspace_id !== a.workspaceId) throw new WorkError(404, "No such task.");
     project(a, t.project_id);
     return t;
   };
+  /** Whether the person may know about a proposal: they see the page it changes, or its project; or they made it. */
+  const proposalReader = (a: Actor): ((p: Proposal) => boolean) => {
+    const rightsOn = library.rightsReader(viewerOf(a));
+    return (p) => {
+      if (p.project_id && !library.canSeeFolder(viewerOf(a), p.project_id)) return false;
+      if ((ITEM_KINDS as readonly string[]).includes(p.kind)) {
+        const { filed, rights } = rightsOn(p.ref);
+        return rights.has("view") || (!filed && p.person_id === a.user.id);
+      }
+      return !!p.project_id || a.role !== "guest" || p.person_id === a.user.id;
+    };
+  };
   const proposalIn = (a: Actor, id: string): Proposal => {
     const p = work.proposal(id);
-    if (!p || p.workspace_id !== a.workspaceId) throw new WorkError(404, "No such proposal.");
+    if (!p || p.workspace_id !== a.workspaceId || !proposalReader(a)(p)) throw new WorkError(404, "No such proposal.");
     if (p.project_id) project(a, p.project_id);
     return p;
   };
@@ -270,6 +432,8 @@ export function mountWork(app: Express, deps: WorkDeps): void {
         return r ? { kept: r.kept, total: r.total, note: r.note ?? null, changes: r.changes.map((c) => ({ n: c.n, label: c.label, decision: { ok: "kept", fb: "sent back", no: "refused" }[c.pick], note: c.note ?? null })) } : null;
       })(),
       created_at: p.created_at,
+      updated_at: p.updated_at,
+      focus: focusOf.get(p.id) ?? null,
       link: `/id/proposals/${p.id}`,
     };
   };
@@ -330,7 +494,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
         name: p.name,
         rules: work.rules(p.id),
         open_tasks: tasks.filter((t) => t.status !== "done").length,
-        open_proposals: work.proposals(a.workspaceId, { projectId: p.id, status: ["open", "confirmed"] }).length,
+        open_proposals: work.proposals(a.workspaceId, { projectId: p.id, status: ["open", "confirmed"] }).filter(proposalReader(a)).length,
         link: `/id/projects/${p.id}`,
       };
     }),
@@ -421,6 +585,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
     const taskId = typeof b.task_id === "string" && b.task_id ? taskIn(a, b.task_id).id : null;
     const proj = skillProject !== undefined ? skillProject : projectOfItem(a.workspaceId, kind, ref);
     if (proj && !library.canSeeFolder(viewerOf(a), proj.id)) throw new WorkError(404, "No such item.");
+    if (skillProject === undefined && hidden(a, ref)) throw new WorkError(404, "No such item.");
     mustBe(a, proj, "propose");
     const existing = work.openProposalFor(a.workspaceId, kind, ref, { person: a.user.id, agent: a.agent?.id ?? null });
     const id = existing?.id ?? work.newProposalId();
@@ -437,6 +602,30 @@ export function mountWork(app: Express, deps: WorkDeps): void {
       branch,
       extraTrailers: [`Proposal: ${id}`, ...(taskId ? [`Task: ${taskId}`] : [])],
     });
+    // A deck's draft also keeps the page people will see, made by the connector from deck.json: the page
+    // shows it live, and keeping it publishes it as is. It names the deck.json it was made from.
+    if (kind === "deck" && typeof b.render === "string" && b.render) {
+      await versions.propose({
+        workspaceId: a.workspaceId,
+        kind,
+        ref,
+        file: RENDER_FILE,
+        title,
+        content: `<!-- dada-render-of:${sha256(b.content as string)} -->\n${b.render}`,
+        person: a.user,
+        agent: a.agent,
+        branch,
+        extraTrailers: [`Proposal: ${id}`],
+      });
+    }
+    if (a.agent) presence.mark(a.workspaceId, ref, a.agent, "writing");
+    // The page is sent for good: what the card streamed is now the proposal.
+    liveDrafts.clear(a.workspaceId, ref);
+    if (typeof b.focus === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(b.focus)) {
+      focusOf.set(id, b.focus);
+      // Everyone on the deck sees which slide the agent changes.
+      if (a.agent) deps.here?.agent(a.workspaceId, ref, a.agent, "writing", { slide: b.focus });
+    }
     let p: Proposal;
     if (existing) {
       work.touchProposal(existing.id, summary, taskId);
@@ -467,7 +656,10 @@ export function mountWork(app: Express, deps: WorkDeps): void {
       notifier.proposalOpened(p, whoOf(a), p.kind === SKILL_KIND ? skills.confirmers(a.workspaceId, p) : p.kind === ROLES_KIND ? roleConfirmers(a.workspaceId, p.ref) : notifier.confirmersOf(a.workspaceId, proj, rules?.confirm === "leads"));
     }
     res.status(existing ? 200 : 201);
-    return { proposal: proposalJson(p), revised: Boolean(existing) };
+    // The connector asks for a ticket so the person can keep or refuse this from the agent's chat.
+    // Each new draft gets a new one: a button showing an older draft can no longer confirm.
+    const chat = a.agent && b.chat_ticket === true && (p.kind === "page" || p.kind === "deck") ? chatTickets.issue(p.id, a.agent.id) : null;
+    return { proposal: proposalJson(p), revised: Boolean(existing), ...(chat ? { chat_ticket: chat } : {}) };
   }));
 
   app.get("/id/api/proposals", api((a, req) => {
@@ -478,7 +670,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
       projectId: typeof req.query.project === "string" ? req.query.project : undefined,
       agentId: req.query.mine === "1" && a.agent ? a.agent.id : undefined,
       status,
-    }).filter((p) => !p.project_id || library.canSeeFolder(viewerOf(a), p.project_id));
+    }).filter(proposalReader(a));
     return { proposals: list.map(proposalJson) };
   }));
   // Who may publish a confirmed proposal: the agent that proposed it; for a person's own proposal, that person
@@ -489,8 +681,96 @@ export function mountWork(app: Express, deps: WorkDeps): void {
       if (p.agent_id) return a.agent.id === p.agent_id ? null : "Only the agent that proposed it can push it.";
       return a.user.id === p.person_id || admin ? null : "Not yours to push.";
     }
-    return a.user.id === p.person_id || admin ? null : "Not yours to push.";
+    // The person who kept it publishes it from the page, right away.
+    return a.user.id === p.person_id || a.user.id === p.decided_by || admin ? null : "Not yours to push.";
   };
+  /** The HTML a proposal would publish: the page itself, or the deck's page made from this very deck.json. */
+  const draftHtml = async (a: Actor, p: Proposal, exact: boolean): Promise<string | null> => {
+    const rev = p.branch.startsWith("prop/") && p.status !== "pushed" ? p.branch : (p.pushed_sha ?? "main");
+    if (p.kind === "page") return versions.readAt(a.workspaceId, p.kind, p.ref, p.file, rev);
+    if (p.kind !== "deck") return null;
+    const render = await versions.readAt(a.workspaceId, p.kind, p.ref, RENDER_FILE, rev);
+    if (!render) return null;
+    if (exact) {
+      const content = await versions.readAt(a.workspaceId, p.kind, p.ref, p.file, rev);
+      if (!content || !render.startsWith(`<!-- dada-render-of:${sha256(content)} -->`)) return null;
+    }
+    return render;
+  };
+  /** A draft shown inside the page view: sandboxed, no access to the app or to anyone's session. */
+  app.get("/id/api/proposals/:id/draft", async (req: Request, res: Response) => {
+    try {
+      const a = await deps.actor(req);
+      if (!a) return res.status(401).type("text/plain").send("Sign in first.");
+      const p = proposalIn(a, String(req.params.id));
+      const body = await draftHtml(a, p, false);
+      if (body === null) return res.status(404).type("text/plain").send("No draft to show.");
+      res.setHeader("Content-Security-Policy", "sandbox allow-scripts allow-popups allow-modals allow-forms; default-src 'none'; img-src data: blob: https:; media-src data: blob: https:; font-src data: https:; style-src 'unsafe-inline' data: https:; script-src 'unsafe-inline' data: blob:; connect-src 'none'; frame-ancestors 'self'");
+      res.setHeader("Cache-Control", "no-store");
+      res.type("html").send(body);
+    } catch (error) {
+      // Plain text: an error message is never read as HTML.
+      if (!(error instanceof WorkError)) console.error(error);
+      const status = error instanceof WorkError ? error.status : 500;
+      res.status(status).type("text/plain").send(status === 404 ? "No such proposal." : status === 403 ? "Not allowed." : "Something went wrong.");
+    }
+  });
+  /** What to publish for a kept proposal, for the person who kept it (the page view publishes it with their session). */
+  app.get("/id/api/proposals/:id/publishable", api(async (a, req) => {
+    const p = proposalIn(a, String(req.params.id));
+    if (p.status !== "confirmed") throw new WorkError(409, p.status === "open" ? "Waiting for a person to confirm." : `This proposal is ${proposalStatusLabel[p.status].toLowerCase()}.`);
+    const no = whyNotPush(a, p);
+    if (no) throw new WorkError(403, no);
+    const html = await draftHtml(a, p, true);
+    if (html === null) throw new WorkError(409, "The agent publishes this one itself.");
+    return { proposal: proposalJson(p), html };
+  }));
+
+  // ======================= presence =======================
+  /** An agent says it works on a page or deck now (the connector does it on its own). */
+  app.post("/id/api/presence", json, api((a, req) => {
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    const ref = String(b.ref ?? "");
+    if (!a.agent || !/^[A-Za-z0-9_-]{1,128}$/.test(ref)) return { ok: false };
+    if (hidden(a, ref)) return { ok: false };
+    presence.mark(a.workspaceId, ref, a.agent, b.doing === "writing" ? "writing" : "reading");
+    return { ok: true };
+  }));
+  /** The agents working on a page now, for the page view. */
+  app.get("/id/api/presence", api((a, req) => {
+    const ref = String(req.query.ref ?? "");
+    return { agents: rightsOn(a, ref).has("view") ? presence.at(a.workspaceId, ref) : [] };
+  }));
+
+  // ======================= the page as the agent writes it =======================
+  /** The chat card sends what the agent has written so far (the connector's stream_draft). */
+  app.post("/id/api/drafts/live", json, api((a, req) => {
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    const ref = String(b.ref ?? "");
+    if (!a.agent) throw new WorkError(403, "Only an agent streams a draft.");
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(ref) || typeof b.html !== "string") throw new WorkError(400, "Send ref and html.");
+    if (b.html.length > 4_000_000) throw new WorkError(413, "Too big.");
+    if (hidden(a, ref)) throw new WorkError(404, "No such item.");
+    // Everyone on the page sees the draft: the agent's person must be able to propose there.
+    const { filed, rights } = library.rightsOn(viewerOf(a), ref);
+    if (filed && !rights.has("propose") && !rights.has("edit")) throw new WorkError(403, NOT_ALLOWED("propose"));
+    presence.mark(a.workspaceId, ref, a.agent, "writing");
+    return { seq: liveDrafts.put(a.workspaceId, ref, b.html, a.agent.name, b.done === true) };
+  }));
+  /** The page view asks for the newest state; `since` avoids sending the same HTML again. */
+  app.get("/id/api/drafts/live", api((a, req) => {
+    const ref = String(req.query.ref ?? "");
+    if (!rightsOn(a, ref).has("view")) return { draft: null };
+    const d = liveDrafts.get(a.workspaceId, ref);
+    if (!d) return { draft: null };
+    const since = Number(req.query.since ?? 0);
+    return { draft: { seq: d.seq, by: d.by, done: d.done, at: new Date(d.at).toISOString(), ...(d.seq > since ? { html: d.html } : {}) } };
+  }));
+  app.get("/id/drafts/stream-frame", (_req: Request, res: Response) => {
+    res.setHeader("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; img-src data: blob: https:; media-src data: blob: https:; font-src data: https:; style-src 'unsafe-inline' data: https:; script-src 'unsafe-inline'; frame-ancestors 'self'");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.type("html").send(STREAM_FRAME);
+  });
   app.get("/id/api/proposals/:id", api(async (a, req) => {
     const p = proposalIn(a, String(req.params.id));
     const content = await versions.readAt(a.workspaceId, p.kind, p.ref, p.file, p.branch.startsWith("prop/") && p.status !== "pushed" ? p.branch : (p.pushed_sha ?? "main"));
@@ -502,6 +782,29 @@ export function mountWork(app: Express, deps: WorkDeps): void {
   app.post("/id/api/proposals/:id/:action", json, api(async (a, req) => {
     const p = proposalIn(a, String(req.params.id));
     let action = String(req.params.action);
+    // Kept or refused from the agent's chat: the person answered on the card or the question the agent app
+    // showed them. The agent's connector sends the ticket only it holds; the decision is the person's.
+    if (action === "chat-confirm" || action === "chat-refuse") {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      if (!a.agent || a.agent.id !== p.agent_id) throw new WorkError(403, "Only the chat of the agent that proposed it can do this.");
+      if (!chatTickets.valid(p.id, a.agent.id, body.ticket)) throw new WorkError(403, "This button is no longer valid. Open the proposal in Dada Page.");
+      if (p.status !== "open") throw new WorkError(409, `This proposal is already ${proposalStatusLabel[p.status].toLowerCase()}.`);
+      // The person the agent acts for decides, with their own rights in the project.
+      const person: Actor = { ...a, agent: null };
+      const why = canConfirm(person, p);
+      if (why) throw new WorkError(403, why);
+      const note = typeof body.note === "string" ? body.note.slice(0, 2000) : "";
+      const decided = await prepareDecision(person, p, action === "chat-confirm" ? "confirm" : "refuse", decisionInput({ note }));
+      chatTickets.drop(p.id);
+      const d = work.decide(p.id, decided === "confirm" ? "confirmed" : "refused", a.user.id);
+      if (decided === "refuse") {
+        if (d.task_id) work.setStatus(d.task_id, "doing", who(person), "proposition refusée");
+        await versions.dropBranch(a.workspaceId, p.branch);
+        presence.clear(a.workspaceId, p.ref);
+      }
+      told.decided(d, person);
+      return { proposal: proposalJson(d), from_chat: true };
+    }
     if (action === "confirm" || action === "refuse") {
       const why = canConfirm(a, p);
       if (why) throw new WorkError(403, why);
@@ -509,8 +812,10 @@ export function mountWork(app: Express, deps: WorkDeps): void {
       // Optional, as on the page: { picks: { <change key>: "ok" | "fb" | "no" }, notes: { <key>: text }, note }.
       action = await prepareDecision(a, p, action, decisionInput((req.body ?? {}) as Record<string, unknown>));
       const d = work.decide(p.id, action === "confirm" ? "confirmed" : "refused", a.user.id);
+      chatTickets.drop(p.id);
       if (d.task_id && action === "refuse") work.setStatus(d.task_id, "doing", who(a), "proposition refusée");
       if (action === "refuse") await versions.dropBranch(a.workspaceId, p.branch);
+      if (action === "refuse") presence.clear(a.workspaceId, p.ref);
       // A skill has nothing else to publish: it changes as soon as it is confirmed.
       if (d.kind === SKILL_KIND && action === "confirm") return { proposal: proposalJson(await skills.publish(a, d)) };
       if (d.kind === ROLES_KIND && action === "confirm") return { proposal: proposalJson(await publishRoles(a, d)) };
@@ -540,6 +845,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
       });
       await versions.dropBranch(a.workspaceId, p.branch);
       const done = work.markPushed(p.id, v?.sha ?? null);
+      presence.clear(a.workspaceId, p.ref);
       if (done.task_id) {
         const t = work.task(done.task_id)!;
         told.status(t, work.setStatus(done.task_id, "done", who(a), "proposition publiée"), a);
@@ -567,7 +873,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
       user: a.user,
       embed: embedded(req),
       body: `<h1>Projets</h1><p class="lead">Un projet regroupe des dossiers, ses membres, ses tâches et ses règles de validation.</p>
-${list.length ? `<div class="cards">${cards}</div>` : `<p class="lead">Pas encore de projet. <a class="link" href="/id/library">Crée un dossier</a> à la racine de la bibliothèque : il devient un projet.</p>`}`,
+${list.length ? `<div class="cards">${cards}</div>` : `<p class="lead">Pas encore de projet. <a class="link" href="/">Crée un dossier</a> à la racine de la bibliothèque : il devient un projet.</p>`}`,
     });
   }));
 
@@ -587,13 +893,13 @@ ${list.length ? `<div class="cards">${cards}</div>` : `<p class="lead">Pas encor
   };
   const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
 
-  const projectHeader = (a: Actor, p: Folder, tab: string, req: Request) => {
+  const projectHeader = (a: Actor, p: Folder, tab: string, req: Request, extra = "") => {
     // Inside the app the project's own sidebar already says where you are (Accueil, Tâches,
     // Propositions, Membres, its folders, Réglages): the page shows one thin line, not a second header.
     if (embedded(req)) {
       if (tab === "tasks") {
         const open = work.tasks(p.id).filter((t) => t.status !== "done").length;
-        return `<div class="pbar"><span class="pcount">${plural(open, "tâche en cours", "tâches en cours")}</span></div>`;
+        return `<div class="pbar"><span class="pcount">${plural(open, "tâche en cours", "tâches en cours")}</span>${extra}</div>`;
       }
       if (tab === "proposals") {
         const open = work.proposals(a.workspaceId, { projectId: p.id, status: ["open"] }).length;
@@ -602,6 +908,7 @@ ${list.length ? `<div class="cards">${cards}</div>` : `<p class="lead">Pas encor
       if (tab === "members" || tab === "files") return "";
       // Réglages du projet: its parts as tabs.
       const settings = [
+        ["readiness", "Reprise", `/id/projects/${p.id}/readiness`],
         ["rules", "Règles", `/id/projects/${p.id}/rules`],
         ["skills", "Skills", `/id/projects/${p.id}/skills`],
         ...(deps.setup
@@ -620,6 +927,7 @@ ${list.length ? `<div class="cards">${cards}</div>` : `<p class="lead">Pas encor
       ["proposals", "Propositions", `/id/projects/${p.id}/proposals`],
       ["skills", "Skills", `/id/projects/${p.id}/skills`],
       ["members", "Membres", `/id/projects/${p.id}/members`],
+      ["readiness", "Reprise", `/id/projects/${p.id}/readiness`],
       ["rules", "Règles", `/id/projects/${p.id}/rules`],
       ...(deps.setup
         ? [
@@ -638,8 +946,8 @@ ${list.length ? `<div class="cards">${cards}</div>` : `<p class="lead">Pas encor
 
   const KIND_ICON: Record<string, string> = { page: "◩", deck: "▭", write: "≡", sheet: "▦", board: "▧" };
   const KIND_NAME: Record<string, string> = { page: "Web", deck: "Deck", write: "Doc", sheet: "Sheet", board: "Canvas" };
-  /** Inside the app a folder opens in the app's own library; alone, in core's. */
-  const folderHref = (req: Request, id: string) => (embedded(req) ? `/review?folder=${encodeURIComponent(id)}` : `/id/library/f/${encodeURIComponent(id)}`);
+  /** A folder opens in the app's library. */
+  const folderHref = (id: string) => `/review?folder=${encodeURIComponent(id)}`;
   const itemHref = (i: { id: string; url: string | null }) => i.url ?? `/id/library/i/${i.id}`;
 
   const taskCard = (t: Task, req: Request) => {
@@ -652,9 +960,11 @@ ${list.length ? `<div class="cards">${cards}</div>` : `<p class="lead">Pas encor
     return `<a class="tcard" href="/id/tasks/${esc(t.id)}${q(req)}"><b>${esc(t.title)}</b><div class="meta">${lock}${wait}${prop}${assignee}</div></a>`;
   };
 
-  app.get("/id/projects/:id", html((a, req) => {
+  app.get("/id/projects/:id", html(async (a, req) => {
     const p = project(a, String(req.params.id));
     const tasks = work.tasks(p.id);
+    const ready = await readinessOf(a, p);
+    const readyLink = `<a class="pready${ready.ready ? " ok" : ""}" href="/id/projects/${esc(p.id)}/readiness${q(req)}" title="Ce qu'il faut pour qu'une autre personne ou son agent reprenne le projet">${esc(ready.summary)}</a>`;
     const deps = tasks.filter((t) => t.status !== "done");
     const add = !has(a, p, "assign") ? "" : `<details class="addtask"${tasks.length ? "" : " open"}><summary>+ Nouvelle tâche</summary><form method="post" action="/id/projects/${esc(p.id)}/tasks${q(req)}" class="addform">
 <input type="text" name="title" required maxlength="200" placeholder="Titre de la tâche" autofocus>
@@ -672,7 +982,7 @@ ${list.length ? `<div class="cards">${cards}</div>` : `<p class="lead">Pas encor
       full: true,
       up: `/id/projects${q(req)}`,
       embed: embedded(req),
-      body: `${projectHeader(a, p, "tasks", req)}<div class="board">${lanes}</div>
+      body: `${projectHeader(a, p, "tasks", req, readyLink)}${embedded(req) ? "" : `<p class="hint" style="margin:-4px 0 12px">${readyLink}</p>`}<style>.pready{margin-left:auto;font-size:13px;color:var(--d-ink-2);text-decoration:none;border-bottom:1px solid var(--d-line)}.pready:hover{color:var(--d-ink)}.pready.ok{color:#2b8a3e}</style><div class="board">${lanes}</div>
 ${embedded(req) ? "" : `<p class="hint">Une tâche n'a qu'un responsable à la fois : qui la prend la bloque pour les autres. Sans nouvelles pendant 30 minutes, elle redevient libre.</p>`}`,
     });
   }));
@@ -695,7 +1005,7 @@ ${embedded(req) ? "" : `<p class="hint">Une tâche n'a qu'un responsable à la f
 
   app.get("/id/projects/:id/proposals", html((a, req) => {
     const p = project(a, String(req.params.id));
-    const list = work.proposals(a.workspaceId, { projectId: p.id });
+    const list = work.proposals(a.workspaceId, { projectId: p.id }).filter(proposalReader(a));
     return page({
       title: `${p.name} · Propositions`,
       user: a.user,
@@ -724,7 +1034,7 @@ ${embedded(req) ? "" : `<p class="hint">Une tâche n'a qu'un responsable à la f
           .map((f) => {
             const inner = level(f.id, depth + 1);
             const n = items.filter((i) => i.folder_id === f.id).length;
-            return `<details class="fdir" open><summary style="--d:${depth}"><span class="chev">›</span><span class="fic">▤</span><span class="ft">${esc(f.name)}</span><span class="fk">${n ? plural(n, "page", "pages") : "Vide"}</span><a class="fm link" href="${esc(folderHref(req, f.id))}">Ouvrir</a></summary>${inner}</details>`;
+            return `<details class="fdir" open><summary style="--d:${depth}"><span class="chev">›</span><span class="fic">▤</span><span class="ft">${esc(f.name)}</span><span class="fk">${n ? plural(n, "page", "pages") : "Vide"}</span><a class="fm link" href="${esc(folderHref(f.id))}">Ouvrir</a></summary>${inner}</details>`;
           })
           .join("") + here.map((i) => row(i, depth)).join("")
       );
@@ -738,7 +1048,7 @@ ${embedded(req) ? "" : `<p class="hint">Une tâche n'a qu'un responsable à la f
       up: `/id/projects/${p.id}${q(req)}`,
       full: true,
       embed: embedded(req),
-      body: `${projectHeader(a, p, "files", req)}${body}<p class="hint"><a class="link" href="${esc(folderHref(req, p.id))}">Ouvrir le projet dans la bibliothèque</a></p>`,
+      body: `${projectHeader(a, p, "files", req)}${body}<p class="hint"><a class="link" href="${esc(folderHref(p.id))}">Ouvrir le projet dans la bibliothèque</a></p>`,
     });
   }));
 
@@ -751,6 +1061,124 @@ ${embedded(req) ? "" : `<p class="hint">Une tâche n'a qu'un responsable à la f
       full: true,
       embed: embedded(req),
       body: `${projectHeader(a, p, "skills", req)}${await skillsTab(a, req, p)}`,
+    });
+  }));
+
+  // ---------- Prêt à reprendre: can someone else take this project over? ----------
+  /** What Dada knows about a project, for assessReadiness (it only reads). */
+  const readinessFacts = async (a: Actor, p: Folder): Promise<ReadinessFacts> => {
+    const v = viewerOf(a);
+    const { folders, items } = projectContent(a, p);
+    const inside = new Set([p.id, ...folders.map((f) => f.id)]);
+    const sets = folders.flatMap((f) => {
+      const s = library.setOf(v, f.id);
+      return s ? [{ folder_id: f.id, item_ids: s.tabs.map((t) => t.item_id) }] : [];
+    });
+    let theme: ReadinessFacts["theme"] = null;
+    if (deps.themes) {
+      const hit = deps.themes.assignments(v).folders.find((x) => inside.has(x.folder_id));
+      if (hit) {
+        let name = hit.theme_id;
+        try {
+          name = deps.themes.get(v, hit.theme_id).name;
+        } catch {
+          /* a theme that is gone still counts as chosen */
+        }
+        theme = { name, folder_id: hit.folder_id };
+      }
+    }
+    const skill = await versions.readAt(a.workspaceId, SKILL_KIND, p.id, "SKILL.md", "main");
+    return {
+      project: { id: p.id, name: p.name },
+      skill: skill === null ? null : { content: skill },
+      folders: folders.map((f) => ({ id: f.id, name: f.name, parent_id: f.parent_id })),
+      items: items.map((i) => ({ id: i.id, title: i.title, folder_id: i.folder_id })),
+      sets,
+      theme,
+      places: deps.setup ? deps.setup.places(a.workspaceId, p.id).map((x) => ({ name: x.name, backup: x.backup })) : null,
+      tasks: work.tasks(p.id).map((t) => ({
+        id: t.id,
+        title: t.title,
+        status: t.status,
+        assignee: t.assignee,
+        holder: t.holder,
+        updated_at: t.updated_at,
+        waits_for: t.status === "done" ? [] : work.waitingOn(t).map((w) => w.title),
+      })),
+      proposals: work.proposals(a.workspaceId, { projectId: p.id, status: ["open"] }).filter(proposalReader(a)).map((x) => ({ id: x.id, title: x.title, kind: x.kind, created_at: x.created_at })),
+    };
+  };
+  const readinessOf = async (a: Actor, p: Folder): Promise<Readiness> => assessReadiness(await readinessFacts(a, p));
+
+  app.get("/id/api/projects/:id/readiness", api(async (a, req) => {
+    const p = project(a, String(req.params.id));
+    const r = await readinessOf(a, p);
+    const link = `${deps.publicUrl ?? ""}/id/projects/${p.id}/readiness`;
+    return { ...r, link, for_agent: readinessForAgent(r, link) };
+  }));
+
+  const READY_CSS = `<style>
+.rd{max-width:760px}
+.rd-head{display:flex;gap:16px;align-items:flex-start;margin:0 0 14px}.rd-head .t{flex:1}
+.rd-head h2{margin:0 0 4px}.rd-head p{margin:0;color:var(--d-ink-2);font-size:14px;line-height:1.45}
+.rd-score{display:flex;align-items:center;gap:12px;margin:0 0 10px;font-size:14px;color:var(--d-ink-2)}
+.rd-score b{color:var(--d-ink);font-weight:500}
+.rd-bar{flex:1;max-width:240px;height:6px;border-radius:3px;background:var(--d-bg-soft);overflow:hidden}.rd-bar i{display:block;height:100%;background:#2b8a3e;border-radius:3px}
+.rd-row{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:12px;padding:11px 4px;border-top:1px solid var(--d-line);align-items:start}
+.rd-row .mk{width:18px;height:18px;margin-top:1px;border-radius:50%;display:grid;place-items:center}
+.rd-row .mk svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.rd-row.rs-ok .mk{background:#2b8a3e;color:#fff}
+.rd-row.rs-warn .mk{background:#f3a73b;color:#fff}
+.rd-row.rs-todo .mk{box-shadow:inset 0 0 0 1.5px var(--d-accent);color:var(--d-accent)}
+.rd-row b{font-weight:500;font-size:14px}.rd-row .d{display:block;font-size:13px;color:var(--d-ink-2);line-height:1.4;margin-top:1px}
+.rd-row.rs-ok b{color:var(--d-ink-2);font-weight:400}.rd-row.rs-ok .d{color:var(--d-ink-3)}
+.rd-row ul{list-style:none;margin:6px 0 0;padding:0;font-size:13px;line-height:1.4}
+.rd-row li{display:flex;gap:8px;padding:2px 0}.rd-row li a{color:var(--d-ink);text-decoration:none;border-bottom:1px solid var(--d-line);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rd-row li a:hover{border-color:var(--d-ink-2)}.rd-row li span{color:var(--d-ink-3);white-space:nowrap}
+.rd-who{font-size:12px;color:var(--d-ink-3);white-space:nowrap;padding-top:2px}
+.rd-foot{font-size:12px;color:var(--d-ink-3);margin:18px 0 0}
+@media(max-width:640px){.rd-head{flex-direction:column}.rd-row{grid-template-columns:22px minmax(0,1fr)}.rd-who{grid-column:2;padding:0}}
+</style>`;
+  const MARK: Record<string, string> = {
+    ok: `<svg viewBox="0 0 12 12"><path d="m3 6.2 2 2 4-4.4"/></svg>`,
+    warn: `<svg viewBox="0 0 12 12"><path d="M6 3.2v3.2M6 8.6v.1"/></svg>`,
+    todo: "",
+  };
+  app.get("/id/projects/:id/readiness", html(async (a, req) => {
+    const p = project(a, String(req.params.id));
+    const r = await readinessOf(a, p);
+    const href = (link: string) => {
+      const folder = /^\/id\/library\/f\/(.+)$/.exec(link);
+      return folder ? folderHref(decodeURIComponent(folder[1]!)) : `${link}${q(req)}`;
+    };
+    const order = { todo: 0, warn: 1, ok: 2 } as const;
+    const rows = [...r.checks]
+      .sort((x, y) => order[x.state] - order[y.state])
+      .map((c) => {
+        const shown = c.things.slice(0, 5);
+        const more = c.things.length - shown.length;
+        const list = shown.length
+          ? `<ul>${shown.map((t) => `<li><a href="${esc(href(t.link))}">${esc(t.title)}</a>${t.note ? `<span>${esc(t.note)}</span>` : ""}</li>`).join("")}${more > 0 ? `<li><span>et ${more} autre${more > 1 ? "s" : ""}</span></li>` : ""}</ul>`
+          : "";
+        const by = c.state === "ok" ? "" : c.fix_by === "agent" ? "Un agent peut le faire" : "À décider par l'équipe";
+        return `<div class="rd-row rs-${c.state}"><span class="mk">${MARK[c.state]}</span><div><b>${esc(c.label)}</b><span class="d">${esc(c.detail)}</span>${list}</div><span class="rd-who">${by}</span></div>`;
+      })
+      .join("");
+    const ask = readinessAsk(p.name);
+    const copy = r.ready
+      ? ""
+      : `<button type="button" class="btn sm" data-ask="${esc(ask)}" onclick="navigator.clipboard.writeText(this.dataset.ask).then(()=>{this.textContent='Copié';setTimeout(()=>this.textContent='Copier pour l\u2019agent',1600)})" title="Copie une demande à coller à ton agent : il fait ce qui se défait facilement et te pose une seule question pour le reste.">Copier pour l\u2019agent</button>`;
+    return page({
+      title: `${p.name} · Reprise`,
+      user: a.user,
+      up: `/id/projects/${p.id}${q(req)}`,
+      full: true,
+      embed: embedded(req),
+      body: `${projectHeader(a, p, "readiness", req)}${READY_CSS}<div class="rd">
+<div class="rd-head"><div class="t"><h2>${r.ready ? "Prêt à reprendre" : "Prêt à reprendre ?"}</h2><p>Ce qu'il faut pour qu'une autre personne de l'équipe, ou son agent, reprenne le projet sans rien demander.</p></div>${copy}</div>
+<div class="rd-score"><b>${r.ok} sur ${r.total}</b><span class="rd-bar"><i style="width:${Math.round((100 * r.ok) / r.total)}%"></i></span></div>
+${rows}
+<p class="rd-foot">Les agents reçoivent ce contrôle au début de leur travail dans le projet. Vérifié à ${esc(new Date(r.checked_at).toLocaleTimeString("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit" }))}.</p></div>`,
     });
   }));
 
@@ -902,7 +1330,7 @@ details.sadd[open]>summary{color:var(--d-ink)}
       const list = places.length
         ? `<div class="scolh"><span>Lieu</span><span>État</span><span>Copie</span><span></span></div>${rows}`
         : `<div class="sempty"><span>Aucun lieu pour l'instant. Demande à un agent de le remplir, ou ajoute-le à la main.</span>${copyBtn(ask)}</div>`;
-      return `<div id="storage">${alert}<div class="shead"><h2>Dossiers liés</h2><span class="c">${places.length || ""}</span><span class="sp"></span>${places.length ? `${checkBtn}${copyBtn(ask, "Mettre en place avec un agent", "Copie une demande à coller à ton agent : il déclare les lieux et installe une vérification automatique sur ta machine.")}` : ""}</div>${list}${add}
+      return `<div id="storage">${deps.cloud?.(a, p, req) ?? ""}${alert}<div class="shead"><h2>Dossiers liés</h2><span class="c">${places.length || ""}</span><span class="sp"></span>${places.length ? `${checkBtn}${copyBtn(ask, "Mettre en place avec un agent", "Copie une demande à coller à ton agent : il déclare les lieux et installe une vérification automatique sur ta machine.")}` : ""}</div>${list}${add}
 <p class="sfoot">${auto ? "Une vérification automatique tourne sur une machine du projet" : "Aucune vérification automatique pour l'instant : l'état date du dernier passage d'un agent. « Mettre en place avec un agent » en installe une"}. Page vérifiée à ${esc(hhmm(now.toISOString()))}, elle se met à jour toute seule.</p></div>`;
     };
 
@@ -1724,7 +2152,7 @@ ${lead ? `<div class="actions"><button class="btn primary inline">Enregistrer</b
     const holder = t.holder
       ? `${whoAvatar(t.holder, t.holder_name ?? "")}<span>${esc(t.holder_name ?? "")}</span>${mine || a.role === "owner" || a.role === "admin" ? post("release", `<button class="btn sm">Libérer</button>`) : ""}`
       : `<span class="vw-muted" style="margin:0">Personne pour l'instant</span>${canTake ? post("claim", `<button class="btn sm">Prendre</button>`) : ""}`;
-    const props = work.proposals(a.workspaceId, {}).filter((x) => x.task_id === t.id);
+    const props = work.proposals(a.workspaceId, {}).filter((x) => x.task_id === t.id).filter(proposalReader(a));
     const events = work
       .events(t.id)
       .reverse()
@@ -1840,7 +2268,8 @@ ${props.length ? `<h2>Propositions</h2><table>${props.map((x) => proposalRow(x, 
     const rules = proj ? work.rules(proj.id) : null;
     const isPage = p.kind === "page";
     const views = ["changes", "before", "after", "both"];
-    const view = views.includes(String(req.query.view)) ? String(req.query.view) : "changes";
+    // A page whose change is mostly pictures opens on the two pages side by side.
+    const view = views.includes(String(req.query.view)) ? String(req.query.view) : rv?.visual ? "both" : "changes";
     // embed goes last: the app strips "?embed=1" or "&embed=1" from the address, and must not glue the rest to the id.
     const link = (v: string) => `/id/proposals/${esc(p.id)}?${new URLSearchParams({ view: v, ...(embedded(req) ? { embed: "1" } : {}) }).toString()}`;
     const open = p.status === "open";
@@ -1856,7 +2285,7 @@ ${props.length ? `<h2>Propositions</h2><table>${props.map((x) => proposalRow(x, 
       p.kind === ROLES_KIND
         ? `<div class="pane" style="padding:28px">${view === "before" ? rolesPreview(a.workspaceId, p.ref, left, left) : rolesPreview(a.workspaceId, p.ref, left, view === "after" ? proposed : proposed)}</div>`
         : view === "both"
-          ? `<div class="pane"><span>Avant</span>${previewOf(p.kind, left, "Avant")}</div><div class="pane"><span>Proposition</span>${previewOf(p.kind, proposed, "Proposition")}</div>`
+          ? `<div class="pane${isPage ? " rv-wide" : ""}"><span>Avant</span>${previewOf(p.kind, left, "Avant")}</div><div class="pane${isPage ? " rv-wide" : ""}"><span>Proposition</span>${previewOf(p.kind, proposed, "Proposition")}</div>${isPage ? WIDE_SCRIPT : ""}`
           : view === "before"
             ? `<div class="pane">${previewOf(p.kind, left, "Avant")}</div>`
             : view === "after"
@@ -1977,7 +2406,7 @@ ${deciding ? `<div class="rv-float">${noteFields}<p class="rv-recap"${picking ? 
     const ref = String(req.params.ref);
     if (!ITEM_FILE[kind]) throw new WorkError(404, "Type inconnu.");
     const item = library.itemByRef(a.workspaceId, kind as never, ref);
-    if (item && !library.canSeeItem(viewerOf(a), item)) throw new WorkError(404, "Introuvable.");
+    if ((ITEM_KINDS as readonly string[]).includes(kind) && !rightsOn(a, ref).has("view")) throw new WorkError(404, "Introuvable.");
     if (kind === SKILL_KIND && ref !== TEAM_SCOPE) project(a, ref);
     const history = await versions.history(a.workspaceId, kind, ref, 200);
     const open = work.proposals(a.workspaceId, { kind, ref, status: ["open", "confirmed"] });

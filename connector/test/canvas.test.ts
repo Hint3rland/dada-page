@@ -69,6 +69,11 @@ describe.skipIf(!withCore)("canvas tools, against core", () => {
     });
     const placed = await call("place_page", { canvas_id: canvasId, page_id: "art_b2", section: "r1", status: "new", lineage_from: "q1" });
     expect(placed.content[0]!.text).toContain('"Piste B2" placed as a phone frame');
+    // The chat card draws the board: the section, the note, the frame and the arrow between them.
+    const map = (placed as any)._meta["dada/card"];
+    expect(map.kind).toBe("canvas");
+    expect(map.page).toBe("Rounds");
+    expect(map.nodes.map((n: any) => n.type).sort()).toEqual(["arrow", "frame", "section", "sticky"]);
     const card = await call("place_page", { canvas_id: canvasId, item_id: (await treeItem("Notes du 9 déc.")).id });
     expect(card.content[0]!.text).toContain("link card");
     const read = await call("read_canvas", { canvas_id: canvasId });

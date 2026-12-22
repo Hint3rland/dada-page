@@ -249,8 +249,9 @@ a.b{text-decoration:none}
 .ly .del{display:none;width:18px;height:18px;border:0;background:none;color:var(--d-ink-3);border-radius:4px;padding:0}
 .ly.pg:hover .del{display:grid;place-items:center}.ly .del:hover{background:var(--d-press);color:var(--d-ink)}
 .ly .del svg{width:12px;height:12px}
-.sync{width:8px;height:8px;border-radius:50%;background:var(--d-line-strong);margin:0 6px;transition:background 200ms}
-.sync.busy{background:#e3a008}.sync.err{background:var(--d-accent)}
+/* Saving is silent: a dot only when a change could not be saved (owner, 22 Dec: a grey dot beside « Partager » said nothing). */
+.sync{display:none;width:8px;height:8px;border-radius:50%;background:var(--d-accent);margin:0 6px;flex:none}
+.sync.err{display:block}
 .handle{position:absolute;right:-7px;bottom:-7px;width:14px;height:14px;border-radius:3px;background:#fff;border:2px solid var(--d-accent);cursor:nwse-resize;display:none;z-index:2}
 .el.sel>.handle{display:block}
 .frame .blank{position:absolute;inset:0;display:grid;place-items:center;color:var(--d-ink-3);font-size:16px;background:#fafaf9;text-align:center;padding:20px}
@@ -286,11 +287,11 @@ a.b{text-decoration:none}
 
 /* narrow screens: buttons become icons, the « modifié par » line goes away */
 @media (max-width:1000px){.top .when{display:none}}
-@media (max-width:900px){#verBtn,#cmtBtn,#shareBtn{font-size:0;gap:0;padding-left:8px;padding-right:8px}#verBtn i,#cmtBtn i,#shareBtn i{margin:0}}
-@media (max-width:600px){.crumb #crumbTitle,.crumb .cur>i{display:none}.crumb .cur>#curPage{max-width:none;flex-shrink:1}.top .sepv2,#playBtn{display:none}}
+
+@media (max-width:600px){.crumb #crumbTitle,.crumb .cur>i{display:none}.crumb .cur>#curPage{max-width:none;flex-shrink:1}#playBtn{display:none}}
 /* bottom bars on smaller screens: the hint and the zoom step out of the tool bar's way */
 @media (max-width:1600px){.hintbar{display:none}}
-@media (max-width:1100px){.zoom{top:calc(var(--d-topbar) + 10px);bottom:auto;right:12px}.tools .b.ask .lbl{display:none}.tools .b.ask{padding:0 8px}}
+@media (max-width:1400px){.zoom{top:calc(var(--d-topbar) + 10px);bottom:auto;right:12px}.tools .b.ask .lbl{display:none}.tools .b.ask{padding:0 8px}}
 @media (max-width:640px){
   .tools{left:8px;right:8px;transform:none;overflow-x:auto;scrollbar-width:none;bottom:12px}
   .tools::-webkit-scrollbar{display:none}
@@ -303,3 +304,20 @@ a.b{text-decoration:none}
 .txt .tx{font-family:var(--theme-font-body,var(--d-font))}
 .txt.h .tx{font-family:var(--theme-font-titles,var(--d-display));font-weight:var(--theme-title-weight,500);letter-spacing:var(--theme-title-tracking,-.01em)}
 .sticky .tx{font-family:var(--theme-font-body,var(--d-font))}
+/* In the app's pages column, the app's bar runs over the top of the side panel (see /id/nav.js). */
+html[data-dada-column] .side{padding-top:calc(var(--d-topbar) + 8px)}
+#exportBtn,#exportBtn i{color:var(--d-ink)}
+/* « Partager »: the word alone, small; the icon only where the word does not fit. */
+#shareBtn{height:28px;padding:0 10px;border-radius:6px;font-size:13px}#shareBtn i{display:none}
+.top [data-tip]{position:relative}
+.top [data-tip]:hover::after{content:attr(data-tip);position:absolute;top:calc(100% + 8px);right:0;z-index:30;padding:5px 9px;border-radius:7px;background:var(--d-ink);color:var(--d-bg);font:500 12px var(--d-font);white-space:nowrap;pointer-events:none}
+.menu{max-width:min(320px,calc(100vw - 16px))}
+/* In a dark app, the bar and the side panel follow; the board itself stays a light sheet for now. */
+html[data-dada-column][data-theme=dark] :is(.top,.side){color-scheme:dark;color:var(--d-ink);
+  --d-bg:#191919;--d-bg-side:#202020;--d-hover:rgba(255,255,255,.055);--d-press:rgba(255,255,255,.09);
+  --d-ink:#ecebe8;--d-ink-2:#9b9b98;--d-ink-3:#6f6f6c;--d-line:#2f2f2f;--d-line-strong:#3d3d3d;--d-primary:#ecebe8;--d-on-primary:#1f1e1c}
+@media (max-width:760px){#shareBtn{font-size:0;gap:0;padding:0;width:28px;justify-content:center}#shareBtn i{display:inline-flex;margin:0}}
+
+/* Who else is here: their avatars in the top bar (here.js). */
+.here-slot{--ring:var(--d-bg);--tip:var(--d-ink);--tip-ink:var(--d-bg);display:flex;align-items:center;margin-right:6px}
+.here-slot:empty{display:none}

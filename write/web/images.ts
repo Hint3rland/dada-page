@@ -1,13 +1,12 @@
 import { url } from "./base.js";
 
 /**
- * Images added to a document: by the "Téléverser" tab, by a drop, by a paste.
+ * Images added to a document: by the "Importer" tab, by a drop, by a paste.
  *
  * The file is first made into a format every browser shows (PNG, JPG, WebP,
  * GIF, AVIF, SVG). Other formats are converted here, in the browser:
  * HEIC/HEIF (iPhone photos), TIFF, BMP, ICO and anything else the browser can
- * read. Then the file is sent to the team's media (core, /id/api/media), or,
- * when the editor runs alone, to this editor's own server.
+ * read. Then the file is kept with the document, on this editor's server.
  */
 
 /** Formats kept as they are. */
@@ -133,62 +132,30 @@ export async function prepareImage(file: File): Promise<File> {
 
 // ---------- sending ----------
 
-interface Upload {
-  url: string;
-  upload_url: string;
-  part_bytes: number;
-}
-
-let coreMedia: boolean | undefined;
-
-/** Sends the file to the team's media in core. Returns null when there is no core here. */
-async function sendToCore(file: File): Promise<string | null> {
-  if (coreMedia === false) return null;
-  const r = await fetch("/id/api/media/uploads", {
-    method: "POST",
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name: file.name, size: file.size, mime: file.type }),
-  });
-  if (r.status === 404 || !(r.headers.get("content-type") ?? "").includes("json")) {
-    coreMedia = false;
-    return null;
-  }
-  coreMedia = true;
-  const up = (await r.json()) as Upload & { error?: string };
-  if (!r.ok) throw new ImageError(up.error ?? "L'image n'a pas pu être envoyée.");
-  // In parts, in order (big files).
-  const part = up.part_bytes || 50 * 1024 * 1024;
-  for (let offset = 0; offset < file.size; offset += part) {
-    const sent = await fetch(`${up.upload_url}&offset=${offset}`, { method: "PUT", body: file.slice(offset, offset + part) });
-    if (!sent.ok) {
-      const e = (await sent.json().catch(() => ({}))) as { error?: string };
-      throw new ImageError(e.error ?? "L'image n'a pas pu être envoyée.");
-    }
-  }
-  return up.url;
-}
-
-/** Sends the file to this editor's own server (the editor without core). */
-async function sendToEditor(file: File): Promise<string> {
-  const r = await fetch(url(`/api/uploads?name=${encodeURIComponent(file.name)}`), {
+/**
+ * Sends the file to this document's own files on the editor's server. The server checks the person's
+ * role in the project: only someone who may edit the document can add a file, and only someone who may
+ * read it can see the file afterwards.
+ */
+async function send(docId: string, file: File): Promise<string> {
+  const r = await fetch(url(`/api/docs/${encodeURIComponent(docId)}/files?name=${encodeURIComponent(file.name)}`), {
     method: "POST",
     credentials: "same-origin",
     headers: { "Content-Type": file.type || "application/octet-stream" },
     body: file,
   });
   const out = (await r.json().catch(() => ({}))) as { url?: string; error?: string };
-  if (!r.ok || !out.url) throw new ImageError(out.error ?? "L'image n'a pas pu être envoyée.");
+  if (r.status === 403) throw new ImageError("Ton rôle dans ce projet ne permet pas d'ajouter une image ici.");
+  if (!r.ok || !out.url) throw new ImageError(out.error ?? `${file.name} n'a pas pu être envoyé.`);
   return out.url;
 }
 
 /** Converts if needed, sends, and returns the image's address. */
-export async function uploadImage(file: File): Promise<string> {
-  const ready = await prepareImage(file);
-  return (await sendToCore(ready)) ?? (await sendToEditor(ready));
+export async function uploadImage(docId: string, file: File): Promise<string> {
+  return send(docId, await prepareImage(file));
 }
 
 /** Any other file (PDF, video…): sent as it is. */
-export async function uploadAny(file: File): Promise<string> {
-  return (await sendToCore(file)) ?? (await sendToEditor(file));
+export async function uploadAny(docId: string, file: File): Promise<string> {
+  return send(docId, file);
 }

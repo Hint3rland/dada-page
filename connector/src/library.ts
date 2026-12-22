@@ -95,11 +95,38 @@ export class LibraryClient {
     return this.call("PUT", "/links", { from, to });
   }
   /** Makes a folder a set (pages tied by a floating tab bar). An empty list turns it off. */
-  saveSet(folderId: string, tabs: { item_id: string; label?: string }[]): Promise<{ set: { folder: { id: string; title: string }; tabs: { item_id: string; label: string; kind: string }[] } | null }> {
+  saveSet(folderId: string, tabs: { item_id: string; label?: string }[]): Promise<{ set: SetShape | null }> {
     return this.call("PUT", `/folders/${encodeURIComponent(folderId)}/set`, { tabs });
+  }
+  /** Adds one tab to a set (a page alone in its folder becomes a set). */
+  addTab(folderId: string, itemId: string): Promise<{ set: SetShape | null }> {
+    return this.call("POST", `/folders/${encodeURIComponent(folderId)}/set/tabs`, { item_id: itemId });
+  }
+  /** Detaches one tab from a set; the page stays in its folder. */
+  removeTab(folderId: string, itemId: string): Promise<{ set: SetShape | null }> {
+    return this.call("DELETE", `/folders/${encodeURIComponent(folderId)}/set/tabs/${encodeURIComponent(itemId)}`, {});
+  }
+  /** The set made from a folder, or null. */
+  getSet(folderId: string): Promise<{ set: SetShape | null }> {
+    return this.call("GET", `/folders/${encodeURIComponent(folderId)}/set`);
+  }
+  /** Opens a tab on the screens of the person the agent works for. screens: how many tab bars got it. */
+  openTab(folderId: string, itemId: string): Promise<{ ok: boolean; screens: number }> {
+    return this.call("POST", `/folders/${encodeURIComponent(folderId)}/set/open`, { item_id: itemId });
   }
   backlinks(id: string): Promise<{ links: LibraryEntry[] }> {
     return this.call("GET", `/links?to=${encodeURIComponent(id)}`);
+  }
+
+  /** A raw answer from core (a file to download), as the same person. path starts after /id, e.g. /export/<id>/docx. */
+  raw(path: string, signal?: AbortSignal): Promise<globalThis.Response> {
+    const headers: Record<string, string> = {};
+    if (this.auth.personToken) headers.authorization = `Bearer ${this.auth.personToken}`;
+    else if (this.auth.internalSecret) {
+      headers["x-dada-internal-secret"] = this.auth.internalSecret;
+      if (this.auth.user) headers["x-dada-user"] = this.auth.user;
+    }
+    return fetch(`${this.root.replace(/\/api$/, "")}${path}`, { headers, signal, redirect: "manual" });
   }
 
   /** Like core(), but gives back the status and the body even when the answer is an error (rule checks use 409 and 422). */
@@ -144,4 +171,9 @@ export function treeText(tree: { folders: LibraryEntry[]; items: LibraryEntry[] 
     for (const i of loose) lines.push(`  · ${i.kind} "${i.title}" [item_id ${i.id}${i.ref ? `, ref ${i.ref}` : ""}]`);
   }
   return lines.join("\n") || "No projects yet.";
+}
+
+export interface SetShape {
+  folder: { id: string; title: string };
+  tabs: { item_id: string; label: string; kind: string; url?: string }[];
 }

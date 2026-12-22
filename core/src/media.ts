@@ -34,6 +34,13 @@ export const MEDIA_TYPES: Record<string, string> = {
   "audio/ogg": "ogg",
   "audio/flac": "flac",
   "application/pdf": "pdf",
+  // Results that other services hand back (renders, subtitles, 3D, archives). Served as downloads, no preview.
+  "image/x-exr": "exr",
+  "text/vtt": "vtt",
+  "application/x-subrip": "srt",
+  "model/gltf-binary": "glb",
+  "application/x-blender": "blend",
+  "application/zip": "zip",
 };
 const EXT_TYPES: Record<string, string> = { ...Object.fromEntries(Object.entries(MEDIA_TYPES).map(([m, e]) => [e, m])), jpeg: "image/jpeg", m4v: "video/mp4", oga: "audio/ogg", opus: "audio/ogg" };
 
@@ -108,6 +115,8 @@ interface Row {
 export class Media {
   private readonly dir: string;
   private readonly partsDir: string;
+  /** Set by the media library: for one person, whether a file is somewhere they can look; null when it is nowhere. */
+  places: ((viewer: Viewer) => (fileId: string) => boolean | null) | null = null;
 
   constructor(
     readonly db: DatabaseSync,
@@ -260,18 +269,38 @@ export class Media {
 
   get(viewer: Viewer, id: string): MediaFile {
     const row = this.row(id);
-    if (!row || row.workspace_id !== viewer.workspaceId) throw new MediaError(404, `No file ${id}.`);
+    if (!row || row.workspace_id !== viewer.workspaceId || !this.finder(viewer)(row)) throw new MediaError(404, `No file ${id}.`);
     return this.view(row);
   }
 
+  /** Whether a file belongs to this team (its address, found in a page, already lets anyone read it). */
+  inTeam(workspaceId: string, id: string): boolean {
+    return this.row(id)?.workspace_id === workspaceId;
+  }
+  /**
+   * Whether the person may find a file through the API: they sent it, or it is used where they can look.
+   * A file linked nowhere belongs to the team. (Its own address stays open, for the pages that show it.)
+   */
+  private finder(viewer: Viewer): (row: Row) => boolean {
+    if (!this.places) return (row) => viewer.role !== "guest" || row.created_by === viewer.userId;
+    const places = this.places(viewer);
+    return (row) => row.created_by === viewer.userId || (places(row.id) ?? viewer.role !== "guest");
+  }
   list(viewer: Viewer, limit = 50): MediaFile[] {
     const rows = this.db
       .prepare(
         `SELECT m.*, u.name AS created_by_name FROM media_files m LEFT JOIN users u ON u.id = m.created_by
-         WHERE m.workspace_id = ? ORDER BY m.created_at DESC LIMIT ?`,
+         WHERE m.workspace_id = ? ORDER BY m.created_at DESC`,
       )
-      .all(viewer.workspaceId, Math.min(Math.max(limit, 1), 500)) as unknown as (Row & { created_by_name: string | null })[];
-    return rows.map((r) => ({ ...this.view(r), created_by_name: r.created_by_name ?? undefined }));
+      .iterate(viewer.workspaceId) as unknown as Iterable<Row & { created_by_name: string | null }>;
+    const max = Math.min(Math.max(limit, 1), 500);
+    const mayFind = this.finder(viewer);
+    const out: MediaFile[] = [];
+    for (const r of rows) {
+      if (mayFind(r)) out.push({ ...this.view(r), created_by_name: r.created_by_name ?? undefined });
+      if (out.length >= max) break;
+    }
+    return out;
   }
 
   /** Removes uploads that were never finished, once their address expired. */
@@ -333,7 +362,7 @@ export function mediaType(name: string, given?: string): string {
   if (declared && MEDIA_TYPES[declared]) return declared;
   const fromExt = EXT_TYPES[name.split(".").pop()?.toLowerCase() ?? ""];
   if (fromExt) return fromExt;
-  throw new MediaError(415, `Images (PNG, JPG, WebP, GIF, AVIF, SVG), videos (MP4, WebM, MOV), sounds (MP3, M4A, WAV, OGG, FLAC) and PDF only.`);
+  throw new MediaError(415, `Images (PNG, JPG, WebP, GIF, AVIF, SVG, EXR), videos (MP4, WebM, MOV), sounds (MP3, M4A, WAV, OGG, FLAC), PDF, subtitles (VTT, SRT), 3D (GLB, BLEND) and ZIP only.`);
 }
 
 /** A light check of the first bytes, so a page cannot be passed off as a picture. */

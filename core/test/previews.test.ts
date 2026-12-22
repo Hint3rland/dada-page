@@ -1,0 +1,38 @@
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, it } from "vitest";
+import { probeFile, READ_FORMATS } from "../src/previews.ts";
+
+let hasFfmpeg = true;
+try {
+  execFileSync("ffprobe", ["-version"], { stdio: "ignore" });
+} catch {
+  hasFfmpeg = false;
+}
+
+describe.skipIf(!hasFfmpeg)("previews read only the formats we accept", () => {
+  const dir = mkdtempSync(join(tmpdir(), "dada-previews-"));
+
+  it("reads a real video", async () => {
+    const video = join(dir, "ok.mp4");
+    execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=d=1:s=64x48", "-pix_fmt", "yuv420p", video]);
+    expect(await probeFile(video)).toMatchObject({ width: 64, height: 48 });
+  });
+
+  it("does not open a list of other files dressed as a video", async () => {
+    const list = join(dir, "list.mp4");
+    writeFileSync(list, "ffconcat version 1.0\nfile other.mp4\n");
+    expect(await probeFile(list)).toMatchObject({ width: null, duration: null });
+    const out = (() => {
+      try {
+        execFileSync("ffprobe", ["-v", "error", "-format_whitelist", READ_FORMATS, "-protocol_whitelist", "file", list], { stdio: "pipe" });
+        return "";
+      } catch (e) {
+        return String((e as { stderr?: Buffer }).stderr ?? "");
+      }
+    })();
+    expect(out).toMatch(/not on whitelist/);
+  });
+});
