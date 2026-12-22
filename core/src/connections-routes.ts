@@ -55,6 +55,8 @@ export interface ConnectionRouteDeps {
    * They all come back to the account site, which passes them on to the organisation named in "state".
    */
   driveCallback?: { url: string; cell: string } | null;
+  /** Dadaland's card (dadaland-routes.ts), shown first. */
+  dadalandCard?: (a: Actor, req: Request) => Promise<string>;
 }
 
 const viewerOf = (a: Actor): Viewer => ({ userId: a.user.id, workspaceId: a.workspaceId, role: a.role });
@@ -74,6 +76,7 @@ const driveFolderUrl = (id: string) => `https://drive.google.com/drive/folders/$
 
 const DRIVE_ICON = `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="#0066da" d="m3.4 19.3.9 1.6c.2.3.5.6.8.8l3.2-5.6H2c0 .4.1.7.3 1z"/><path fill="#00ac47" d="M12 8.4 8.8 2.8c-.3.2-.6.5-.8.8L2.3 13.5c-.2.3-.3.7-.3 1.1h6.3z"/><path fill="#ea4335" d="M18.9 21.7c.3-.2.6-.5.8-.8l.4-.6 1.8-3.1c.2-.3.3-.7.3-1h-6.3l1.3 2.7z"/><path fill="#00832d" d="M12 8.4 15.2 2.8c-.3-.2-.7-.3-1-.3H9.8c-.4 0-.7.1-1 .3z"/><path fill="#2684fc" d="M15.7 16.1H8.3l-3.2 5.6c.3.2.7.3 1 .3h11.8c.4 0 .7-.1 1-.3z"/><path fill="#ffba00" d="m18.9 8.9-2.9-5.1c-.2-.3-.5-.6-.8-.8L12 8.4l3.7 6.2H22c0-.4-.1-.7-.3-1.1z"/></svg>`;
 const OBSIDIAN_ICON = `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="#7c3aed" d="M16.9 21.6c-1.3.4-2.6-.6-3.8-.9-1.2-.3-3.1.2-4.2-.6-1.4-1-2.1-3.3-2.9-4.7-.4-.8-1.5-1.6-1.3-2.4.3-1.2 2.3-3.5 3-4.7.7-1.3.9-3.4 2.1-4.3 1-.7 3.1-1.6 4.2-1 1.3.8 2.6 3.3 3.3 4.6.6 1.2 2.4 2.9 2.4 4.2 0 1.6-1.7 4.6-2.1 6.1-.3 1.2.6 3.3-.7 3.7z"/><path fill="#c4b5fd" d="M9.4 5.6c.7-1 2.5-2 3.6-1.3 1 .7 2.1 2.6 2.6 3.7.5 1 1.8 2.6 1.6 3.6-.1.7-1.6 1.1-2.2 1.4-.8.4-2.1.9-2.7 1.6-.6.7-.5 2.1-1.1 2.7-.4.4-1.2-.3-1.4-.8-.6-1.1-1.4-3.1-1.2-4.3.2-1.5.1-5.2.8-6.6z" opacity=".55"/></svg>`;
+
 
 const CSS = `<style>
 .cx-desc{color:var(--d-ink-2,#555);margin:0 0 22px;font-size:14px;max-width:640px}
@@ -288,6 +291,7 @@ new google.picker.PickerBuilder().addView(view(false)).addView(view(true)).enabl
       full: true,
       embed: embedded(req),
       body: `${CSS}${embedded(req) ? "" : `<h1>Outils reliés</h1>`}<p class="cx-desc">Reliez vos outils une fois. Dada s'en sert pour ranger les fichiers lourds, sauvegarder les projets et retrouver vos fichiers sans les déplacer.</p>${linked}${err}${extra}
+${d.dadalandCard ? await d.dadalandCard(a, req) : ""}
 <section class="cx-card"><div class="cx-head"><span class="cx-ic">${DRIVE_ICON}</span><div class="t"><h2>Google Drive</h2><p>Originaux lourds des médias, copie de chaque projet la nuit, et fichiers choisis retrouvables dans Dada et par vos agents.</p></div></div>${driveBody}</section>
 ${await installCard(a, req, mineDrive)}
 <section class="cx-card"><div class="cx-head"><span class="cx-ic">${OBSIDIAN_ICON}</span><div class="t"><h2>Obsidian</h2><p>Vos notes retrouvables dans Dada et par vos agents, et une copie Markdown de vos Docs dans votre coffre. Marche où que soit le coffre : ordinateur, serveur, Obsidian Sync ou stockage privé.</p></div></div>${obsBody}</section>${DIALOG_JS}${pickerJs}`,

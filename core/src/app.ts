@@ -57,6 +57,8 @@ import { HubLink, hubLinkRoutes, linkHubUrl } from "./hub-link.ts";
 import { CloudJobs } from "./cloud-jobs.ts";
 import { Connections, driveAppFromEnv, driveCallbackFromEnv, SecretBox, type DriveApp } from "./connections.ts";
 import { mountConnections } from "./connections-routes.ts";
+import { Dadaland, type DadalandMcp } from "./dadaland.ts";
+import { mountDadaland } from "./dadaland-routes.ts";
 import { Drive, googleUrls, type GoogleUrls } from "./drive.ts";
 import { InstallBackup } from "./install-backup.ts";
 import { finishOnDadaPage } from "./agent-done.ts";
@@ -125,7 +127,7 @@ export interface PageContext {
 export async function createApp(
   config: Config,
   store: Store,
-  opts: { bridge?: ArtifactServerBridge; extensions?: CoreExtension[]; mailer?: Mailer | null; social?: SocialProvider[]; versions?: VersionStore; ai?: AiComplete | null; reports?: Reports; updates?: Updates; support?: Support; usage?: Usage; hub?: HubSide | null; linkHub?: string | null; agentPanel?: AgentPanelConfig | null; driveApp?: DriveApp | null; googleUrls?: GoogleUrls } = {},
+  opts: { bridge?: ArtifactServerBridge; extensions?: CoreExtension[]; mailer?: Mailer | null; social?: SocialProvider[]; versions?: VersionStore; ai?: AiComplete | null; reports?: Reports; updates?: Updates; support?: Support; usage?: Usage; hub?: HubSide | null; linkHub?: string | null; agentPanel?: AgentPanelConfig | null; driveApp?: DriveApp | null; googleUrls?: GoogleUrls; dadalandMcp?: DadalandMcp } = {},
 ): Promise<CoreApp> {
   const provider = await createProvider(config, store);
   // Agents on the person's computer: end their sign-in on a Dada Page screen, not on a bare local page.
@@ -1159,7 +1161,9 @@ export async function createApp(
   const installBackup = new InstallBackup(store.db, secretBox, connections, drive, process.env.DADA_INSTALL_BACKUPS?.trim() || null, updates.dir, new URL(config.publicUrl).host);
   const cloudJobs = drive ? new CloudJobs({ store, library, connections, drive, mediatheque, exporter, installBackup }) : null;
   if (cloudJobs && process.env.DADA_CLOUD_JOBS !== "off") cloudJobs.start();
-  cloudBlock = mountConnections(app, { store, library, connections, drive, jobs: cloudJobs, installBackup, updaterOnline: () => updates.updaterOnline(), mediatheque, exporter, actor, form, sameOrigin, publicUrl: config.publicUrl, driveCallback: driveCallbackFromEnv(process.env) }).cloudBlock;
+  const dadaland = new Dadaland(store.db, secretBox, opts.dadalandMcp);
+  const dadalandCard = mountDadaland(app, { dadaland, library, actor, form, sameOrigin }).card;
+  cloudBlock = mountConnections(app, { dadalandCard, store, library, connections, drive, jobs: cloudJobs, installBackup, updaterOnline: () => updates.updaterOnline(), mediatheque, exporter, actor, form, sameOrigin, publicUrl: config.publicUrl, driveCallback: driveCallbackFromEnv(process.env) }).cloudBlock;
   // Sending a project or folder to another organisation, whole (copy or move), or as a .dada file.
   const toConnectorBody = async <T>(a: Actor, path: string, body: Uint8Array | string, headers: Record<string, string>): Promise<T> => {
     const r = await toConnector(path, a.user, { method: "POST", headers, body: typeof body === "string" ? body : new Blob([body as Uint8Array<ArrayBuffer>]), signal: AbortSignal.timeout(10 * 60_000) });

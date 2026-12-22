@@ -17,6 +17,7 @@ import { mountDeckEditor } from "./deck-editor.js";
 import { mountExportSource } from "./export-source.js";
 import { MediaClient } from "./media-tools.js";
 import { SetupClient } from "./setup-tools.js";
+import { DadalandClient } from "./dadaland-tools.js";
 import { SourceClient } from "./source-tools.js";
 import { UsageMeter } from "./usage.js";
 import { ICON_NAMES, iconSvg, type IconName } from "./icons.js";
@@ -156,6 +157,13 @@ function setupFor(personToken: string | undefined): SetupClient | undefined {
   if (internalSecret && !issuer) return new SetupClient(libraryUrl, { internalSecret, user: env("LIBRARY_USER") });
   return undefined;
 }
+/** Dadaland on the team's credits (Réglages > Outils reliés), with the same access as the library. */
+function dadalandFor(personToken: string | undefined): DadalandClient | undefined {
+  if (!libraryUrl) return undefined;
+  if (issuer && personToken) return new DadalandClient(libraryUrl, { personToken });
+  if (internalSecret && !issuer) return new DadalandClient(libraryUrl, { internalSecret, user: env("LIBRARY_USER") });
+  return undefined;
+}
 /** The person's linked Drive files and Obsidian notes (Réglages > Outils reliés). */
 function sourcesFor(personToken: string | undefined): SourceClient | undefined {
   if (!libraryUrl) return undefined;
@@ -193,6 +201,7 @@ const mcp = createMcpHandler(
       themes: themesFor(authInfo?.token),
       media: mediaFor(authInfo?.token),
       setup: setupFor(authInfo?.token),
+      dadaland: dadalandFor(authInfo?.token),
       sources: sourcesFor(authInfo?.token),
       caller,
       // The agent app only ("Claude", "ChatGPT"), never the name a person gave their agent.
