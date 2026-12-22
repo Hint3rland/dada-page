@@ -1,0 +1,159 @@
+From 66945ea91cd5a0ce9c6858fb7b20c1d8d9927289 Mon Sep 17 00:00:00 2001
+From: christophedbr <88616489+christophedbr@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 17:46:56 +0000
+Subject: [PATCH] =?UTF-8?q?Dada:=20R=C3=A9glages=20>=20Avanc=C3=A9,=20d?=
+ =?UTF-8?q?=C3=A9m=C3=A9nager=20toute=20la=20Dada=20Page?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/web/src/dada/agent-copy.tsx | 25 +++++++++++++++++++++++++
+ apps/web/src/dada/i18n.ts        |  2 ++
+ apps/web/src/dada/settings.tsx   | 25 +++++++++++++++++++++----
+ 3 files changed, 48 insertions(+), 4 deletions(-)
+
+diff --git a/apps/web/src/dada/agent-copy.tsx b/apps/web/src/dada/agent-copy.tsx
+index 805c4fa..2b35dbd 100644
+--- a/apps/web/src/dada/agent-copy.tsx
++++ b/apps/web/src/dada/agent-copy.tsx
+@@ -163,6 +163,31 @@ export async function agentContext(input: CopyInput): Promise<string> {
+       ], "Une page devient publique ou réservée à l'équipe depuis « Partager », ou ici ; aucun outil d'agent ne change qui y a accès. Avec le connecteur Dada Page, read_comments lit les retours d'une page et publish_page avec son page_id en propose une nouvelle version, au même lien.");
+     }
+ 
++    case "advanced": {
++      type Move = { side: string; version: string; projects: number; pages: number; media: number; people: number; empty: boolean; stays_behind: string[] };
++      const move = await fetch("/id/api/move", { credentials: "same-origin" })
++        .then(async (response) => (response.ok ? ((await response.json()) as Move) : null))
++        .catch(() => null);
++      const hosted = move?.side === "hosted";
++      return shape(section, [
++        "Sujet : déménager toute cette Dada Page (projets, pages, versions, commentaires, médias, équipe).",
++        ...(move === null ? [] : [
++          `Ici : ${hosted ? "organisation hébergée par Dada Page" : "Dada Page sur notre propre serveur"}, version ${move.version}. Projets : ${move.projects}, pages : ${move.pages}, médias : ${move.media}, personnes : ${move.people}.`,
++          "Ce qui ne suit pas :",
++          ...move.stays_behind.map((line) => `- ${line}`),
++        ]),
++      ], [
++        "Avec le connecteur Dada Page : check_move donne l'état et la prochaine étape, start_move prépare. Rien ne part sans que je confirme sur la page Avancé.",
++        ...(hosted
++          ? [
++              "Vers notre propre serveur : 1. start_move avec action \"export\", je confirme. 2. Installe Dada Page sur le serveur (deploy/selfhost dans github.com/Hint3rland/dada-page), même version ou plus récente. 3. Je lance sur le serveur la commande affichée sur la page Avancé (./move.sh receive …). 4. On vérifie ensemble, puis je renvoie l'ancienne adresse vers la nouvelle.",
++              ...(move?.empty === true ? ["Pour recevoir ici une Dada Page de notre serveur : start_move avec action \"receive\", je confirme, check_move donne le code, puis start_move avec action \"send\" et ce code dans l'autre."] : []),
++            ]
++          : ["Vers l'offre hébergée : 1. Je crée une organisation sur app.dadapage.com. 2. Dans cette nouvelle organisation : start_move avec action \"receive\", je confirme, check_move donne le code. 3. Ici : start_move avec action \"send\" et ce code, je confirme. 4. Sur le serveur : ./move.sh send (ou rien, si update.sh --install-cron est en place). 5. Suis avec check_move, on vérifie, puis je renvoie l'ancienne adresse vers la nouvelle."]),
++        "Ne demande jamais dans la conversation la commande qui contient l'archive : elle ouvre tout le contenu.",
++      ].join("\n"));
++    }
++
+     case "projects":
+       return shape(section, [
+         "Projets :",
+diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
+index 7568dc4..2b8255e 100644
+--- a/apps/web/src/dada/i18n.ts
++++ b/apps/web/src/dada/i18n.ts
+@@ -629,6 +629,8 @@ const EN: Readonly<Record<string, string>> = {
+   "Ce fichier n'est pas une image.": "This file is not a picture.",
+   "Description et accès": "Description and access",
+   "Envois": "Transfers",
++  "Avancé": "Advanced",
++  "Déménager toute cette Dada Page vers l'offre hébergée ou vers ton propre serveur. Rien n'est effacé au départ.": "Move this whole Dada Page to the hosted offer or to your own server. Nothing is deleted where it leaves.",
+   "Les projets copiés ou déplacés entre vos organisations, et l'import d'un fichier .dada.": "Projects copied or moved between your organisations, and importing a .dada file.",
+   "Administration": "Administration",
+   "Utilisation": "Usage",
+diff --git a/apps/web/src/dada/settings.tsx b/apps/web/src/dada/settings.tsx
+index e705882..96b79b7 100644
+--- a/apps/web/src/dada/settings.tsx
++++ b/apps/web/src/dada/settings.tsx
+@@ -16,7 +16,7 @@ import { AgentsScreen } from "./settings-agents.tsx";
+ import { agentContext, CopyForAgent } from "./agent-copy.tsx";
+ import { setThemeMode, themeMode, type ThemeMode } from "./theme-mode.ts";
+ 
+-type SectionId = "account" | "billing" | "connections" | "profile" | "team" | "agents" | "members" | "public" | "projects" | "mcp" | "apiKeys" | "themes" | "transfers" | "reports" | "usage" | "support" | "updates";
++type SectionId = "account" | "billing" | "connections" | "profile" | "team" | "agents" | "members" | "public" | "projects" | "mcp" | "apiKeys" | "themes" | "transfers" | "reports" | "usage" | "support" | "updates" | "advanced";
+ export interface Section {
+   readonly id: SectionId;
+   readonly href: string;
+@@ -44,6 +44,7 @@ const SECTIONS: readonly Section[] = [
+   { description: t("Les bugs que les agents de l'espace ont rencontrés."), group: t("Administration"), href: "/review/settings/reports", icon: "inbox", id: "reports", label: t("Signalements") },
+   { description: t("Laisser entrer le support Dada Page pour un temps limité. Tout ce qu'il fait est noté, et l'accès se coupe à tout moment."), group: t("Administration"), href: "/review/settings/support", icon: "lock", id: "support", label: t("Accès support") },
+   { description: t("La version installée, les nouveautés et la mise à jour automatique."), group: t("Administration"), href: "/review/settings/updates", icon: "dl", id: "updates", label: t("Mises à jour") },
++  { description: t("Déménager toute cette Dada Page vers l'offre hébergée ou vers ton propre serveur. Rien n'est effacé au départ."), group: t("Administration"), href: "/review/settings/advanced", icon: "gear", id: "advanced", label: t("Avancé") },
+ ];
+ 
+ /** Sections that are one of core's pages, as it is, in the settings column. */
+@@ -70,7 +71,7 @@ export function sectionOf(path: string): SectionId {
+   if (path.endsWith("/agents")) return "agents";
+   if (path.endsWith("/members")) return "members";
+   if (path.endsWith("/themes")) return "themes";
+-  for (const id of ["transfers", "reports", "usage", "support", "updates"] as const) if (path.endsWith(`/${id}`)) return id;
++  for (const id of ["transfers", "reports", "usage", "support", "updates", "advanced"] as const) if (path.endsWith(`/${id}`)) return id;
+   if (path.includes("/public-links")) return "public";
+   if (path.endsWith("/mcp") || path.endsWith("/webmcp")) return "mcp";
+   if (path.includes("/api-keys")) return "apiKeys";
+@@ -113,6 +114,7 @@ export function DadaSettings({
+   const agentBilling = useAgentBilling(hasCore);
+   const [hubLink, setHubLink] = useHubLink(hasCore);
+   const updatable = useCanUpdate(hasCore);
++  const movable = useCanMove(hasCore);
+   const principal = session.principal;
+   const directHuman = principal.kind === "human" && principal.authorizedByPrincipalId === null;
+   const canManageProjects = directHuman || principal.capabilities.includes("project:manage");
+@@ -123,6 +125,7 @@ export function DadaSettings({
+     if (section.id === "team" || section.id === "themes" || section.id === "agents" || section.id === "connections" || section.id === "transfers") return hasCore;
+     if (section.id === "reports" || section.id === "usage" || section.id === "support") return hasCore && administrator;
+     if (section.id === "updates") return updatable;
++    if (section.id === "advanced") return movable;
+     if (section.id === "members") return !hasCore && administrator;
+     if (section.id === "projects") return !hasCore && canManageProjects;
+     if (section.id === "apiKeys" || section.id === "public") return administrator || section.id === "public";
+@@ -216,6 +219,8 @@ export function DadaSettings({
+               <CoreFrame open={open} src="/id/settings/themes" title={t("Thèmes")} />
+             ) : current.id === "connections" ? (
+               <CoreFrame open={open} src={`/id/connections${window.location.search}`} title={t("Outils reliés")} />
++            ) : current.id === "advanced" ? (
++              <CoreFrame open={open} src="/id/move" title={t("Avancé")} />
+             ) : CORE_SCREENS[current.id] !== undefined ? (
+               <CoreFrame open={open} src={CORE_SCREENS[current.id]!} title={current.label} />
+             ) : current.id === "mcp" ? (
+@@ -245,6 +250,18 @@ export function DadaSettings({
+   );
+ }
+ 
++/** Moving the whole Dada Page is for owners: core says so. An older core does not know this page. */
++function useCanMove(hasCore: boolean): boolean {
++  const [can, setCan] = useState(false);
++  useEffect(() => {
++    if (!hasCore) return;
++    let live = true;
++    void fetch("/id/api/move", { credentials: "same-origin" }).then((response) => { if (live) setCan(response.ok); }).catch(() => undefined);
++    return () => { live = false; };
++  }, [hasCore]);
++  return can;
++}
++
+ function Row({ children, description, title }: { readonly children?: React.ReactNode; readonly description?: React.ReactNode; readonly title: React.ReactNode }) {
+   return (
+     <div className="ds-row">
+@@ -488,7 +505,7 @@ body{font:14px/1.5 var(--d-font)!important}
+ .wrap{max-width:none!important;padding:0!important;margin:0!important;min-height:0!important;display:block!important}
+ main.col{width:auto!important;max-width:none!important;padding:2px 2px 24px!important;margin:0!important}
+ main.col>h1:first-child,main.col>h1:first-child+p.lead,main.col>style:first-child+h1{display:none!important}
+-.tr{max-width:none!important}.tr>h1,.tr>h1+p.sub{display:none!important}
++.tr,.mv{max-width:none!important}.tr>h1,.tr>h1+p.sub,.mv.home>h1,.mv.home>h1+p.sub{display:none!important}
+ [data-copy="agent-all"]{display:none!important}
+ .th>.thead,.th>.thead+p.lead{display:none!important}
+ h1{font:600 18px/1.3 var(--d-font)!important;letter-spacing:0!important}
+@@ -543,7 +560,7 @@ function CoreFrame({ open, src, title }: { readonly open: (path: string) => void
+       const link = (event.target as Element | null)?.closest?.("a[href]");
+       if (link === null || link === undefined) return;
+       const href = link.getAttribute("href") ?? "";
+-      if (/^(#|\/id\/(team|settings\/|connections|reports|usage|support|transfers|updates))/.test(href)) return;
++      if (/^(#|\/id\/(team|settings\/|connections|reports|usage|support|transfers|updates|move))/.test(href)) return;
+       // A link to another site (a Drive file, a guide) opens beside the app.
+       if ((link as HTMLAnchorElement).target === "_blank") return;
+       event.preventDefault();
+-- 
+2.43.0
+

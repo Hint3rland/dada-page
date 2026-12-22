@@ -7,6 +7,7 @@
 #   BACKUP_RCLONE_REMOTE=r2:my-bucket/dada ./backup.sh   also copies it off the server with rclone
 #   ./backup.sh --tidy          only removes the archives whose checked copy is on Google Drive (see below)
 #   BACKUP_DIR=/some/folder     where to write (default ./backups); BACKUP_ENV_FILE: which settings file to keep (default .env)
+#   BACKUP_REPORT=off           do not show the result in Réglages > Outils reliés (used by move.sh)
 #
 # Nightly: tick "Sauvegarde complète" in Réglages > Outils reliés, with ./update.sh --install-cron done once.
 # Without Google Drive, with cron (crontab -e):
@@ -37,6 +38,7 @@ mkdir -p "$dir"
 # Small files shared with core, in its data volume (see core/src/install-backup.ts).
 core_cat() { docker compose exec -T core cat "/data/update/$1" </dev/null 2>/dev/null || true; }
 report() { # state message
+  [ "${BACKUP_REPORT:-on}" != off ] || return 0
   printf '{"state":"%s","at":"%s","message":"%s"}\n' "$1" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(printf %s "$2" | tr -d '"\\' | tr '\n' ' ')" \
     | docker compose exec -T core sh -c 'mkdir -p /data/update && cat > /data/update/backup-status.json.tmp && mv /data/update/backup-status.json.tmp /data/update/backup-status.json' >/dev/null 2>&1 || true
 }
@@ -148,7 +150,7 @@ fail() {
 status=0
 # shellcheck disable=SC2086
 docker run --rm --log-driver none --user 0 --entrypoint tar $vols -v "$work:/out:ro" -v "$dir:/dest" "$core_image" \
-  -C /out --ignore-failed-read -chzf "/dest/dada-$stamp.tar.gz.part" . || status=$?
+  -C /out --ignore-failed-read --hard-dereference -chzf "/dest/dada-$stamp.tar.gz.part" . || status=$?
 [ "$status" -le 1 ] || fail "tar stopped with status $status"
 [ -s "$out.part" ] || fail "the archive is empty"
 # Read the whole archive back before trusting it.

@@ -85,6 +85,7 @@ and add `https://<your app domain>/connect/mcp` as a custom connector. The page 
 | Update | `./update.sh` (backup first, see "Updates" below) |
 | Stop | `docker compose down` (data stays in Docker volumes) |
 | Back up | `./backup.sh` |
+| Restore | `./restore.sh <archive>` |
 
 ## Updates
 
@@ -110,6 +111,36 @@ release a few times a day; `DADA_UPDATE_CHECK=off` stops that.
 
 Going back to an older version does not undo changes the newer one made to the data. For that, restore the
 backup the update made (newest file in `backups/`).
+
+## Restore a backup
+
+`./restore.sh backups/dada-20261222-0330.tar.gz` puts a backup back. It makes a safety backup first, checks the
+archive, and brings back what was there if the restored Dada Page does not answer. The settings (`.env`) of this
+server are kept. The backup may come from another address: links, page addresses and sign-ins are rewritten for
+the one in `.env`. This server's version must be the same or newer.
+
+If several installs share a server, `./restore.sh` and `./move.sh` act on the one started from their folder.
+
+## Move the whole Dada Page
+
+Everything moves: projects, pages, versions, comments, media and people. The place it leaves is not changed.
+An owner does it in Réglages > Avancé, or asks their agent (`check_move`, `start_move`), which prepares it and
+gives the link to confirm.
+
+**To the hosted offer.** In the new, empty organisation, Réglages > Avancé gives a code. Paste it in Réglages >
+Avancé here, check, confirm. Then run `./move.sh send` on this server (nothing to run if
+`./update.sh --install-cron` is in place). The send goes on where it stopped if the connection is cut.
+It needs free disk space for one more backup.
+
+**From the hosted offer.** Install Dada Page here with `./setup.sh`. In the hosted organisation, Réglages >
+Avancé prepares an archive and shows the command to run here: `./move.sh receive '<code>'`. Without e-mail
+set up, it prints a link for each owner to choose a password; `./move.sh access person@example.com` makes one
+for anyone else.
+
+**After.** Each agent connects once more, at the new address. Permanent keys keep working there. Google Drive
+and Obsidian are linked again. When all is well, `./move.sh redirect` (or the button in Réglages > Avancé) sends
+old links to the new address; `./move.sh redirect off` undoes it. Changes made in the old place after the move
+started do not follow.
 
 ## Try it on a machine without a public address
 

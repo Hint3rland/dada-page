@@ -50,6 +50,11 @@ export interface ConnectionRouteDeps {
   form: express.RequestHandler;
   sameOrigin: express.RequestHandler;
   publicUrl: string;
+  /**
+   * Hosted organisations: Google only sends people back to addresses it was told in advance, one by one.
+   * They all come back to the account site, which passes them on to the organisation named in "state".
+   */
+  driveCallback?: { url: string; cell: string } | null;
 }
 
 const viewerOf = (a: Actor): Viewer => ({ userId: a.user.id, workspaceId: a.workspaceId, role: a.role });
@@ -111,7 +116,7 @@ export function mountConnections(app: Express, d: ConnectionRouteDeps): { cloudB
   const json = express.json({ limit: "25mb" });
   /** Google sign-ins waiting for their callback: state → who and where to go back. */
   const pending = new Map<string, { userId: string; workspaceId: string; verifier: string; back: string; at: number }>();
-  const redirectUri = `${d.publicUrl}/id/connections/google-drive/callback`;
+  const redirectUri = d.driveCallback?.url ?? `${d.publicUrl}/id/connections/google-drive/callback`;
 
   const need = async (req: Request, res: Response): Promise<Actor | null> => {
     const a = await d.actor(req);
@@ -368,7 +373,7 @@ ${await installCard(a, req, mineDrive)}
     if (!drive) return res.redirect("/id/connections");
     const now = Date.now();
     for (const [k, v] of pending) if (now - v.at > 15 * 60_000) pending.delete(k);
-    const state = randomBytes(18).toString("base64url");
+    const state = `${d.driveCallback ? `${d.driveCallback.cell}.` : ""}${randomBytes(18).toString("base64url")}`;
     const start = drive.start(redirectUri, state, a.user.email);
     pending.set(state, { userId: a.user.id, workspaceId: a.workspaceId, verifier: start.verifier, back: req.body?.back === "app" ? "app" : "core", at: now });
     res.redirect(start.url);
