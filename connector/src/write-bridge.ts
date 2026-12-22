@@ -26,6 +26,8 @@ export interface WriteCaller {
   userAgent?: string;
   /** The signed-in person, when sign-in is on. Write shows it and will use it for access. */
   user?: string;
+  /** The agent's id (agt_…): Write shows its avatar among the people in the document. */
+  agentId?: string;
 }
 
 /** Write tools that change a document: each is followed by a version in the team's git history. */
@@ -157,6 +159,7 @@ export class WriteBridge {
     const headers: Record<string, string> = {};
     if (caller.userAgent) headers["user-agent"] = caller.userAgent;
     if (caller.user) headers["x-dada-user"] = caller.user;
+    if (caller.agentId) headers["x-dada-agent-id"] = caller.agentId;
     const client = new Client({ name: "dada-pages-connector", version: "0.0.2" });
     await client.connect(new StreamableHTTPClientTransport(this.url, { requestInit: { headers } }));
     try {

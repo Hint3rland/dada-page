@@ -52,6 +52,8 @@ interface Person {
   name: string;
   color: string;
   agent: boolean;
+  /** An agent's own avatar, the same as in Réglages > Agents. */
+  face?: string;
   me: boolean;
   since: number;
 }
@@ -270,7 +272,7 @@ export function DocPage({
     const update = () => {
       const list: Person[] = [];
       awareness.getStates().forEach((state, clientId) => {
-        const u = state.user as { name?: string; color?: string; agent?: string } | undefined;
+        const u = state.user as { name?: string; color?: string; agent?: string; id?: string } | undefined;
         if (!u?.name) return;
         if (!firstSeen.current.has(clientId)) firstSeen.current.set(clientId, Date.now());
         list.push({
@@ -278,6 +280,7 @@ export function DocPage({
           name: u.name,
           color: u.color ?? "#999",
           agent: u.agent === "true" || clientId !== awareness.clientID && isAgentName(u.name),
+          face: u.agent === "true" && /^agt_[a-f0-9]{16}$/.test(u.id ?? "") ? `/id/avatars/${u.id}.svg` : undefined,
           me: clientId === awareness.clientID,
           since: firstSeen.current.get(clientId)!,
         });
@@ -289,6 +292,11 @@ export function DocPage({
     awareness.on("change", update);
     return () => awareness.off("change", update);
   }, [provider]);
+
+  const activityFace = activity ? people.find((p) => p.agent && p.name === activity.who)?.face : undefined;
+
+  // In the bar: the people (the others first, then me), then the agents, in two small groups, the same as on every page.
+  const others = [...people.filter((p) => !p.me), ...people.filter((p) => p.me)];
 
   // What the agent just did: a line at the bottom and a glow on the new blocks.
   useEffect(() => {
@@ -345,11 +353,11 @@ export function DocPage({
         <div className="crumbs">
           {libraryAvailable() ? (
             // Back to the folder that holds this document, like every other brick.
-            <a className="icon-btn" href={`/id/library/back?kind=write&ref=${encodeURIComponent(id)}`} title="Retour" aria-label="Retour au dossier">
+            <a className="icon-btn" data-dada-nav-extra="" href={`/id/library/back?kind=write&ref=${encodeURIComponent(id)}`} title="Retour" aria-label="Retour au dossier">
               <Icon name="back" />
             </a>
           ) : (
-            <a className="icon-btn" href={url("/")} title="Accueil" aria-label="Accueil" onClick={(e) => (e.preventDefault(), navigate("/"))}>
+            <a className="icon-btn" data-dada-nav-extra="" href={url("/")} title="Accueil" aria-label="Accueil" onClick={(e) => (e.preventDefault(), navigate("/"))}>
               <Icon name="home" />
             </a>
           )}
@@ -415,14 +423,14 @@ export function DocPage({
               </>
             )}
           </div>
-          <button className={`status ${synced ? "ok" : ""}`} onClick={() => setHistoryOpen(true)} data-tip="Voir l'historique des versions">
+          <button className={`status ${synced ? "ok" : ""}`} data-dada-nav-extra={synced ? "" : undefined} onClick={() => setHistoryOpen(true)} data-tip="Voir l'historique des versions">
             {synced ? "Enregistré" : "Connexion…"}
           </button>
         </div>
         <div className="actions">
           {activity && (
             <span className="live-chip" key={activity.at}>
-              <span className="live-chip__av">{initials(activity.who)}</span>
+              <span className="live-chip__av">{initials(activity.who)}{activityFace && <img alt="" src={activityFace} />}</span>
               <span className="live-chip__text">
                 {activity.who} {activity.action}
               </span>
@@ -435,12 +443,16 @@ export function DocPage({
           )}
           <div className="presence-wrap">
             <button className="presence" onClick={() => setWhoOpen(!whoOpen)} aria-label="Qui est là" aria-expanded={whoOpen} type="button">
-              {people.slice(0, 5).map((p) => (
-                <span key={p.clientId} className={`avatar ${p.agent ? "agent" : ""}`} style={{ background: p.agent ? undefined : p.color }}>
-                  {initials(p.name)}
+              {[others.filter((p) => !p.agent), others.filter((p) => p.agent)].map((group, i) => group.length > 0 && (
+                <span className="presence__group" key={i}>
+                  {(group.length > 4 ? group.slice(0, 3) : group).map((p) => (
+                    <span key={p.clientId} className={`avatar ${p.agent ? "agent" : ""}`} style={{ background: p.agent ? undefined : p.color }}>
+                      {initials(p.name)}{p.face && <img alt="" src={p.face} />}
+                    </span>
+                  ))}
+                  {group.length > 4 && <span className="avatar more">+{group.length - 3}</span>}
                 </span>
               ))}
-              {people.length > 5 && <span className="avatar more">+{people.length - 5}</span>}
             </button>
             {whoOpen && (
               <>
@@ -450,7 +462,7 @@ export function DocPage({
                   {people.map((p) => (
                     <div key={p.clientId} className="who-row">
                       <span className={`avatar ${p.agent ? "agent" : ""}`} style={{ background: p.agent ? undefined : p.color }}>
-                        {initials(p.name)}
+                        {initials(p.name)}{p.face && <img alt="" src={p.face} />}
                       </span>
                       <span className="who-name">
                         {p.name}
@@ -464,10 +476,10 @@ export function DocPage({
               </>
             )}
           </div>
-          <button className="ghost" title="Inviter un agent" onClick={() => setPanel(panel ? null : "agent")}>
+          <button className="ghost" data-dada-nav-extra="" title="Inviter un agent" onClick={() => setPanel(panel ? null : "agent")}>
             <Icon name="link" /> Inviter un agent
           </button>
-          <button className="ghost" title="Partager" onClick={share}>
+          <button className="ghost share" title="Partager" onClick={share}>
             <Icon name="share" /> {copied ? "Lien copié" : "Partager"}
           </button>
         </div>

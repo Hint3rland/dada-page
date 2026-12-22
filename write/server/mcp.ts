@@ -31,6 +31,8 @@ export interface WriteContext {
   publicUrl: string;
   /** Name shown in the editor next to the agent's edits and cursor. */
   agentName: string;
+  /** The agent's id in core (agt_…), for its avatar. */
+  agentId?: string;
   /** Called before an agent changes a document, so people's latest text is kept as a version first. */
   beforeAgentEdit?: (id: string) => Promise<void>;
   createDocument(title: string): Promise<string>;
@@ -59,7 +61,7 @@ export function createMcpServer(ctx: WriteContext): McpServer {
     const connection = await ctx.hocuspocus.openDirectConnection(id, { agent: ctx.agentName });
     try {
       await connection.transact((doc) => change(doc));
-      if (cursorBlockId && connection.document) showAgentCursor(connection.document, cursorBlockId, ctx.agentName, pageId);
+      if (cursorBlockId && connection.document) showAgentCursor(connection.document, cursorBlockId, ctx.agentName, pageId, ctx.agentId);
     } finally {
       await connection.disconnect();
     }
@@ -408,12 +410,12 @@ export function createMcpServer(ctx: WriteContext): McpServer {
 
 /** Shows the agent's name and cursor at the end of what it just wrote, for a few seconds. */
 const cursorTimers = new WeakMap<object, NodeJS.Timeout>();
-function showAgentCursor(document: Y.Doc & { awareness?: { setLocalState(s: unknown): void } }, blockId: string, name: string, pageId?: string) {
+function showAgentCursor(document: Y.Doc & { awareness?: { setLocalState(s: unknown): void } }, blockId: string, name: string, pageId?: string, agentId?: string) {
   const awareness = document.awareness;
   const text = blockEndText(document, blockId, pageId);
   if (!awareness || !text) return;
   const pos = Y.relativePositionToJSON(Y.createRelativePositionFromTypeIndex(text, text.length));
-  awareness.setLocalState({ user: { name, color: AGENT_COLOR, agent: "true" }, cursor: { anchor: pos, head: pos } });
+  awareness.setLocalState({ user: { name, color: AGENT_COLOR, agent: "true", ...(agentId ? { id: agentId } : {}) }, cursor: { anchor: pos, head: pos } });
   clearTimeout(cursorTimers.get(document));
   cursorTimers.set(document, setTimeout(() => awareness.setLocalState(null), 8000));
 }

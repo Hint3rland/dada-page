@@ -5,6 +5,7 @@ import type { Item, Library, Viewer } from "./library.ts";
 import { norm, Sheets, SheetError, type ColumnKind, type ItemOut, type Op, type SheetActor, type SheetItem, type Tag, type TagList } from "./sheet.ts";
 import { errorBox, esc, page } from "./views.ts";
 import type { Actor } from "./work-routes.ts";
+import type { Here } from "./here.ts";
 
 /**
  * HTTP for Dada Sheet. JSON under /id/api/sheet (the browser and the connector use the same calls),
@@ -33,6 +34,8 @@ export interface SheetDeps {
   store: Store;
   actor: (req: Request) => Promise<Actor | null>;
   themeCss?: (a: Actor, folderId: string | null) => string;
+  /** Who is on the sheet now (here.ts): an agent that changes cells shows where. */
+  here?: Here;
 }
 
 export interface Person {
@@ -169,7 +172,16 @@ export function mountSheets(app: Express, deps: SheetDeps): void {
       return { ...out, lists: t.lists, tags: t.tags, tags_seq: t.seq, ...(newRefs ? { links: linked(a, out.items) } : {}), ...(t.tags.length ? { people: people(a) } : {}) };
     }),
   );
-  app.post("/id/api/sheet/:id/ops", json, api((a, req) => sheets.apply(who(a, req), String(req.params.id), (req.body?.ops ?? []) as Op[])));
+  /** An agent's changes: everyone on the sheet sees the cell (or line) it changed last. */
+  const agentAt = (a: Actor, id: string, ops: Op[]) => {
+    if (!a.agent || !deps.here) return;
+    deps.here.agent(a.workspaceId, id, a.agent, "writing", agentSpot(ops));
+  };
+  app.post("/id/api/sheet/:id/ops", json, api((a, req) => {
+    const ops = (req.body?.ops ?? []) as Op[];
+    agentAt(a, String(req.params.id), ops);
+    return sheets.apply(who(a, req), String(req.params.id), ops);
+  }));
   app.post(
     "/id/api/sheet/:id/edit",
     json,
@@ -177,6 +189,7 @@ export function mountSheets(app: Express, deps: SheetDeps): void {
       const id = String(req.params.id);
       const actor = who(a, req);
       const { ops, created, warnings } = readableOps(a, actor, id, req.body?.changes);
+      if (ops.length) agentAt(a, id, ops);
       const out = ops.length ? sheets.apply(actor, id, ops) : sheets.read(a, id);
       return { ...out, created_tags: created, warnings, link: `/id/sheet/${id}` };
     }),
@@ -545,3 +558,14 @@ export function mountSheets(app: Express, deps: SheetDeps): void {
 }
 
 export type { Tag };
+
+/** Where an agent's changes land: the last cell it wrote, else the last line it added or changed. */
+export function agentSpot(ops: readonly Op[]): { cell: { row: string; col?: string } } | undefined {
+  for (let i = ops.length - 1; i >= 0; i--) {
+    const op = ops[i]!;
+    if (op.op === "cell") return { cell: { row: op.row, col: op.col } };
+    if (op.op === "put" && (op.item as { type?: string }).type === "row") return { cell: { row: op.item.id } };
+    if (op.op === "patch") return { cell: { row: op.id } };
+  }
+  return undefined;
+}

@@ -22,6 +22,8 @@ export interface SignedIn {
   plan?: string;
   /** The agent acting for the person (token `act.name`), e.g. "Juliette". */
   agent?: string;
+  /** That agent's id (agt_…), for its avatar. */
+  agentId?: string;
 }
 
 /**
@@ -77,6 +79,7 @@ export async function setupAuth(
           role: payload.role as string | undefined,
           plan: payload.plan as string | undefined,
           agent: typeof (payload.act as { name?: unknown } | undefined)?.name === "string" ? String((payload.act as { name: string }).name) : undefined,
+          agentId: typeof payload.agent_id === "string" ? payload.agent_id : undefined,
         };
         return {
           token,
