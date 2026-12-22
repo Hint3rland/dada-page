@@ -181,7 +181,7 @@ index 337f5d0..468d02b 100644
              <Icon name="out" /><span>{t("Se déconnecter")}</span>
            </button>
 diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
-index 1a36482..662cfc4 100644
+index 1a36482..e49b9a9 100644
 --- a/apps/web/src/dada/i18n.ts
 +++ b/apps/web/src/dada/i18n.ts
 @@ -110,6 +110,17 @@ const EN: Readonly<Record<string, string>> = {
@@ -195,7 +195,7 @@ index 1a36482..662cfc4 100644
 +  "Stockage : {used} sur {limit}": "Storage: {used} of {limit}",
 +  "Régler": "Pay",
 +  "Ajouter": "Add",
-+  "Stockage presque plein": "Storage almost full",
++  "Stockage à {pct} %": "Storage {pct}% full",
 +  "Essai jusqu'au {date}": "Trial until {date}",
 +  "Version {v} à installer": "Version {v} to install",
 +  "Nouvelle version · recharger": "New version · reload",
@@ -277,14 +277,14 @@ index 52f3d1b..09c0864 100644
  
 diff --git a/apps/web/src/dada/side-foot.css b/apps/web/src/dada/side-foot.css
 new file mode 100644
-index 0000000..172902e
+index 0000000..ded0ad5
 --- /dev/null
 +++ b/apps/web/src/dada/side-foot.css
 @@ -0,0 +1,35 @@
 +/* Bottom of the menu: one banner at most, then one row: account, usage ring, update button. */
 +.dada-nudge { align-items: center; background: var(--d-bg-raised); border: 1px solid var(--d-line); border-radius: var(--d-radius-lg); box-shadow: var(--d-shadow-card); color: var(--d-ink); display: flex; font: 600 14px/1 var(--d-font); gap: 8px; margin-bottom: 6px; min-height: 44px; padding: 6px 7px 6px 12px; text-decoration: none; transition: border-color var(--d-fast) var(--d-ease); }
 +.dada-nudge:hover { border-color: var(--d-line-strong); }
-+.dada-nudge > span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.dada-nudge > span { flex: 1; line-height: 1.35; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 +/* Dada's one accent, in a thin touch: coral on its soft tint for a saving; the primary button look to subscribe. */
 +.dada-nudge > em { background: var(--d-accent-soft); border-radius: var(--d-radius); color: var(--d-accent); flex: none; font: 600 12.5px/1 var(--d-font); font-style: normal; padding: 7px 9px; white-space: nowrap; }
 +.dada-nudge > em.is-cta { background: var(--d-primary); color: var(--d-on-primary); }
@@ -318,7 +318,7 @@ index 0000000..172902e
 +.dada-si > span:not(.dada-count):not(.dada-who__av), .dada-fo__name > span { line-height: 1.35; }
 diff --git a/apps/web/src/dada/side-foot.tsx b/apps/web/src/dada/side-foot.tsx
 new file mode 100644
-index 0000000..e00deaa
+index 0000000..7ab506d
 --- /dev/null
 +++ b/apps/web/src/dada/side-foot.tsx
 @@ -0,0 +1,186 @@
@@ -436,7 +436,7 @@ index 0000000..e00deaa
 +    const room = storageLeft(plan);
 +    const [label, action] = !plan.paid ? [t("Choisir une formule"), t("S'abonner")]
 +      : plan.status === "past_due" ? [t("Paiement en retard"), t("Régler")]
-+      : room !== null && room < LOW_STORAGE ? [t("Stockage presque plein"), t("Ajouter")]
++      : room !== null && room < LOW_STORAGE ? [t("Stockage à {pct} %", { pct: Math.floor((1 - room) * 100) }), t("Ajouter")]
 +      : [null, null];
 +    if (label !== null) return <a className="dada-nudge" href={plan.manage_url}><span>{label}</span><em className="is-cta">{action}</em></a>;
 +  }
