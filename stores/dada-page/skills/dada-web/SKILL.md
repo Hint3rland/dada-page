@@ -39,9 +39,36 @@ hr, .card { border-color: var(--theme-line); }
 - One accent colour, used sparingly. Big titles, short paragraphs, lots of space.
 - Do not write your own `dada-theme` block: it is replaced. To publish outside the brand (the person asked for it), add `<meta name="dada-theme" content="none">`.
 
+## Phone and computer: a kit to start from
+
+This section is advice, never a constraint. **What the person asks always wins**: their own menu, buttons, colours or layout, a page for one screen only, a wild poster. Do it their way, fully, without arguing or asking them to justify it. Use the kit for everything they did not decide.
+
+`references/blocks.html` (read_guide, file "references/blocks.html") holds ready blocks: page head, buttons, menu of actions, filters, cards, table, fields, two columns, side menu. They follow the theme and work at every width. Copy the styles, keep the blocks you need, and change them freely when the idea asks for something else.
+
+**Layout**
+- Write for 375px first, then add columns from 768px and 1024px. On a phone, things stack, fold or scroll in their own box: a page that only shrinks is hard to read.
+- Avoid a page that scrolls sideways. In a grid or a flex row, give the parts that hold text `min-width: 0`. A table reads better as a list on a phone.
+- On a computer, use the width: cards in columns, or a main part with a side part. Text lines read best under 70 characters.
+
+**Menus**
+- For pages that go together, `make_set` draws the same tabs on each one, so a page rarely needs its own menu.
+- Filters and choices read best on one line that scrolls, rather than wrapped on two or three lines.
+- Put actions used less in one "..." menu instead of a long row of buttons. The side menu block is for the mockup of an app.
+
+**Buttons**
+- One primary button per area: what most people came to do. The others are plain or text buttons.
+- "Selected" is not "primary": give a chosen filter a border and a grey fill, and keep the accent colour for the main action.
+- Keep the same height, corners and text size, with 44px to touch on a phone. Say what happens ("Ajouter un lieu" rather than "OK"). An icon alone needs an `aria-label`.
+
+**Details**
+- Space out with 4, 8, 12, 16, 24, 40, 64px: tight inside a group, wide between groups. Space separates better than boxes in boxes.
+- Text of 14px or more, 16px in fields and for reading. Show what matters without a hover.
+- Unless the style asks for them, skip what makes a page look generated: small capitals above titles, gradient text, glows, a coloured bar on the side of a box.
+
+**Look before you publish.** If you can run a browser, open the page at 375, 768 and 1440px and fix what overflows, wraps badly or is too small. If you cannot, reread the CSS for fixed widths and tell the person you did not see the page. Try a very long name, an empty list and a big number.
+
 ## Good pages
 
-- **Works on a phone.** Use flexible grids (`grid-template-columns: repeat(auto-fit, minmax(240px, 1fr))`), no fixed widths over 360px, no hover-only actions.
 - **Readable for comments.** People comment by pinning on text and images. Use real text, not text baked into images, and give sections clear headings.
 - **Stable when edited.** Give main sections an `id` (`#concept`, `#budget`), so links and comments still point at the right place in the next version.
 - **Interactive only when useful.** A small tool (calculator, filter, quiz) is welcome. To keep answers between visits or share them with the team, make it a living page (below).
@@ -90,4 +117,4 @@ You can read and change a page's data yourself with `read_page_data` and `write_
 2. Changes: `publish_page` again with the same `page_id` and the whole new HTML. Same link, new version. People see it live on the page as your draft until a person keeps it. Never publish a new page to change one.
 3. After people comment: `read_comments` with the `page_id`, change the page to answer each comment, publish the new version, then list what you changed.
 
-Before publishing, check: no `<script src="http`, no `<link href="http`, no `@import url(http`. If you find one, inline it or remove it.
+Before publishing, check: the `viewport` tag is there, no `<script src="http`, no `<link href="http`, no `@import url(http`. If you find one, inline it or remove it.

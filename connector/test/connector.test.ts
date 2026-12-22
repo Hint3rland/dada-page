@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import type { ArtifactServerClient } from "../src/artifact-server.js";
 import { BugSink } from "../src/bug-reports.js";
+import { pageIssues } from "../src/page-checks.js";
 import { createServer } from "../src/server.js";
 import { loadGuides } from "../src/skills.js";
 
@@ -24,6 +25,20 @@ async function connect(server: McpServer) {
 }
 
 describe("skills", () => {
+  it("gives agents a kit of page blocks that passes Dada Page's own checks", async () => {
+    const guides = await loadGuides(SKILLS);
+    expect(guides.files.get("dada-web/SKILL.md")).toContain("references/blocks.html");
+    const kit = guides.files.get("dada-web/references/blocks.html")!;
+    expect(kit).toContain('name="viewport"');
+    // One file: nothing loaded from another website, no form to submit (blocked in a page).
+    expect(kit).not.toMatch(/(src|href)="https?:|@import|<form/);
+    // Its colours and fonts come from the theme, and it has no menu of tabs.
+    expect(pageIssues(kit)).toEqual([]);
+    // Each menu button names a menu that exists.
+    const shown = kit.replace(/<!--[\s\S]*?-->/g, "");
+    for (const [, id] of shown.matchAll(/popovertarget="([^"]+)"/g)) expect(shown).toContain(`id="${id}"`);
+  });
+
   it("loads every skill in skills/", async () => {
     const guides = await loadGuides(SKILLS);
     expect([...guides.index.keys()].sort()).toEqual(["dada-canvas", "dada-deck", "dada-doc", "dada-pages", "dada-project", "dada-sheet", "dada-web"]);
