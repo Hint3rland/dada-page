@@ -58,7 +58,7 @@ lists the tools and publishes a page that opens in the library.
 
 Releases are Git tags (`v1.2.0`). The workflow `.github/workflows/release.yml` publishes multi-arch images to
 ghcr.io and a GitHub release with notes (`docs/releases/`). Core asks GitHub for the latest release every 6
-hours and shows owners and admins a banner and a **Mises à jour** page (`core/src/updates.ts`). Core has no
+hours and shows owners and admins a button in the app's menu and a **Mises à jour** page in the settings (`core/src/updates.ts`). Core has no
 access to Docker, on purpose: `deploy/selfhost/update.sh`, run by cron every 5 minutes, carries out the button
 and the nightly option. They talk through files in core's volume (`/data/update/`). Every update: backup,
 pull, restart, health check, automatic return to the previous version if it fails.

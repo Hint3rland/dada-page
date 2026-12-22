@@ -3,8 +3,10 @@ import "@blocknote/mantine/style.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App.js";
+import { loadAccount } from "./identity.js";
 import "./styles.css";
 
+await loadAccount();
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <App />

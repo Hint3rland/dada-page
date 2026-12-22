@@ -22,6 +22,7 @@ import {
 } from "./doc-ops.js";
 import { listSuggestions, resolveSuggestions, suggestEdit, TextNotFound } from "./suggestions.js";
 import type { FileStore } from "./store.js";
+import type { Right } from "./access.js";
 import { listComments, replyToComment } from "./comments.js";
 
 export interface WriteContext {
@@ -36,6 +37,10 @@ export interface WriteContext {
   /** Called before an agent changes a document, so people's latest text is kept as a version first. */
   beforeAgentEdit?: (id: string) => Promise<void>;
   createDocument(title: string): Promise<string>;
+  /** Whether the person behind the agent may do this with a document. */
+  may(id: string, right: Right): Promise<boolean>;
+  /** The documents the person behind the agent may see, most recently changed first. */
+  listDocuments(): ReturnType<FileStore["list"]>;
 }
 
 const INSTRUCTIONS = `Dada Write is a shared text editor, like Notion: people and agents write in the same document at the same time, and every change shows live in their editor.
@@ -44,10 +49,32 @@ A document can have several pages (tabs). To work on a document, call read_docum
 Prefer small edits (add_content, replace_block, delete_blocks) to rewriting everything, so people who are typing do not lose their place.
 Share the document link with the person so they can open it and write with you.`;
 
+/** What each tool needs on the document it is given. A tool not named here needs to edit. */
+const NEEDS: Record<string, Right> = {
+  read_document: "view",
+  list_comments: "view",
+  list_suggestions: "view",
+  reply_comment: "comment",
+  suggest_edit: "propose",
+};
+
 const AGENT_COLOR = "#E8622C";
 
 export function createMcpServer(ctx: WriteContext): McpServer {
   const server = new McpServer({ name: "Dada Write", version: "0.0.1" }, { instructions: INSTRUCTIONS });
+  // Every tool that takes a document checks the person's rights on it first.
+  const register = server.registerTool.bind(server) as (name: string, config: unknown, run: (...a: unknown[]) => unknown) => unknown;
+  server.registerTool = ((name: string, config: unknown, run: (...a: unknown[]) => unknown) =>
+    register(name, config, async (...a: unknown[]) => {
+      const id = (a[0] as { document_id?: unknown } | undefined)?.document_id;
+      if (typeof id === "string") {
+        const refuse = (text: string) => ({ isError: true, content: [{ type: "text", text }] });
+        if (!(await ctx.may(id, "view"))) return refuse(`No document with id ${id}. Call list_documents to see the documents.`);
+        const need = NEEDS[name] ?? "edit";
+        if (!(await ctx.may(id, need))) return refuse(`The person's role in this project does not allow this (it needs the right "${need}").`);
+      }
+      return run(...a);
+    })) as typeof server.registerTool;
   const link = (id: string) => `${ctx.publicUrl}/d/${id}`;
 
   const ensureExists = async (id: string) => {
@@ -85,7 +112,7 @@ export function createMcpServer(ctx: WriteContext): McpServer {
       inputSchema: z.object({}),
     },
     guard(async () => {
-      const docs = await ctx.store.list();
+      const docs = await ctx.listDocuments();
       const rows = docs.map((d) => ({ document_id: d.id, title: d.title || "Sans titre", updated_at: d.updatedAt, link: link(d.id) }));
       return ok(rows.length ? JSON.stringify(rows, null, 2) : "No documents yet. Use create_document.", { documents: rows });
     }),

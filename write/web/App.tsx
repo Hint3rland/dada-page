@@ -48,6 +48,7 @@ export function App() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ title: "" }),
     });
+    if (!r.ok) return alert("Ton rôle ne permet pas de créer un document ici.");
     const { id } = await r.json();
     await refresh();
     navigate(`/d/${id}`);
@@ -90,7 +91,7 @@ export function App() {
             </a>
           ))}
         </nav>
-        <button className="me" onClick={rename} title="Changer de nom">
+        <button className="me" onClick={rename} disabled={!!me().id} title={me().id ? undefined : "Changer de nom"}>
           <span className="avatar" style={{ background: me().color }}>
             {initials(name)}
           </span>

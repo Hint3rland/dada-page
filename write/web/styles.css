@@ -460,9 +460,7 @@ button {
   z-index: 41;
 }
 .menu {
-  position: fixed;
-  top: 50px;
-  left: 14px;
+  position: absolute;
   z-index: 42;
   width: 300px;
   background: white;
@@ -635,10 +633,6 @@ button {
 .chev {
   flex: none;
   opacity: 0.7;
-}
-.docs-menu {
-  top: 50px;
-  left: 14px;
 }
 
 /* Tabs of a document */
@@ -865,8 +859,8 @@ body { background: var(--d-bg); color: var(--d-ink); }
 button { color: inherit; }
 kbd { font: 12px var(--d-font); color: var(--d-ink-3); }
 
-/* Top bar: 44px, no border until scrolled content passes under it */
-.topbar { height: var(--d-topbar); padding: 0 12px; background: color-mix(in srgb, var(--d-bg) 94%, transparent); }
+/* Top bar: 44px, no border until scrolled content passes under it. Above the tabs pill, so that its menus are too. */
+.topbar { z-index: 20; height: var(--d-topbar); padding: 0 12px; background: color-mix(in srgb, var(--d-bg) 94%, transparent); }
 .crumbs { gap: 6px; min-width: 0; }
 .crumb-icon { display: inline-flex; color: var(--d-write); }
 .crumb-title { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 40vw; }
@@ -882,8 +876,12 @@ kbd { font: 12px var(--d-font); color: var(--d-ink-3); }
 .ghost.share svg { color: inherit; display: none; }
 html[data-dada-column] .topbar .icon-btn { color: var(--d-ink); }
 .status { font-size: 12px; color: var(--d-ink-3); }
-.docs-menu { left: 0; top: calc(100% + 6px); min-width: 280px; }
-.docs-menu .menu-item { display: flex; align-items: center; gap: 10px; }
+/* A menu of the top bar sits under its button (TopMenu.tsx keeps it inside the window) and scrolls when the window is short. */
+.top-menu { position: relative; flex: none; }
+.top-menu > .menu { left: 0; top: calc(100% + 6px); max-width: calc(100vw - 16px); max-height: calc(100vh - 60px); overflow-y: auto; }
+.docs-menu .menu-docs { max-height: 40vh; }
+.docs-menu .menu-item { justify-content: flex-start; }
+.docs-menu .menu-item > span:not(.check) { flex: 1; min-width: 0; }
 .docs-menu .menu-item svg { color: var(--d-ink-2); flex: none; }
 .docs-menu .menu-item kbd { margin-left: auto; }
 .menu { background: var(--d-bg-raised); border: 0; box-shadow: var(--d-shadow-menu); border-radius: var(--d-radius-lg); }
@@ -1093,7 +1091,7 @@ html[data-dada-column] .topbar .icon-btn { color: var(--d-ink); }
 .avatar img, .live-chip__av img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; }
 .avatar.agent { background: var(--d-ink) !important; color: var(--d-bg); font-size: 11px; box-shadow: none; }
 .avatar.more { background: var(--d-bg-soft); color: var(--d-ink-2); }
-.who-menu { left: auto; right: 14px; width: 320px; padding: 6px; }
+.who-menu { width: 320px; padding: 6px; }
 .who-head { padding: 6px 8px 8px; font: 600 12px var(--d-font); color: var(--d-ink-3); }
 .who-row { display: grid; grid-template-columns: 26px 1fr auto; grid-template-rows: auto auto; column-gap: 10px; align-items: center; padding: 6px 8px; border-radius: 8px; }
 .who-row:hover { background: var(--d-hover); }
@@ -1218,3 +1216,6 @@ button.status[data-tip]:hover::after { opacity: 1; transition-delay: 250ms; }
 .topbar:has([data-dada-nav-slot] dada-nav) { align-items: stretch; border-bottom: 1px solid var(--d-line); }
 .topbar:has([data-dada-nav-slot] dada-nav) > * { align-self: center; }
 .topbar:has([data-dada-nav-slot] dada-nav) > .crumbs { align-self: stretch; }
+
+/* Reading only (the person's role in the project): the tabs cannot be changed. */
+.is-reading .page-tools, .is-reading .tab-item.add { display: none !important; }
