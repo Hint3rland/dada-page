@@ -80,7 +80,7 @@ end() {
 trap end EXIT
 # The core image has Node with SQLite: the one this install runs, else whatever core image is here.
 core_image=$(docker compose images -q core 2>/dev/null | head -1)
-[ -n "$core_image" ] || core_image=$(docker compose config --images 2>/dev/null | grep -- '-core:' | head -1)
+[ -n "$core_image" ] || core_image=$(docker compose config --images 2>/dev/null | grep -E -- '[-/]core:' | head -1)
 [ -n "$core_image" ] || { echo "No core image found: start Dada Page first (docker compose up -d)." >&2; exit 1; }
 work=$(mktemp -d)
 
