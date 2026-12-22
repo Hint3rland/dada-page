@@ -180,7 +180,13 @@ app.use("/api", async (req, res, next) => {
   if (await access.allowed(req.headers.cookie)) return next();
   res.status(401).json({ error: "Sign in first." });
 });
-app.get("/api/docs", async (_req, res) => res.json(await store.list()));
+app.get("/api/docs", async (req, res) => {
+  const docs = await store.list();
+  if (!access.required) return res.json(docs);
+  // In a full install: only the documents this person may see in the library, each with its project.
+  const places = await access.visibleDocs(req.headers.cookie);
+  res.json(docs.filter((d) => places?.has(d.id)).map((d) => ({ ...d, projectId: places!.get(d.id)!.projectId })));
+});
 app.post("/api/docs", async (req, res) => {
   if (access.required && !req.is("application/json")) return res.status(415).json({ error: "Send JSON." });
   const title = typeof req.body?.title === "string" ? req.body.title.slice(0, 200) : "";
@@ -255,6 +261,12 @@ app.all(mcpPath, async (req: Request, res: Response) => {
     publicUrl,
     agentName,
     agentId,
+    listDocuments: async () => {
+      const docs = await store.list();
+      if (!access.required) return docs;
+      const places = await access.visibleDocsFor(user, internalSecret);
+      return docs.filter((d) => places?.has(d.id));
+    },
     beforeAgentEdit: (id) => history.beforeAgentEdit(id),
     createDocument: async (title) => {
       const id = await createDocument(title);

@@ -36,6 +36,8 @@ export interface WriteContext {
   /** Called before an agent changes a document, so people's latest text is kept as a version first. */
   beforeAgentEdit?: (id: string) => Promise<void>;
   createDocument(title: string): Promise<string>;
+  /** The documents the person behind the agent may see, most recently changed first. */
+  listDocuments(): ReturnType<FileStore["list"]>;
 }
 
 const INSTRUCTIONS = `Dada Write is a shared text editor, like Notion: people and agents write in the same document at the same time, and every change shows live in their editor.
@@ -85,7 +87,7 @@ export function createMcpServer(ctx: WriteContext): McpServer {
       inputSchema: z.object({}),
     },
     guard(async () => {
-      const docs = await ctx.store.list();
+      const docs = await ctx.listDocuments();
       const rows = docs.map((d) => ({ document_id: d.id, title: d.title || "Sans titre", updated_at: d.updatedAt, link: link(d.id) }));
       return ok(rows.length ? JSON.stringify(rows, null, 2) : "No documents yet. Use create_document.", { documents: rows });
     }),
