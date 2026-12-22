@@ -28,6 +28,7 @@ const lib = new Library(store.db);
 const viewer = { userId: me.id, workspaceId: ws.id, role: "owner" as const };
 const project = lib.ensurePath(viewer, "Le Lac");
 const scenes = lib.ensurePath(viewer, "Le Lac/3 · Scènes");
+const other = lib.ensurePath(viewer, "Film Nord");
 const refs = lib.ensurePath(viewer, "Le Lac/2 · Direction artistique/Références");
 const b = new Browser(() => base);
 await signInWithCode(b, mailer, "camille@studio.test");
@@ -63,7 +64,7 @@ for (let i = 0; i < 34; i++) {
   if (i % 6 !== 5) tags.push({ list: "Scènes", name: S[i % S.length]! });
   if (i % 2 === 0) tags.push({ list: "Personnes", name: PEOPLE[i % PEOPLE.length]! });
   if (i % 3 !== 2) tags.push({ list: "Lieux", name: PLACES[(i >> 1) % PLACES.length]! });
-  const folder = i < 6 ? refs.id : scenes.id;
+  const folder = i < 6 ? refs.id : i > 27 ? other.id : scenes.id;
   const disk = i % 4 === 1 ? { kind: "disk", label: "Disque Le Lac 4 To", path: `Le Lac/Rushes/${name}` } : undefined;
   await post("/id/api/mediatheque/items", { file_id: file.id, folder_id: folder, tags: i === 33 ? [] : tags, status: i % 5 === 3 ? null : STAT[i % STAT.length], ...(disk ? { origin: disk, keep_original: false } : {}) });
   n++;

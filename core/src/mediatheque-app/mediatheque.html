@@ -11,13 +11,15 @@
 </head>
 <body>
 <!-- One bar for everything: where we are, the two views, then search, filters, display and add.
-     In the app's frame, the app draws the menu button and the project's name over the left of it. -->
+     In the app's frame, the app draws the menu button and « Médias » over the left of it. The project is
+     a filter like the others: choosing one never leaves the library (owner, 22 Dec). -->
 <header class="top" id="top">
   <a class="b icon" id="back" aria-label="Retour" title="Retour"><i data-i="back"></i></a>
   <nav class="crumb" id="crumb"></nav>
+  <button class="b proj" id="projBtn" aria-haspopup="menu" title="Choisir un projet"><span id="projLbl"></span><i data-i="down"></i></button>
   <div class="tabs" id="tabs">
-    <button class="tab" data-view="cards">Vue d'ensemble</button>
-    <button class="tab" data-view="all">Tous les médias <span class="n" id="total"></span></button>
+    <button class="tab" data-view="all">Grille</button>
+    <button class="tab" data-view="cards">Albums</button>
   </div>
   <span class="sp"></span>
   <label class="search" id="search" title="Chercher dans les médias ( / )"><i data-i="search"></i><input id="q" type="search" placeholder="Chercher" aria-label="Chercher dans les médias" autocomplete="off"></label>
@@ -44,13 +46,15 @@
   <button class="b icon" id="selClear" aria-label="Tout désélectionner" title="Tout désélectionner"><i data-i="x"></i></button>
 </div>
 
+<div class="vscrim" id="vScrim" hidden></div>
 <div class="viewer" id="viewer" hidden>
   <div class="stage">
     <div class="vtop">
-      <button class="vb" id="vClose"><i data-i="back"></i><span>Retour</span></button>
+      <button class="vb" id="vClose"><i data-i="back"></i><span id="vCloseLbl">Médias</span></button>
       <span class="vpos" id="vPos"></span>
       <span class="sp"></span>
       <a class="vb" id="vOriginal" target="_blank" rel="noopener"><span>Ouvrir l'original</span></a>
+      <a class="vb" id="vPage" title="Afficher ce média dans sa propre page"><i data-i="expand"></i><span>Ouvrir la page</span></a>
     </div>
     <button class="nav prev" id="vPrev" aria-label="Précédent"><i data-i="left"></i></button>
     <div class="media" id="vMedia"></div>

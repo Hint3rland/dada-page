@@ -66,11 +66,14 @@ i[data-i] svg{width:100%;height:100%}
 .tab{height:28px;padding:0 10px;border-radius:var(--d-radius);display:inline-flex;align-items:center;gap:6px;color:var(--d-ink-2);font-size:13px;white-space:nowrap;transition:background var(--d-fast) var(--d-ease)}
 .tab:hover{background:var(--d-hover)}
 .tab.on{background:var(--d-bg-soft);color:var(--d-ink);font-weight:500}
-.tab .n{color:var(--d-ink-3);font-weight:400}
-.tab .n:empty{display:none}
 .top .b{font-size:13px;flex:none}
 .top .b.primary{margin-left:4px}
 .top .b.active{color:var(--d-ink)}
+.proj{max-width:200px}
+.proj span{overflow:hidden;text-overflow:ellipsis}
+.proj i{width:12px;height:12px}
+.top .proj{flex:0 1 auto;margin-left:6px;box-shadow:inset 0 0 0 1px var(--d-line-strong);border-radius:var(--d-radius);color:var(--d-ink)}
+.top .proj.active{background:var(--d-press);box-shadow:none}
 .cnt{display:inline-grid;place-items:center;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--d-accent);color:#fff;font-size:11px;font-weight:500;line-height:1}
 .search{display:flex;align-items:center;gap:6px;height:28px;padding:0 8px;border-radius:var(--d-radius-sm);color:var(--d-ink-2);font-size:13px;width:150px;flex:0 1 auto;cursor:text;transition:width .16s var(--d-ease)}
 .search:hover,.search:focus-within{background:var(--d-hover)}
@@ -168,11 +171,16 @@ main{flex:1;overflow:auto;padding:0 0 120px}
 /* viewer */
 .viewer{position:fixed;inset:0;z-index:40;display:flex;background:#111}
 .viewer[hidden]{display:none}
+/* a quick look: over the library, whose bar stays in view */
+.viewer.peek{inset:60px 24px 24px;border-radius:12px;overflow:hidden;box-shadow:var(--d-shadow-menu)}
+.vscrim{position:fixed;inset:44px 0 0;z-index:39;background:rgba(0,0,0,.38)}
+.vtop a[hidden]{display:none}
+.viewer.peek .media{padding:8px 56px}
 .stage{flex:1;position:relative;display:flex;flex-direction:column;color:#e9e9e7;min-height:0}
 .vtop{display:flex;align-items:center;gap:8px;height:48px;padding:0 14px;flex:none}
-.vb{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border-radius:var(--d-radius-sm);color:#e9e9e7;text-decoration:none}
+.vb{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border-radius:var(--d-radius-sm);color:#e9e9e7;text-decoration:none;white-space:nowrap}
 .vb:hover{background:rgba(255,255,255,.08)}
-.vpos{color:#8e8e8b;font-size:13px}
+.vpos{white-space:nowrap;color:#8e8e8b;font-size:13px}
 .media{flex:1;display:grid;place-items:center;min-height:0;padding:8px 64px}
 .media img{max-width:100%;max-height:100%;object-fit:contain;display:block;border-radius:2px}
 .media video{width:100%;height:100%;object-fit:contain;display:block;background:#000}
@@ -312,8 +320,13 @@ main{flex:1;overflow:auto;padding:0 0 120px}
 }
 @media (max-width:760px){
   .chips,#view{padding-left:14px;padding-right:14px}
-  .side{display:none}
-  .media{padding:8px}
+  .viewer.peek{inset:0;border-radius:0}
+  .viewer.peek .side{display:none}
+  .viewer .media,.viewer.peek .media{padding:8px}
+  /* its own page on a phone: the picture, then what we know about it */
+  .viewer:not(.peek){flex-direction:column;overflow:auto;background:var(--d-bg)}
+  .viewer:not(.peek) .stage{flex:none;height:62vh;background:#111}
+  .viewer:not(.peek) .side{width:100%;border-left:0;overflow:visible}
 }
 /* phone or small window: the two views go on a line of their own */
 @media (max-width:680px){

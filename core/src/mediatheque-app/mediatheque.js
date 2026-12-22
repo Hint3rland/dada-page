@@ -20,6 +20,7 @@ const P = {
   moon: '<path d="M 9 2.125 A 6.875 6.875 0 1 0 15.875 9 A 5.25 5.25 0 0 1 9 2.125 Z"/>',
   search: '<circle cx="8" cy="8" r="4.75"/><path d="M 11.5 11.5 L 15 15"/>',
   filter: '<path d="M 3 5 H 15"/><path d="M 5.5 9 H 12.5"/><path d="M 7.5 13 H 10.5"/>',
+  expand: '<path d="M 10.5 3.5 H 14.5 V 7.5 M 14.5 3.5 L 10 8 M 7.5 14.5 H 3.5 V 10.5 M 3.5 14.5 L 8 10"/>',
   sliders: '<path d="M 3 6 H 9.5 M 13.5 6 H 15 M 3 12 H 4.5 M 8.5 12 H 15"/><circle cx="11.5" cy="6" r="2"/><circle cx="6.5" cy="12" r="2"/>',
   sort: '<path d="M 5.5 3.5 V 14.5"/><path d="M 3 12 L 5.5 14.5 L 8 12"/><path d="M 12.5 14.5 V 3.5"/><path d="M 10 6 L 12.5 3.5 L 15 6"/>',
   group: '<rect x="2.75" y="3" width="12.5" height="4.5" rx="1.25"/><rect x="2.75" y="10.5" width="12.5" height="4.5" rx="1.25"/>',
@@ -77,7 +78,7 @@ const url = new URL(location.href);
 const S = { folder: BOOT.folder, size: Number(localStorage.getItem("dada-mtq-size")) || 170 };
 function readUrl() {
   const p = new URL(location.href).searchParams;
-  S.view = p.get("view") || (BOOT.folder ? "cards" : "all");
+  S.view = p.get("view") === "cards" ? "cards" : "all";
   S.q = p.get("q") || "";
   S.kind = p.get("kind") || "";
   // "upload" = sent to the library, "page" = found in the project's pages.
@@ -96,10 +97,11 @@ const statusTags = () => LISTS.tags.filter((t) => t.list_id === LISTS.status_lis
 const tagLists = () => LISTS.lists.filter((l) => l.kind === "tag" && l.id !== LISTS.status_list);
 
 function syncUrl(push = false) {
-  const open = typeof cur !== "undefined" && cur && !$("viewer").hidden;
-  const u = new URL(open ? `/id/mediatheque/m/${encodeURIComponent(cur.id)}` : "/id/mediatheque", location.origin);
+  const open = cur && !$("viewer").hidden;
+  const u = new URL(open && FULL ? `/id/mediatheque/m/${encodeURIComponent(cur.id)}` : "/id/mediatheque", location.origin);
+  if (open && !FULL) u.searchParams.set("peek", cur.id);
   if (S.folder) u.searchParams.set("folder", S.folder);
-  if (S.view !== (S.folder ? "cards" : "all")) u.searchParams.set("view", S.view);
+  if (S.view !== "all") u.searchParams.set("view", S.view);
   if (S.q) u.searchParams.set("q", S.q);
   if (S.kind) u.searchParams.set("kind", S.kind);
   if (S.source) u.searchParams.set("source", S.source);
@@ -137,12 +139,11 @@ function tellFrame() {
 /* ---------- header ---------- */
 const here = BOOT.path.length ? BOOT.path[BOOT.path.length - 1] : null;
 $("back").href = BOOT.back;
-$("crumb").innerHTML = [
-  ...BOOT.path.map((f, i) => (i === BOOT.path.length - 1 ? "" : `<a href="/id/mediatheque?folder=${encodeURIComponent(f.id)}${EMB}">${esc(f.name)}</a><span class="sl">/</span>`)),
-  here ? `<a href="${EMBED ? `/id/mediatheque?folder=${encodeURIComponent(here.id)}${EMB}` : `/review?folder=${encodeURIComponent(here.id)}`}">${esc(here.name)}</a><span class="sl">/</span><b>Médias</b>` : `<b>Médiathèque</b>`,
-].join("");
-// In the frame the app already names the project; a sub-folder shows as a filter (see drawChips).
+$("crumb").innerHTML = "<b>Médias</b>";
+// In the frame the app already names the page. The project is a filter; a sub-folder shows as a chip (see drawChips).
 if (EMBED) $("back").hidden = $("themeBtn").hidden = $("crumb").hidden = true;
+$("projLbl").textContent = BOOT.path[0]?.name || "Tous les projets";
+$("projBtn").classList.toggle("active", !!here);
 $("q").value = S.q;
 // On a narrow bar the search is a magnifying glass that opens on click, and stays open while it holds words.
 const drawSearch = () => $("search").classList.toggle("open", !!$("q").value || document.activeElement === $("q"));
@@ -217,11 +218,16 @@ function bindFilter(p) {
   on("[data-un]", () => { S.untagged = !S.untagged; });
   p.querySelectorAll("[data-folder]").forEach((b) => (b.onclick = () => { closePop(); folderPicker($("filterBtn"), goFolder, "Voir le dossier"); }));
 }
+const projMenu = () => mi('data-p=""', "Tous les projets", { on: !here }) + '<div class="sep"></div>'
+  + [...BOOT.projects].sort((a, b) => a.name.localeCompare(b.name, "fr")).map((p) => mi(`data-p="${esc(p.id)}"`, esc(p.name), { on: BOOT.path[0]?.id === p.id })).join("");
+$("projBtn").onclick = (e) => openPop(e.currentTarget, projMenu(), (p) => p.querySelectorAll("[data-p]").forEach((b) => (b.onclick = () => { closePop(); goFolder(b.dataset.p); })));
 $("filterBtn").onclick = (e) => openPop(e.currentTarget, filterHtml(), bindFilter);
+/** Another project or folder ("" = all projects). The other filters stay, but tags belong to one project. */
 function goFolder(id) {
   const u = new URL(location.href);
-  u.searchParams.set("folder", id);
-  u.searchParams.set("view", "all");
+  if (id) u.searchParams.set("folder", id);
+  else u.searchParams.delete("folder");
+  for (const k of ["view", "tags", "by", "peek"]) u.searchParams.delete(k);
   location.href = u.pathname + u.search;
 }
 
@@ -290,7 +296,7 @@ function folderPicker(anchor, onPick, title = "Déplacer vers") {
 /* ---------- filter chips ---------- */
 function drawChips() {
   const c = [];
-  if (EMBED && BOOT.path.length > 1) c.push(`<span class="chip">Dossier : ${esc(here.name)}<button data-x="folder" aria-label="Revenir à tout le projet">${ic("x")}</button></span>`);
+  if (BOOT.path.length > 1) c.push(`<span class="chip">Dossier : ${esc(here.name)}<button data-x="folder" aria-label="Revenir à tout le projet">${ic("x")}</button></span>`);
   if (S.kind) c.push(`<span class="chip">${KIND[S.kind]}<button data-x="kind">${ic("x")}</button></span>`);
   if (S.source) c.push(`<span class="chip">${SOURCE[S.source]}<button data-x="source">${ic("x")}</button></span>`);
   if (S.status) { const t = tagById(S.status); c.push(`<span class="chip">Statut : ${esc(t?.name || "?")}<button data-x="status">${ic("x")}</button></span>`); }
@@ -355,16 +361,17 @@ async function renderCards(seq) {
   const o = await call(`${API}/overview?${S.folder ? `folder=${encodeURIComponent(S.folder)}` : ""}`).catch((e) => ({ error: e.message }));
   if (seq !== renderSeq) return;
   if (o.error) { $("view").innerHTML = `<div class="empty"><p>${esc(o.error)}</p></div>`; return; }
-  $("total").textContent = o.total ? o.total.toLocaleString("fr-FR") : "";
   if (!o.total) { $("view").innerHTML = emptyBox(); bindEmpty(); return; }
-  const card = (t, listId) => {
+  const card = (t, listId, attrs = `data-tag="${esc(t.id)}" data-list="${esc(listId)}"`) => {
     const th = t.thumbs || [];
     const mosaic = th.length ? `<div class="mosaic${th.length < 3 ? " one" : ""}">${(th.length < 3 ? th.slice(0, 1) : th).map((u) => `<img loading="lazy" src="${esc(u)}" alt="">`).join("")}</div>` : `<div class="mosaic one"><div></div></div>`;
-    return `<button class="card" data-tag="${esc(t.id)}" data-list="${esc(listId)}">${mosaic}<div class="cl"><span>${esc(t.name)}</span><span class="n">${t.count}</span></div></button>`;
+    return `<button class="card" ${attrs}>${mosaic}<div class="cl"><span>${esc(t.name)}</span><span class="n">${t.count}</span></div></button>`;
   };
   const secs = o.lists.map((l) => `<section class="sec"><div class="sh"><h2>${esc(l.name)}</h2><span class="n">${l.tags.length}</span><button class="lnk" data-by="${esc(l.id)}">Regrouper par ${esc(l.name.toLowerCase())}</button></div><div class="cards">${l.tags.map((t) => card(t, l.id)).join("")}</div></section>`);
+  // The whole library: one album per project. Opening it only sets the project filter.
+  if (o.projects?.length) secs.unshift(`<section class="sec"><div class="sh"><h2>Projets</h2><span class="n">${o.projects.length}</span></div><div class="cards">${o.projects.map((p) => card(p, "", `data-proj="${esc(p.id)}"`)).join("")}</div></section>`);
   // Where the media come from: sent by hand, or found in the pages, decks, docs and canvases.
-  if (o.sources && o.sources.page) secs.unshift(`<section class="sec"><div class="sh"><h2>Provenance</h2></div><div class="statuses">${["upload", "page"].filter((k) => o.sources[k]).map((k) => `<button class="stat" data-source="${k}">${SOURCE[k]}<span>${o.sources[k]}</span></button>`).join("")}</div></section>`);
+  if (o.sources && o.sources.page) secs.push(`<section class="sec"><div class="sh"><h2>Provenance</h2></div><div class="statuses">${["upload", "page"].filter((k) => o.sources[k]).map((k) => `<button class="stat" data-source="${k}">${SOURCE[k]}<span>${o.sources[k]}</span></button>`).join("")}</div></section>`);
   const st = o.statuses.filter((s) => s.count);
   secs.push(`<section class="sec"><div class="sh"><h2>Statut</h2></div><div class="statuses">${st.map((s) => `<button class="stat" data-status="${esc(s.id)}">${pill(s)}<span>${s.count}</span></button>`).join("")}${o.untagged ? `<button class="stat dashed" data-untagged="1">À trier, sans étiquette<span>${o.untagged}</span></button>` : ""}</div></section>`);
   const kinds = Object.entries(o.kinds).filter(([, n]) => n);
@@ -380,6 +387,7 @@ async function renderCards(seq) {
   paintIcons($("view"));
   const v = $("view");
   v.querySelectorAll("[data-tag]").forEach((b) => b.classList.contains("card") && (b.onclick = () => { S.tags = [b.dataset.tag]; S.view = "all"; render(true); }));
+  v.querySelectorAll("[data-proj]").forEach((b) => (b.onclick = () => goFolder(b.dataset.proj)));
   v.querySelectorAll("[data-by]").forEach((b) => (b.onclick = () => { S.by = b.dataset.by; S.view = "all"; render(true); }));
   v.querySelectorAll("[data-status]").forEach((b) => (b.onclick = () => { S.status = b.dataset.status; S.view = "all"; render(true); }));
   v.querySelectorAll("[data-untagged]").forEach((b) => (b.onclick = () => { S.untagged = true; S.view = "all"; render(true); }));
@@ -397,10 +405,7 @@ async function renderGrid(seq) {
   if (out.error) { $("view").innerHTML = `<div class="empty"><p>${esc(out.error)}</p></div>`; return; }
   ITEMS = out.items;
   TOTAL = out.total;
-  // The tab keeps the whole count; the filters' line says how many match.
-  const count = out.total.toLocaleString("fr-FR");
-  if (!filtered()) $("total").textContent = out.total ? count : "";
-  else if ($("found")) $("found").textContent = `${count} média${out.total > 1 ? "s" : ""}`;
+  if ($("found")) $("found").textContent = `${out.total.toLocaleString("fr-FR")} média${out.total > 1 ? "s" : ""}`;
   if (!out.items.length) { $("view").innerHTML = emptyBox(); bindEmpty(); return; }
   $("view").innerHTML = `<div class="grid" id="grid">${out.items.map(tile).join("")}</div>`;
   paintIcons($("view"));
@@ -505,13 +510,33 @@ document.addEventListener("keydown", (e) => {
 });
 
 /* ---------- viewer ---------- */
+// A click on a media shows it over the library (a quick look, ?peek=<id>). « Ouvrir la page » gives it
+// the whole page, with its own address (/id/mediatheque/m/<id>).
 let cur = null;
-function openViewer(id, push = true) {
+let FULL = false;
+function mediaUrl(id, full = FULL) {
+  const u = new URL(full ? `/id/mediatheque/m/${encodeURIComponent(id)}` : "/id/mediatheque", location.origin);
+  u.search = location.search;
+  u.searchParams.delete("peek");
+  if (!full && id) u.searchParams.set("peek", id);
+  return u.pathname + u.search;
+}
+function drawMode() {
+  const open = !$("viewer").hidden;
+  $("viewer").classList.toggle("peek", !FULL);
+  $("vScrim").hidden = !open || FULL;
+  $("vPage").hidden = FULL;
+  $("vCloseLbl").textContent = FULL ? "Médias" : "Fermer";
+  $("vClose").querySelector("i").innerHTML = svg(FULL ? "back" : "x");
+}
+function openViewer(id, push = true, full = FULL) {
+  FULL = full;
   const i = ITEMS.findIndex((m) => m.id === id);
   cur = i >= 0 ? ITEMS[i] : null;
   $("viewer").hidden = false;
+  drawMode();
   document.body.style.overflow = "hidden";
-  if (push) history.pushState({ media: id }, "", `/id/mediatheque/m/${encodeURIComponent(id)}${location.search}`);
+  if (push) history.pushState({ media: id }, "", mediaUrl(id));
   tellFrame();
   if (cur) drawViewer();
   call(`${API}/items/${encodeURIComponent(id)}`).then((m) => { if (cur && cur.id !== m.id) return; cur = m; const k = ITEMS.findIndex((x) => x.id === m.id); if (k >= 0) ITEMS[k] = m; else ITEMS = [m]; drawViewer(); }).catch((e) => toast(e.message));
@@ -521,20 +546,31 @@ function closeViewer(push = true) {
   $("vMedia").innerHTML = "";
   cur = null;
   document.body.style.overflow = "";
-  if (push) history.pushState({}, "", `/id/mediatheque${location.search}`);
+  if (push) history.pushState({}, "", mediaUrl("", false));
+  FULL = false;
+  drawMode();
   tellFrame();
 }
 window.addEventListener("popstate", () => {
   const m = location.pathname.match(/\/id\/mediatheque\/m\/([^/]+)/);
-  if (m) openViewer(decodeURIComponent(m[1]), false);
+  const peek = new URL(location.href).searchParams.get("peek");
+  if (m) openViewer(decodeURIComponent(m[1]), false, true);
+  else if (peek) openViewer(peek, false, false);
   else if (!$("viewer").hidden) closeViewer(false);
   // Back or forward to another view: show what the address says.
-  if (!m) { readUrl(); $("q").value = S.q; drawSearch(); render(); }
+  if (!m && !peek) { readUrl(); $("q").value = S.q; drawSearch(); render(); }
 });
-const step = (d) => { const i = ITEMS.findIndex((m) => m.id === cur?.id); const n = ITEMS[i + d]; if (n) { history.replaceState({ media: n.id }, "", `/id/mediatheque/m/${encodeURIComponent(n.id)}${location.search}`); openViewer(n.id, false); } };
+const step = (d) => { const i = ITEMS.findIndex((m) => m.id === cur?.id); const n = ITEMS[i + d]; if (n) { history.replaceState({ media: n.id }, "", mediaUrl(n.id)); openViewer(n.id, false); } };
 $("vPrev").onclick = () => step(-1);
 $("vNext").onclick = () => step(1);
-$("vClose").onclick = () => closeViewer();
+$("vClose").onclick = $("vScrim").onclick = () => closeViewer();
+$("vPage").onclick = (e) => {
+  // Cmd or Ctrl + click: the browser opens the link in a new tab. The frame must not catch it.
+  e.stopPropagation();
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
+  e.preventDefault();
+  openViewer(cur.id, true, true);
+};
 document.addEventListener("keydown", (e) => {
   if ($("viewer").hidden || e.target.matches("input,textarea,[contenteditable]")) return;
   if (e.key === "Escape") { if (pop.classList.contains("on")) closePop(); else closeViewer(); }
@@ -545,12 +581,15 @@ document.addEventListener("keydown", (e) => {
 function drawViewer() {
   const m = cur;
   const i = ITEMS.findIndex((x) => x.id === m.id);
+  const own = `/id/mediatheque/m/${encodeURIComponent(m.id)}`;
+  $("vPage").href = EMBED ? `/review/projets?p=${encodeURIComponent(own)}` : own;
   $("vPos").textContent = ITEMS.length > 1 && i >= 0 ? `${i + 1} / ${ITEMS.length}` : "";
   $("vPrev").disabled = i <= 0;
   $("vNext").disabled = i < 0 || i >= ITEMS.length - 1;
   const o = $("vOriginal");
   const origHref = m.original.download_url || (m.original.where === "link" ? m.original.url : null);
-  o.hidden = !origHref;
+  // The quick look keeps one way on: the page. The original is there, and in the panel.
+  o.hidden = !origHref || !FULL;
   if (origHref) o.href = origHref;
   const media = $("vMedia");
   const src = m.preview_url;
@@ -568,7 +607,7 @@ function drawViewer() {
     strip.dataset.n = String(ITEMS.length);
     strip.dataset.first = ITEMS[0]?.id || "";
     strip.innerHTML = ITEMS.slice(0, 400).map((x) => `<button data-id="${esc(x.id)}" title="${esc(x.name)}">${thumbOf(x) ? `<img loading="lazy" src="${esc(thumbOf(x))}" alt="">` : ""}</button>`).join("");
-    strip.querySelectorAll("button").forEach((b) => (b.onclick = () => { history.replaceState({}, "", `/id/mediatheque/m/${encodeURIComponent(b.dataset.id)}${location.search}`); openViewer(b.dataset.id, false); }));
+    strip.querySelectorAll("button").forEach((b) => (b.onclick = () => { history.replaceState({}, "", mediaUrl(b.dataset.id)); openViewer(b.dataset.id, false); }));
   }
   strip.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.id === m.id));
   strip.querySelector("button.on")?.scrollIntoView({ block: "nearest", inline: "center" });
@@ -640,7 +679,7 @@ function drawSide() {
       const k = ITEMS.findIndex((x) => x.id === m.id);
       ITEMS.splice(k, 1);
       toast(found ? "Retiré de la médiathèque" : "Média supprimé");
-      if (ITEMS[k] || ITEMS[k - 1]) { const n = ITEMS[k] || ITEMS[k - 1]; history.replaceState({}, "", `/id/mediatheque/m/${encodeURIComponent(n.id)}${location.search}`); openViewer(n.id, false); }
+      if (ITEMS[k] || ITEMS[k - 1]) { const n = ITEMS[k] || ITEMS[k - 1]; history.replaceState({}, "", mediaUrl(n.id)); openViewer(n.id, false); }
       else closeViewer();
       render();
     } catch (err) { toast(err.message); }
@@ -978,8 +1017,12 @@ async function loadLists() {
 }
 paintIcons();
 drawSel();
+const START = { id: BOOT.open || new URL(location.href).searchParams.get("peek"), full: !!BOOT.open };
 loadLists().then(async () => {
-  await render();
-  if (BOOT.open) openViewer(BOOT.open, false);
+  await render(); // writes the address of the list
+  if (!START.id) return;
+  openViewer(START.id, false, START.full);
+  history.replaceState({ media: START.id }, "", mediaUrl(START.id));
+  tellFrame();
 });
 })();

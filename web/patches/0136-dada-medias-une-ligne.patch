@@ -1,21 +1,22 @@
-From 0dec395adbdfe0c2041fd67935ff7abd657a5e8f Mon Sep 17 00:00:00 2001
+From 3338bbd19a80051c63105cdcf285112e04bc896e Mon Sep 17 00:00:00 2001
 From: christophedbr <88616489+christophedbr@users.noreply.github.com>
 Date: Tue, 22 Dec 2026 15:38:29 +0000
-Subject: [PATCH] =?UTF-8?q?Dada:=20m=C3=A9diath=C3=A8que=20sur=20une=20seu?=
- =?UTF-8?q?le=20ligne,=20=C2=AB=20M=C3=A9dias=20=C2=BB=20de=20retour=20dan?=
- =?UTF-8?q?s=20le=20menu,=20adresse=20gard=C3=A9e=20quand=20on=20recharge?=
+Subject: [PATCH] =?UTF-8?q?Dada:=20=C2=AB=20M=C3=A9dias=20=C2=BB,=20un=20l?=
+ =?UTF-8?q?ieu=20=C3=A0=20part=20dans=20le=20menu=20;=20une=20seule=20lign?=
+ =?UTF-8?q?e=20en=20haut=20;=20adresse=20gard=C3=A9e=20quand=20on=20rechar?=
+ =?UTF-8?q?ge?=
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
 
 ---
- apps/web/src/dada/core-pages.tsx | 45 +++++++++++++++++++++++++++-----
- apps/web/src/dada/dada-shell.tsx | 13 ++++++++-
- apps/web/src/dada/motion.css     | 11 ++++++++
- 3 files changed, 62 insertions(+), 7 deletions(-)
+ apps/web/src/dada/core-pages.tsx | 55 ++++++++++++++++++++++++++------
+ apps/web/src/dada/dada-shell.tsx | 21 +++++++++---
+ apps/web/src/dada/motion.css     |  6 ++++
+ 3 files changed, 68 insertions(+), 14 deletions(-)
 
 diff --git a/apps/web/src/dada/core-pages.tsx b/apps/web/src/dada/core-pages.tsx
-index 787bcfc..b1e7dbe 100644
+index 787bcfc..2c1ebc1 100644
 --- a/apps/web/src/dada/core-pages.tsx
 +++ b/apps/web/src/dada/core-pages.tsx
 @@ -35,9 +35,11 @@ export function withoutEmbed(path: string): string {
@@ -67,7 +68,7 @@ index 787bcfc..b1e7dbe 100644
    const src = `${path}${path.includes("?") ? "&" : "?"}embed=1`;
    // Core's pages follow the light or dark look the app shows right now, not the system's.
    const matchScheme = useCallback((): void => {
-@@ -203,6 +234,8 @@ export function CoreView({
+@@ -203,9 +234,12 @@ export function CoreView({
      const crumbs = [...doc.querySelectorAll<HTMLAnchorElement>(".crumbs a[href]")];
      setUp(doc.querySelector('link[rel="up"]')?.getAttribute("href") ?? crumbs.at(-1)?.getAttribute("href") ?? null);
      matchScheme();
@@ -75,17 +76,25 @@ index 787bcfc..b1e7dbe 100644
 +    makeRoom();
      // Keep the app's address in step with the page shown in the frame.
      const here = withoutEmbed(`${win.location.pathname}${win.location.search}`);
-     if (isCorePage(here) && here !== path) onPath(here);
-@@ -221,7 +254,7 @@ export function CoreView({
+-    if (isCorePage(here) && here !== path) onPath(here);
++    // The library filters by loading again in the frame: it has told us its address, do not start it over.
++    if (isCorePage(here) && here !== path && !(isMedia(here) && isMedia(path))) onPath(here);
+     doc.addEventListener("click", (event) => {
+       const link = (event.target as Element | null)?.closest?.("a[href]");
+       if (link === null || link === undefined) return;
+@@ -221,35 +255,36 @@ export function CoreView({
      if (isCorePage(target)) onPath(target);
      else window.location.assign(target);
    };
 -  const inProject = project !== undefined && project !== null && (path.startsWith(`/id/projects/${encodeURIComponent(project.id)}`) || (path.startsWith("/id/mediatheque") && path.includes(`folder=${encodeURIComponent(project.id)}`)));
-+  const inProject = project !== undefined && project !== null && (path.startsWith(`/id/projects/${encodeURIComponent(project.id)}`) || isMedia(path));
++  const inProject = project !== undefined && project !== null && (path.startsWith(`/id/projects/${encodeURIComponent(project.id)}`));
    const part = title.split(" · ")[1] ?? "";
    const section: { readonly icon: IconName; readonly label: string } =
      part === "Tâches" || part === "" ? { icon: "todo", label: t("Tâches") }
-@@ -232,7 +265,7 @@ export function CoreView({
+       : part === "Propositions" ? { icon: "tray", label: t("Propositions") }
+         : part === "Membres" || part === "Rôles" ? { icon: "users", label: t("Membres") }
+-          : part === "Médias" || part === "Médiathèque" || part === "Fichiers" ? { icon: "image", label: t("Médias") }
+           : { icon: "gear", label: t("Réglages du projet") };
    const quiet = /^\/id\/projects\/[^/?]+\/(members|rules|skills|storage|software|roles)(\/|$|\?)/.test(path);
    return (
      <>
@@ -94,7 +103,15 @@ index 787bcfc..b1e7dbe 100644
          <button aria-label={t("Menu")} className="dada-b dada-b--icon dada-mobile" onClick={onMenu} type="button"><Icon name="side" /></button>
          <ChatButton />
          {onOpenSide !== null ? <button aria-label={t("Déplier la barre latérale")} className="dada-b dada-b--icon dada-desktop" onClick={onOpenSide} type="button"><Icon name="side" /></button> : null}
-@@ -244,12 +277,12 @@ export function CoreView({
+-        {!inProject && (up !== null || onBack !== null) ? <button aria-label={t("Retour")} className="dada-b dada-b--icon" onClick={goBack} title={t("Retour")} type="button"><Icon name="back" /></button> : null}
+-        {inProject ? (
++        {!inProject && !ownBar && (up !== null || onBack !== null) ? <button aria-label={t("Retour")} className="dada-b dada-b--icon" onClick={goBack} title={t("Retour")} type="button"><Icon name="back" /></button> : null}
++        {isMedia(path) ? (
++          <span className="dada-pagename dada-pagename--project"><Icon name="image" /><span>{t("Médias")}</span></span>
++        ) : inProject ? (
+           // One top bar for the whole project: what this page is, then the project, its icon and colour.
+           <span className="dada-pagename dada-pagename--project">
+             <Icon name={section.icon} /><span>{section.label}</span>
              <small>· <ProjectIcon folder={project!} size={14} />{project!.title}</small>
            </span>
          ) : <span className="dada-pagename">{title.replace(/ · .*$/, "")}</span>}
@@ -111,7 +128,7 @@ index 787bcfc..b1e7dbe 100644
          ) : null}
        </header>
 diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
-index 009398e..29009e8 100644
+index 009398e..5d8d0d3 100644
 --- a/apps/web/src/dada/dada-shell.tsx
 +++ b/apps/web/src/dada/dada-shell.tsx
 @@ -208,6 +208,7 @@ export function DadaShell({
@@ -131,6 +148,19 @@ index 009398e..29009e8 100644
      setSettingsPath(null);
      setMobileSide(false);
    }, []);
+@@ -383,10 +386,10 @@ export function DadaShell({
+     projects.find((project) => project.id === projectId)?.name ?? t("Dossier");
+ 
+   // Inside a project (one of its folders, or its task board, members or rules), the sidebar belongs to that project.
+-  // The project of a core page: /id/projects/<id>/… or the media library /id/mediatheque?folder=<id>.
++  // The project of a core page: /id/projects/<id>/…. The media library is a place of its own: its project is only a filter (owner, 22 Dec).
+   // Any core page can name its project with ?project= (the inbox, a proposal or a task opened from it, 18 Dec).
+   // A core page that names none (the home inbox, agents) shows the general menu, not the last project's.
+-  const coreProject = corePath?.match(/^\/id\/projects\/([^/?]+)/)?.[1] ?? corePath?.match(/^\/id\/mediatheque[^#]*[?&]folder=([^&#]+)/)?.[1] ?? corePath?.match(/^\/id\/[^#]*[?&]project=([^&#]+)/)?.[1] ?? null;
++  const coreProject = corePath?.match(/^\/id\/projects\/([^/?]+)/)?.[1] ?? corePath?.match(/^\/id\/[^#]*[?&]project=([^&#]+)/)?.[1] ?? null;
+   const routeProject = route.folderId != null && route.folderId !== UNFILED ? route.folderId : null;
+   const sideProject: LibraryFolder | null = tree === null
+     ? null
 @@ -417,6 +420,7 @@ export function DadaShell({
    const place: { readonly id: string; readonly title: string } = hereProject !== null
      ? { id: hereProject.id, title: hereProject.title }
@@ -139,7 +169,7 @@ index 009398e..29009e8 100644
        : route.folderId === UNFILED || ((route.artifactId !== null || route.doc != null) && settingsPath === null && corePath === null) ? { id: "unfiled", title: t("À ranger") }
          : { id: "home", title: t("Accueil") };
    // The chat is for the work in a project or in À ranger: Accueil, the inbox, the members and the settings show none (owner, 21 Dec).
-@@ -438,7 +442,7 @@ export function DadaShell({
+@@ -438,12 +442,14 @@ export function DadaShell({
    useEffect(() => {
      setChatUnread(0);
      setChatWorking(false);
@@ -148,20 +178,36 @@ index 009398e..29009e8 100644
    // eslint-disable-next-line react-hooks/exhaustive-deps
    }, [placeId]);
    const onHome = settingsPath === null && corePath === null && route.artifactId === null && route.projectId === null && (route.folderId ?? null) === null && editing === null;
-@@ -475,6 +479,12 @@ export function DadaShell({
+   const whoName = session.principal.displayName === "Local administrator" ? t("Administrateur") : (session.principal.displayName ?? t("Connecté"));
+ 
++  // One selected row at a time (owner, 22 Dec): on the inbox, the members or the media, that row and not the project too.
++  const onTopRow = corePath?.startsWith("/id/inbox") === true || corePath?.startsWith("/id/mediatheque") === true || coreTab === "/proposals" || coreTab === "/members";
+   const sideLabel = sideOpen ? t("Replier la barre latérale") : t("Ouvrir la barre latérale");
+   const sideTitle = sideOpen ? t("Replier (Cmd + B)") : t("Ouvrir (Cmd + B)");
+   // One menu everywhere (owner, 21 Dec): the same rows at the same place, open with names or compact with icons.
+@@ -475,6 +481,12 @@ export function DadaShell({
        >
          <Icon name="users" /><span>{t("Membres")}</span>
        </button>
-+      {/* Photos, videos and sounds of the project one is in; at home, the whole library (owner, 22 Dec). */}
++      {/* The whole library, from anywhere; inside it, a project is a filter (owner, 22 Dec). */}
 +      {hasCore ? (
-+        <button className={`dada-si ${corePath?.startsWith("/id/mediatheque") ? "is-sel" : ""}`} onClick={() => openCore(hereProject === null ? "/id/mediatheque" : `/id/mediatheque?folder=${encodeURIComponent(hereProject.id)}`)} type="button">
++        <button className={`dada-si ${corePath?.startsWith("/id/mediatheque") ? "is-sel" : ""}`} onClick={() => openCore("/id/mediatheque")} type="button">
 +          <Icon name="image" /><span>{t("Médias")}</span>
 +        </button>
 +      ) : null}
        <div className="dada-side__rule" />
        {tree !== null ? (
          <FolderTree
-@@ -516,6 +526,7 @@ export function DadaShell({
+@@ -486,7 +498,7 @@ export function DadaShell({
+           }}
+           onToast={setToast}
+           projectId={null}
+-          selectedId={hereProject?.id ?? (place.id === "unfiled" ? UNFILED : null)}
++          selectedId={onTopRow ? null : hereProject?.id ?? (place.id === "unfiled" ? UNFILED : null)}
+           tree={tree}
+         />
+       ) : <div className="dada-sh4">{t("Projets")}</div>}
+@@ -516,6 +528,7 @@ export function DadaShell({
            />
          ) : corePath !== null ? (
            <CoreView
@@ -170,24 +216,19 @@ index 009398e..29009e8 100644
              onNew={(event) => openNew(event, "right")}
              onSearch={() => focusSearchRef.current()}
 diff --git a/apps/web/src/dada/motion.css b/apps/web/src/dada/motion.css
-index 108b668..7f6e155 100644
+index 108b668..5e8fd63 100644
 --- a/apps/web/src/dada/motion.css
 +++ b/apps/web/src/dada/motion.css
-@@ -585,3 +585,14 @@
+@@ -585,3 +585,9 @@
  .ds-row__value--strong { font-weight: 600; }
  .ds-tag.is-warn { background: var(--d-accent-soft, #fbece8); color: var(--d-accent); }
  .ds-note { color: var(--d-ink-3); font-size: 13px; margin: 4px 2px 0; }
 +
-+/* A core page that draws the whole bar itself (media library): our name lies over its left end. */
++/* A core page that draws the whole bar itself (media library): « Médias » lies over its left end. */
 +.dada-main:has(> .dada-top--over) { position: relative; }
-+.dada-top--over { background: none; border: 0; left: 0; max-width: 34%; position: absolute; top: 0; z-index: 2; padding-right: 0; }
++.dada-top--over { background: none; border: 0; left: 0; position: absolute; top: 0; z-index: 2; padding-right: 0; }
 +.dada-top--over[hidden] { display: none; }
-+.dada-top.dada-top--over > .dada-pagename { flex: 0 1 auto; font-size: 13px; line-height: 20px; max-width: none; min-width: 0; overflow: hidden; }
-+.dada-top--over .dada-pagename--project > span { flex: none; }
-+.dada-top--over .dada-pagename small { font-size: 13px; }
-+.dada-top--over .dada-pagename--project small { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-+.dada-top--over .dada-pagename--project small svg { margin: 0 5px 0 2px; vertical-align: -2px; }
-+@media (max-width: 760px) { .dada-top--over { max-width: calc(100% - 170px); } }
++.dada-top--over .dada-pagename { font-size: 13px; line-height: 20px; max-width: none; }
 -- 
 2.43.0
 

@@ -516,6 +516,8 @@ export class Mediatheque {
     statuses: { id: string; name: string; color: string; count: number }[];
     untagged: number;
     recent: MediaItem[];
+    /** One album per project, for the whole library; empty when a folder is asked. */
+    projects: { id: string; name: string; count: number; thumbs: string[] }[];
     kinds: Record<string, number>;
     sources: { upload: number; page: number };
     storage: { previews_bytes: number; originals_here_bytes: number; originals_elsewhere: number };
@@ -561,12 +563,25 @@ export class Mediatheque {
     const kinds: Record<string, number> = {};
     for (const r of rows) kinds[r.kind] = (kinds[r.kind] ?? 0) + 1;
     const sizes = this.sizes(rows);
+    const byProject = new Map<string, Row[]>();
+    if (!folderId) {
+      for (const r of rows) {
+        const id = this.library.projectIdOf(r.folder_id);
+        if (id) byProject.set(id, [...(byProject.get(id) ?? []), r]);
+      }
+    }
+    const folders = this.library.visibleFolders(viewer);
+    const projects = [...byProject]
+      .map(([id, items]) => ({ id, name: folders.get(id)?.name ?? "", count: items.length, thumbs: items.map(thumbOf).filter((u): u is string => !!u).slice(0, 3) }))
+      .filter((p) => p.name)
+      .sort((a, b) => a.name.localeCompare(b.name, "fr"));
     return {
       total: rows.length,
       lists: out,
       statuses,
       untagged: rows.filter((r) => !tagged.has(r.id)).length,
       recent: this.view(viewer, rows.slice(0, 16)),
+      projects,
       kinds,
       sources: { upload: rows.filter((r) => r.source_kind !== "page").length, page: rows.filter((r) => r.source_kind === "page").length },
       storage: sizes,

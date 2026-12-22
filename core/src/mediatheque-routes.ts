@@ -143,11 +143,11 @@ export function mountMediatheque(app: Express, deps: MediathequeDeps): void {
     const a = await deps.actor(req);
     if (!a) return res.redirect(`/id/login?next=${encodeURIComponent(req.originalUrl)}`);
     const v = viewer(a);
-    let folderId = typeof req.query.folder === "string" && req.query.folder ? req.query.folder : null;
+    const folderId = typeof req.query.folder === "string" && req.query.folder ? req.query.folder : null;
+    let itemFolder: string | null = null;
     if (itemId) {
       try {
-        const item = mediatheque.get(v, itemId);
-        folderId = folderId ?? (item.folder_id ? library.projectIdOf(item.folder_id) : null);
+        itemFolder = mediatheque.get(v, itemId).folder_id;
       } catch (error) {
         if (!(error instanceof MediathequeError)) throw error;
         return res.status(404).send(page({ title: "Médiathèque", user: a.user, body: errorBox("Ce média est introuvable, ou vous n'y avez pas accès.") }));
@@ -157,8 +157,8 @@ export function mountMediatheque(app: Express, deps: MediathequeDeps): void {
       return res.status(404).send(page({ title: "Médiathèque", user: a.user, body: errorBox("Ce dossier est introuvable, ou vous n'y avez pas accès.") }));
     }
     const path = folderId ? library.pathOf(folderId).map((f) => ({ id: f.id, name: f.name })) : [];
-    const projects = [...library.visibleFolders(v).values()].filter((f) => !f.parent_id).map((f) => ({ id: f.id, name: f.name }));
-    // Inside the app's frame (the project's "Médias"): no top bar of our own, the frame has one.
+    const projects = [...library.visibleFolders(v).values()].filter((f) => !f.parent_id && (!f.archived_at || f.id === path[0]?.id)).map((f) => ({ id: f.id, name: f.name }));
+    // Inside the app's frame, the app names the page ("Médias") over the left of our bar.
     const embed = req.query.embed === "1" || req.get("sec-fetch-dest") === "iframe";
     const boot = {
       embed,
@@ -166,14 +166,13 @@ export function mountMediatheque(app: Express, deps: MediathequeDeps): void {
       path,
       open: itemId,
       me: { id: a.user.id, name: a.user.name || a.user.email },
-      can_edit: library.allowed(v, folderId, "edit"),
+      can_edit: library.allowed(v, folderId ?? itemFolder, "edit"),
       projects,
       folders: [...library.visibleFolders(v).values()].map((f) => ({ id: f.id, name: f.name, parent_id: f.parent_id })),
       keep_original_bytes: KEEP_ORIGINAL_BYTES,
       part_bytes: PART_BYTES,
       back: folderId ? `/review?folder=${encodeURIComponent(path[0]?.id ?? folderId)}` : "/review",
     };
-    // "<Projet> · Médias": the frame reads the part after "·" for its section label.
     const title = path.length ? `${path[0]!.name} · Médias` : "Médiathèque";
     res
       .type("html")

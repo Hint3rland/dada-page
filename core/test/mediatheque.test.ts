@@ -178,6 +178,9 @@ describe.skipIf(!hasFfmpeg)("mediatheque", () => {
     const ov = mtq.overview(v, aube.id);
     expect(ov.total).toBe(3);
     expect(ov.untagged).toBe(1);
+    // One album per project in the whole library only.
+    expect(ov.projects).toEqual([]);
+    expect(mtq.overview(v, null).projects.find((p) => p.id === aube.id)).toMatchObject({ name: aube.name, count: 3 });
     const scenesList = ov.lists.find((l) => l.name === "Scènes")!;
     expect(scenesList.tags.map((t) => [t.name, t.count])).toEqual([
       ["Scène 3", 1],
