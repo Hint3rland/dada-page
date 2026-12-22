@@ -67,6 +67,7 @@ A project must hold everything another person of the team, or their agent, needs
 - Reuse instead of recreating: a new version behind the same link, an existing tag rather than a near duplicate.
 - Link things together: the project sheet points to the breakdown, the "Suivi" sheet points to the pages.
 - When the person corrects you on something that will come back, note it for the skill.
+- When they want a look of their own, make it the project's: a theme, a document "Modèles" and a few lines in the skill (guide `dada-web`, "Their own style"). Our kit is only a start.
 
 ## 5. End of a session
 

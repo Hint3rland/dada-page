@@ -41,7 +41,9 @@ hr, .card { border-color: var(--theme-line); }
 
 ## Phone and computer: a kit to start from
 
-**By default, follow this section.** Leave it only when the person clearly asks for something else, not because you feel like it: "a maximalist style", "a brutalist poster", "my own menu at the bottom", "only for a big screen".
+This kit is a start, for people who have no style of their own here yet. In order: what the person clearly asks, then the project's skill, then the team's (`read_skills`), then this kit.
+
+**With none of these, follow this section.** Leave it only when the person clearly asks for something else, not because you feel like it: "a maximalist style", "cyberpunk", "my own menu at the bottom", "only for a big screen".
 
 - **A clear request wins, fully.** Never refuse it, water it down or ask them to justify it. For a maximalist page, go for it: big type, dense layers, many colours.
 - It changes what it names, not the rest. A maximalist page still reads on a phone and its buttons still work, unless they said otherwise.
@@ -70,6 +72,17 @@ hr, .card { border-color: var(--theme-line); }
 - Unless the person asked for that style, skip what makes a page look generated: small capitals above titles, gradient text, glows, a coloured bar on the side of a box.
 
 **Look before you publish.** If you can run a browser, open the page at 375, 768 and 1440px and fix what overflows, wraps badly or is too small. If you cannot, reread the CSS for fixed widths and tell the person you did not see the page. Try a very long name, an empty list and a big number.
+
+## Their own style: learn it and make it theirs
+
+A science fiction project, a brand with strong codes: our kit does not fit, and that is normal. When the person clearly asks for their own style, make this page in that style first. Once they like it, or when more pages will follow, turn it into **their** kit, so that the next page starts from it and not from ours. Decide yourself what is worth keeping, and tell the person in one sentence.
+
+1. **Colours and fonts: a theme.** Create it with `save_theme`. It is a draft until an admin approves it and chooses it for the project. Until then, set the same variables in the page's own CSS (`:root { --theme-bg: #0b0b14; --theme-accent: #00f0ff; … }`) and keep using `var(--theme-…)` everywhere.
+2. **Templates: a document "Modèles".** Copy `references/blocks.html`, change it to their style (shapes, type, density, menus, effects), add the blocks they need and drop the others. Keep each block as HTML in a code block, with one line on when to use it, in a document of the project (`create_document`). The next agent reads it with `read_document`.
+3. **Rules: the skill.** With `propose_skill`, add a few lines on the style (what makes it theirs, what to avoid) and the link to "Modèles". A lead confirms it.
+
+- One project's style goes in that project. Put it at the team's level only when the person says it is the company's.
+- **Keep learning.** When they correct the look, or you find a better block, update "Modèles" and send the lesson with your next skill proposal. Do not come back to our kit for what they have already decided.
 
 ## Good pages
 
