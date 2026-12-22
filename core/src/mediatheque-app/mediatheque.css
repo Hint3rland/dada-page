@@ -54,44 +54,48 @@ i[data-i] svg{width:100%;height:100%}
 .b .count{font-size:11.5px;color:var(--d-ink-3)}
 .sepv{width:1px;height:16px;background:var(--d-line-strong);margin:0 4px;flex:none}
 
-/* top bar */
-.top{height:44px;display:flex;align-items:center;gap:6px;padding:0 10px 0 8px;border-bottom:1px solid var(--d-line);flex:none}
-.crumb{display:flex;align-items:center;gap:6px;color:var(--d-ink-2);white-space:nowrap;overflow:hidden}
+/* top bar: one line. --shell-left is the room the app's own name and buttons take (set by the frame). */
+.top{height:44px;display:flex;align-items:center;gap:4px;padding:0 10px 0 calc(8px + var(--shell-left,0px));border-bottom:1px solid var(--d-line);flex:none;container:bar/inline-size}
+.top [hidden]{display:none}
+.crumb{display:flex;align-items:center;gap:6px;color:var(--d-ink-2);white-space:nowrap;overflow:hidden;flex:0 1 auto}
 .crumb a{color:inherit;text-decoration:none;border-radius:var(--d-radius-sm);padding:2px 4px}
 .crumb a:hover{background:var(--d-hover);color:var(--d-ink)}
 .crumb .sl{color:var(--d-ink-3)}
 .crumb b{color:var(--d-ink);font-weight:500}
-.search{display:flex;align-items:center;gap:6px;height:28px;padding:0 8px;border-radius:var(--d-radius-sm);color:var(--d-ink-3);width:240px}
-.search:hover,.search:focus-within{background:var(--d-hover)}
-.search input{border:0;outline:0;background:transparent;flex:1;color:var(--d-ink)}
-.search input::placeholder{color:var(--d-ink-3)}
-
-/* head */
-main{flex:1;overflow:auto;padding:0 0 120px}
-.head{padding:22px 32px 0;max-width:1480px;margin:0 auto}
-.title{font:400 40px/1.1 var(--d-display);letter-spacing:var(--theme-title-tracking,0);margin:0 0 14px}
-.bar{display:flex;align-items:center;gap:2px;border-bottom:1px solid var(--d-line);padding-bottom:6px;flex-wrap:wrap}
-.tabs{display:flex;gap:2px}
-.tab{height:28px;padding:0 9px;border-radius:var(--d-radius-sm);display:inline-flex;align-items:center;gap:6px;color:var(--d-ink-2);white-space:nowrap}
+.tabs{display:flex;gap:4px;margin-left:8px;flex:none}
+.tab{height:28px;padding:0 10px;border-radius:var(--d-radius);display:inline-flex;align-items:center;gap:6px;color:var(--d-ink-2);font-size:13px;white-space:nowrap;transition:background var(--d-fast) var(--d-ease)}
 .tab:hover{background:var(--d-hover)}
-.tab.on{color:var(--d-ink);font-weight:500;box-shadow:inset 0 -2px 0 var(--d-ink);border-radius:var(--d-radius-sm) var(--d-radius-sm) 0 0}
+.tab.on{background:var(--d-bg-soft);color:var(--d-ink);font-weight:500}
 .tab .n{color:var(--d-ink-3);font-weight:400}
-.tools{display:flex;align-items:center;gap:2px}
-#size{width:90px;margin-left:6px;accent-color:var(--d-ink-2)}
-.chips{display:flex;flex-wrap:wrap;gap:6px;padding:10px 0 0}
+.tab .n:empty{display:none}
+.top .b{font-size:13px;flex:none}
+.top .b.primary{margin-left:4px}
+.top .b.active{color:var(--d-ink)}
+.cnt{display:inline-grid;place-items:center;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--d-accent);color:#fff;font-size:11px;font-weight:500;line-height:1}
+.search{display:flex;align-items:center;gap:6px;height:28px;padding:0 8px;border-radius:var(--d-radius-sm);color:var(--d-ink-2);font-size:13px;width:150px;flex:0 1 auto;cursor:text;transition:width .16s var(--d-ease)}
+.search:hover,.search:focus-within{background:var(--d-hover)}
+.search.open{width:210px}
+.search input{border:0;outline:0;background:transparent;flex:1;color:var(--d-ink);padding:0}
+.search input::placeholder{color:var(--d-ink-2)}
+.search input::-webkit-search-cancel-button{display:none}
+
+/* body */
+main{flex:1;overflow:auto;padding:0 0 120px}
+.chips{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:12px 32px 0;max-width:1480px;margin:0 auto}
+.chips .lnk{margin-left:4px;font-size:12.5px}
+.found{margin-left:auto;color:var(--d-ink-3);font-size:12.5px}
 .chips:empty{display:none}
 .chip{display:inline-flex;align-items:center;gap:4px;height:24px;padding:0 4px 0 8px;border-radius:12px;background:var(--d-bg-soft);color:var(--d-ink);font-size:12.5px}
 .chip button{width:18px;height:18px;border-radius:50%;display:grid;place-items:center;color:var(--d-ink-3)}
 .chip button:hover{background:var(--d-press);color:var(--d-ink)}
 .chip button i{width:12px;height:12px}
-.chip.add{background:none;border:1px dashed var(--d-line-strong);color:var(--d-ink-2);padding:0 8px;cursor:pointer}
-.chip.add:hover{color:var(--d-ink);border-color:var(--d-ink-3)}
 .pill{display:inline-flex;align-items:center;height:20px;padding:0 6px;border-radius:var(--d-radius-sm);font-size:12.5px;white-space:nowrap;background:var(--t-gray);color:var(--t-gray-i)}
 .c-gray{background:var(--t-gray);color:var(--t-gray-i)}.c-brown{background:var(--t-brown);color:var(--t-brown-i)}.c-orange{background:var(--t-orange);color:var(--t-orange-i)}.c-yellow{background:var(--t-yellow);color:var(--t-yellow-i)}.c-green{background:var(--t-green);color:var(--t-green-i)}.c-blue{background:var(--t-blue);color:var(--t-blue-i)}.c-purple{background:var(--t-purple);color:var(--t-purple-i)}.c-pink{background:var(--t-pink);color:var(--t-pink-i)}.c-red{background:var(--t-red);color:var(--t-red-i)}
-#view{padding:8px 32px 0;max-width:1480px;margin:0 auto}
+#view{padding:16px 32px 0;max-width:1480px;margin:0 auto}
 
 /* overview cards */
 .sec{margin:22px 0 6px}
+.sec:first-child{margin-top:6px}
 .sh{display:flex;align-items:baseline;gap:8px;margin-bottom:10px}
 .sh h2{font-size:15px;font-weight:600;margin:0}
 .sh .n{color:var(--d-ink-3);font-size:12.5px}
@@ -139,6 +143,7 @@ main{flex:1;overflow:auto;padding:0 0 120px}
 .tile .dup{position:absolute;right:6px;top:6px;font-size:11px;background:var(--d-bg-raised);color:var(--d-ink-2);padding:0 5px;border-radius:4px}
 .more{text-align:center;color:var(--d-ink-3);padding:20px;font-size:12.5px}
 .gsec{margin:18px 0 6px}
+.gsec:first-child{margin-top:0}
 .gsec .grid{grid-auto-rows:auto}
 
 /* selection bar */
@@ -294,18 +299,44 @@ main{flex:1;overflow:auto;padding:0 0 120px}
 .dropveil div{background:var(--d-bg-raised);padding:12px 18px;border-radius:10px;box-shadow:var(--d-shadow-menu)}
 .toast{position:fixed;left:50%;top:14px;transform:translate(-50%,-160%);background:var(--d-primary);color:var(--d-on-primary);padding:7px 14px;border-radius:8px;transition:transform .2s var(--d-ease),visibility .2s;z-index:70;font-size:13px;visibility:hidden}
 .toast.on{transform:translate(-50%,0);visibility:visible}
+/* less room in the bar: the search folds into its magnifying glass, then the buttons keep only their icon */
+@container bar (max-width:640px){
+  .search:not(.open){width:28px;padding:0 6px;cursor:pointer}
+  .search:not(.open) input{width:0;flex:0;opacity:0}
+  .search.open{width:170px}
+  .top:has(.search.open) .lbl{display:none}
+}
+@container bar (max-width:580px){
+  .top .lbl{display:none}
+  .top .b:not(.icon){padding:0 7px}
+}
 @media (max-width:760px){
-  .head,#view{padding-left:14px;padding-right:14px}
-  .hide-s,.search{display:none}
+  .chips,#view{padding-left:14px;padding-right:14px}
   .side{display:none}
   .media{padding:8px}
 }
+/* phone or small window: the two views go on a line of their own */
+@media (max-width:680px){
+  .top{height:auto;flex-wrap:wrap;padding-top:8px;padding-bottom:6px;row-gap:6px}
+  .tabs{order:9;flex:1 0 calc(100% + var(--shell-left,0px));margin-left:calc(-1*var(--shell-left,0px))}
+}
 [hidden]{display:none!important}
 
-/* inside the app's frame (the project's "Médias") */
-.embed .top{border-bottom:0;height:40px;padding:0 20px}
-.embed .head,.embed #view{padding-left:20px;padding-right:20px}
-.embed .head{padding-top:6px}
+/* inside the app's frame (the project's "Médias"): the bar is the app's own */
+.embed .chips,.embed #view{padding-left:20px;padding-right:20px}
+@media (max-width:760px){.embed .chips,.embed #view{padding-left:14px;padding-right:14px}}
+
+/* filters and display menus */
+.ph2{display:flex;align-items:center;justify-content:space-between;padding:6px 8px 2px}
+.ph2 b{font-weight:500}
+.ph2 .lnk{font-size:12.5px}
+.opts{display:flex;flex-wrap:wrap;gap:4px;padding:0 8px 6px}
+.opt-b{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 9px;border-radius:var(--d-radius);background:var(--d-hover);color:var(--d-ink-2);font-size:12.5px;white-space:nowrap}
+.opt-b:hover{background:var(--d-press);color:var(--d-ink)}
+.opt-b.on{background:var(--d-primary);color:var(--d-on-primary)}
+.opt-b i{width:14px;height:14px}
+.pop .size{padding:2px 8px 8px}
+#size{width:100%;accent-color:var(--d-ink-2)}
 
 /* Storage gauge (hosted organisations) */
 .sec.quota{display:flex;align-items:center;gap:12px;margin-bottom:8px}

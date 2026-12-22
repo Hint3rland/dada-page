@@ -1,0 +1,132 @@
+From e8bb26c888417d74f3846eccd2ac8bb1666fdedb Mon Sep 17 00:00:00 2001
+From: christophedbr <88616489+christophedbr@users.noreply.github.com>
+Date: Tue, 22 Dec 2026 15:38:29 +0000
+Subject: [PATCH] =?UTF-8?q?Dada:=20m=C3=A9diath=C3=A8que=20sur=20une=20seu?=
+ =?UTF-8?q?le=20ligne,=20adresse=20gard=C3=A9e=20quand=20on=20recharge?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/web/src/dada/core-pages.tsx | 45 +++++++++++++++++++++++++++-----
+ apps/web/src/dada/motion.css     | 11 ++++++++
+ 2 files changed, 50 insertions(+), 6 deletions(-)
+
+diff --git a/apps/web/src/dada/core-pages.tsx b/apps/web/src/dada/core-pages.tsx
+index 787bcfc..b1e7dbe 100644
+--- a/apps/web/src/dada/core-pages.tsx
++++ b/apps/web/src/dada/core-pages.tsx
+@@ -35,9 +35,11 @@ export function withoutEmbed(path: string): string {
+ }
+ 
+ function isCorePage(path: string): boolean {
+-  return /^\/id\/(projects|tasks|proposals|versions|inbox|agents|roles|reports|updates|settings\/skills|rules\/questions)(\/|$|\?)/.test(path);
++  return /^\/id\/(projects|mediatheque|tasks|proposals|versions|inbox|agents|roles|reports|updates|settings\/skills|rules\/questions)(\/|$|\?)/.test(path);
+ }
+ 
++const isMedia = (path: string): boolean => /^\/id\/mediatheque(\/|\?|$)/.test(path);
++
+ /** Unread notifications in the inbox, refreshed every minute and when the window comes back. */
+ export function useInboxCount(enabled: boolean, seen: unknown, projectId: string | null = null): number {
+   const [unread, setUnread] = useState(0);
+@@ -182,6 +184,35 @@ export function CoreView({
+   // The page above this one, as core declares it (<link rel="up">): the back arrow goes there.
+   const [up, setUp] = useState<string | null>(null);
+   useEffect(() => setUp(null), [path]);
++  // The media library draws the whole bar itself, on one line (owner, 22 Dec): our name for the page
++  // lies over the left of it, and the frame keeps that room free. False with an older core.
++  const [ownBar, setOwnBar] = useState(isMedia(path));
++  // One media is open full size: the frame has its own way back, our name steps aside.
++  const [covered, setCovered] = useState(false);
++  const top = useRef<HTMLElement>(null);
++  const makeRoom = useCallback((): void => {
++    const root = ref.current?.contentDocument?.documentElement;
++    if (ownBar && root != null && top.current !== null) root.style.setProperty("--shell-left", `${Math.ceil(top.current.offsetWidth)}px`);
++  }, [ownBar]);
++  useEffect(() => { setOwnBar(isMedia(path)); setCovered(/^\/id\/mediatheque\/m\//.test(path)); }, [path]);
++  useEffect(() => {
++    if (!ownBar || top.current === null) return;
++    const watch = new ResizeObserver(makeRoom);
++    watch.observe(top.current);
++    return () => watch.disconnect();
++  }, [ownBar, makeRoom]);
++  // The library says where it is (view, filters, open media): keep it in our address, without loading the frame again.
++  useEffect(() => {
++    const onMessage = (event: MessageEvent): void => {
++      if (event.origin !== window.location.origin || event.source !== ref.current?.contentWindow) return;
++      const data = event.data as { type?: unknown; path?: unknown } | null;
++      if (data?.type !== "dada-core-nav" || typeof data.path !== "string" || !isMedia(data.path)) return;
++      setCovered(/^\/id\/mediatheque\/m\//.test(data.path));
++      window.history.replaceState(window.history.state, "", coreHref(withoutEmbed(data.path)));
++    };
++    window.addEventListener("message", onMessage);
++    return () => window.removeEventListener("message", onMessage);
++  }, []);
+   const src = `${path}${path.includes("?") ? "&" : "?"}embed=1`;
+   // Core's pages follow the light or dark look the app shows right now, not the system's.
+   const matchScheme = useCallback((): void => {
+@@ -203,6 +234,8 @@ export function CoreView({
+     const crumbs = [...doc.querySelectorAll<HTMLAnchorElement>(".crumbs a[href]")];
+     setUp(doc.querySelector('link[rel="up"]')?.getAttribute("href") ?? crumbs.at(-1)?.getAttribute("href") ?? null);
+     matchScheme();
++    if (isMedia(path)) setOwnBar(doc.getElementById("filterBtn") !== null);
++    makeRoom();
+     // Keep the app's address in step with the page shown in the frame.
+     const here = withoutEmbed(`${win.location.pathname}${win.location.search}`);
+     if (isCorePage(here) && here !== path) onPath(here);
+@@ -221,7 +254,7 @@ export function CoreView({
+     if (isCorePage(target)) onPath(target);
+     else window.location.assign(target);
+   };
+-  const inProject = project !== undefined && project !== null && (path.startsWith(`/id/projects/${encodeURIComponent(project.id)}`) || (path.startsWith("/id/mediatheque") && path.includes(`folder=${encodeURIComponent(project.id)}`)));
++  const inProject = project !== undefined && project !== null && (path.startsWith(`/id/projects/${encodeURIComponent(project.id)}`) || isMedia(path));
+   const part = title.split(" · ")[1] ?? "";
+   const section: { readonly icon: IconName; readonly label: string } =
+     part === "Tâches" || part === "" ? { icon: "todo", label: t("Tâches") }
+@@ -232,7 +265,7 @@ export function CoreView({
+   const quiet = /^\/id\/projects\/[^/?]+\/(members|rules|skills|storage|software|roles)(\/|$|\?)/.test(path);
+   return (
+     <>
+-      <header className="dada-top">
++      <header className={`dada-top ${ownBar ? "dada-top--over" : ""}`} hidden={ownBar && covered} ref={top}>
+         <button aria-label={t("Menu")} className="dada-b dada-b--icon dada-mobile" onClick={onMenu} type="button"><Icon name="side" /></button>
+         <ChatButton />
+         {onOpenSide !== null ? <button aria-label={t("Déplier la barre latérale")} className="dada-b dada-b--icon dada-desktop" onClick={onOpenSide} type="button"><Icon name="side" /></button> : null}
+@@ -244,12 +277,12 @@ export function CoreView({
+             <small>· <ProjectIcon folder={project!} size={14} />{project!.title}</small>
+           </span>
+         ) : <span className="dada-pagename">{title.replace(/ · .*$/, "")}</span>}
+-        <span className="dada-sp" />
++        {ownBar ? null : <span className="dada-sp" />}
+         {/* Members and the project's settings have nothing to search or create (owner, 18 Dec). */}
+-        {inProject && !quiet && onSearch !== undefined ? (
++        {inProject && !quiet && !ownBar && onSearch !== undefined ? (
+           <button className="dada-find dada-find--top dada-find--button" style={{ marginLeft: "auto" }} onClick={onSearch} type="button"><Icon name="search" /><span>{t("Chercher")}</span></button>
+         ) : null}
+-        {inProject && !quiet && onNew !== undefined ? (
++        {inProject && !quiet && !ownBar && onNew !== undefined ? (
+           <button aria-haspopup="menu" className="dada-b dada-b--primary" data-new-page="" onClick={onNew} title="Nouveau (N)" type="button"><Icon name="plus" />{t("Nouveau")}<Icon name="down" size={12} /></button>
+         ) : null}
+       </header>
+diff --git a/apps/web/src/dada/motion.css b/apps/web/src/dada/motion.css
+index 108b668..7f6e155 100644
+--- a/apps/web/src/dada/motion.css
++++ b/apps/web/src/dada/motion.css
+@@ -585,3 +585,14 @@
+ .ds-row__value--strong { font-weight: 600; }
+ .ds-tag.is-warn { background: var(--d-accent-soft, #fbece8); color: var(--d-accent); }
+ .ds-note { color: var(--d-ink-3); font-size: 13px; margin: 4px 2px 0; }
++
++/* A core page that draws the whole bar itself (media library): our name lies over its left end. */
++.dada-main:has(> .dada-top--over) { position: relative; }
++.dada-top--over { background: none; border: 0; left: 0; max-width: 34%; position: absolute; top: 0; z-index: 2; padding-right: 0; }
++.dada-top--over[hidden] { display: none; }
++.dada-top.dada-top--over > .dada-pagename { flex: 0 1 auto; font-size: 13px; line-height: 20px; max-width: none; min-width: 0; overflow: hidden; }
++.dada-top--over .dada-pagename--project > span { flex: none; }
++.dada-top--over .dada-pagename small { font-size: 13px; }
++.dada-top--over .dada-pagename--project small { display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
++.dada-top--over .dada-pagename--project small svg { margin: 0 5px 0 2px; vertical-align: -2px; }
++@media (max-width: 760px) { .dada-top--over { max-width: calc(100% - 170px); } }
+-- 
+2.43.0
+

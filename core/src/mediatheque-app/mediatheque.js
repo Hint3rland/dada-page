@@ -20,6 +20,7 @@ const P = {
   moon: '<path d="M 9 2.125 A 6.875 6.875 0 1 0 15.875 9 A 5.25 5.25 0 0 1 9 2.125 Z"/>',
   search: '<circle cx="8" cy="8" r="4.75"/><path d="M 11.5 11.5 L 15 15"/>',
   filter: '<path d="M 3 5 H 15"/><path d="M 5.5 9 H 12.5"/><path d="M 7.5 13 H 10.5"/>',
+  sliders: '<path d="M 3 6 H 9.5 M 13.5 6 H 15 M 3 12 H 4.5 M 8.5 12 H 15"/><circle cx="11.5" cy="6" r="2"/><circle cx="6.5" cy="12" r="2"/>',
   sort: '<path d="M 5.5 3.5 V 14.5"/><path d="M 3 12 L 5.5 14.5 L 8 12"/><path d="M 12.5 14.5 V 3.5"/><path d="M 10 6 L 12.5 3.5 L 15 6"/>',
   group: '<rect x="2.75" y="3" width="12.5" height="4.5" rx="1.25"/><rect x="2.75" y="10.5" width="12.5" height="4.5" rx="1.25"/>',
   tag: '<path d="M 2.75 6.25 L 6.25 2.75 H 14.25 A 1 1 0 0 1 15.25 3.75 V 11.75 L 11.75 15.25 A 1 1 0 0 1 10.35 15.25 L 2.75 7.65 A 1 1 0 0 1 2.75 6.25 Z" transform="translate(18 0) scale(-1 1)"/><circle cx="6.5" cy="6.5" r="1.1" fill="currentColor" stroke="none"/>',
@@ -73,20 +74,21 @@ $("themeBtn").onclick = () => {
 
 /* ---------- state, kept in the address ---------- */
 const url = new URL(location.href);
-const S = {
-  folder: BOOT.folder,
-  view: url.searchParams.get("view") || (BOOT.folder ? "cards" : "all"),
-  q: url.searchParams.get("q") || "",
-  kind: url.searchParams.get("kind") || "",
+const S = { folder: BOOT.folder, size: Number(localStorage.getItem("dada-mtq-size")) || 170 };
+function readUrl() {
+  const p = new URL(location.href).searchParams;
+  S.view = p.get("view") || (BOOT.folder ? "cards" : "all");
+  S.q = p.get("q") || "";
+  S.kind = p.get("kind") || "";
   // "upload" = sent to the library, "page" = found in the project's pages.
-  source: ["upload", "page"].includes(url.searchParams.get("source")) ? url.searchParams.get("source") : "",
-  status: url.searchParams.get("status") || "",
-  tags: (url.searchParams.get("tags") || "").split(",").filter(Boolean),
-  untagged: url.searchParams.get("untagged") === "1",
-  by: url.searchParams.get("by") || "",
-  sort: url.searchParams.get("sort") || "new",
-  size: Number(localStorage.getItem("dada-mtq-size")) || 170,
-};
+  S.source = ["upload", "page"].includes(p.get("source")) ? p.get("source") : "";
+  S.status = p.get("status") || "";
+  S.tags = (p.get("tags") || "").split(",").filter(Boolean);
+  S.untagged = p.get("untagged") === "1";
+  S.by = p.get("by") || "";
+  S.sort = p.get("sort") || "new";
+}
+readUrl();
 let LISTS = { lists: [], tags: [], status_list: "" };
 const tagById = (id) => LISTS.tags.find((t) => t.id === id);
 const listName = (id) => LISTS.lists.find((l) => l.id === id)?.name || (id === "status" ? "Statut" : id === "folder" ? "Dossier" : "");
@@ -139,17 +141,25 @@ $("crumb").innerHTML = [
   ...BOOT.path.map((f, i) => (i === BOOT.path.length - 1 ? "" : `<a href="/id/mediatheque?folder=${encodeURIComponent(f.id)}${EMB}">${esc(f.name)}</a><span class="sl">/</span>`)),
   here ? `<a href="${EMBED ? `/id/mediatheque?folder=${encodeURIComponent(here.id)}${EMB}` : `/review?folder=${encodeURIComponent(here.id)}`}">${esc(here.name)}</a><span class="sl">/</span><b>Médias</b>` : `<b>Médiathèque</b>`,
 ].join("");
-$("title").textContent = here ? here.name : "Médiathèque";
-// In the frame the app already names the project: show the title only inside a sub-folder.
-if (EMBED) { $("back").hidden = $("themeBtn").hidden = true; if (BOOT.path.length < 2) { $("title").hidden = true; $("crumb").hidden = true; } }
+// In the frame the app already names the project; a sub-folder shows as a filter (see drawChips).
+if (EMBED) $("back").hidden = $("themeBtn").hidden = $("crumb").hidden = true;
 $("q").value = S.q;
+// On a narrow bar the search is a magnifying glass that opens on click, and stays open while it holds words.
+const drawSearch = () => $("search").classList.toggle("open", !!$("q").value || document.activeElement === $("q"));
+$("q").onfocus = $("q").onblur = drawSearch;
+drawSearch();
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "/" || e.metaKey || e.ctrlKey || !$("viewer").hidden || !$("up").hidden || e.target.matches("input,textarea,select,[contenteditable]")) return;
+  e.preventDefault();
+  $("q").focus();
+});
 let qT;
 $("q").oninput = () => { clearTimeout(qT); qT = setTimeout(() => { S.q = $("q").value.trim(); if (S.q && S.view === "cards") S.view = "all"; render(); }, 250); };
 if (!BOOT.can_edit) $("addBtn").hidden = true;
-document.querySelectorAll(".tab").forEach((b) => (b.onclick = () => { S.view = b.dataset.view; if (S.view === "cards") { S.q = ""; $("q").value = ""; S.kind = ""; S.status = ""; S.tags = []; S.untagged = false; S.by = ""; } render(true); }));
-$("size").value = S.size;
+document.querySelectorAll(".tab").forEach((b) => (b.onclick = () => { S.view = b.dataset.view; if (S.view === "cards") { clearFilters(); S.by = ""; } render(true); }));
+function clearFilters() { Object.assign(S, { q: "", kind: "", source: "", status: "", tags: [], untagged: false }); $("q").value = ""; drawSearch(); }
 document.documentElement.style.setProperty("--tile", `${S.size}px`);
-$("size").oninput = () => { S.size = Number($("size").value); document.documentElement.style.setProperty("--tile", `${S.size}px`); localStorage.setItem("dada-mtq-size", String(S.size)); };
+function setSize(px) { S.size = px; document.documentElement.style.setProperty("--tile", `${px}px`); localStorage.setItem("dada-mtq-size", String(px)); }
 
 /* ---------- popover menus ---------- */
 const pop = $("pop");
@@ -170,18 +180,65 @@ function openPop(anchor, html, bind) {
 }
 function closePop() { pop.classList.remove("on"); popFor = null; }
 document.addEventListener("mousedown", (e) => { if (pop.classList.contains("on") && !pop.contains(e.target) && e.target !== popFor && !popFor?.contains(e.target)) closePop(); });
+// A click in the app around the frame closes the menu too.
+window.addEventListener("blur", () => { if (EMBED) closePop(); });
 
 const mi = (attrs, label, { icon, on, k } = {}) => `<button class="mi" ${attrs}>${on !== undefined ? `<span class="tick">${on ? ic("check") : ""}</span>` : icon ? ic(icon) : ""}<span>${label}</span>${k !== undefined ? `<span class="k">${esc(k)}</span>` : ""}</button>`;
 
-$("kindBtn").onclick = (e) => openPop(e.currentTarget, [mi('data-k=""', "Tout", { on: !S.kind }), ...Object.entries(KIND).map(([k, v]) => mi(`data-k="${k}"`, v, { on: S.kind === k }))].join(""), (p) =>
-  p.querySelectorAll("[data-k]").forEach((b) => (b.onclick = () => { S.kind = b.dataset.k; if (S.view === "cards") S.view = "all"; closePop(); render(); })));
-$("sortBtn").onclick = (e) => openPop(e.currentTarget, Object.entries(SORTS).map(([k, v]) => mi(`data-s="${k}"`, v, { on: S.sort === k })).join(""), (p) =>
-  p.querySelectorAll("[data-s]").forEach((b) => (b.onclick = () => { S.sort = b.dataset.s; closePop(); render(); })));
-$("groupBtn").onclick = (e) => {
-  const opts = [["", "Rien"], ...tagLists().map((l) => [l.id, l.name]), ["status", "Statut"], ["folder", "Dossier"]];
-  openPop(e.currentTarget, `<div class="mh">Regrouper par</div>${opts.map(([id, n]) => mi(`data-g="${esc(id)}"`, esc(n), { on: S.by === id })).join("")}`, (p) =>
-    p.querySelectorAll("[data-g]").forEach((b) => (b.onclick = () => { S.by = b.dataset.g; if (S.view === "cards") S.view = "all"; closePop(); render(); })));
-};
+/* Every filter in one menu. It stays open, so several can be picked in a row. */
+const opt = (attrs, html, on) => `<button class="opt-b${on ? " on" : ""}" ${attrs} aria-pressed="${!!on}">${html}</button>`;
+const hasFolders = () => BOOT.path.length > 1 || (here && BOOT.folders.some((f) => f.parent_id === here.id));
+function filterHtml() {
+  const sec = (name, body) => (body ? `<div class="mh">${esc(name)}</div><div class="opts">${body}</div>` : "");
+  return `<div class="ph2"><b>Filtrer</b>${filtered() ? '<button class="lnk" data-clear="1">Tout effacer</button>' : ""}</div>`
+    + (hasFolders() ? sec("Dossier", opt('data-folder="1"', `${ic("folder")}${esc(BOOT.path.length > 1 ? here.name : "Tout le projet")}${ic("down")}`, BOOT.path.length > 1)) : "")
+    + sec("Type", Object.entries(KIND).map(([k, v]) => opt(`data-k="${k}"`, v, S.kind === k)).join(""))
+    + sec("Provenance", Object.entries(SOURCE).map(([k, v]) => opt(`data-src="${k}"`, v, S.source === k)).join(""))
+    + sec("Statut", statusTags().map((t) => opt(`data-st="${esc(t.id)}"`, esc(t.name), S.status === t.id)).join(""))
+    + tagLists().map((l) => sec(l.name, LISTS.tags.filter((t) => t.list_id === l.id).slice(0, 60).map((t) => opt(`data-t="${esc(t.id)}"`, esc(t.name), S.tags.includes(t.id))).join(""))).join("")
+    + sec("Rangement", opt('data-un="1"', "À trier, sans étiquette", S.untagged));
+}
+function bindFilter(p) {
+  const on = (sel, fn) => p.querySelectorAll(sel).forEach((b) => (b.onclick = () => {
+    fn(b.dataset);
+    if (S.view === "cards" && filtered()) S.view = "all";
+    render(false, true);
+    const top = p.scrollTop;
+    p.innerHTML = filterHtml();
+    p.scrollTop = top;
+    bindFilter(p);
+  }));
+  const flip = (key, v) => { S[key] = S[key] === v ? "" : v; };
+  on("[data-clear]", clearFilters);
+  on("[data-k]", (d) => flip("kind", d.k));
+  on("[data-src]", (d) => flip("source", d.src));
+  on("[data-st]", (d) => flip("status", d.st));
+  on("[data-t]", (d) => { S.tags = S.tags.includes(d.t) ? S.tags.filter((x) => x !== d.t) : [...S.tags, d.t]; });
+  on("[data-un]", () => { S.untagged = !S.untagged; });
+  p.querySelectorAll("[data-folder]").forEach((b) => (b.onclick = () => { closePop(); folderPicker($("filterBtn"), goFolder, "Voir le dossier"); }));
+}
+$("filterBtn").onclick = (e) => openPop(e.currentTarget, filterHtml(), bindFilter);
+function goFolder(id) {
+  const u = new URL(location.href);
+  u.searchParams.set("folder", id);
+  u.searchParams.set("view", "all");
+  location.href = u.pathname + u.search;
+}
+
+/* How the media are shown: in rows or not, in which order, how big. */
+function showHtml() {
+  const by = [["", "Rien"], ...tagLists().map((l) => [l.id, l.name]), ["status", "Statut"], ["folder", "Dossier"]];
+  return `<div class="mh">Regrouper par</div><div class="opts">${by.map(([id, n]) => opt(`data-g="${esc(id)}"`, esc(n), S.by === id)).join("")}</div>
+    <div class="mh">Trier par</div><div class="opts">${Object.entries(SORTS).map(([k, v]) => opt(`data-s="${k}"`, v, S.sort === k)).join("")}</div>
+    <div class="mh">Taille des vignettes</div><div class="size"><input type="range" id="size" min="110" max="320" step="10" value="${S.size}" aria-label="Taille des vignettes"></div>`;
+}
+function bindShow(p) {
+  const on = (sel, fn) => p.querySelectorAll(sel).forEach((b) => (b.onclick = () => { fn(b.dataset); if (S.view === "cards") S.view = "all"; render(false, true); p.innerHTML = showHtml(); bindShow(p); }));
+  on("[data-g]", (d) => { S.by = d.g; });
+  on("[data-s]", (d) => { S.sort = d.s; });
+  p.querySelector("#size").oninput = (e) => setSize(Number(e.target.value));
+}
+$("showBtn").onclick = (e) => openPop(e.currentTarget, showHtml(), bindShow);
 
 /* Tag picker: search, pick an existing tag, or create one in a list. */
 function tagPicker(anchor, { title = "Étiqueter", chosen = [], onPick }) {
@@ -218,42 +275,44 @@ function statusPicker(anchor, current, onPick) {
   openPop(anchor, `<div class="mh">Statut</div>${statusTags().map((t) => mi(`data-s="${esc(t.id)}"`, pill(t), { on: current === t.id })).join("")}<div class="sep"></div>${mi('data-s=""', "Sans statut", { on: !current })}`, (p) =>
     p.querySelectorAll("[data-s]").forEach((b) => (b.onclick = () => { closePop(); onPick(b.dataset.s || null); })));
 }
-function folderPicker(anchor, onPick) {
+function folderPicker(anchor, onPick, title = "Déplacer vers") {
   const byParent = new Map();
   for (const f of BOOT.folders) byParent.set(f.parent_id || "", [...(byParent.get(f.parent_id || "") || []), f]);
   const root = here ? BOOT.path[0].id : "";
   const out = [];
   const walk = (pid, depth) => { for (const f of (byParent.get(pid) || []).sort((a, b) => a.name.localeCompare(b.name, "fr"))) { out.push(mi(`data-f="${esc(f.id)}" style="padding-left:${8 + depth * 14}px"`, esc(f.name), { icon: "folder" })); walk(f.id, depth + 1); } };
   if (root) { const r = BOOT.folders.find((f) => f.id === root); if (r) out.push(mi(`data-f="${esc(r.id)}"`, esc(r.name), { icon: "folder" })); walk(root, 1); } else walk("", 0);
-  openPop(anchor, `<div class="mh">Déplacer vers</div>${out.join("")}`, (p) => p.querySelectorAll("[data-f]").forEach((b) => (b.onclick = () => { closePop(); onPick(b.dataset.f); })));
+  openPop(anchor, `<div class="mh">${title}</div>${out.join("")}`, (p) => p.querySelectorAll("[data-f]").forEach((b) => (b.onclick = () => { closePop(); onPick(b.dataset.f); })));
 }
 
 /* ---------- filter chips ---------- */
 function drawChips() {
   const c = [];
+  if (EMBED && BOOT.path.length > 1) c.push(`<span class="chip">Dossier : ${esc(here.name)}<button data-x="folder" aria-label="Revenir à tout le projet">${ic("x")}</button></span>`);
   if (S.kind) c.push(`<span class="chip">${KIND[S.kind]}<button data-x="kind">${ic("x")}</button></span>`);
   if (S.source) c.push(`<span class="chip">${SOURCE[S.source]}<button data-x="source">${ic("x")}</button></span>`);
   if (S.status) { const t = tagById(S.status); c.push(`<span class="chip">Statut : ${esc(t?.name || "?")}<button data-x="status">${ic("x")}</button></span>`); }
   for (const id of S.tags) { const t = tagById(id); c.push(`<span class="chip">${t ? `${esc(listName(t.list_id))} : ${esc(t.name)}` : "Étiquette"}<button data-x="tag" data-id="${esc(id)}">${ic("x")}</button></span>`); }
   if (S.untagged) c.push(`<span class="chip">À trier<button data-x="untagged">${ic("x")}</button></span>`);
   if (S.q) c.push(`<span class="chip">« ${esc(S.q)} »<button data-x="q">${ic("x")}</button></span>`);
-  if (S.view === "all" && tagLists().length) c.push(`<button class="chip add" id="addFilter">+ Étiquette</button>`);
-  if (S.view === "all" && statusTags().length && !S.status) c.push(`<button class="chip add" id="addStatus">+ Statut</button>`);
+  const n = (S.kind ? 1 : 0) + (S.source ? 1 : 0) + (S.status ? 1 : 0) + S.tags.length + (S.untagged ? 1 : 0);
+  $("filterN").textContent = n || "";
+  $("filterN").hidden = !n;
+  $("filterBtn").classList.toggle("active", n > 0);
+  if (filtered()) c.push('<button class="lnk" data-x="all">Tout effacer</button><span class="found" id="found"></span>');
   $("chips").innerHTML = c.join("");
   $("chips").querySelectorAll("[data-x]").forEach((b) => (b.onclick = () => {
     const x = b.dataset.x;
+    if (x === "folder") return goFolder(BOOT.path[0].id);
+    if (x === "all") clearFilters();
     if (x === "kind") S.kind = "";
     if (x === "source") S.source = "";
     if (x === "status") S.status = "";
     if (x === "untagged") S.untagged = false;
-    if (x === "q") { S.q = ""; $("q").value = ""; }
+    if (x === "q") { S.q = ""; $("q").value = ""; drawSearch(); }
     if (x === "tag") S.tags = S.tags.filter((t) => t !== b.dataset.id);
     render();
   }));
-  const af = $("addFilter");
-  if (af) af.onclick = () => tagPicker(af, { title: "Filtrer par étiquette", chosen: S.tags, onPick: (t) => { if (typeof t === "string" && !S.tags.includes(t)) { S.tags.push(t); render(); } } });
-  const as = $("addStatus");
-  if (as) as.onclick = () => statusPicker(as, S.status, (s) => { S.status = s || ""; render(); });
 }
 
 /* ---------- tiles ---------- */
@@ -273,15 +332,11 @@ let TOTAL = 0;
 let loading = false;
 let renderSeq = 0;
 
-async function render(push = false) {
+async function render(push = false, keepMenu = false) {
   syncUrl(push);
-  closePop();
+  if (!keepMenu) closePop();
   const seq = ++renderSeq;
   document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("on", b.dataset.view === S.view));
-  $("kindLbl").textContent = S.kind ? KIND[S.kind] : "Tout";
-  $("sortLbl").textContent = SORTS[S.sort];
-  $("groupLbl").textContent = S.by ? listName(S.by) || "?" : "Rien";
-  $("sortBtn").hidden = $("size").hidden = S.view === "cards";
   drawChips();
   $("more").textContent = "";
   if (S.view === "cards" && !filtered()) return renderCards(seq);
@@ -298,7 +353,7 @@ async function renderCards(seq) {
   const o = await call(`${API}/overview?${S.folder ? `folder=${encodeURIComponent(S.folder)}` : ""}`).catch((e) => ({ error: e.message }));
   if (seq !== renderSeq) return;
   if (o.error) { $("view").innerHTML = `<div class="empty"><p>${esc(o.error)}</p></div>`; return; }
-  $("total").textContent = o.total ? `· ${o.total.toLocaleString("fr-FR")}` : "";
+  $("total").textContent = o.total ? o.total.toLocaleString("fr-FR") : "";
   if (!o.total) { $("view").innerHTML = emptyBox(); bindEmpty(); return; }
   const card = (t, listId) => {
     const th = t.thumbs || [];
@@ -340,9 +395,12 @@ async function renderGrid(seq) {
   if (out.error) { $("view").innerHTML = `<div class="empty"><p>${esc(out.error)}</p></div>`; return; }
   ITEMS = out.items;
   TOTAL = out.total;
-  $("total").textContent = filtered() ? "" : out.total ? `· ${out.total.toLocaleString("fr-FR")}` : "";
+  // The tab keeps the whole count; the filters' line says how many match.
+  const count = out.total.toLocaleString("fr-FR");
+  if (!filtered()) $("total").textContent = out.total ? count : "";
+  else if ($("found")) $("found").textContent = `${count} média${out.total > 1 ? "s" : ""}`;
   if (!out.items.length) { $("view").innerHTML = emptyBox(); bindEmpty(); return; }
-  $("view").innerHTML = `<div class="sh"><span class="n">${out.total.toLocaleString("fr-FR")} média${out.total > 1 ? "s" : ""}</span></div><div class="grid" id="grid">${out.items.map(tile).join("")}</div>`;
+  $("view").innerHTML = `<div class="grid" id="grid">${out.items.map(tile).join("")}</div>`;
   paintIcons($("view"));
   bindTiles($("view"));
   moreHint();
@@ -452,6 +510,7 @@ function openViewer(id, push = true) {
   $("viewer").hidden = false;
   document.body.style.overflow = "hidden";
   if (push) history.pushState({ media: id }, "", `/id/mediatheque/m/${encodeURIComponent(id)}${location.search}`);
+  tellFrame();
   if (cur) drawViewer();
   call(`${API}/items/${encodeURIComponent(id)}`).then((m) => { if (cur && cur.id !== m.id) return; cur = m; const k = ITEMS.findIndex((x) => x.id === m.id); if (k >= 0) ITEMS[k] = m; else ITEMS = [m]; drawViewer(); }).catch((e) => toast(e.message));
 }
@@ -461,11 +520,14 @@ function closeViewer(push = true) {
   cur = null;
   document.body.style.overflow = "";
   if (push) history.pushState({}, "", `/id/mediatheque${location.search}`);
+  tellFrame();
 }
 window.addEventListener("popstate", () => {
   const m = location.pathname.match(/\/id\/mediatheque\/m\/([^/]+)/);
   if (m) openViewer(decodeURIComponent(m[1]), false);
   else if (!$("viewer").hidden) closeViewer(false);
+  // Back or forward to another view: show what the address says.
+  if (!m) { readUrl(); $("q").value = S.q; drawSearch(); render(); }
 });
 const step = (d) => { const i = ITEMS.findIndex((m) => m.id === cur?.id); const n = ITEMS[i + d]; if (n) { history.replaceState({ media: n.id }, "", `/id/mediatheque/m/${encodeURIComponent(n.id)}${location.search}`); openViewer(n.id, false); } };
 $("vPrev").onclick = () => step(-1);

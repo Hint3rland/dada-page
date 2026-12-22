@@ -10,33 +10,25 @@
 <script type="application/json" id="boot">{{BOOT}}</script>
 </head>
 <body>
-<header class="top">
+<!-- One bar for everything: where we are, the two views, then search, filters, display and add.
+     In the app's frame, the app draws the menu button and the project's name over the left of it. -->
+<header class="top" id="top">
   <a class="b icon" id="back" aria-label="Retour" title="Retour"><i data-i="back"></i></a>
   <nav class="crumb" id="crumb"></nav>
+  <div class="tabs" id="tabs">
+    <button class="tab" data-view="cards">Vue d'ensemble</button>
+    <button class="tab" data-view="all">Tous les médias <span class="n" id="total"></span></button>
+  </div>
   <span class="sp"></span>
-  <label class="search"><i data-i="search"></i><input id="q" type="search" placeholder="Chercher dans les médias" autocomplete="off"></label>
+  <label class="search" id="search" title="Chercher dans les médias ( / )"><i data-i="search"></i><input id="q" type="search" placeholder="Chercher" aria-label="Chercher dans les médias" autocomplete="off"></label>
+  <button class="b" id="filterBtn" aria-haspopup="dialog" title="Filtrer"><i data-i="filter"></i><span class="lbl">Filtrer</span><span class="cnt" id="filterN" hidden></span></button>
+  <button class="b" id="showBtn" aria-haspopup="dialog" title="Affichage"><i data-i="sliders"></i><span class="lbl">Affichage</span></button>
   <button class="b icon" id="themeBtn" aria-label="Clair ou sombre" title="Clair ou sombre"><i data-i="moon"></i></button>
-  <button class="b primary" id="addBtn"><i data-i="plus"></i><span>Ajouter</span></button>
+  <button class="b primary" id="addBtn" title="Ajouter des médias"><i data-i="plus"></i><span class="lbl">Ajouter</span></button>
 </header>
 
 <main id="main">
-  <div class="head">
-    <h1 class="title" id="title"></h1>
-    <div class="bar">
-      <div class="tabs" id="tabs">
-        <button class="tab" data-view="cards">Vue d'ensemble</button>
-        <button class="tab" data-view="all">Tous les médias <span class="n" id="total"></span></button>
-      </div>
-      <span class="sp"></span>
-      <div class="tools" id="tools">
-        <button class="b" id="kindBtn"><i data-i="filter"></i><span id="kindLbl">Tout</span></button>
-        <button class="b" id="groupBtn"><i data-i="group"></i><span class="hide-s">Regrouper par</span><span class="val" id="groupLbl">Rien</span></button>
-        <button class="b" id="sortBtn"><i data-i="sort"></i><span id="sortLbl">Récents</span></button>
-        <input type="range" id="size" min="110" max="320" step="10" aria-label="Taille des vignettes" title="Taille des vignettes">
-      </div>
-    </div>
-    <div class="chips" id="chips"></div>
-  </div>
+  <div class="chips" id="chips"></div>
   <div id="view"></div>
   <div class="more" id="more"></div>
 </main>
