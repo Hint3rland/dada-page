@@ -2,7 +2,8 @@
  * Publish or refuse an agent's changes from the agent's own chat, without opening Dada Page.
  *
  * The agent finishes its work, then asks once, with ask_to_publish: one question for everything that waits,
- * and two answers, Publish or Refuse. Nothing else, unless the person has to see a change to judge it: then
+ * and two answers, Publish or Refuse. With several changes, the person can untick the ones that are not
+ * ready: those keep waiting. Any other answer is a sentence in the chat. Nothing else, unless the person has to see a change to judge it: then
  * the page is drawn with the question. What the person gets depends on their agent app:
  * - a small card (MCP Apps: Claude, ChatGPT). It is the only card of this connector: a card means "Dada Page
  *   needs you", so nothing else shows one, neither the work done nor the tasks;
@@ -121,7 +122,7 @@ interface Asked {
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Publishes or refuses each change; one that fails does not stop the others. */
-async function decideAll(library: LibraryClient, client: ArtifactServerClient, editorBase: string | undefined, tickets: CardMeta["tickets"], decision: Decision) {
+async function decideAll(library: LibraryClient, client: ArtifactServerClient, editorBase: string | undefined, tickets: CardMeta["tickets"], decision: Decision, leftWaiting: string[] = []) {
   const results: { proposal_id: string; status: "published" | "refused" | "failed"; name?: string; version_number?: number; review_link?: string; error?: string }[] = [];
   for (const { proposal_id, ticket } of tickets) {
     try {
@@ -134,6 +135,7 @@ async function decideAll(library: LibraryClient, client: ArtifactServerClient, e
   const lines = results.map((r) =>
     r.status === "published" ? `The person published "${r.name}" (version ${r.version_number}). Link: ${r.review_link}` : r.status === "refused" ? `The person refused ${r.proposal_id}. Nothing was published; ask what to change if they did not say.` : `${r.proposal_id}: ${r.error}`,
   );
+  if (leftWaiting.length) lines.push(`The person left ${leftWaiting.join(", ")} aside: not refused, still waiting. Ask what to change there, in one sentence, and do not ask to publish it again before it has changed.`);
   return { ...(results.every((r) => r.status === "failed") ? { isError: true } : {}), content: [{ type: "text" as const, text: lines.join("\n") }], structuredContent: { results } } satisfies CallToolResult;
 }
 
@@ -174,10 +176,11 @@ export function registerAskToPublish(server: McpServer, client: ArtifactServerCl
       if (can.answer) {
         const choice = can.answer.kind === "elicit" && can.answer.action === "accept" ? String(can.answer.content?.choice ?? "") : "later";
         if (choice === "keep" || choice === "refuse") return decideAll(library, client, editorBase, tickets, choice);
-        return { content: [{ type: "text", text: "The person will decide later. Nothing was published; do not ask again now." }] };
+        return { content: [{ type: "text", text: "The person chose neither. Nothing was published, and it still waits. They may tell you what they want in the chat; do not ask again now." }] };
       }
       if (can.question && !can.card) {
-        const text = seen ? `${question}\n${library.link(seen.proposal.link)}` : question;
+        const names = asked.length > 1 ? asked.map((d) => `- ${d.proposal.title}${d.proposal.summary ? ` : ${d.proposal.summary}` : ""}`) : [];
+        const text = [question, ...names, ...(seen ? [library.link(seen.proposal.link)] : [])].join("\n");
         return inputRequired({ inputRequests: { [ASK_KEY]: inputRequired.elicit({ message: text, requestedSchema: ASK_SCHEMA }) } }) as unknown as CallToolResult;
       }
 
@@ -187,7 +190,7 @@ export function registerAskToPublish(server: McpServer, client: ArtifactServerCl
           {
             type: "text",
             text: [
-              `Asked. In apps that show cards, the question is on screen with its two answers: do not write it again, and do not describe the card. If your app shows no cards, ask it yourself in the chat, with the same two answers (publish or refuse)${seen ? ` and this link to look at: ${library.link(seen.proposal.link)}` : ""}. If the person answers in words, call answer_proposal with those words. Then stop and wait.`,
+              `Asked. In apps that show cards, the question is on screen with its two answers: do not write it again, and do not describe the card. If your app shows no cards, ask it yourself in the chat, with the same two answers (publish or refuse)${seen ? ` and this link to look at: ${library.link(seen.proposal.link)}` : ""}. If the person answers in words, call answer_proposal with those words; if they want only some of the changes, pass only those. If they ask for something else, change the draft first, then ask again once. If they ask to see a change, give its review_link. Then stop and wait.`,
               ...problems,
             ].join("\n"),
           },
@@ -211,10 +214,11 @@ export function registerAskToPublish(server: McpServer, client: ArtifactServerCl
       inputSchema: z.object({
         proposals: z.array(z.object({ proposal_id: z.string(), ticket: z.string() })).min(1).max(20),
         decision: z.enum(["keep", "refuse"]),
+        left_waiting: z.array(z.string()).max(20).optional().describe("The changes the person unticked: neither published nor refused."),
       }),
       _meta: { ui: { resourceUri: DECISION_CARD_URI, visibility: ["app"] } },
     },
-    async ({ proposals, decision }): Promise<CallToolResult> => decideAll(library, client, editorBase, proposals, decision),
+    async ({ proposals, decision, left_waiting }): Promise<CallToolResult> => decideAll(library, client, editorBase, proposals, decision, left_waiting),
   );
 }
 
@@ -239,7 +243,7 @@ const ASK_SCHEMA = {
       oneOf: [
         { const: "keep", title: "Publier" },
         { const: "refuse", title: "Refuser" },
-        { const: "later", title: "Plus tard" },
+        { const: "later", title: "Autre réponse, dans le chat" },
       ],
     },
   },

@@ -107,6 +107,18 @@ describe("keeping a proposal from the agent's chat", () => {
     expect(core.calls.some((x) => x.path === "/proposals/prp_1/pushed")).toBe(true);
   });
 
+  it("publishes the ticked changes only, and tells the agent what the person left aside", async () => {
+    const core = fakeCore();
+    const c = await connect(createServer({ client: core.artifacts, library: core.lib }));
+    await core.lib.core("POST", "/proposals", {});
+    await c.callTool({ name: "ask_to_publish", arguments: { proposal_ids: ["prp_1"], question: "Je publie ?" } });
+    const r = (await c.callTool({ name: "answer_proposal_card", arguments: { proposals: [{ proposal_id: "prp_1", ticket: "ticket-1" }], decision: "keep", left_waiting: ["prp_2"] } })) as CallToolResult;
+    expect(core.published).toHaveLength(1);
+    expect(text(r)).toContain("left prp_2 aside: not refused, still waiting");
+    // Core heard nothing about the one left aside.
+    expect(core.calls.some((x) => x.path.includes("prp_2"))).toBe(false);
+  });
+
   it("refuses from the card without publishing, and says what could not be asked", async () => {
     const core = fakeCore();
     const c = await connect(createServer({ client: core.artifacts, library: core.lib }));

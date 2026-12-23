@@ -74,7 +74,7 @@ describe("the connector over HTTP, with a real MCP client", () => {
     const { asked, call } = await agent(c, "auto", "later");
     const r = await call("ask_to_publish", QUESTION);
     expect(asked).toHaveLength(1);
-    expect(r.content[0]!.text).toContain("decide later");
+    expect(r.content[0]!.text).toContain("still waits");
     expect(c.published).toHaveLength(0);
   });
 
