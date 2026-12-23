@@ -1,4 +1,4 @@
-From 5c4ea6f0dd6bf8a6a5a94a393be26e1af7c987a5 Mon Sep 17 00:00:00 2001
+From ff5b9dce400ed7aa99e4611286e65c43c2674d9b Mon Sep 17 00:00:00 2001
 From: christophedbr <88616489+christophedbr@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 09:29:52 +0000
 Subject: [PATCH] =?UTF-8?q?Dada:=20l'interface=20s'ouvre=20en=20anglais,?=
@@ -10,11 +10,12 @@ Content-Transfer-Encoding: 8bit
 
 ---
  apps/web/review.html                   |   2 +-
+ apps/web/src/dada/agent-copy.tsx       |   2 +-
  apps/web/src/dada/comments.tsx         |   4 +-
- apps/web/src/dada/core-pages.tsx       |   2 +-
+ apps/web/src/dada/core-pages.tsx       |  10 +-
  apps/web/src/dada/covers.ts            |   2 +-
  apps/web/src/dada/dada-shell.tsx       |   2 +-
- apps/web/src/dada/i18n.ts              | 146 ++++++++++++++++++++++++-
+ apps/web/src/dada/i18n.ts              | 161 ++++++++++++++++++++++++-
  apps/web/src/dada/live-bridge.ts       |   7 +-
  apps/web/src/dada/live-consent.tsx     |  11 +-
  apps/web/src/dada/mentions.ts          |   5 +-
@@ -23,14 +24,14 @@ Content-Transfer-Encoding: 8bit
  apps/web/src/dada/publish.ts           |   3 +-
  apps/web/src/dada/share.tsx            |   6 +-
  apps/web/src/review/review-app.tsx     |  21 ++--
- apps/web/src/review/review-preview.tsx |  33 +++---
+ apps/web/src/review/review-preview.tsx |  33 ++---
  tests/browser/dada-capture.ts          |   2 +
  tests/browser/dada-here.ts             |   2 +
  tests/browser/dada-live-draft.ts       |   4 +
  tests/browser/dada-nav-capture.ts      |   2 +
  tests/browser/dada-public-link.ts      |   4 +-
  tests/browser/dada-streaming.ts        |   4 +
- 21 files changed, 219 insertions(+), 63 deletions(-)
+ 22 files changed, 239 insertions(+), 68 deletions(-)
 
 diff --git a/apps/web/review.html b/apps/web/review.html
 index 7ac6067..a38eff2 100644
@@ -43,6 +44,19 @@ index 7ac6067..a38eff2 100644
    <head>
      <meta charset="UTF-8" />
      <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+diff --git a/apps/web/src/dada/agent-copy.tsx b/apps/web/src/dada/agent-copy.tsx
+index 2b35dbd..399aed7 100644
+--- a/apps/web/src/dada/agent-copy.tsx
++++ b/apps/web/src/dada/agent-copy.tsx
+@@ -83,7 +83,7 @@ function tableRows(table: Element | null): string[][] {
+ }
+ 
+ function headingTable(doc: Document, heading: string): Element | null {
+-  const h2 = [...doc.querySelectorAll("h2")].find((node) => node.textContent?.trim() === heading);
++  const h2 = [...doc.querySelectorAll("h2")].find((node) => [heading, t(heading)].includes(node.textContent?.trim() ?? ""));
+   let next = h2?.nextElementSibling ?? null;
+   while (next !== null && next.tagName !== "TABLE" && next.tagName !== "H2") next = next.nextElementSibling;
+   return next?.tagName === "TABLE" ? next : null;
 diff --git a/apps/web/src/dada/comments.tsx b/apps/web/src/dada/comments.tsx
 index 0dc11eb..0bb4ea0 100644
 --- a/apps/web/src/dada/comments.tsx
@@ -61,10 +75,26 @@ index 0dc11eb..0bb4ea0 100644
        </div>
        {shown.length === 0 ? (
 diff --git a/apps/web/src/dada/core-pages.tsx b/apps/web/src/dada/core-pages.tsx
-index 081cfa4..fa86c3b 100644
+index 081cfa4..ab62653 100644
 --- a/apps/web/src/dada/core-pages.tsx
 +++ b/apps/web/src/dada/core-pages.tsx
-@@ -285,7 +285,7 @@ export function CoreView({
+@@ -257,10 +257,12 @@ export function CoreView({
+   };
+   const inProject = project !== undefined && project !== null && (path.startsWith(`/id/projects/${encodeURIComponent(project.id)}`));
+   const part = title.split(" · ")[1] ?? "";
++  // The title comes from the server, in the language of the interface.
++  const is = (...names: string[]): boolean => names.some((name) => part === name || part === t(name));
+   const section: { readonly icon: IconName; readonly label: string } =
+-    part === "Tâches" || part === "" ? { icon: "todo", label: t("Tâches") }
+-      : part === "Propositions" ? { icon: "tray", label: t("Propositions") }
+-        : part === "Membres" || part === "Rôles" ? { icon: "users", label: t("Membres") }
++    part === "" || is("Tâches") ? { icon: "todo", label: t("Tâches") }
++      : is("Propositions") ? { icon: "tray", label: t("Propositions") }
++        : is("Membres", "Rôles") ? { icon: "users", label: t("Membres") }
+           : { icon: "gear", label: t("Réglages du projet") };
+   const quiet = /^\/id\/projects\/[^/?]+\/(members|rules|skills|storage|software|roles)(\/|$|\?)/.test(path);
+   return (
+@@ -285,7 +287,7 @@ export function CoreView({
            <button className="dada-find dada-find--top dada-find--button" style={{ marginLeft: "auto" }} onClick={onSearch} type="button"><Icon name="search" /><span>{t("Chercher")}</span></button>
          ) : null}
          {inProject && !quiet && !ownBar && onNew !== undefined ? (
@@ -100,7 +130,7 @@ index 57cfc8e..d56a5fa 100644
          }
        >
 diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
-index 2b8255e..32a2883 100644
+index 2b8255e..09b27e2 100644
 --- a/apps/web/src/dada/i18n.ts
 +++ b/apps/web/src/dada/i18n.ts
 @@ -1,7 +1,8 @@
@@ -115,7 +145,7 @@ index 2b8255e..32a2883 100644
   */
  export type Lang = "fr" | "en";
  const KEY = "dada-lang";
-@@ -11,10 +12,10 @@ function initial(): Lang {
+@@ -11,14 +12,24 @@ function initial(): Lang {
      const stored = window.localStorage.getItem(KEY);
      if (stored === "fr" || stored === "en") return stored;
    } catch { /* storage off */ }
@@ -124,11 +154,36 @@ index 2b8255e..32a2883 100644
  }
  
 -export const lang: Lang = typeof window === "undefined" ? "fr" : initial();
+-if (typeof document !== "undefined") document.documentElement.lang = lang;
++/** The other screens (inbox, tasks, team, Sheet, Canvas...) are written by the server: a cookie tells it the language. */
++function tellServer(value: Lang): void {
++  const secure = window.location.protocol === "https:" ? "; secure" : "";
++  document.cookie = `${KEY}=${value}; path=/; max-age=31536000; samesite=lax${secure}`;
++}
++
 +export const lang: Lang = typeof window === "undefined" ? "en" : initial();
- if (typeof document !== "undefined") document.documentElement.lang = lang;
++if (typeof document !== "undefined") {
++  document.documentElement.lang = lang;
++  tellServer(lang);
++}
  
  export function setLang(next: Lang): void {
-@@ -641,4 +642,139 @@ const EN: Readonly<Record<string, string>> = {
+   try { window.localStorage.setItem(KEY, next); } catch { /* storage off */ }
++  tellServer(next);
+   window.location.reload();
+ }
+ 
+@@ -507,6 +518,9 @@ const EN: Readonly<Record<string, string>> = {
+   "Espace": "Workspace",
+   "Les personnes qui peuvent ouvrir les pages réservées à l'équipe.": "People who can open team-only pages.",
+   "Membres": "Members",
++  // Titles sent by the server (core-pages.tsx, agent-copy.tsx)
++  "Rôles": "Roles",
++  "Invitations en attente": "Pending invitations",
+   "Les pages que toute personne avec le lien peut ouvrir.": "Pages anyone with the link can open.",
+   "Pages publiques": "Public pages",
+   "Les dossiers de l'espace.": "The workspace folders.",
+@@ -641,4 +655,139 @@ const EN: Readonly<Record<string, string>> = {
    "Laisser entrer le support Dada Page pour un temps limité. Tout ce qu'il fait est noté, et l'accès se coupe à tout moment.": "Let Dada Page support in for a limited time. Everything it does is logged, and you can end the access at any time.",
    "Mises à jour": "Updates",
    "La version installée, les nouveautés et la mise à jour automatique.": "The installed version, what is new, and automatic updates.",
