@@ -110,6 +110,12 @@ const CSS = `<style>
 .cl-row b{font-weight:500;width:110px;flex:none}.cl-row span{flex:1;min-width:160px;color:var(--d-ink-2,#555)}.cl-row form{margin:0}
 .cl-row .bad{color:var(--d-accent,#b4442f)}.cl-form{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin-top:10px;font-size:13px}
 .ib-form .cl-row{margin:0}.ib-form .cl-row b{color:var(--d-ink,inherit)}.ib-form .cl-row span{display:flex;gap:8px;align-items:center}.ib-form input{margin:0;flex:none;width:15px;height:15px;accent-color:var(--d-ink)}.ib-form select{margin:0;height:32px;font-size:13px;padding-top:0;padding-bottom:0;max-width:260px}.ib-save{padding:4px 0 12px 120px}
+.ib-save{display:flex;align-items:center;gap:12px}.ib-msg{font-size:13px;color:var(--d-ink-2,#555)}.ib-msg.yes::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#2f9e5b;margin-right:6px;vertical-align:1px}.ib-msg.no{color:var(--d-accent,#b4442f)}
+.ib-key{display:flex;align-items:center;height:34px;border:1px solid var(--d-line,#e6e3df);border-radius:var(--d-radius,6px);padding:0 3px 0 10px;max-width:440px}
+.ib-key input{flex:1;min-width:0;border:0;background:none;outline:0;padding:0;margin:0;font:12px/1 var(--d-mono,monospace);color:var(--d-ink,#222);text-overflow:ellipsis}
+.ib-key button{flex:none;width:28px;height:28px;display:grid;place-items:center;border:0;background:none;border-radius:var(--d-radius-sm,4px);color:var(--d-ink-2,#555);padding:0}.ib-key button:hover{background:var(--d-hover);color:var(--d-ink,#222)}
+.ib-key [data-eye] .off,.ib-key.on [data-eye] .see{display:none}.ib-key.on [data-eye] .off{display:block}
+.ib-last{margin-top:0}.ib-last .ib-key{margin:0}.ib-help{font-weight:400;margin:6px 0 0;font-size:12px;line-height:1.5;color:var(--d-ink-3,#888)}.ib-help summary{cursor:pointer}.ib-help code{overflow-wrap:anywhere}.cl-row.ib-top{align-items:flex-start}.cl-row.ib-top>b{line-height:34px}
 @media (max-width:560px){.cl-row b{width:100%}.ib-save{padding-left:0}}
 .cl-form label{display:flex;gap:6px;align-items:center}.cl-form select{max-width:260px}
 </style>`;
@@ -191,6 +197,26 @@ ${tip}<div class="cx-dlg-foot">${all}<span style="flex:1"></span>${pick}</div></
   const DIALOG_JS = `<script>(()=>{document.querySelectorAll("[data-open]").forEach(b=>b.addEventListener("click",()=>document.getElementById(b.dataset.open)?.showModal()));
 document.querySelectorAll(".cx-dlg").forEach(d=>{d.addEventListener("click",e=>{if(e.target===d||e.target.closest("[data-close]"))d.close()});});})();</script>`;
 
+  const icon = (cls: string, paths: string) => `<svg class="${cls}" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths}</svg>`;
+  const EYE = icon("see", `<path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/>`);
+  const EYE_OFF = icon("off", `<path d="M4 4l16 16M9.9 5.8A9 9 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a16 16 0 0 1-2.9 3.6M6.4 7.3A15.6 15.6 0 0 0 2.5 12S6 18.5 12 18.5a9 9 0 0 0 4.5-1.2M10 10a2.8 2.8 0 0 0 4 4"/>`);
+  const COPY = icon("cp", `<rect x="8.5" y="8.5" width="11.5" height="11.5" rx="2"/><path d="M15.5 8.5V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v7.5a2 2 0 0 0 2 2h2.5"/>`);
+  /**
+   * The backup card without a page reload: saving says so next to the button, and the recovery key
+   * stays masked in its own row. The key is only asked from the server on a click.
+   */
+  const BACKUP_JS = `<script>(()=>{const say=(t,c)=>{const m=document.getElementById("ib-msg");if(m){m.textContent=t;m.className="ib-msg "+(c||"")}};
+document.addEventListener("submit",async e=>{const f=e.target;if(!f.classList.contains("ib-form"))return;e.preventDefault();const b=f.querySelector("button");b.disabled=true;say("Enregistrement…");
+try{const r=await fetch(f.action,{method:"POST",credentials:"same-origin",headers:{accept:"application/json"},body:new URLSearchParams(new FormData(f))});const o=await r.json();if(!r.ok)throw new Error(o.error||r.status);
+const next=document.createElement("div");next.innerHTML=o.live;document.getElementById("ib-live").replaceWith(next.firstElementChild);say("Enregistré","yes")}catch(err){say("Pas enregistré. "+(err instanceof TypeError?"Vérifiez la connexion, puis réessayez.":err.message),"no")}b.disabled=false});
+document.addEventListener("change",e=>{if(e.target.closest(".ib-form"))say("Pas encore enregistré")});
+let kept=null;const key=()=>kept||(kept=fetch("/id/connections/install-backup/key",{method:"POST",credentials:"same-origin"}).then(async r=>{const o=await r.json();if(!r.ok)throw new Error(o.error||r.status);document.getElementById("ib-first")?.remove();return o.key}).catch(e=>{kept=null;throw e}));
+const mask="•".repeat(32);
+document.addEventListener("click",async e=>{const b=e.target.closest(".ib-key button");if(!b)return;const box=b.parentElement,i=box.querySelector("input"),n=document.getElementById("ib-key-msg");
+try{if(b.hasAttribute("data-eye")){const on=!box.classList.contains("on");i.value=on?await key():mask;box.classList.toggle("on",on);b.title=on?"Masquer la clé":"Afficher la clé";b.setAttribute("aria-label",b.title)}
+else{if(window.ClipboardItem&&navigator.clipboard?.write)await navigator.clipboard.write([new ClipboardItem({"text/plain":key().then(k=>new Blob([k],{type:"text/plain"}))})]);else await navigator.clipboard.writeText(await key());n.textContent="Copiée. Rangez-la dans votre gestionnaire de mots de passe."}}
+catch(err){n.textContent="La clé n'a pas pu être lue ou copiée. Affichez-la avec l'œil, puis copiez-la à la main."}});})();</script>`;
+
   const ib = d.installBackup ?? null;
   const isAdmin = (a: Actor) => !a.agent && (a.role === "owner" || a.role === "admin");
 
@@ -198,7 +224,7 @@ document.querySelectorAll(".cx-dlg").forEach(d=>{d.addEventListener("click",e=>{
    * Réglages > Outils reliés, for admins: the whole install's nightly backup on their Drive.
    * Link the Drive, tick the box, done. Only when backup.sh's folder is visible to core.
    */
-  const installCard = async (a: Actor, req: Request, mineDrive: Connection[]) => {
+  const installCard = async (a: Actor, req: Request, mineDrive: Connection[], only?: "live") => {
     if (!ib?.dir || !drive || !isAdmin(a)) return "";
     const s = ib.state();
     const active = mineDrive.filter((c) => c.status === "active");
@@ -228,16 +254,19 @@ document.querySelectorAll(".cx-dlg").forEach(d=>{d.addEventListener("click",e=>{
     const place = s.target_id && s.connection_id === mine?.id ? `« ${esc(s.target_name ?? "")} », dossier choisi` : "« Dada Page », dans Mon Drive";
     const pickFolder = mine && drive.pickerReady ? `<button type="button" class="btn sm" data-pick-folder="${esc(mine.id)}">Choisir un dossier</button>` : "";
     const resetFolder = s.target_id && mine ? `<form method="post" action="/id/connections/install-backup/folder${q(req)}"><input type="hidden" name="connection_id" value="${esc(mine.id)}"><button class="btn sm quiet">Revenir à Mon Drive</button></form>` : "";
+    const live = `<div class="cl-rows" id="ib-live"><div class="cl-row"><b>État</b><span>${status}</span>${s.enabled && !ib.progress ? `<form method="post" action="/id/connections/install-backup/now${q(req)}"><button class="btn sm">Sauvegarder maintenant</button></form>` : ""}</div>${serverNote}
+<div class="cl-row"><b>Dossier</b><span>${place}</span>${pickFolder}${resetFolder}</div></div>`;
+    if (only) return live;
     const body = active.length
       ? `<form class="cl-rows ib-form" method="post" action="/id/connections/install-backup${q(req)}">
 <label class="cl-row"><b>Chaque nuit</b><span><input type="checkbox" name="enabled" value="1"${s.enabled ? " checked" : ""}> Envoyer la sauvegarde complète</span></label>
 <label class="cl-row"><b>Compte</b><span><select name="connection_id">${active.map((c) => `<option value="${esc(c.id)}"${c.id === s.connection_id ? " selected" : ""}>${esc(c.account)}</option>`).join("")}</select></span></label>
 <label class="cl-row"><b>À garder</b><span><select name="keep">${KEEP_CHOICES.map((n) => `<option value="${n}"${n === s.keep ? " selected" : ""}>Les ${n} dernières copies</option>`).join("")}</select></span></label>
 <label class="cl-row"><b>Serveur</b><span><input type="checkbox" name="free_local" value="1"${s.free_local || !s.connection_id ? " checked" : ""}> Libérer la place une fois la copie vérifiée</span></label>
-<div class="ib-save"><button class="btn sm primary">Enregistrer</button></div></form>
-<div class="cl-rows"><div class="cl-row"><b>État</b><span>${status}</span>${s.enabled && !ib.progress ? `<form method="post" action="/id/connections/install-backup/now${q(req)}"><button class="btn sm">Sauvegarder maintenant</button></form>` : ""}</div>${serverNote}
-<div class="cl-row"><b>Dossier</b><span>${place}</span>${pickFolder}${resetFolder}</div>
-<div class="cl-row"><b>Clé de secours</b><span>${s.enabled && s.free_local && !s.key_seen ? `<span class="bad">À enregistrer maintenant : rien n'est effacé du serveur avant.</span> ` : ""}Les copies sont chiffrées. Sans cette clé, personne ne peut les ouvrir, vous non plus : gardez-la dans votre gestionnaire de mots de passe.</span><form method="post" action="/id/connections/install-backup/key${q(req)}"><button class="btn sm">Afficher la clé</button></form></div></div>${who}`
+<div class="ib-save"><button class="btn sm primary">Enregistrer</button><span id="ib-msg" class="ib-msg${req.query.saved === "1" ? " yes" : ""}" role="status">${req.query.saved === "1" ? "Enregistré" : ""}</span></div></form>
+${live}
+<div class="cl-rows ib-last"><div class="cl-row ib-top"><b>Clé de secours</b><span>${s.enabled && s.free_local && !s.key_seen ? `<span class="bad" id="ib-first">À ranger maintenant : rien n'est effacé du serveur avant.</span>` : ""}<div class="ib-key"><input readonly value="${"•".repeat(32)}" aria-label="Clé de secours"><button type="button" data-eye title="Afficher la clé" aria-label="Afficher la clé">${EYE}${EYE_OFF}</button><button type="button" title="Copier la clé" aria-label="Copier la clé">${COPY}</button></div>
+<div class="ib-help"><div id="ib-key-msg" role="status">Rangez-la dans votre gestionnaire de mots de passe. Elle sert à rouvrir une sauvegarde, et personne ne peut la retrouver à votre place.</div><details><summary>Rouvrir une sauvegarde</summary>Téléchargez le fichier depuis le Drive. Sur votre serveur, lancez <code>deploy/selfhost/decrypt-backup.sh fichier.dadaenc</code>, puis collez la clé quand il la demande.</details></div></span></div></div>${who}`
       : `<p class="cx-note">Reliez d'abord Google Drive ci-dessus, puis revenez cocher la sauvegarde.</p>`;
     return `<section class="cx-card"><div class="cx-head"><span class="cx-ic">${DRIVE_ICON}</span><div class="t"><h2>Sauvegarde complète de ce Dada Page</h2><p>Tout ce qu'il faut pour le remonter ailleurs : comptes, équipes, réglages, pages, versions et médias. Chiffrée, puis vérifiée une fois sur votre Drive. On garde aussi la première de chaque mois, sur un an.</p></div></div>${body}</section>`;
   };
@@ -279,10 +308,10 @@ const view=new google.picker.DocsView(google.picker.ViewId.DOCS).setIncludeFolde
 const picker=new google.picker.PickerBuilder().addView(view).enableFeature(google.picker.Feature.MULTISELECT_ENABLED).setOAuthToken(p.token).setDeveloperKey(p.apiKey).setAppId(p.appId).setOrigin(location.origin).setLocale("fr").setTitle("Fichiers à retrouver dans Dada")
 .setCallback(async e=>{if(e.action!==google.picker.Action.PICKED){b.disabled=false;return}const ids=e.docs.map(x=>x.id);b.textContent="Lecture…";const s=await fetch("/id/api/connections/"+id+"/sources",{method:"POST",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify({ids})});const o=await s.json().catch(()=>({}));
 if(o.errors&&o.errors.length)alert(o.errors.join("\\n"));location.reload();}).build();picker.setVisible(true);}catch(err){alert("Le sélecteur Google n'a pas pu s'ouvrir : "+err.message);b.disabled=false}}));
-document.querySelectorAll("[data-pick-folder]").forEach(b=>b.addEventListener("click",async()=>{const id=b.dataset.pickFolder;b.disabled=true;try{const r=await fetch("/id/api/connections/"+id+"/picker",{credentials:"same-origin"});const p=await r.json();if(!r.ok)throw new Error(p.error||r.status);await load();
+document.addEventListener("click",async e0=>{const b=e0.target.closest("[data-pick-folder]");if(!b)return;const id=b.dataset.pickFolder;b.disabled=true;try{const r=await fetch("/id/api/connections/"+id+"/picker",{credentials:"same-origin"});const p=await r.json();if(!r.ok)throw new Error(p.error||r.status);await load();
 const view=shared=>new google.picker.DocsView(google.picker.ViewId.FOLDERS).setIncludeFolders(true).setSelectFolderEnabled(true).setMimeTypes("application/vnd.google-apps.folder").setEnableDrives(shared);
 new google.picker.PickerBuilder().addView(view(false)).addView(view(true)).enableFeature(google.picker.Feature.SUPPORT_DRIVES).setOAuthToken(p.token).setDeveloperKey(p.apiKey).setAppId(p.appId).setOrigin(location.origin).setLocale("fr").setTitle("Dossier des sauvegardes")
-.setCallback(async e=>{if(e.action===google.picker.Action.CANCEL){b.disabled=false;return}if(e.action!==google.picker.Action.PICKED)return;const s=await fetch("/id/connections/install-backup/folder",{method:"POST",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify({connection_id:id,folder_id:e.docs[0].id})});if(!s.ok){const o=await s.json().catch(()=>({}));alert(o.error||"Ce dossier n'a pas pu être choisi.")}location.reload();}).build().setVisible(true);}catch(err){alert("Le sélecteur Google n'a pas pu s'ouvrir : "+err.message);b.disabled=false}}));})();</script>`
+.setCallback(async e=>{if(e.action===google.picker.Action.CANCEL){b.disabled=false;return}if(e.action!==google.picker.Action.PICKED)return;const s=await fetch("/id/connections/install-backup/folder",{method:"POST",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify({connection_id:id,folder_id:e.docs[0].id})});if(!s.ok){const o=await s.json().catch(()=>({}));alert(o.error||"Ce dossier n'a pas pu être choisi.")}location.reload();}).build().setVisible(true);}catch(err){alert("Le sélecteur Google n'a pas pu s'ouvrir : "+err.message);b.disabled=false}});})();</script>`
       : "";
 
     return page({
@@ -294,7 +323,7 @@ new google.picker.PickerBuilder().addView(view(false)).addView(view(true)).enabl
 ${d.dadalandCard ? await d.dadalandCard(a, req) : ""}
 <section class="cx-card"><div class="cx-head"><span class="cx-ic">${DRIVE_ICON}</span><div class="t"><h2>Google Drive</h2><p>Originaux lourds des médias, copie de chaque projet la nuit, et fichiers choisis retrouvables dans Dada et par vos agents.</p></div></div>${driveBody}</section>
 ${await installCard(a, req, mineDrive)}
-<section class="cx-card"><div class="cx-head"><span class="cx-ic">${OBSIDIAN_ICON}</span><div class="t"><h2>Obsidian</h2><p>Vos notes retrouvables dans Dada et par vos agents, et une copie Markdown de vos Docs dans votre coffre. Marche où que soit le coffre : ordinateur, serveur, Obsidian Sync ou stockage privé.</p></div></div>${obsBody}</section>${DIALOG_JS}${pickerJs}`,
+<section class="cx-card"><div class="cx-head"><span class="cx-ic">${OBSIDIAN_ICON}</span><div class="t"><h2>Obsidian</h2><p>Vos notes retrouvables dans Dada et par vos agents, et une copie Markdown de vos Docs dans votre coffre. Marche où que soit le coffre : ordinateur, serveur, Obsidian Sync ou stockage privé.</p></div></div>${obsBody}</section>${DIALOG_JS}${BACKUP_JS}${pickerJs}`,
     });
   };
 
@@ -308,6 +337,8 @@ ${await installCard(a, req, mineDrive)}
 
   const back = (req: Request, extra: string) => (embedded(req) ? `/id/connections?embed=1${extra ? `&${extra.slice(1)}` : ""}` : `/id/connections${extra}`);
 
+  const wantsJson = (req: Request) => (req.get("accept") ?? "").includes("application/json");
+
   app.post("/id/connections/install-backup", d.form, d.sameOrigin, async (req, res) => {
     const a = await need(req, res);
     if (!a) return;
@@ -316,8 +347,10 @@ ${await installCard(a, req, mineDrive)}
       const id = String(req.body?.connection_id ?? "");
       own(a, id, "google-drive");
       ib.set({ connection_id: id, enabled: req.body?.enabled === "1", keep: Number(req.body?.keep), free_local: req.body?.free_local === "1", by: a.user.id });
-      res.redirect(303, back(req, ""));
+      if (wantsJson(req)) res.json({ ok: true, live: await installCard(a, req, connections.mine(a.workspaceId, a.user.id, "google-drive"), "live") });
+      else res.redirect(303, back(req, "?saved=1"));
     } catch (error) {
+      if (wantsJson(req)) return fail(res, error);
       res.redirect(303, back(req, `?error=${encodeURIComponent(error instanceof Error ? error.message : String(error))}`));
     }
   });
@@ -354,17 +387,11 @@ ${await installCard(a, req, mineDrive)}
   app.post("/id/connections/install-backup/key", d.form, d.sameOrigin, async (req, res) => {
     const a = await need(req, res);
     if (!a) return;
-    if (!ib?.dir || !isAdmin(a)) return res.status(403).send("Réservé aux responsables de cette installation.");
+    if (!ib?.dir || !isAdmin(a)) return res.status(403).json({ error: "Réservé aux responsables de cette installation." });
     res.set("cache-control", "no-store");
     const key = ib.recoveryKey().toString("hex");
     ib.keySeen();
-    res.send(
-      await connectionsPage(
-        a,
-        req,
-        `<div class="cx-ok"><b>Clé de secours</b><br><code style="user-select:all;word-break:break-all">${esc(key)}</code><br>Copiez-la dans votre gestionnaire de mots de passe. Pour ouvrir une copie : <code>deploy/selfhost/decrypt-backup.sh fichier.dadaenc</code>, qui la demande.</div>`,
-      ),
-    );
+    res.json({ key });
   });
 
   // ---------- Google Drive: link and cut ----------
