@@ -679,6 +679,23 @@ export class Library {
   }
 
   /**
+   * Puts the tabs of a set in a new order (drag and drop in the tab bar). Labels stay as they are. Tabs the
+   * caller does not list (one they may not see, or one added meanwhile) keep their place after the others.
+   */
+  reorderSet(viewer: Viewer, folderId: string, itemIds: string[]): PageSet | null {
+    this.mustSeeFolder(viewer, folderId);
+    this.mustBeAllowed(viewer, folderId, "edit");
+    const entries = this.setRow(folderId);
+    if (!entries) throw new LibraryError(404, "This folder is not a set.");
+    const byId = new Map(entries.map((e) => [e.item_id, e]));
+    const listed = [...new Set(itemIds.map(String))].filter((id) => byId.has(id));
+    const rest = entries.filter((e) => !listed.includes(e.item_id));
+    const next = [...listed.map((id) => byId.get(id)!), ...rest];
+    this.db.prepare("UPDATE lib_sets SET entries = ?, updated_by = ?, updated_at = ? WHERE folder_id = ?").run(JSON.stringify(next), viewer.userId, new Date().toISOString(), folderId);
+    return this.setOf(viewer, folderId);
+  }
+
+  /**
    * Adds a page as the last tab of a set (the « + » of the tab bar). The page is an item already filed
    * ({item_id}) or one a brick just made ({kind, ref, title, url}): it is filed in the set's folder first.
    * Starts the set if the folder was not one yet.

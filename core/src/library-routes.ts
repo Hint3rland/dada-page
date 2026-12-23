@@ -30,6 +30,7 @@ import { Covers, coversRouter } from "./covers.ts";
  *   PUT    /folders/:id/set              {tabs: [{item_id, label?}]}  makes the folder a set; [] turns it off
  *   GET    /set-for?ref=&kind=  or ?item=  the set to show on a page (the tab bar), or {set: null}; can_edit
  *   POST   /folders/:id/set/tabs  {item_id} or {kind, ref, title, url}: adds a tab (« + »)
+ *   PUT    /folders/:id/set/order  {item_ids}: the tabs in a new order (drag and drop); labels stay
  *   DELETE /folders/:id/set/tabs/:item  detaches a tab (the page stays)
  *   GET    /folders/:id/set/candidates?q=  pages of the project that could become a tab
  *   POST   /folders/:id/set/open  {item_id}  opens that tab on the screens of the caller (their agent shows them a page)
@@ -332,6 +333,15 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
       const b = (req.body ?? {}) as Record<string, unknown>;
       const str2 = (x: unknown) => (typeof x === "string" ? x : undefined);
       return changed(String(req.params.id), { set: library.addToSet(v(res), String(req.params.id), { item_id: str2(b.item_id), kind: str2(b.kind), ref: str2(b.ref), title: str2(b.title), url: str2(b.url) ?? null, move: b.move === true }) });
+    }),
+  );
+  api.put(
+    "/folders/:id/set/order",
+    json,
+    handle((req, res) => {
+      const ids = ((req.body ?? {}) as { item_ids?: unknown }).item_ids;
+      if (!Array.isArray(ids)) throw new LibraryError(400, "Give item_ids: the tabs in their new order.");
+      return changed(String(req.params.id), { set: library.reorderSet(v(res), String(req.params.id), ids.map(String)) });
     }),
   );
   api.delete(

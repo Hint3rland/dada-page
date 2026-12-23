@@ -151,6 +151,21 @@ describe("sets", () => {
     expect(lib.item(b.id)?.folder_id).toBe(notes.id);
   });
 
+  it("puts the tabs in a new order and keeps their labels and the hidden ones", () => {
+    const { lib, lea, sam } = setup();
+    const set = lib.ensurePath(lea, "Film Nord/Découpage");
+    const secret = lib.ensurePath(lea, "Film Nord/Découpage/Privé");
+    const a = lib.upsertItem(lea, { kind: "page", ref: "a", title: "A", folderId: set.id });
+    const b = lib.upsertItem(lea, { kind: "page", ref: "b", title: "B", folderId: set.id });
+    const c = lib.upsertItem(lea, { kind: "page", ref: "c", title: "C", folderId: secret.id });
+    lib.saveSet(lea, set.id, [{ item_id: a.id, label: "Lecteur" }, { item_id: b.id }, { item_id: c.id }]);
+    lib.setAccess(lea, secret.id, { restricted: true, userIds: [lea.userId] });
+    // Sam sees A and B only, and swaps them: C, hidden from him, stays in the set.
+    expect(lib.reorderSet(sam, set.id, [b.id, a.id])?.tabs.map((t) => t.label)).toEqual(["B", "Lecteur"]);
+    expect(lib.setOf(lea, set.id)?.tabs.map((t) => t.label)).toEqual(["B", "Lecteur", "C"]);
+    expect(lib.reorderSet(lea, set.id, [c.id, "itm_nope"])?.tabs.map((t) => t.label)).toEqual(["C", "B", "Lecteur"]);
+  });
+
   it("finds a page by its pasted link, and brings a page from elsewhere into the set's folder", () => {
     const { lib, lea } = setup();
     const set = lib.ensurePath(lea, "Film Nord/Découpage");
