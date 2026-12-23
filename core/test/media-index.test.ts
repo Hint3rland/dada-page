@@ -81,6 +81,60 @@ describe("findMedia", () => {
 });
 
 describe.skipIf(!hasFfmpeg)("media of the pages", () => {
+  it("a page that shows thumbnails and light versions uses the media itself, it adds nothing to the library", async () => {
+    const { publish, mtq, media, v, project } = setup();
+    const actor = { userId: v.userId, userName: "Léa", workspaceId: v.workspaceId, agent: null };
+    const file = await media.put(v, { name: "Grande.jpg", bytes: new Uint8Array(fx("ref.jpg")) });
+    const item = mtq.add(v, actor, { file_id: file.id, folder_id: project.id });
+    await mtq.idle();
+    const m = mtq.get(v, item.id);
+    expect(m.thumb_url).not.toBe(m.preview_url);
+    await publish("art_g", "Galerie", `<a href="${m.preview_url}"><img src="${m.thumb_url}"></a><a href="${m.original.download_url}">Original</a>`);
+    const all = mtq.list(v, { folder: project.id });
+    expect(all.items.map((x) => x.id)).toEqual([item.id]);
+    expect(all.items[0]!.used_in).toEqual([expect.objectContaining({ ref: "art_g" })]);
+  });
+
+  it("says what a file of the server is: original, light version or thumbnail", async () => {
+    const { mtq, media, v, project } = setup();
+    const actor = { userId: v.userId, userName: "Léa", workspaceId: v.workspaceId, agent: null };
+    const clip = join(dir, "clip.mov");
+    execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=10:duration=1", "-c:v", "mpeg4", "-q:v", "1", clip]);
+    const film = await media.put(v, { name: "clip.mov", bytes: new Uint8Array(readFileSync(clip)) });
+    const loose = await media.put(v, { name: "seul.jpg", bytes: new Uint8Array(fx("board.png")), mime: "image/png" });
+    const item = mtq.add(v, actor, { file_id: film.id, folder_id: project.id });
+    await mtq.idle();
+    const m = mtq.get(v, item.id);
+    const idIn = (url: string | null) => /med_[a-f0-9]{32}/.exec(url!)![0];
+    const files = mtq.filesOf(v, [film.id, idIn(m.preview_url), idIn(m.thumb_url), loose.id, `med_${"0".repeat(32)}`]);
+    expect(files.map((f) => [f.role, f.media_id])).toEqual([["original", item.id], ["preview", item.id], ["thumb", item.id], ["original", null]]);
+    expect(files[0]).toMatchObject({ kind: "video", preview_url: m.preview_url, bytes: film.bytes });
+    expect(mtq.filesOf({ ...v, workspaceId: "ws_autre" }, [film.id, loose.id])).toEqual([]);
+  });
+
+  it("lists chosen media in the order given", async () => {
+    const { mtq, media, v, project } = setup();
+    const actor = { userId: v.userId, userName: "Léa", workspaceId: v.workspaceId, agent: null };
+    const ids: string[] = [];
+    for (const name of ["ref.jpg", "pasted.png", "board.png"]) ids.push(mtq.add(v, actor, { file_id: (await media.put(v, { name, bytes: new Uint8Array(fx(name)) })).id, folder_id: project.id }).id);
+    const asked = [ids[2]!, ids[0]!];
+    expect(mtq.list(v, { ids: asked }).items.map((m) => m.id)).toEqual(asked);
+  });
+
+  it("makes the light version again at the next start when the disk, not the file, was at fault", async () => {
+    const { store, library, mtq, media, v, project } = setup();
+    const actor = { userId: v.userId, userName: "Léa", workspaceId: v.workspaceId, agent: null };
+    const item = mtq.add(v, actor, { file_id: (await media.put(v, { name: "ref.jpg", bytes: new Uint8Array(fx("ref.jpg")) })).id, folder_id: project.id });
+    const fail = (why: string) => store.db.prepare("UPDATE mediatheque_items SET preview_state = 'failed', preview_error = ? WHERE id = ?").run(why, item.id);
+    const again = () => new Mediatheque(store.db, media, library, new Sheets(store.db), { autoProcess: false });
+    fail("ffmpeg failed (1): Invalid data found when processing input");
+    expect(again().get(v, item.id).preview_state).toBe("failed");
+    fail("ffmpeg failed (1): av_interleaved_write_frame(): Input/output error");
+    const next = again();
+    await next.idle();
+    expect(next.get(v, item.id)).toMatchObject({ preview_state: "ready", preview_error: null });
+  });
+
   it("files the media a page uses in the page's folder, and says where it is used", async () => {
     const { publish, mtq, media, v, project } = setup({ "/refs/lac.jpg": fx("ref.jpg") });
     const own = await media.put(v, { name: "Repérage.jpg", bytes: new Uint8Array(fx("ref.jpg")) });

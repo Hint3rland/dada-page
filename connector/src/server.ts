@@ -1,3 +1,4 @@
+import { fillGalleries, GALLERY_INSTRUCTIONS, heavyFilms, keepHeavyField, registerGalleryTools } from "./gallery.js";
 import { meterTools, type UsageMeter } from "./usage.js";
 import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
@@ -125,6 +126,7 @@ export function createServer(options: ConnectorOptions): McpServer {
         options.library ? CANVAS_INSTRUCTIONS : "",
         options.library ? SHEET_INSTRUCTIONS : "",
         options.library ? MEDIATHEQUE_INSTRUCTIONS : "",
+        options.library ? GALLERY_INSTRUCTIONS : "",
         options.library ? EXPORT_INSTRUCTIONS : "",
         options.write?.tools.length ? WRITE_INSTRUCTIONS : "",
         options.bugs ? BUG_INSTRUCTIONS : "",
@@ -155,7 +157,7 @@ export function createServer(options: ConnectorOptions): McpServer {
         "Publish a self-contained HTML page to Dada Page (Web) and get a link to share. With page_id (a page already published), this sends a draft people see live on the page; when a person keeps it, it becomes the new version behind the same link.",
       inputSchema: z.object({
         title: z.string().min(1).max(200).describe("The page's name, as people will see it."),
-        html: z.string().min(1).describe("One complete, self-contained HTML document (inline CSS and JS)."),
+        html: z.string().min(1).describe('One complete, self-contained HTML document (inline CSS and JS). For images and films of the media library, write <dada-gallery folder="Project/Folder"></dada-gallery> or <dada-gallery media="mit_a, mit_b"></dada-gallery>: it is filled when you publish.'),
         page_id: z.string().optional().describe("An existing page's id, to publish a new version of it."),
         share_by_link: z
           .boolean()
@@ -167,6 +169,7 @@ export function createServer(options: ConnectorOptions): McpServer {
         summary: z.string().max(500).optional().describe("With page_id: one sentence on what the change does, shown to the person who confirms."),
         checks: checksField,
         question_id: questionField,
+        keep_heavy_films: keepHeavyField,
       }),
       outputSchema: z.object({
         page_id: z.string(),
@@ -184,18 +187,23 @@ export function createServer(options: ConnectorOptions): McpServer {
       }),
       _meta: { ui: { resourceUri: PAGE_CARD_URI } },
     },
-    async ({ title, html: sent, page_id, share_by_link, folder, task_id, new_page, summary, checks, question_id }, ctx): Promise<CallToolResult> => {
+    async ({ title, html: sent, page_id, share_by_link, folder, task_id, new_page, summary, checks, question_id, keep_heavy_films }, ctx): Promise<CallToolResult> => {
       try {
         // A page with this name already here: change it instead of making a second one.
         const twin = page_id || new_page ? null : await findTwin({ title, folder, kind: "page" }, options.library, client);
         if (twin) return { content: [{ type: "text", text: twinMessage(twin, "page") }], isError: true };
         workingOn(options.library, page_id, "writing");
+        // <dada-gallery> tags are filled from the media library.
+        const gallery = await fillGalleries(sent, options.library);
+        // Original films in a grid: told once, before anything is published. The agent decides.
+        const heavy = keep_heavy_films ? null : await heavyFilms(gallery.html, options.library);
+        if (heavy) return { content: [{ type: "text", text: heavy }], isError: true };
         // The team's and the project's rules for publishing: every line answered, or a person decides.
         const ruleNote = await checkRules(options.library, { moment: "publish", title, ref: page_id, folder, task_id, checks, question_id });
         // A menu of tabs coded in the page, or a look outside the theme: advice for the agent, never a stop.
-        const notes = ruleNote + pageAdvice(sent);
+        const notes = gallery.note + ruleNote + pageAdvice(sent);
         // The team's theme goes into the page as --theme-* variables (kept as is if the page already has one).
-        const html = options.themes && !pageTheme(sent) ? await withPageTheme(sent, await options.themes.css({ folder })) : sent;
+        const html = options.themes && !pageTheme(gallery.html) ? await withPageTheme(gallery.html, await options.themes.css({ folder })) : gallery.html;
         // A page already published changes only through a proposal a person confirms.
         if (page_id && options.library) {
           const proposed = withNote(await proposeChange(options.library, { kind: "page", ref: page_id, title, content: html, summary, task_id }), notes);
@@ -324,6 +332,7 @@ export function createServer(options: ConnectorOptions): McpServer {
     registerCanvasTools(server, options.library);
     registerSheetTools(server, options.library);
     registerMediathequeTools(server, options.library);
+    registerGalleryTools(server, client, options.library);
     registerExportTools(server, options.library, tasks);
   }
   if (options.themes) registerThemeTools(server, options.themes);

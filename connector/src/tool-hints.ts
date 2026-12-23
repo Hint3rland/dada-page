@@ -92,6 +92,7 @@ export const TOOL_HINTS: Record<string, Hint> = {
   read_media: R,
   add_media: { kind: "write", outside: true }, // can fetch a public https address
   tag_media: W,
+  add_to_gallery: W, // the media stay in the library
   // Themes and files
   list_themes: R,
   read_theme: R,
