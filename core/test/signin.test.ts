@@ -147,6 +147,51 @@ describe("passwordless sign-in (self-host with e-mail)", () => {
     // The code proved the address: the invitation sent to it is taken at once, no click needed.
     expect(bridge.admitted).toContain("lea@freelance.test");
     expect(store.membership(store.firstWorkspace()!.id, store.userByEmail("lea@freelance.test")!.id)?.role).toBe("member");
+    // Back on the link, now used: the team, not "Invitation expirée".
+    const back = await guest.get(path);
+    expect(back.headers.get("location")).toBe("/id");
+    expect((await guest.get("/id")).headers.get("location")).toBe("/");
+    expect((await guest.post(path, {})).headers.get("location")).toBe("/id");
+
+    // Later, signed out: sign in, then the team. The page does not say whose link it was.
+    const later = browser();
+    const out = await later.get(path);
+    expect(out.headers.get("location")).toBe(`/id/login?next=${encodeURIComponent(path)}`);
+    const again = await signInWithCode(later, mailer, "lea@freelance.test", path);
+    expect(again.path).toBe(path);
+    expect((await later.get(path)).headers.get("location")).toBe("/id");
+  });
+
+  it("keeps a closed door for expired and unknown links, and for people who are not in the team", async () => {
+    const ws = store.firstWorkspace()!;
+    const chris = store.userByEmail("chris@studio.test")!;
+    const lea = store.userByEmail("lea@freelance.test")!;
+    const closed = async (b: Browser, path: string) => {
+      const res = await b.get(path);
+      expect(res.status).toBe(404);
+      const html = await res.text();
+      expect(html).toContain("Invitation expirée");
+      expect(html).not.toContain("lea@freelance.test");
+    };
+    await closed(browser(), "/id/invite/unknown");
+
+    const old = store.createInvite(ws.id, "lea@freelance.test", "member", chris.id);
+    store.db.prepare("UPDATE invites SET expires_at = ? WHERE id = ?").run("2020-01-01T00:00:00.000Z", old.invite.id);
+    await closed(browser(), `/id/invite/${old.token}`);
+
+    const used = store.createInvite(ws.id, "lea@freelance.test", "member", chris.id);
+    store.markInviteAccepted(used.invite.id);
+    const member = browser();
+    await signInWithCode(member, mailer, "lea@freelance.test");
+    expect((await member.get(`/id/invite/${used.token}`)).headers.get("location")).toBe("/id");
+    // An old link opened by someone who is in the team leads there too.
+    expect((await member.get(`/id/invite/${old.token}`)).headers.get("location")).toBe("/id");
+
+    // Removed from the team: the used link opens nothing.
+    store.setMemberStatus(ws.id, lea.id, "disabled");
+    await signInWithCode(member, mailer, "lea@freelance.test", `/id/invite/${used.token}`);
+    await closed(member, `/id/invite/${used.token}`);
+    store.setMemberStatus(ws.id, lea.id, "active");
   });
 
   it("signs in with Google when the address is verified", async () => {

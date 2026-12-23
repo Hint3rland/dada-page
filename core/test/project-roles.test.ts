@@ -161,6 +161,9 @@ describe("inviting people into a project", () => {
     // A new person gives their first name first, then lands in the project.
     expect(decodeURIComponent(path)).toContain(`/id/projects/${projectId}`);
 
+    // The same link later opens the project again.
+    expect(decodeURIComponent((await client.get(link)).headers.get("location")!)).toContain(`/id/projects/${projectId}`);
+
     const user = store.userByEmail("chloe@marque.test")!;
     expect(store.membership(wsId, user.id)?.role).toBe("guest");
     const projects = (await (await client.get("/id/api/projects")).json()) as { projects: { id: string }[] };
