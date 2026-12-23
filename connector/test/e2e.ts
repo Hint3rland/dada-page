@@ -35,7 +35,7 @@ console.log("list:\n" + (list.content as any)[0].text);
 const comments = await client.callTool({ name: "read_comments", arguments: { page_id: v1.page_id } });
 console.log("comments:", (comments.content as any)[0].text);
 
-const res = await client.readResource({ uri: "ui://open-base/page-card.html" });
+const res = await client.readResource({ uri: "ui://open-base/decision-card.html" });
 const c = res.contents[0] as any;
 console.log("ui resource:", c.mimeType, `${Math.round(c.text.length / 1024)} KB`, JSON.stringify(c._meta));
 

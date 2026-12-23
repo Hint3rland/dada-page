@@ -8,12 +8,14 @@ It is a remote MCP server built on the [MCP Apps](https://github.com/modelcontex
 
 | Tool | What it does |
 | --- | --- |
-| `publish_page` | Publishes one self-contained HTML page, or a new version of an existing page (`page_id`). Shows a card in the chat with a preview, Open and Copy link. |
+| `publish_page` | Publishes one self-contained HTML page, or a new version of an existing page (`page_id`). |
 | `list_pages` | Lists recent pages with their `page_id`. |
 | `read_comments` | Reads the open comments on a page, so the assistant can publish a version that answers them. |
-| `create_deck` | Creates a slide deck (Dada Deck) from structured slides and publishes it. Shows the same card. |
+| `create_deck` | Creates a slide deck (Dada Deck) from structured slides and publishes it. |
 | `read_deck` | Reads a deck's slides and its open comments, grouped by slide. |
 | `edit_deck` | Changes a deck with small edits, or replaces it whole. New version, same link. |
+| `ask_to_publish` | Changes to published pages and decks wait for a person. This asks them once, at the end of the work: one question, two answers (publish, refuse), with the page drawn above it only when there is something to see. With several changes, each has its line: the person can untick the ones that are not ready, and open the detail of any. The only card of the connector (MCP Apps): a card means "Dada Page needs you", so no other tool shows one. The card asks the server where its question stands, so a "yes" written in the chat or a chat opened again never leaves dead buttons. Apps without cards ask with their own question (elicitation) or in words. |
+| `answer_proposal` | The person answered in words: passes them on, then publishes or drops the changes. |
 | `list_documents`, `create_document`, `read_document`, `add_content`, `replace_block`, `delete_blocks`, `rename_document` | Dada Doc, forwarded to the Doc (Write) server when `WRITE_MCP_URL` is set. Edits show live in people's editors. |
 | `read_page_data`, `write_page_data`, `check_page_requests`, `answer_page_request` | Living pages (core's `/id/api/live`), with the library: read and change what a page saved, and answer the questions people sent from a page. |
 | `list_folders`, `search_library`, `create_folder`, `move_to_folder` | Projects and folders (core's library), when `LIBRARY_URL` or `OAUTH_ISSUER` is set. `publish_page` and `create_deck` also take `folder` (a path such as `Nuit Blanche/Repérages`) and file what they publish. |

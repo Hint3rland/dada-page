@@ -5,7 +5,7 @@ import "./work-card.css";
 
 /**
  * The work card: a sheet's first rows, a canvas's map, a document's first lines, a project's tasks,
- * with a button to open it in Dada Page. Pages and decks use page-card.
+ * with a button to open it in Dada Page. Kept aside: no tool shows it today (see src/cards.ts).
  */
 interface Task {
   task_id: string;
