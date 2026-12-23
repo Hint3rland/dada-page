@@ -198,6 +198,8 @@ export class InstallBackup {
     private readonly shared: string | null = null,
     /** This install's address: names its folder when several installs send to the same place. */
     private readonly host = "",
+    /** The hosted offer: we make the archive and tidy the server ourselves, only the copy on the Drive is theirs. */
+    readonly managed = false,
   ) {
     db.exec(SCHEMA);
     const has = new Set((db.prepare("PRAGMA table_info(install_backup)").all() as { name: string }[]).map((c) => c.name));
@@ -226,7 +228,7 @@ export class InstallBackup {
   private share(): void {
     const s = this.state();
     this.leave("backup-auto", s.enabled ? "on" : "off");
-    const free = s.enabled && s.free_local && s.key_seen ? this.sent() : [];
+    const free = !this.managed && s.enabled && s.free_local && s.key_seen ? this.sent() : [];
     this.leave("backup-sent", free.map((x) => `${x.name} ${x.size}\n`).join(""));
   }
 

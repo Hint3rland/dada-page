@@ -236,6 +236,7 @@ catch(err){n.textContent="La clé n'a pas pu être lue ou copiée. Affichez-la a
     let status: string;
     if (ib.progress) status = `<i class="cx-dot"></i>Envoi en cours : ${Math.floor((ib.progress.sent / ib.progress.size) * 100)} % de ${esc(weight(ib.progress.size))}`;
     else if (s.enabled && s.error) status = `<i class="cx-dot bad"></i>${esc(s.error)}`;
+    else if (s.enabled && !newest && !s.last_at && ib.managed) status = `<i class="cx-dot"></i>Activée. La première partira cette nuit.`;
     else if (s.enabled && s.asked) status = `<i class="cx-dot"></i>Envoi en cours ou au prochain passage (quelques minutes)…`;
     else if (s.enabled && s.last_at) status = `<i class="cx-dot"></i>Dernière envoyée ${esc(ago(s.last_at))}${ib.checked(s.last_name) ? " et vérifiée" : ""}${s.last_url ? ` · <a href="${esc(s.last_url)}" target="_blank" rel="noopener">Voir sur le Drive</a>` : ""}`;
     else if (s.enabled && !newest) status = cron ? `<i class="cx-dot"></i>Activée. Le serveur prépare la première sauvegarde.` : "Activée, mais le serveur n'a pas encore fait de sauvegarde.";
@@ -244,8 +245,13 @@ catch(err){n.textContent="La clé n'a pas pu être lue ou copiée. Affichez-la a
     const who = other && chosen ? `<p class="cx-note">Réglée par ${esc(other.name || other.email)} sur ${esc(chosen.account)}. En enregistrant, vous la passez sur votre Drive.</p>` : "";
     // The server's side: the last archive failed, or nothing makes one at night.
     const day = 36 * 3600_000;
-    const serverNote =
-      server?.state === "failed" && (!newest || Date.parse(server.at) > newest.mtime)
+    const lost = server?.state === "failed" && (!newest || Date.parse(server.at) > newest.mtime);
+    const serverNote = ib.managed
+      ? s.enabled && lost
+        ? `<div class="cl-row"><b>À savoir</b><span>La dernière sauvegarde n'a pas pu être faite. Un nouvel essai aura lieu la nuit prochaine, vous n'avez rien à faire.</span></div>`
+        : ""
+      :
+      server && lost
         ? `<div class="cl-row"><b>À corriger</b><span class="bad">${esc(server.message)}</span></div>`
         : s.enabled && !cron && (!newest || Date.now() - newest.mtime > day) && (!s.last_at || Date.now() - Date.parse(s.last_at) > day)
           ? `<div class="cl-row"><b>À faire</b><span>Rien ne lance la sauvegarde chaque nuit. À faire une seule fois sur le serveur, dans <code>deploy/selfhost</code> : <code>./update.sh --install-cron</code></span></div>`
@@ -254,7 +260,7 @@ catch(err){n.textContent="La clé n'a pas pu être lue ou copiée. Affichez-la a
     const place = s.target_id && s.connection_id === mine?.id ? `« ${esc(s.target_name ?? "")} », dossier choisi` : "« Dada Page », dans Mon Drive";
     const pickFolder = mine && drive.pickerReady ? `<button type="button" class="btn sm" data-pick-folder="${esc(mine.id)}">Choisir un dossier</button>` : "";
     const resetFolder = s.target_id && mine ? `<form method="post" action="/id/connections/install-backup/folder${q(req)}"><input type="hidden" name="connection_id" value="${esc(mine.id)}"><button class="btn sm quiet">Revenir à Mon Drive</button></form>` : "";
-    const live = `<div class="cl-rows" id="ib-live"><div class="cl-row"><b>État</b><span>${status}</span>${s.enabled && !ib.progress ? `<form method="post" action="/id/connections/install-backup/now${q(req)}"><button class="btn sm">Sauvegarder maintenant</button></form>` : ""}</div>${serverNote}
+    const live = `<div class="cl-rows" id="ib-live"><div class="cl-row"><b>État</b><span>${status}</span>${s.enabled && !ib.progress && (!ib.managed || newest) ? `<form method="post" action="/id/connections/install-backup/now${q(req)}"><button class="btn sm">Sauvegarder maintenant</button></form>` : ""}</div>${serverNote}
 <div class="cl-row"><b>Dossier</b><span>${place}</span>${pickFolder}${resetFolder}</div></div>`;
     if (only) return live;
     const body = active.length
@@ -262,11 +268,11 @@ catch(err){n.textContent="La clé n'a pas pu être lue ou copiée. Affichez-la a
 <label class="cl-row"><b>Chaque nuit</b><span><input type="checkbox" name="enabled" value="1"${s.enabled ? " checked" : ""}> Envoyer la sauvegarde complète</span></label>
 <label class="cl-row"><b>Compte</b><span><select name="connection_id">${active.map((c) => `<option value="${esc(c.id)}"${c.id === s.connection_id ? " selected" : ""}>${esc(c.account)}</option>`).join("")}</select></span></label>
 <label class="cl-row"><b>À garder</b><span><select name="keep">${KEEP_CHOICES.map((n) => `<option value="${n}"${n === s.keep ? " selected" : ""}>Les ${n} dernières copies</option>`).join("")}</select></span></label>
-<label class="cl-row"><b>Serveur</b><span><input type="checkbox" name="free_local" value="1"${s.free_local || !s.connection_id ? " checked" : ""}> Libérer la place une fois la copie vérifiée</span></label>
+${ib.managed ? "" : `<label class="cl-row"><b>Serveur</b><span><input type="checkbox" name="free_local" value="1"${s.free_local || !s.connection_id ? " checked" : ""}> Libérer la place une fois la copie vérifiée</span></label>`}
 <div class="ib-save"><button class="btn sm primary">Enregistrer</button><span id="ib-msg" class="ib-msg${req.query.saved === "1" ? " yes" : ""}" role="status">${req.query.saved === "1" ? "Enregistré" : ""}</span></div></form>
 ${live}
-<div class="cl-rows ib-last"><div class="cl-row ib-top"><b>Clé de secours</b><span>${s.enabled && s.free_local && !s.key_seen ? `<span class="bad" id="ib-first">À ranger maintenant : rien n'est effacé du serveur avant.</span>` : ""}<div class="ib-key"><input readonly value="${"•".repeat(32)}" aria-label="Clé de secours"><button type="button" data-eye title="Afficher la clé" aria-label="Afficher la clé">${EYE}${EYE_OFF}</button><button type="button" title="Copier la clé" aria-label="Copier la clé">${COPY}</button></div>
-<div class="ib-help"><div id="ib-key-msg" role="status">Rangez-la dans votre gestionnaire de mots de passe. Elle sert à rouvrir une sauvegarde, et personne ne peut la retrouver à votre place.</div><details><summary>Rouvrir une sauvegarde</summary>Téléchargez le fichier depuis le Drive. Sur votre serveur, lancez <code>deploy/selfhost/decrypt-backup.sh fichier.dadaenc</code>, puis collez la clé quand il la demande.</details></div></span></div></div>${who}`
+<div class="cl-rows ib-last"><div class="cl-row ib-top"><b>Clé de secours</b><span>${s.enabled && !s.key_seen && (s.free_local || ib.managed) ? `<span class="bad" id="ib-first">À ranger maintenant${ib.managed ? "." : " : rien n'est effacé du serveur avant."}</span>` : ""}<div class="ib-key"><input readonly value="${"•".repeat(32)}" aria-label="Clé de secours"><button type="button" data-eye title="Afficher la clé" aria-label="Afficher la clé">${EYE}${EYE_OFF}</button><button type="button" title="Copier la clé" aria-label="Copier la clé">${COPY}</button></div>
+<div class="ib-help"><div id="ib-key-msg" role="status">Rangez-la dans votre gestionnaire de mots de passe. Elle sert à rouvrir une sauvegarde, et personne ne peut la retrouver à votre place.</div><details><summary>Rouvrir une sauvegarde</summary>Téléchargez le fichier depuis le Drive. ${ib.managed ? `Sur votre ordinateur (Mac ou Linux), lancez <a href="https://github.com/Hint3rland/dada-page/blob/main/deploy/selfhost/decrypt-backup.sh" target="_blank" rel="noopener">decrypt-backup.sh</a> suivi du nom du fichier,` : `Sur votre serveur, lancez <code>deploy/selfhost/decrypt-backup.sh fichier.dadaenc</code>,`} puis collez la clé quand il la demande.</details></div></span></div></div>${who}`
       : `<p class="cx-note">Reliez d'abord Google Drive ci-dessus, puis revenez cocher la sauvegarde.</p>`;
     return `<section class="cx-card"><div class="cx-head"><span class="cx-ic">${DRIVE_ICON}</span><div class="t"><h2>Sauvegarde complète de ce Dada Page</h2><p>Tout ce qu'il faut pour le remonter ailleurs : comptes, équipes, réglages, pages, versions et médias. Chiffrée, puis vérifiée une fois sur votre Drive. On garde aussi la première de chaque mois, sur un an.</p></div></div>${body}</section>`;
   };
