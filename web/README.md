@@ -114,4 +114,7 @@ Always rebuild `dist/web` before deploying.
 
 - The interface opens in English. French stays one click away: Settings > Profile > Appearance > Language. A choice already made on a device is kept.
 - French is still written in the code and English comes from `dada/i18n.ts`. Every new text goes through `t()` and needs its English line there.
-- Not translated yet, so always in French: core's own pages (inbox, tasks, team, themes, connected tools, sign-in, e-mails…), Médias, Sheet, Canvas and Docs. They do not read the language choice.
+- The other screens (core, Médias, Sheet, Canvas, Docs, the Deck editor) follow the same choice. The interface keeps it on the device (`dada-lang` in localStorage) and in a cookie of the same name, which the server reads. No choice means English.
+- In those screens too, French is written in the code, through `tr`, and English comes from `core/src/lang/en.json`, `en-apps.json`, `en-scripts.json` and `write/web/en.ts`. A new text without its English line fails `core/test/lang.test.ts`. Names, comments and content written by people are never translated.
+- Agents read English: tool descriptions and the cards in Claude or ChatGPT (French when the agent app is in French).
+- Still in French only: the text copied by "Copy for agent".

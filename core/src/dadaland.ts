@@ -296,7 +296,7 @@ export class Dadaland {
     }
     if (READS.has(tool)) return this.mcp.call(key, tool, args);
     if (tool === "get_run" || tool === "cancel_run") return this.follow(workspaceId, key, tool, args);
-    if (!SPENDING.has(tool)) throw new DadalandError(400, `Outil Dadaland non disponible ici : ${tool}. Outils : ${DADALAND_TOOLS.join(", ")}.`);
+    if (!SPENDING.has(tool)) throw new DadalandError(400, tr`Outil Dadaland non disponible ici : ${tool}. Outils : ${DADALAND_TOOLS.join(", ")}.`);
 
     const estimate = await this.estimate(key, tool, args);
     if (args.dry_run === true) return { dry_run: true, estimated_credits: estimate, per_task_limit: link.per_task };

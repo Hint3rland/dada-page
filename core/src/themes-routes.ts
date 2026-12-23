@@ -451,7 +451,7 @@ ${tags ? `<div class="tags">${tags}</div>` : ""}
   const hidden = themes.dismissed(viewer).map((d) => {
     const deck = library.itemByRef(viewer.workspaceId, "deck", d.artifact_id);
     const item = deck ?? library.itemByRef(viewer.workspaceId, "page", d.artifact_id);
-    return { ...d, item, kind: deck ? "Deck" : "Page Web", open: deck ? `/id/deck/${d.artifact_id}` : `/review?artifact=${d.artifact_id}` };
+    return { ...d, item, kind: deck ? "Deck" : tr("Page Web"), open: deck ? `/id/deck/${d.artifact_id}` : `/review?artifact=${d.artifact_id}` };
   });
   const hiddenOffers = hidden.length
     ? tr`<h2>Mises à jour masquées</h2><p class="lead">Les documents où vous avez choisi « Ne plus me le proposer ». Proposer à nouveau remet le bouton « Mettre à jour » sur le document.</p>${hidden

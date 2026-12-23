@@ -460,7 +460,7 @@ function dragBar(e, sc, ec) {
       ops.push({ op: "cell", row: r.id, col: sc.id, value: addDays(s0, d) }); undo.push({ op: "cell", row: r.id, col: sc.id, value: s0 });
       if (ec !== sc) { ops.push({ op: "cell", row: r.id, col: ec.id, value: addDays(e0, d) }); undo.push({ op: "cell", row: r.id, col: ec.id, value: cellOf(r, ec) ?? null }); }
     }
-    send(ops, { text: `« ${rowName(r) || tr("Ligne")} » : ${fmtDate(ops[0].value)}${!resize && ec !== sc ? ` → ${fmtDate(addDays(e0, d))}` : ""}`, ops: undo });
+    send(ops, { text: tr`« ${rowName(r) || tr("Ligne")} » : ${fmtDate(ops[0].value)}${!resize && ec !== sc ? ` → ${fmtDate(addDays(e0, d))}` : ""}`, ops: undo });
   };
   b.addEventListener("pointermove", mv); b.addEventListener("pointerup", up);
 }
@@ -1067,7 +1067,7 @@ function tagForm(anchor, L, t) {
     call("GET", `/tags/uses?value=${encodeURIComponent(contact ? `t:${t.id}` : t.id)}`, undefined, "/id/api").then(({ uses }) => {
       const box = $("tfUses"); if (!box) return;
       const here = uses.filter((u) => u.sheet_id === BOOT.id).length, elsewhere = new Set(uses.filter((u) => u.sheet_id !== BOOT.id).map((u) => u.title));
-      box.textContent = uses.length ? tr`Dans ${here} ligne${here > 1 ? "s" : ""} ici${elsewhere.size ? tr` et dans ${[...elsewhere].slice(0, 3).map((x) => `« ${x} »`).join(", ")}` : ""}.` : tr("Pas encore utilisée.");
+      box.textContent = uses.length ? tr`Dans ${here} ligne${here > 1 ? "s" : ""} ici${elsewhere.size ? tr` et dans ${[...elsewhere].slice(0, 3).map((x) => tr`« ${x} »`).join(", ")}` : ""}.` : tr("Pas encore utilisée.");
     }).catch(() => {});
   }
 }

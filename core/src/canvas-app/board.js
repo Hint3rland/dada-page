@@ -211,7 +211,7 @@ function build(e) {
     d.classList.add("frame"); if (e.device === "desktop") d.classList.add("desk"); if (e.status === "no") d.classList.add("refused");
     d.innerHTML = tr`<div class="fh" data-drag>${kindIcon(e.kind === "deck" ? "deck" : "page")}<span class="nm">${esc(e.name || "Page")}</span><span class="sz">${Math.round(e.w)} × ${Math.round(e.h)}</span>${STATUS[e.status] || ""}<span class="sp"></span><button class="more" aria-label="Options de la page">⋯</button></div><div class="screen">${e.ref ? `<iframe sandbox="allow-scripts allow-forms allow-popups" loading="lazy" title="${esc(e.name || "Page")}" src="/id/canvas-frame/${encodeURIComponent(e.ref)}"></iframe>` : tr`<div class="blank">Cadre vide<br><small>⋯ → Choisir une page</small></div>`}</div><div class="live-tag">Page utilisable · Échap pour sortir</div>`;
   }
-  else if (e.type === "claim") { d.classList.add("claim"); d.innerHTML = `<div class="tag">${avatar(e.by_name, e.by_name)}${esc(e.by_name || tr("Un agent"))} travaille ici${e.note ? ` · ${esc(e.note)}` : ""}<i></i></div>`; }
+  else if (e.type === "claim") { d.classList.add("claim"); d.innerHTML = tr`<div class="tag">${avatar(e.by_name, e.by_name)}${esc(e.by_name || tr("Un agent"))} travaille ici${e.note ? ` · ${esc(e.note)}` : ""}<i></i></div>`; }
   if (["section", "frame", "sticky", "shape", "image", "text"].includes(e.type)) d.insertAdjacentHTML("beforeend", '<div class="handle" data-resize></div>');
   paintIcons(d);
   return d;
@@ -269,13 +269,13 @@ function drawLinks() {
 const SECOPEN = {};
 function layerOf(e) {
   const ic = (n) => `<span class="ic">${svgI(n)}</span>`;
-  if (e.type === "frame") return { ic: `<span class="ic k canvas">${svgI(e.kind === "deck" ? "deck" : "code")}</span>`, nm: e.name || "Page", st: e.status === "ok" ? '<span class="st ok">retenue</span>' : e.status === "no" ? tr('<span class="st">écartée</span>') : e.status === "new" ? '<span class="st">nouveau</span>' : "" };
+  if (e.type === "frame") return { ic: `<span class="ic k canvas">${svgI(e.kind === "deck" ? "deck" : "code")}</span>`, nm: e.name || "Page", st: e.status === "ok" ? tr('<span class="st ok">retenue</span>') : e.status === "no" ? tr('<span class="st">écartée</span>') : e.status === "new" ? tr('<span class="st">nouveau</span>') : "" };
   if (e.type === "sticky") { const c = { yellow: "#f6d860", pink: "#f5b3c6", blue: "#a9cdf5", green: "#b4e0b0" }[e.color] || "#f6d860"; return { ic: `<span class="ic"><span class="sw" style="background:${c}"></span></span>`, nm: e.text || "Post-it" }; }
   if (e.type === "card") { const m = KIND[e.kind] || KIND.page; return { ic: `<span class="ic k ${m[1]}">${svgI(m[0])}</span>`, nm: e.title || tr("Lien") }; }
   if (e.type === "image") return { ic: ic("image"), nm: e.cap || "Image" };
   if (e.type === "shape") return { ic: '<span class="ic"><span class="sq"></span></span>', nm: (e.text || tr("Forme")).replace(/\n/g, " ") };
   if (e.type === "text") return { ic: '<span class="ic" style="font:600 12px var(--d-display);color:var(--d-ink-3)">T</span>', nm: e.text || tr("Texte") };
-  if (e.type === "claim") return { ic: ic("pen"), nm: `${e.by_name || tr("Agent")} travaille ici` };
+  if (e.type === "claim") return { ic: ic("pen"), nm: tr`${e.by_name || tr("Agent")} travaille ici` };
   return { ic: ic("dots"), nm: e.text || e.type };
 }
 function inside(o, s) { return o.x >= s.x && o.y >= s.y && o.x + (o.w || 0) <= s.x + s.w && o.y + (o.h || 60) <= s.y + s.h; }

@@ -81,7 +81,7 @@ function since(iso: string, now: Date): string {
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
-const quote = (s: string) => `« ${s} »`;
+const quote = (s: string) => tr`« ${s} »`;
 const listOf = (names: string[], max = 3) =>
   names.length <= max ? names.map(quote).join(", ") : tr`${names.slice(0, max).map(quote).join(", ")} et ${names.length - max} autre${names.length - max > 1 ? "s" : ""}`;
 
@@ -172,7 +172,7 @@ export function assessReadiness(f: ReadinessFacts, now = new Date()): Readiness 
       detail: tr("Pas de thème propre : les pages suivent celui de l'équipe."),
       things: [],
       fix_by: "person",
-      agent_hint: "The project has no theme of its own. If its pages share colours and fonts, make a theme from them with save_theme and ask an admin to choose it for the project (Réglages > Thèmes). Ask once; if the person says the team theme is fine, say so in the project skill.",
+      agent_hint: "The project has no theme of its own. If its pages share colours and fonts, make a theme from them with save_theme and ask an admin to choose it for the project (Settings > Themes). Ask once; if the person says the team theme is fine, say so in the project skill.",
     });
 
   // 4. Pages that belong together, linked as tabs (a set).
@@ -246,8 +246,8 @@ export function assessReadiness(f: ReadinessFacts, now = new Date()): Readiness 
           id: "blocked",
           label: tr("Tâches bloquées"),
           state: "warn",
-          detail: tr`${blocked.length > 1 ? tr`${blocked.length} tâches attendent` : "1 tâche attend"} une autre tâche.`,
-          things: blocked.map((t) => ({ title: t.title, link: taskLink(t.id), note: `attend ${listOf(t.waits_for, 2)}` })),
+          detail: tr`${blocked.length > 1 ? tr`${blocked.length} tâches attendent` : tr("1 tâche attend")} une autre tâche.`,
+          things: blocked.map((t) => ({ title: t.title, link: taskLink(t.id), note: tr`attend ${listOf(t.waits_for, 2)}` })),
           fix_by: "person",
           agent_hint: `These tasks wait for others: ${blocked.map((t) => `"${t.title}" waits for ${t.waits_for.map((w) => `"${w}"`).join(", ")}`).join("; ")}. Tell the person what unblocks them.`,
         }
@@ -262,7 +262,7 @@ export function assessReadiness(f: ReadinessFacts, now = new Date()): Readiness 
           id: "review",
           label: tr("Tâches à valider"),
           state: "warn",
-          detail: tr`${toReview.length > 1 ? tr`${toReview.length} tâches attendent` : "1 tâche attend"} une validation, la plus ancienne ${since(toReview[0]!.updated_at, now)}.`,
+          detail: tr`${toReview.length > 1 ? tr`${toReview.length} tâches attendent` : tr("1 tâche attend")} une validation, la plus ancienne ${since(toReview[0]!.updated_at, now)}.`,
           things: toReview.map((t) => ({ title: t.title, link: taskLink(t.id), note: since(t.updated_at, now) })),
           fix_by: "person",
           agent_hint: `${toReview.length} task(s) wait for a person to validate them. Do not redo them. Give the person the list with links, oldest first, in one message.`,
@@ -278,7 +278,7 @@ export function assessReadiness(f: ReadinessFacts, now = new Date()): Readiness 
           id: "proposals",
           label: tr("Propositions en attente"),
           state: "warn",
-          detail: tr`${waiting.length > 1 ? tr`${waiting.length} propositions attendent` : "1 proposition attend"} une décision, la plus ancienne ${since(waiting[0]!.created_at, now)}.`,
+          detail: tr`${waiting.length > 1 ? tr`${waiting.length} propositions attendent` : tr("1 proposition attend")} une décision, la plus ancienne ${since(waiting[0]!.created_at, now)}.`,
           things: waiting.map((p) => ({ title: p.title, link: `/id/proposals/${p.id}`, note: since(p.created_at, now) })),
           fix_by: "person",
           agent_hint: `${waiting.length} proposal(s) wait for a person's decision (check_proposals). Remind the person once, with links; never push one that is not confirmed.`,

@@ -310,7 +310,7 @@ function drawChips() {
   if (S.status) { const t = tagById(S.status); c.push(`<span class="chip">Statut : ${esc(t?.name || "?")}<button data-x="status">${ic("x")}</button></span>`); }
   for (const id of S.tags) { const t = tagById(id); c.push(`<span class="chip">${t ? `${esc(listName(t.list_id))} : ${esc(t.name)}` : tr("Étiquette")}<button data-x="tag" data-id="${esc(id)}">${ic("x")}</button></span>`); }
   if (S.untagged) c.push(tr`<span class="chip">À trier<button data-x="untagged">${ic("x")}</button></span>`);
-  if (S.q) c.push(`<span class="chip">« ${esc(S.q)} »<button data-x="q">${ic("x")}</button></span>`);
+  if (S.q) c.push(tr`<span class="chip">« ${esc(S.q)} »<button data-x="q">${ic("x")}</button></span>`);
   const n = (S.kind ? 1 : 0) + (S.source ? 1 : 0) + (S.status ? 1 : 0) + S.tags.length + (S.untagged ? 1 : 0);
   $("filterN").textContent = n || "";
   $("filterN").hidden = !n;
@@ -712,7 +712,7 @@ function drawSide() {
     : o.where === "disk" ? at(esc(o.label || tr("Disque local")), o.path || "")
     : o.where === "link" ? (o.url && /^https:\/\//.test(o.url) ? `<a class="val" href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.label || tr("Lien"))}${o.path ? `<small>${esc(o.path)}</small>` : ""}</a>` : at(esc(o.label || tr("Lien")), o.path || ""))
     : o.where === "place" ? at(esc(o.label || tr("Stockage du projet")), o.path || "")
-    : o.where === "page" ? at(tr`Dans la page${o.label ? ` « ${esc(o.label)} »` : ""}`)
+    : o.where === "page" ? at(tr`Dans la page${o.label ? tr` « ${esc(o.label)} »` : ""}`)
     : at(tr("Pas gardé"));
   const KIND_USE = { page: "Web", deck: "Deck", write: "Doc", board: "Canvas", sheet: "Sheet" };
   // A place to open: a real link, so a new tab works too. The small arrow says it leads somewhere else.

@@ -303,7 +303,7 @@ export class Exporter {
           }
         }
         count++;
-        summary.push(`${"  ".repeat(depth + 1)}- ${KIND_LABEL[item.kind] ?? item.kind} « ${item.title} » : ${names.length ? names.join(", ") : tr("non exporté")}`);
+        summary.push(tr`${"  ".repeat(depth + 1)}- ${KIND_LABEL[item.kind] ?? item.kind} « ${item.title} » : ${names.length ? names.join(", ") : tr("non exporté")}`);
       }
       for (const sub of (children.get(f.id) ?? []).sort((x, y) => x.name.localeCompare(y.name, "fr"))) {
         await walk(sub, `${dir}/${safeName(sub.name, tr("Dossier"))}`, depth + 1);

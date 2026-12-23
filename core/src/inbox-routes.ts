@@ -144,7 +144,7 @@ export class Notifier {
         reason: "mention",
         subject,
         title,
-        summary: `${by.name} ${recipient.startsWith("agt_") ? "te demande" : tr("t'a cité")}`,
+        summary: `${by.name} ${recipient.startsWith("agt_") ? tr("te demande") : tr("t'a cité")}`,
         excerpt: input.excerpt,
         link: input.url,
         place: it?.place ?? "",
@@ -887,7 +887,7 @@ function agentPage(store: Store, agent: { id: string; name: string; last_seen_at
           : tr`<span class="agp-s w">En attente</span>`;
       const what =
         n.reason === "mention" && n.excerpt
-          ? `« ${withMentions(n.excerpt.replace(/\s+/g, " ").slice(0, 140))} »`
+          ? tr`« ${withMentions(n.excerpt.replace(/\s+/g, " ").slice(0, 140))} »`
           : n.reason === "task"
             ? tr`Tâche confiée : ${esc(n.title)}`
             : n.reason === "decided"

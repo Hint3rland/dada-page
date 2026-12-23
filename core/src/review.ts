@@ -168,7 +168,7 @@ function changedWords(before: string, after: string): string {
 }
 
 const cut = (s: string, n = 60) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
-const quote = (s: string) => `« ${cut(s.trim(), 48)} »`;
+const quote = (s: string) => tr`« ${cut(s.trim(), 48)} »`;
 const plural = (n: number, one: string, many: string) => (n > 1 ? `${n} ${many}` : one);
 
 // ---------- text: documents, skills, and any line-based content ----------

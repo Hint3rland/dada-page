@@ -5,25 +5,30 @@ import { embedAnnotateScript } from "../src/embed-annotate.ts";
 import { DECK_HERE_SCRIPT, HERE_SCRIPT } from "../src/here.ts";
 import { browserTr, EN, EN_APPS, EN_SCRIPTS, langOf, live, locale, shownName, tr, trPage, trScript, withLang } from "../src/lang/index.ts";
 import { EN as EN_WRITE } from "../../write/web/en.ts";
+import { Store } from "../src/db.ts";
+import { Themes } from "../src/themes.ts";
 import { navScript } from "../src/nav-script.ts";
 import { page } from "../src/views.ts";
 
 const SRC = new URL("../src/", import.meta.url);
 const read = (name: string) => readFileSync(new URL(name, SRC), "utf8");
 const APPS = ["sheet-app/sheet", "canvas-app/board", "mediatheque-app/mediatheque"];
-const FRENCH = /[éèêàçùôîûœÉÀÊ«»]|\b(le|la|les|des|du|une|et|ou|pour|dans|sur|avec|ton|ta|tes|votre|aucune?|voir|tout|pas|est|sont|au|aux)\b/i;
+const FRENCH = /[éèêàçùôîûœÉÀÊ«»]|\b(le|la|les|des|du|une|et|ou|pour|dans|sur|avec|ton|ta|tes|votre|aucune?|voir|tout|pas|est|sont|au|aux|jours?|heures?|seulement|jamais)\b/i;
 
 /** The texts a source file gives to tr, as the dictionary writes them. */
 function textsOf(file: string): string[] {
   const source = ts.createSourceFile(file, read(file), ts.ScriptTarget.Latest, true, file.endsWith(".js") ? ts.ScriptKind.JS : file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
   const out: string[] = [];
-  const visit = (n: ts.Node): void => {
+  const visit = (n: ts.Node, labels = false): void => {
     if (ts.isTaggedTemplateExpression(n) && n.tag.getText() === "tr") {
       const t = n.template;
       out.push(ts.isTemplateExpression(t) ? t.head.text + t.templateSpans.map((s, i) => `\u0001${i}\u0002${s.literal.text}`).join("") : t.text);
     }
     if (ts.isCallExpression(n) && n.expression.getText() === "tr" && n.arguments[0] && ts.isStringLiteralLike(n.arguments[0])) out.push(n.arguments[0].text);
-    ts.forEachChild(n, visit);
+    // Labels written once at the top of a file.
+    if (labels && ts.isStringLiteralLike(n)) out.push(n.text);
+    const inLabels = labels || (ts.isCallExpression(n) && n.expression.getText() === "live");
+    ts.forEachChild(n, (child) => visit(child, inLabels));
   };
   visit(source);
   return out;
@@ -74,6 +79,8 @@ describe("the interface's language", () => {
   it("has English for every text of core", () => {
     const files = readdirSync(SRC).filter((f) => f.endsWith(".ts"));
     expect(files.flatMap((f) => textsOf(f).flatMap((t) => leftIn(t, EN)).map((t) => `${f}: ${t}`))).toEqual([]);
+    const shipped = withLang("en", () => new Themes(new Store(":memory:").db, "").list({ userId: "", workspaceId: "", role: "owner" }));
+    expect(shipped.filter((t) => FRENCH.test(t.description))).toEqual([]);
   });
 
   it("has English for every text of Sheet, Canvas and Médias", () => {

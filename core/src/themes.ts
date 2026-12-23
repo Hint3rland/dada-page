@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { Viewer } from "./library.ts";
-import { tr } from "./lang/index.ts";
+import { live, tr } from "./lang/index.ts";
 
 /**
  * Team themes: the colours, fonts, logos and images that pages, decks and documents are dressed in.
@@ -137,7 +137,7 @@ export class ThemeError extends Error {
 }
 
 const SYSTEM_SANS = "Inter";
-const BUILTIN: Record<BuiltinTheme, { name: string; description: string; spec: ThemeSpec }> = {
+const BUILTIN: Record<BuiltinTheme, { name: string; description: string; spec: ThemeSpec }> = live({
   clair: {
     name: "Dada Clair",
     description: "Blanc, noir doux, un bleu. Calme, comme un document bien tenu. Le thème par défaut.",
@@ -174,7 +174,7 @@ const BUILTIN: Record<BuiltinTheme, { name: string; description: string; spec: T
       fonts: { titles: "Iowan Old Style", body: SYSTEM_SANS, title_weight: 500, title_tracking: "-0.02em" },
     },
   },
-};
+});
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS themes (
@@ -533,7 +533,7 @@ export class Themes {
 
   private builtin(id: BuiltinTheme): Theme {
     const b = BUILTIN[id];
-    return { id, name: b.name, description: tr(b.description), status: "builtin", locked: true, version: 1, based_on: null, spec: structuredClone(b.spec), created_by: null, created_by_name: null, created_via: null, updated_at: null };
+    return { id, name: b.name, description: b.description, status: "builtin", locked: true, version: 1, based_on: null, spec: structuredClone(b.spec), created_by: null, created_by_name: null, created_via: null, updated_at: null };
   }
 
   private fromRow(r: Row, version?: number): Theme {

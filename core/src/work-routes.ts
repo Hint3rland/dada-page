@@ -18,7 +18,7 @@ import { agentFaceUrl, avatar, changeList, dayLabel, previewOf, timeOf, whoLine,
 import { assessReadiness, readinessAsk, readinessForAgent, type Readiness, type ReadinessFacts } from "./readiness.ts";
 import type { Themes } from "./themes.ts";
 import type { Here } from "./here.ts";
-import { live, locale, tr } from "./lang/index.ts";
+import { live, locale, shownName, tr } from "./lang/index.ts";
 
 /**
  * Side by side, each page is drawn at a desktop width and scaled down to its half of the screen, so a rich
@@ -408,7 +408,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
   };
   const assigneeOptions = (workspaceId: string, current: string | null, projectId?: string) => {
     const list = assignables(workspaceId, projectId);
-    const opt = (x: { id: string; name: string }) => `<option value="${esc(x.id)}"${x.id === current ? " selected" : ""}>${esc(x.name)}</option>`;
+    const opt = (x: { id: string; name: string }) => `<option value="${esc(x.id)}"${x.id === current ? " selected" : ""}>${esc(shownName(x.name))}</option>`;
     const people = list.filter((x) => !x.owner);
     const agents = list.filter((x) => x.owner);
     return tr`<option value="">Tout le projet</option><optgroup label="Personnes">${people.map(opt).join("")}</optgroup>${agents.length ? `<optgroup label="Agents">${agents.map(opt).join("")}</optgroup>` : ""}`;
@@ -966,7 +966,7 @@ ${list.length ? `<div class="cards">${cards}</div>` : tr`<p class="lead">Pas enc
     const wait = waits.length ? tr`<span class="tag wait">Attend ${esc(waits.map((w) => w.title).join(", "))}</span>` : "";
     const props = work.proposals(t.workspace_id, { status: ["open", "confirmed"] }).filter((p) => p.task_id === t.id).length;
     const prop = props ? tr`<span class="tag red">${props} proposition${props > 1 ? "s" : ""}</span>` : "";
-    const assignee = t.assignee ? tr`<span class="end" title="Pour ${esc(t.assignee_name ?? "")}">${whoAvatar(t.assignee, t.assignee_name ?? "", 20)}</span>` : "";
+    const assignee = t.assignee ? tr`<span class="end" title="Pour ${esc(shownName(t.assignee_name ?? ""))}">${whoAvatar(t.assignee, t.assignee_name ?? "", 20)}</span>` : "";
     return `<a class="tcard" href="/id/tasks/${esc(t.id)}${q(req)}"><b>${esc(t.title)}</b><div class="meta">${lock}${wait}${prop}${assignee}</div></a>`;
   };
 
@@ -1210,7 +1210,7 @@ ${rows}
             kind: g.kind,
             for: g.owner_name,
             last_seen_at: g.last_seen_at,
-            last_seen: g.last_seen_at ? `il y a ${ago(g.last_seen_at, now)}` : "jamais",
+            last_seen: g.last_seen_at ? tr`il y a ${ago(g.last_seen_at, now)}` : tr("jamais"),
             active: !!g.last_seen_at && now.getTime() - Date.parse(g.last_seen_at) < 15 * 60_000,
             open_tasks: mine.map((t) => ({ id: t.id, title: t.title, status: t.status })),
             in_project: mine.length > 0 || tasks.some((t) => t.created_by === g.id),
@@ -1225,7 +1225,7 @@ ${rows}
         ...open
           .map((t) => ({ t, waits: work.waitingOn(t) }))
           .filter((x) => x.waits.length)
-          .map(({ t, waits }) => ({ what: t.title, kind: "task" as const, id: t.id, why: `Attend : ${waits.map((w) => w.title).join(", ")}.` })),
+          .map(({ t, waits }) => ({ what: t.title, kind: "task" as const, id: t.id, why: tr`Attend : ${waits.map((w) => w.title).join(", ")}.` })),
       ];
       const software = setup.software(a.workspaceId, p.id);
       return { project: { id: p.id, name: p.name }, checked_at: now.toISOString(), ais, places, software, machines, blocked };
@@ -1289,7 +1289,7 @@ details.sadd[open]>summary{color:var(--d-ink)}
       `<button type="button" class="btn sm quiet" data-ask="${esc(text)}" data-label="${esc(label)}"${hint ? ` title="${esc(hint)}"` : ""} onclick="navigator.clipboard.writeText(this.dataset.ask).then(()=>{this.textContent='${tr("Copié")}';setTimeout(()=>this.textContent=this.dataset.label,1600)})">${esc(label)}</button>`;
     const refreshJs = (id: string) =>
       `<script>(()=>{const u=new URL(location.href);u.searchParams.set("part","1");setInterval(async()=>{if(document.hidden||document.querySelector("details.sadd[open]"))return;const el=document.getElementById("${id}");if(!el)return;try{const r=await fetch(u,{credentials:"same-origin"});if(r.ok)el.outerHTML=await r.text();}catch{}},30000);})();</script>`;
-    const since = (iso: string, now: Date) => (now.getTime() - Date.parse(iso) < 60_000 ? tr("à l'instant") : `il y a ${ago(iso, now)}`);
+    const since = (iso: string, now: Date) => (now.getTime() - Date.parse(iso) < 60_000 ? tr("à l'instant") : tr`il y a ${ago(iso, now)}`);
     const hhmm = (iso: string) => new Date(iso).toLocaleTimeString(locale(), { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit" });
 
     const storageBody = (a: Actor, p: Folder, req: Request) => {
@@ -1998,7 +1998,7 @@ ${machines.length ? mrows : tr`<div class="sempty"><span>Aucune machine n'a enco
       .map((r) => `<option value="${esc(r.id)}"${r.id === data.team_role ? " selected" : ""}>${esc(r.label)}</option>`)
       .join("")}</select></label>`;
     const pending = data.open_proposals.length
-      ? tr`<h3>En attente de confirmation</h3><ul class="rl-props">${data.open_proposals.map((p) => `<li><a class="link" href="${esc(p.link)}${q(req)}">${esc(p.summary || tr("Changement des rôles"))}</a> · ${esc(p.by)}</li>`).join("")}</ul>`
+      ? tr`<h3>En attente de confirmation</h3><ul class="rl-props">${data.open_proposals.map((p) => `<li><a class="link" href="${esc(p.link)}${q(req)}">${esc(p.summary || tr("Changement des rôles"))}</a> · ${esc(shownName(p.by))}</li>`).join("")}</ul>`
       : "";
     const say = notes.error
       ? `<div class="rl-bad">${esc(notes.error)}</div>`
@@ -2158,9 +2158,9 @@ ${lead ? tr`<div class="actions"><button class="btn primary inline">Enregistrer<
     ).join("")}</div>`;
     const assign = editor
       ? post("assign", tr`<select name="assignee" onchange="this.form.submit()">${assigneeOptions(a.workspaceId, t.assignee, p.id)}</select><noscript><button class="btn sm">Changer</button></noscript>`)
-      : `<span>${esc(t.assignee_name ?? tr("Tout le projet"))}</span>`;
+      : `<span>${esc(shownName(t.assignee_name ?? "") || tr("Tout le projet"))}</span>`;
     const holder = t.holder
-      ? `${whoAvatar(t.holder, t.holder_name ?? "")}<span>${esc(t.holder_name ?? "")}</span>${mine || a.role === "owner" || a.role === "admin" ? post("release", tr`<button class="btn sm">Libérer</button>`) : ""}`
+      ? `${whoAvatar(t.holder, t.holder_name ?? "")}<span>${esc(shownName(t.holder_name ?? ""))}</span>${mine || a.role === "owner" || a.role === "admin" ? post("release", tr`<button class="btn sm">Libérer</button>`) : ""}`
       : tr`<span class="vw-muted" style="margin:0">Personne pour l'instant</span>${canTake ? post("claim", tr`<button class="btn sm">Prendre</button>`) : ""}`;
     const props = work.proposals(a.workspaceId, {}).filter((x) => x.task_id === t.id).filter(proposalReader(a));
     const events = work
@@ -2182,7 +2182,7 @@ ${lead ? tr`<div class="actions"><button class="btn primary inline">Enregistrer<
 <h1>${esc(t.title)}</h1>${t.body ? `<p>${esc(t.body)}</p>` : ""}
 <dl class="props"><dt>Statut</dt><dd>${status}</dd><dt>Pour</dt><dd>${t.assignee ? whoAvatar(t.assignee, t.assignee_name ?? "") : ""}${assign}</dd><dt>En cours par</dt><dd>${holder}</dd>${
         waits.length ? tr`<dt>Attend</dt><dd>${waits.map((w) => `<a class="link" href="/id/tasks/${esc(w.id)}${q(req)}">${esc(w.title)}</a>`).join(", ")}</dd>` : ""
-      }<dt>Créée par</dt><dd>${esc(t.created_by_name)} · ${esc(when(t.created_at))}</dd></dl>
+      }<dt>Créée par</dt><dd>${esc(shownName(t.created_by_name))} · ${esc(when(t.created_at))}</dd></dl>
 ${props.length ? tr`<h2>Propositions</h2><table>${props.map((x) => proposalRow(x, req)).join("")}</table>` : ""}
 <h2>Fil</h2>${has(a, p, "comment") ? tr`<form method="post" action="/id/tasks/${esc(t.id)}/note${q(req)}" class="inline-form"><div><input type="text" name="text" placeholder="Écrire une note pour l'équipe et les agents" required></div><div class="shrink"><button class="btn inline">Envoyer</button></div></form>` : ""}
 <ul class="tl" style="margin-top:18px">${events}</ul>`,
@@ -2342,7 +2342,7 @@ ${props.length ? tr`<h2>Propositions</h2><table>${props.map((x) => proposalRow(x
           const items = changes
             .map((c) => ({ c, r: recorded.get(c.key) }))
             .filter((x) => x.r && (x.r.pick !== "ok" || x.r.note))
-            .map(({ c, r }) => `<li><b>${r!.pick === "no" ? tr("Rejeté") : r!.pick === "fb" ? tr("Commentaire") : tr("Gardé")}</b> · ${c.html ? `<span>${c.html}</span>` : esc(c.label)}${r!.note ? ` <em class="rv-said">« ${esc(r!.note)} »</em>` : ""}</li>`);
+            .map(({ c, r }) => `<li><b>${r!.pick === "no" ? tr("Rejeté") : r!.pick === "fb" ? tr("Commentaire") : tr("Gardé")}</b> · ${c.html ? `<span>${c.html}</span>` : esc(c.label)}${r!.note ? tr` <em class="rv-said">« ${esc(r!.note)} »</em>` : ""}</li>`);
           return items.length ? `<ul class="rv-dec">${items.join("")}</ul>` : "";
         })()
       : "";
@@ -2366,7 +2366,7 @@ ${props.length ? tr`<h2>Propositions</h2><table>${props.map((x) => proposalRow(x
           const me = confirmers.some((m) => m.id === a.user.id);
           const n = confirmers.length;
           const others = n - 1;
-          if (me) return n === 1 ? "Tu peux confirmer." : tr`Tu peux confirmer, comme ${others} autre${others > 1 ? "s" : ""} personne${others > 1 ? "s" : ""}. Une seule suffit.`;
+          if (me) return n === 1 ? tr("Tu peux confirmer.") : tr`Tu peux confirmer, comme ${others} autre${others > 1 ? "s" : ""} personne${others > 1 ? "s" : ""}. Une seule suffit.`;
           return n === 1 ? tr`${esc(confirmers[0]!.name)} peut confirmer.` : tr`${n} personnes peuvent confirmer. Une seule suffit.`;
         })()}</span></div>`
       : decider

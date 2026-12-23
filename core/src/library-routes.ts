@@ -482,7 +482,7 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
 <label class="fp-check"><input type="radio" name="restricted" value="0"${f.restricted ? "" : " checked"}><span>${f.parent_id ? tr("Toutes les personnes du projet") : tr("Toute l'équipe")}</span></label>
 <label class="fp-check"><input type="radio" name="restricted" value="1"${f.restricted ? " checked" : ""}><span>Seulement les personnes cochées <small>Les admins voient tout.</small></span></label>
 <div class="fp-people">${people}</div>`
-        : tr`<h2>Qui voit ce ${what}</h2><p class="hint">${f.restricted ? "Seulement certaines personnes." : tr("Toutes les personnes du projet.")}</p>`;
+        : tr`<h2>Qui voit ce ${what}</h2><p class="hint">${f.restricted ? tr("Seulement certaines personnes.") : tr("Toutes les personnes du projet.")}</p>`;
     const mayAccess = manage && (!!f.parent_id || !!f.restricted);
     return page({
       title: tr("Description et accès"),

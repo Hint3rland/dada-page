@@ -854,7 +854,7 @@ export async function createApp(
   // without our origin (CSP sandbox here, and the board's iframe has no allow-same-origin).
   app.get("/id/canvas-frame/:ref", async (req, res) => {
     const user = currentUser(req);
-    if (!user || !currentWorkspace(req, user)) return res.status(401).send("Reconnectez-vous.");
+    if (!user || !currentWorkspace(req, user)) return res.status(401).send(tr("Reconnectez-vous."));
     const ref = String(req.params.ref);
     if (!/^[A-Za-z0-9_\-]{1,80}$/.test(ref)) return res.status(404).end();
     const frameShell = (msg: string) =>
@@ -1451,7 +1451,7 @@ function teamPage(
   const agents = store.agentsOf(workspaceId).filter((a) => a.status === "active");
   const cut = store.agentsOf(workspaceId).length - agents.length;
   const seen = (iso: string | null) => {
-    if (!iso) return "jamais";
+    if (!iso) return tr("jamais");
     const min = Math.round((Date.now() - new Date(iso).getTime()) / 60_000);
     if (min < 2) return tr("à l'instant");
     if (min < 60) return tr`il y a ${min} min`;
