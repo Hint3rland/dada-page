@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { live, tr } from "./lang/index.ts";
 
 /**
  * How a team works together on a project: its rules, its task board and the proposals agents make.
@@ -12,7 +13,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 export type TaskStatus = "todo" | "doing" | "review" | "done";
 export const TASK_STATUSES: TaskStatus[] = ["todo", "doing", "review", "done"];
-export const taskStatusLabel: Record<TaskStatus, string> = { todo: "À faire", doing: "En cours", review: "À valider", done: "Fait" };
+export const taskStatusLabel: Record<TaskStatus, string> = live({ todo: "À faire", doing: "En cours", review: "À valider", done: "Fait" });
 
 export interface ProjectRules {
   project_id: string;
@@ -46,7 +47,7 @@ export interface Task {
 }
 
 export type ProposalStatus = "open" | "confirmed" | "pushed" | "refused";
-export const proposalStatusLabel: Record<ProposalStatus, string> = { open: "À confirmer", confirmed: "Confirmée", pushed: "Publiée", refused: "Refusée" };
+export const proposalStatusLabel: Record<ProposalStatus, string> = live({ open: "À confirmer", confirmed: "Confirmée", pushed: "Publiée", refused: "Refusée" });
 
 /** How a person reviewed a proposal: each change kept ("ok"), sent back with a note ("fb") or refused ("no"). */
 export interface ProposalReview {
@@ -218,7 +219,7 @@ export class Work {
       .all(projectId, now()) as { id: string; holder_name: string }[];
     for (const t of stale) {
       this.db.prepare("UPDATE tasks SET status = 'todo', holder = NULL, holder_name = NULL, lease_until = NULL, updated_at = ? WHERE id = ?").run(now(), t.id);
-      this.event(t.id, "system", "Dada", "freed", `${t.holder_name ?? "?"} n'a plus donné de nouvelles : la tâche est de nouveau libre.`);
+      this.event(t.id, "system", "Dada", "freed", tr`${t.holder_name ?? "?"} n'a plus donné de nouvelles : la tâche est de nouveau libre.`);
     }
   }
   deps(t: Task): string[] {
@@ -297,7 +298,7 @@ export class Work {
     if (!t) throw new WorkError(404, "No such task.");
     if ((t.assignee ?? null) === (assignee?.id ?? null)) return t;
     this.db.prepare("UPDATE tasks SET assignee = ?, assignee_name = ?, updated_at = ? WHERE id = ?").run(assignee?.id ?? null, assignee?.name ?? null, now(), taskId);
-    this.event(taskId, by.id, by.name, "assigned", assignee ? `pour ${assignee.name}` : "pour toute l'équipe");
+    this.event(taskId, by.id, by.name, "assigned", assignee ? tr`pour ${assignee.name}` : tr("pour toute l'équipe"));
     return this.task(taskId)!;
   }
 

@@ -13,6 +13,7 @@ import {
   useExtensionState,
   usePortalElement,
 } from "@blocknote/react";
+import { tr } from "./lang.js";
 
 /**
  * The menu of the ⠿ handle, like Notion's: duplicate, turn into, move, comment,
@@ -20,14 +21,14 @@ import {
  */
 
 const TURN_INTO: { label: string; type: string; props?: Record<string, unknown> }[] = [
-  { label: "Texte", type: "paragraph" },
-  { label: "Titre 1", type: "heading", props: { level: 1 } },
-  { label: "Titre 2", type: "heading", props: { level: 2 } },
-  { label: "Titre 3", type: "heading", props: { level: 3 } },
-  { label: "Liste à puces", type: "bulletListItem" },
-  { label: "Liste numérotée", type: "numberedListItem" },
-  { label: "Cases à cocher", type: "checkListItem" },
-  { label: "Citation", type: "quote" },
+  { label: tr("Texte"), type: "paragraph" },
+  { label: tr("Titre 1"), type: "heading", props: { level: 1 } },
+  { label: tr("Titre 2"), type: "heading", props: { level: 2 } },
+  { label: tr("Titre 3"), type: "heading", props: { level: 3 } },
+  { label: tr("Liste à puces"), type: "bulletListItem" },
+  { label: tr("Liste numérotée"), type: "numberedListItem" },
+  { label: tr("Cases à cocher"), type: "checkListItem" },
+  { label: tr("Citation"), type: "quote" },
 ];
 
 /** Block types whose text can be turned into another kind of text block. */
@@ -74,13 +75,13 @@ function Items() {
   return (
     <>
       <Item className="bn-menu-item" onClick={duplicate}>
-        Dupliquer
+        {tr("Dupliquer")}
       </Item>
       {canTurn && (
         <Components.Generic.Menu.Root position="right" sub portalElement={portal}>
           <Components.Generic.Menu.Trigger sub>
             <Item className="bn-menu-item" subTrigger>
-              Transformer en
+              {tr("Transformer en")}
             </Item>
           </Components.Generic.Menu.Trigger>
           <Components.Generic.Menu.Dropdown sub className="bn-menu-dropdown">
@@ -96,20 +97,20 @@ function Items() {
         </Components.Generic.Menu.Root>
       )}
       <Item className="bn-menu-item" onClick={() => move(true)}>
-        Monter
+        {tr("Monter")}
       </Item>
       <Item className="bn-menu-item" onClick={() => move(false)}>
-        Descendre
+        {tr("Descendre")}
       </Item>
       {canTurn && (
         <Item className="bn-menu-item" onClick={comment}>
-          Commenter
+          {tr("Commenter")}
         </Item>
       )}
-      <BlockColorsItem>Couleurs</BlockColorsItem>
-      <TableRowHeaderItem>Ligne d'en-tête</TableRowHeaderItem>
-      <TableColumnHeaderItem>Colonne d'en-tête</TableColumnHeaderItem>
-      <RemoveBlockItem>Supprimer</RemoveBlockItem>
+      <BlockColorsItem>{tr("Couleurs")}</BlockColorsItem>
+      <TableRowHeaderItem>{tr("Ligne d'en-tête")}</TableRowHeaderItem>
+      <TableColumnHeaderItem>{tr("Colonne d'en-tête")}</TableColumnHeaderItem>
+      <RemoveBlockItem>{tr("Supprimer")}</RemoveBlockItem>
     </>
   );
 }

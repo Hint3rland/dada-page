@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { Role } from "./db.ts";
+import { live } from "./lang/index.ts";
 
 /**
  * Who may do what in a project, and who belongs to it.
@@ -18,7 +19,7 @@ import type { Role } from "./db.ts";
 /** The rights a role can hold. The code checks these words; a role is any set of them. */
 export const CAPS = ["view", "comment", "propose", "edit", "tasks", "assign", "confirm", "members", "settings"] as const;
 export type Cap = (typeof CAPS)[number];
-export const capLabel: Record<Cap, string> = {
+export const capLabel: Record<Cap, string> = live({
   view: "Voir le projet",
   comment: "Commenter",
   propose: "Proposer des changements",
@@ -28,7 +29,7 @@ export const capLabel: Record<Cap, string> = {
   confirm: "Confirmer les propositions",
   members: "Inviter, changer les rôles des personnes",
   settings: "Régler le projet : accès, règles, rôles, skills",
-};
+});
 
 export interface RoleDef {
   /** Short stable id ("editor", "monteur"): what members and invitations point at. */
@@ -44,13 +45,13 @@ export const LEAD = "lead";
 /** The role every team member holds in a project open to the team, unless a role set says otherwise. */
 export const DEFAULT_TEAM_ROLE = "editor";
 
-export const TEMPLATES: RoleDef[] = [
+export const TEMPLATES: RoleDef[] = live([
   { id: "lead", label: "Responsable", description: "Tout : inviter, changer les rôles et les règles, confirmer.", can: [...CAPS] },
   { id: "editor", label: "Éditeur", description: "Crée, modifie, publie, prend et confie des tâches, confirme.", can: ["view", "comment", "propose", "edit", "tasks", "assign", "confirm"] },
   { id: "commenter", label: "Commentateur", description: "Lit, commente, suggère, fait les tâches qu'on lui confie.", can: ["view", "comment", "propose"] },
   { id: "viewer", label: "Lecteur", description: "Lit seulement.", can: ["view"] },
   { id: "client", label: "Client", description: "Externe : lit et commente ce qu'on lui montre.", can: ["view", "comment"] },
-];
+]);
 
 /** What a team or a project writes: roles to add or change, and template ids it removes. */
 export interface RoleSet {
@@ -136,8 +137,8 @@ export function roleSetFrom(base: { roles: RoleDef[]; teamRole: string }, wanted
 
 /** A short id from a label: "Monteur vidéo" -> "monteur-video". */
 export function roleIdFrom(label: string, taken: Set<string>): string {
-  let id = label.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 34);
-  if (!/^[a-z]/.test(id)) id = `role-${id}`.replace(/-+$/, "");
+  let id = label.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).join("-").slice(0, 34);
+  if (!/^[a-z]/.test(id)) id = `role-${id}`.replace(/-$/, "");
   if (id.length < 2) id = "role";
   let out = id;
   for (let n = 2; taken.has(out); n++) out = `${id}-${n}`;

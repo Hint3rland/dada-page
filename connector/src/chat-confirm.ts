@@ -119,11 +119,11 @@ const ASK_SCHEMA = {
   properties: {
     choice: {
       type: "string" as const,
-      title: "Ta décision",
+      title: "Your decision",
       oneOf: [
-        { const: "keep", title: "Publier maintenant" },
-        { const: "refuse", title: "Refuser" },
-        { const: "later", title: "Décider plus tard" },
+        { const: "keep", title: "Publish now" },
+        { const: "refuse", title: "Refuse" },
+        { const: "later", title: "Decide later" },
       ],
     },
   },
@@ -163,6 +163,6 @@ export async function askInChat(
   }
   if (can.card || !can.question) return null;
   const s = (proposed.structuredContent ?? {}) as { name?: string; summary?: string; review_link?: string };
-  const message = [`Un agent propose un changement à « ${s.name ?? "la page"} ».`, s.summary ? s.summary : "", s.review_link ? `Aperçu : ${s.review_link}` : "", "Publier maintenant ?"].filter(Boolean).join("\n");
+  const message = [`An agent suggests a change to “${s.name ?? "the page"}”.`, s.summary ? s.summary : "", s.review_link ? `Preview: ${s.review_link}` : "", "Publish now?"].filter(Boolean).join("\n");
   return inputRequired({ inputRequests: { [ASK_KEY]: inputRequired.elicit({ message, requestedSchema: ASK_SCHEMA }) } }) as unknown as CallToolResult;
 }

@@ -1,4 +1,5 @@
 import { escapeHtml, printPage } from "./export-print.ts";
+import { tr } from "./lang/index.ts";
 
 /**
  * A Dada Canvas as pictures (one SVG per canvas page), a PDF (one canvas page per sheet of
@@ -79,7 +80,7 @@ export function canvasPages(nodes: BoardNode[]): BoardNode[] {
 export function canvasPageToSvg(nodes: BoardNode[], pageId: string, image: (src: string) => string | null = () => null): string {
   const on = nodes.filter((x) => x.page === pageId && x.type !== "pin" && x.type !== "claim");
   const boxes = on.filter((x) => x.type !== "arrow");
-  if (!boxes.length) return `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400" viewBox="0 0 800 400"><rect width="800" height="400" fill="#FBFBFA"/>${textBlock(0, 170, 800, 60, "Page vide", 22, { color: "#A6A5A1", center: true })}</svg>`;
+  if (!boxes.length) return `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="400" viewBox="0 0 800 400"><rect width="800" height="400" fill="#FBFBFA"/>${textBlock(0, 170, 800, 60, tr("Page vide"), 22, { color: "#A6A5A1", center: true })}</svg>`;
   const pad = 60;
   const minX = Math.min(...boxes.map((b) => n(b.x))) - pad;
   const minY = Math.min(...boxes.map((b) => n(b.y) - (b.type === "section" ? 50 : 0))) - pad;
@@ -118,14 +119,14 @@ export function canvasPageToSvg(nodes: BoardNode[], pageId: string, image: (src:
         break;
       case "card":
         parts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10" fill="#FFFFFF" stroke="#DAD9D5"/>`);
-        parts.push(textBlock(x + 16, y + h / 2 - 26, w - 32, 26, String(e.title || "Lien"), 19, { weight: 500 }));
+        parts.push(textBlock(x + 16, y + h / 2 - 26, w - 32, 26, String(e.title || tr("Lien")), 19, { weight: 500 }));
         if (e.sub || e.kind) parts.push(textBlock(x + 16, y + h / 2 + 2, w - 32, 22, String(e.sub || e.kind), 14, { color: "#8C8B87" }));
         break;
       case "frame":
         parts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="8" fill="#F7F7F5" stroke="#DAD9D5"/>`);
         parts.push(`<rect x="${x}" y="${y}" width="${w}" height="40" rx="8" fill="#FFFFFF" stroke="#DAD9D5"/>`);
         parts.push(textBlock(x + 14, y + 8, w - 28, 26, String(e.name || "Page"), 16, { weight: 600 }));
-        parts.push(textBlock(x + 20, y + 40, w - 40, h - 40, e.ref ? "Page Web (exportée à part)" : "Cadre vide", 18, { color: "#A6A5A1", center: true }));
+        parts.push(textBlock(x + 20, y + 40, w - 40, h - 40, e.ref ? tr("Page Web (exportée à part)") : tr("Cadre vide"), 18, { color: "#A6A5A1", center: true }));
         break;
       case "image": {
         const src = String(e.src ?? "");
@@ -164,7 +165,7 @@ export function canvasToMarkdown(title: string, nodes: BoardNode[]): string {
       case "shape":
         return t ? `- [${t}]` : null;
       case "card":
-        return `- [${e.title || "Lien"}](${e.url || "#"})`;
+        return `- [${e.title || tr("Lien")}](${e.url || "#"})`;
       case "frame":
         return `- Page Web : ${e.name || "Page"}`;
       case "image":

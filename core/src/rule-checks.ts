@@ -9,6 +9,7 @@ import type { VersionStore } from "./versions.ts";
 import { esc, page } from "./views.ts";
 import { WorkError, type Work } from "./work.ts";
 import type { Actor } from "./work-routes.ts";
+import { live, tr } from "./lang/index.ts";
 
 /**
  * Rule checks: before an agent publishes, takes a task or hands one back, it answers the checklist that
@@ -30,7 +31,7 @@ import type { Actor } from "./work-routes.ts";
 
 export type Moment = "publish" | "take" | "hand";
 export const MOMENTS: Moment[] = ["publish", "take", "hand"];
-export const momentLabel: Record<Moment, string> = { publish: "publier", take: "prendre une tâche", hand: "rendre une tâche" };
+export const momentLabel: Record<Moment, string> = live({ publish: "publier", take: "prendre une tâche", hand: "rendre une tâche" });
 
 export type CheckStatus = "ok" | "fixed" | "na" | "blocked";
 export const CHECK_STATUSES: CheckStatus[] = ["ok", "fixed", "na", "blocked"];
@@ -51,10 +52,10 @@ export interface Rule {
  * sends them as "found"; each one holds the action like a "blocked" line, and the team's admins decide:
  * update the rule or the project's theme, go on this once, or stop.
  */
-export const DADA_RULES: Record<string, string> = {
+export const DADA_RULES: Record<string, string> = live({
   "d-tabs": "Pas de menu d'onglets codé dans une page : les pages qui vont ensemble forment un ensemble, et Dada Page dessine la même barre d'onglets sur chacune.",
   "d-theme": "La page suit le thème de l'équipe ou du projet (couleurs et polices du thème).",
-};
+});
 
 /** Reads the presentation problems the connector found on a page: known ids only, with their detail. */
 export function readFound(raw: unknown): (Rule & { note: string })[] {
@@ -84,12 +85,12 @@ export interface Answer {
 }
 
 export type QuestionStatus = "open" | "allowed" | "rule" | "refused";
-export const questionStatusLabel: Record<QuestionStatus, string> = {
+export const questionStatusLabel: Record<QuestionStatus, string> = live({
   open: "En attente",
   allowed: "Hors règle, accepté une fois",
   rule: "La règle va changer",
   refused: "Ne pas publier",
-};
+});
 
 export interface RuleQuestion {
   id: string;
@@ -329,7 +330,7 @@ export function mountRuleChecks(app: Express, deps: RuleCheckDeps): void {
       } catch (error) {
         const status = error instanceof WorkError ? error.status : 500;
         if (!(error instanceof WorkError)) console.error(error);
-        res.status(status).send(page({ title: "Oups", body: `<h1>Impossible</h1><p class="lead">${esc(error instanceof Error ? error.message : "")}</p>` }));
+        res.status(status).send(page({ title: tr("Oups"), body: tr`<h1>Impossible</h1><p class="lead">${esc(error instanceof Error ? error.message : "")}</p>` }));
       }
     };
 
@@ -437,7 +438,7 @@ export function mountRuleChecks(app: Express, deps: RuleCheckDeps): void {
     if (!MOMENTS.includes(moment)) throw new WorkError(400, `moment must be one of ${MOMENTS.join(", ")}.`);
     const ref = typeof b.ref === "string" ? b.ref : "";
     const { project, taskId } = projectOf(a, b);
-    const title = String(b.title ?? "").trim() || (taskId ? (work.task(taskId)?.title ?? "") : "") || "Sans titre";
+    const title = String(b.title ?? "").trim() || (taskId ? (work.task(taskId)?.title ?? "") : "") || tr("Sans titre");
     if (!a.agent) return { result: "pass", rules: [], note: "People are not checked." };
     // Taking again a task you hold only renews the hold: it was checked when you took it.
     if (moment === "take" && taskId && work.task(taskId)?.holder === a.agent.id) return { result: "pass", rules: [], note: "Already yours." };
@@ -474,7 +475,7 @@ export function mountRuleChecks(app: Express, deps: RuleCheckDeps): void {
         checks.markUsed(q.id);
         logIt(q.id);
         notifier?.inbox.doneFor(a.workspaceId, { kind: "rule", id: q.id }, a.agent.id);
-        if (taskId) work.event(taskId, a.agent.id, a.agent.name, "hors_regle", `Hors règle (${momentLabel[moment]}), accepté par ${q.decided_by_name}: ${blocked.map((r) => r.text).join(" · ")}`.slice(0, 1000));
+        if (taskId) work.event(taskId, a.agent.id, a.agent.name, "hors_regle", tr`Hors règle (${momentLabel[moment]}), accepté par ${q.decided_by_name}: ${blocked.map((r) => r.text).join(" · ")}`.slice(0, 1000));
         return { ...base, result: "pass", out_of_rule: true, question: questionJson(q) };
       }
       res.status(409);
@@ -519,7 +520,7 @@ export function mountRuleChecks(app: Express, deps: RuleCheckDeps): void {
     const status = ACTIONS[action];
     if (!status) throw new WorkError(404, "Unknown action.");
     if (q.status !== "open") throw new WorkError(409, "This question already has an answer.");
-    if (!(await mayDecide(a, q))) throw new WorkError(403, "Les règles de l'équipe ou du projet ne te laissent pas répondre à cette question.");
+    if (!(await mayDecide(a, q))) throw new WorkError(403, tr("Les règles de l'équipe ou du projet ne te laissent pas répondre à cette question."));
     const done = checks.decide(q.id, status, { id: a.user.id, name: a.user.name || a.user.email }, note.trim());
     notifier?.ruleDecided(done, whoOf(a), q.project_id ? (library.folder(q.project_id)?.name ?? "") : "");
     return done;
@@ -551,7 +552,7 @@ export function mountRuleChecks(app: Express, deps: RuleCheckDeps): void {
     const project = q.project_id ? library.folder(q.project_id) : null;
     const can = q.status === "open" && (await mayDecide(a, q));
     const rules = blocked
-      .map((r) => `<li><div class="src">${r.source === "team" ? "Règle de l'équipe" : r.source === "dada" ? "Vérifié par Dada Page" : `Règle du projet ${esc(project?.name ?? "")}`}</div><div>${esc(r.text)}</div><div class="why">${r.source === "dada" ? "Trouvé" : esc(q.agent_name)} : ${esc(r.note)}</div></li>`)
+      .map((r) => `<li><div class="src">${r.source === "team" ? tr("Règle de l'équipe") : r.source === "dada" ? tr("Vérifié par Dada Page") : tr`Règle du projet ${esc(project?.name ?? "")}`}</div><div>${esc(r.text)}</div><div class="why">${r.source === "dada" ? tr("Trouvé") : esc(q.agent_name)} : ${esc(r.note)}</div></li>`)
       .join("");
     const embed = req.query.embed === "1" ? "?embed=1" : "";
     // One answer among three, one note, one button.
@@ -560,14 +561,14 @@ export function mountRuleChecks(app: Express, deps: RuleCheckDeps): void {
     const state =
       q.status === "open"
         ? can
-          ? `<form class="choices" method="post" action="/id/rules/questions/${esc(q.id)}/answer${embed}"><div class="opts">${blocked.some((r) => r.id === "d-theme") ? choice("rule", "Mettre à jour le thème du projet", `${q.agent_name} fait un thème à partir du style de la page ; tu l'appliques au projet dans Réglages > Thèmes, puis il republie la page avec ce thème.`, true) : blocked.every((r) => r.id === "d-tabs") ? choice("rule", "Faire de vrais onglets", `${q.agent_name} publie chaque onglet comme une page du dossier et en fait un ensemble : Dada Page dessine la barre d'onglets.`, true) : choice("rule", "Mettre à jour la règle", `${q.agent_name} propose le changement de règle ; tu le confirmes, puis il reprend en suivant la nouvelle règle.`, true)}${choice("allow", "Continuer quand même, cette fois", "L'action se fait une fois, marquée « hors règle » avec la raison. La règle ne change pas.")}${choice("refuse", "Ne pas continuer", `${q.agent_name} ne publie pas et reprend son travail.`)}</div><textarea name="note" rows="2" placeholder="Un mot pour ${esc(q.agent_name)} (facultatif)"></textarea><div class="send"><button class="btn primary inline">Répondre</button></div></form>`
-          : `<div class="state">En attente d'une réponse. Les règles de l'équipe ou du projet ne te laissent pas répondre ici.</div>`
-        : `<div class="state"><b>${esc(questionStatusLabel[q.status])}</b>${q.decided_by_name ? ` · par ${esc(q.decided_by_name)}` : ""}${q.decided_note ? `<br>${esc(q.decided_note)}` : ""}</div>`;
+          ? tr`<form class="choices" method="post" action="/id/rules/questions/${esc(q.id)}/answer${embed}"><div class="opts">${blocked.some((r) => r.id === "d-theme") ? choice("rule", tr("Mettre à jour le thème du projet"), tr`${q.agent_name} fait un thème à partir du style de la page ; tu l'appliques au projet dans Réglages > Thèmes, puis il republie la page avec ce thème.`, true) : blocked.every((r) => r.id === "d-tabs") ? choice("rule", tr("Faire de vrais onglets"), tr`${q.agent_name} publie chaque onglet comme une page du dossier et en fait un ensemble : Dada Page dessine la barre d'onglets.`, true) : choice("rule", tr("Mettre à jour la règle"), tr`${q.agent_name} propose le changement de règle ; tu le confirmes, puis il reprend en suivant la nouvelle règle.`, true)}${choice("allow", tr("Continuer quand même, cette fois"), tr("L'action se fait une fois, marquée « hors règle » avec la raison. La règle ne change pas."))}${choice("refuse", tr("Ne pas continuer"), tr`${q.agent_name} ne publie pas et reprend son travail.`)}</div><textarea name="note" rows="2" placeholder="Un mot pour ${esc(q.agent_name)} (facultatif)"></textarea><div class="send"><button class="btn primary inline">Répondre</button></div></form>`
+          : tr`<div class="state">En attente d'une réponse. Les règles de l'équipe ou du projet ne te laissent pas répondre ici.</div>`
+        : `<div class="state"><b>${esc(questionStatusLabel[q.status])}</b>${q.decided_by_name ? tr` · par ${esc(q.decided_by_name)}` : ""}${q.decided_note ? `<br>${esc(q.decided_note)}` : ""}</div>`;
     return page({
-      title: "Question sur les règles",
+      title: tr("Question sur les règles"),
       user: a.user,
       embed: req.query.embed === "1",
-      body: `${CSS}<div class="rq"><h1>Une règle bloque</h1><p class="lead">${esc(q.agent_name)} veut ${esc(momentLabel[q.moment])} : <b>${esc(q.target_title)}</b>${project ? ` (projet ${esc(project.name)})` : ""}. ${blocked.length > 1 ? "Ces règles manquent, ne sont pas claires ou ne peuvent pas être suivies" : "Cette règle manque, n'est pas claire ou ne peut pas être suivie"} ici.</p><ul class="rules">${rules}</ul>${state}</div>`,
+      body: tr`${CSS}<div class="rq"><h1>Une règle bloque</h1><p class="lead">${esc(q.agent_name)} veut ${esc(momentLabel[q.moment])} : <b>${esc(q.target_title)}</b>${project ? tr` (projet ${esc(project.name)})` : ""}. ${blocked.length > 1 ? tr("Ces règles manquent, ne sont pas claires ou ne peuvent pas être suivies") : tr("Cette règle manque, n'est pas claire ou ne peut pas être suivie")} ici.</p><ul class="rules">${rules}</ul>${state}</div>`,
     });
   }));
 

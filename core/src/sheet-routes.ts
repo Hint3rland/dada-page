@@ -3,10 +3,11 @@ import express, { type Express, type Request, type Response } from "express";
 import type { Store } from "./db.ts";
 import type { Item, Library, Viewer } from "./library.ts";
 import type { Cap } from "./project-access.ts";
-import { norm, Sheets, SheetError, type ColumnKind, type ItemOut, type Op, type SheetActor, type SheetItem, type Tag, type TagList } from "./sheet.ts";
+import { bothNames, norm, Sheets, SheetError, type ColumnKind, type ItemOut, type Op, type SheetActor, type SheetItem, type Tag, type TagList } from "./sheet.ts";
 import { errorBox, esc, page } from "./views.ts";
 import type { Actor } from "./work-routes.ts";
 import type { Here } from "./here.ts";
+import { browserTr, live, tr, trPage } from "./lang/index.ts";
 
 /**
  * HTTP for Dada Sheet. JSON under /id/api/sheet (the browser and the connector use the same calls),
@@ -52,7 +53,7 @@ const APP_DIR = new URL("./sheet-app/", import.meta.url);
 const asset = (name: string) => readFileSync(new URL(name, APP_DIR), "utf8");
 const themeStyle = (css: string) => (css ? `<style id="dada-theme">${css.replace(/<\//g, "<\\/")}</style>` : "");
 const READ_ONLY = "Your role in this project lets you look at its sheets, not change them.";
-const ROLE_FR: Record<string, string> = { owner: "Propriétaire", admin: "Admin", member: "Membre" };
+const ROLE_FR: Record<string, string> = live({ owner: "Propriétaire", admin: "Admin", member: "Membre" });
 
 export function mountSheets(app: Express, deps: SheetDeps): void {
   const { sheets, library, store } = deps;
@@ -62,7 +63,7 @@ export function mountSheets(app: Express, deps: SheetDeps): void {
     userId: a.user.id,
     userName: a.user.name || a.user.email,
     workspaceId: a.workspaceId,
-    agent: a.agent ? a.agent.name : req.get("authorization")?.startsWith("Bearer ") || req.get("x-dada-internal-secret") ? "Agent" : null,
+    agent: a.agent ? a.agent.name : req.get("authorization")?.startsWith("Bearer ") || req.get("x-dada-internal-secret") ? tr("Agent") : null,
   });
   /** For records that do not need to say who acted (making the team's contacts list). */
   const plain = (a: Actor): SheetActor => ({ userId: a.user.id, userName: a.user.name || a.user.email, workspaceId: a.workspaceId, agent: a.agent?.name ?? null });
@@ -96,7 +97,7 @@ export function mountSheets(app: Express, deps: SheetDeps): void {
       people: (all: Person[]): Person[] =>
         all
           .filter((p) => inCells.has(p.ref) || (p.kind === "member" && known.has(p.ref.slice(2))) || (p.kind === "agent" && known.has(store.agentById(p.ref.slice(2))?.owner_user_id ?? "")))
-          .map((p) => (mine(p) ? p : { ref: p.ref, name: p.name, kind: p.kind, ...(p.kind === "contact" ? {} : { role: p.kind === "agent" ? "Agent" : "Équipe" }) })),
+          .map((p) => (mine(p) ? p : { ref: p.ref, name: p.name, kind: p.kind, ...(p.kind === "contact" ? {} : { role: p.kind === "agent" ? tr("Agent") : tr("Équipe") }) })),
       tags: (all: Tag[]): Tag[] => all.filter((t) => t.list_id !== contacts || inCells.has(`t:${t.id}`)).map((t) => (t.list_id === contacts ? { ...t, fields: {} } : t)),
     };
   };
@@ -121,7 +122,7 @@ export function mountSheets(app: Express, deps: SheetDeps): void {
     }
     for (const g of store.agentsOf(a.workspaceId)) {
       if (g.status !== "active") continue;
-      out.push({ ref: `a:${g.id}`, name: g.name, kind: "agent", role: `Agent de ${g.owner_name || g.owner_email}` });
+      out.push({ ref: `a:${g.id}`, name: g.name, kind: "agent", role: tr`Agent de ${g.owner_name || g.owner_email}` });
     }
     const contacts = sheets.contactsList(plain(a));
     for (const t of sheets.lists(a.workspaceId, []).tags.filter((t) => t.list_id === contacts.id)) {
@@ -262,8 +263,8 @@ export function mountSheets(app: Express, deps: SheetDeps): void {
     api((a, req) => {
       const label = String(req.body?.label ?? "").trim();
       const id = String(req.params.id);
-      if (req.body?.if_changed) return { version: sheets.versionIfChanged(who(a, req), id, label || "Après le travail de l'agent") };
-      return { version: sheets.saveVersion(who(a, req), id, label || "Version enregistrée") };
+      if (req.body?.if_changed) return { version: sheets.versionIfChanged(who(a, req), id, label || tr("Après le travail de l'agent")) };
+      return { version: sheets.saveVersion(who(a, req), id, label || tr("Version enregistrée")) };
     }),
   );
   app.get("/id/api/sheet/:id/versions/:n", api((a, req) => sheets.version(a, String(req.params.id), Number(req.params.n))));
@@ -380,7 +381,9 @@ export function mountSheets(app: Express, deps: SheetDeps): void {
   app.get("/id/sheet-app/:file", (req, res) => {
     const file = String(req.params.file);
     if (!/^sheet\.(js|css)$/.test(file)) return res.status(404).end();
-    res.type(file.endsWith(".js") ? "js" : "css").set("Cache-Control", "no-cache").send(asset(file));
+    // The script reads its texts through tr, in the language of the person.
+    const js = file.endsWith(".js");
+    res.type(js ? "js" : "css").set("Cache-Control", "no-cache").send(js ? browserTr() + asset(file) : asset(file));
   });
 
   app.get("/id/sheet/:id", async (req, res) => {
@@ -403,14 +406,14 @@ export function mountSheets(app: Express, deps: SheetDeps): void {
         .type("html")
         .set("Cache-Control", "no-store")
         .send(
-          asset("sheet.html")
+          trPage(asset("sheet.html"))
             .replace("{{TITLE}}", esc(sheet.title))
             .replace("{{BOOT}}", JSON.stringify(boot).replace(/</g, "\\u003c"))
             .replace("<!--theme-->", deps.themeCss ? themeStyle(deps.themeCss(a, folder?.id ?? null)) : ""),
         );
     } catch (error) {
       if (!(error instanceof SheetError)) throw error;
-      res.status(error.status).send(page({ title: "Sheet", user: a.user, body: errorBox("Ce Sheet est introuvable, ou vous n'y avez pas accès.") }));
+      res.status(error.status).send(page({ title: "Sheet", user: a.user, body: errorBox(tr("Ce Sheet est introuvable, ou vous n'y avez pas accès.")) }));
     }
   });
 
@@ -431,7 +434,7 @@ export function mountSheets(app: Express, deps: SheetDeps): void {
 
   function findOrMakeList(actor: SheetActor, lists: TagList[], ref: string, folderId: string | null, options?: unknown, kind: "tag" | "status" = "tag"): TagList {
     const found = lists.find((l) => l.id === ref) ?? lists.find((l) => norm(l.name) === norm(ref) && l.kind !== "contacts");
-    const list = found ?? sheets.createList(actor, { name: ref || "Étiquettes", kind, folder_id: folderId });
+    const list = found ?? sheets.createList(actor, { name: ref || tr("Étiquettes"), kind, folder_id: folderId });
     if (!found) lists.push(list);
     if (Array.isArray(options)) for (const o of options.slice(0, 100)) if (String(o).trim()) sheets.saveTag(actor, list.id, { name: String(o) });
     return list;
@@ -460,7 +463,7 @@ export function mountSheets(app: Express, deps: SheetDeps): void {
       const r = String(ref ?? "");
       const c = items.get(r);
       if (c && c.type === "column") return c;
-      const byName = cols().find((x) => norm(x.name) === norm(r));
+      const byName = bothNames(r).map((n) => cols().find((x) => norm(x.name) === n)).find(Boolean);
       if (!byName) throw new SheetError(400, `No column "${r}". Columns: ${cols().map((x) => `"${String(x.name)}"`).join(", ")}.`);
       return byName;
     };
@@ -476,7 +479,7 @@ export function mountSheets(app: Express, deps: SheetDeps): void {
     };
     const viewRef = (ref: unknown): SheetItem => {
       const r = String(ref ?? "");
-      const v = items.get(r) ?? views().find((x) => norm(x.name) === norm(r));
+      const v = items.get(r) ?? bothNames(r).map((n) => views().find((x) => norm(x.name) === n)).find(Boolean);
       if (!v || v.type !== "view") throw new SheetError(400, `No view "${r}".`);
       return v;
     };
@@ -572,7 +575,7 @@ export function mountSheets(app: Express, deps: SheetDeps): void {
           const kind = String(c.kind ?? "text") as ColumnKind;
           const id = newId("c");
           const order = Math.max(0, ...cols().map((x) => Number(x.order) || 0)) + 1;
-          const item: SheetItem = { id, type: "column", name: String(c.name ?? "Colonne"), kind, order };
+          const item: SheetItem = { id, type: "column", name: String(c.name ?? tr("Colonne")), kind, order };
           if (kind === "tags") item.list = findOrMakeList(actor, lists, String(c.list ?? c.name ?? ""), folderId, c.options).id;
           if (kind === "status") item.list = c.list ? findOrMakeList(actor, lists, String(c.list), null, c.options, "status").id : sheets.statusList(actor).id;
           items.set(id, item);
@@ -608,7 +611,7 @@ export function mountSheets(app: Express, deps: SheetDeps): void {
             }
           }
           if (String(c.action) === "add_view") {
-            const item: SheetItem = { id: newId("v"), type: "view", name: "Vue", layout: "table", order: views().length + 1, ...set };
+            const item: SheetItem = { id: newId("v"), type: "view", name: tr("Vue"), layout: "table", order: views().length + 1, ...set };
             items.set(item.id, item);
             ops.push({ op: "put", item });
           } else ops.push({ op: "patch", id: viewRef(c.view).id, set });

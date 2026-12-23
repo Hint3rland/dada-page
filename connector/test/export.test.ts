@@ -58,8 +58,8 @@ describe("export_file", () => {
     const r = (await client.callTool({ name: "export_file", arguments: { id: "fld_1", format: "zip" } }, { onprogress: (p) => void seen.push(p) })) as any;
     expect(r.structuredContent.bytes).toBe(1_200_000);
     expect(seen.length).toBeGreaterThanOrEqual(3);
-    expect(seen[0]!.message).toBe("Préparation de l'export");
-    expect(seen.at(-1)).toMatchObject({ progress: 3, total: 3, message: "Prêt" });
+    expect(seen[0]!.message).toBe("Preparing the export");
+    expect(seen.at(-1)).toMatchObject({ progress: 3, total: 3, message: "Ready" });
     // A binary file is not put in the answer: the link only.
     expect(r.content.some((c: any) => c.type === "resource")).toBe(false);
   });

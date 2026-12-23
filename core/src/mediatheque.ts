@@ -7,6 +7,7 @@ import type { Media } from "./media.ts";
 import { mergeMadeWith, parseJson, type FileInfo, type MadeWith } from "./media-sheet.ts";
 import { cleanWork, ffmpegAvailable, kindOf, makePreviews, sheetOf, WEB_IMAGES, type MediaKind } from "./previews.ts";
 import { norm, type SheetActor, type Sheets, type Tag, type TagList } from "./sheet.ts";
+import { live, tr } from "./lang/index.ts";
 
 /**
  * The media library: photos, videos, sounds and PDFs filed in the projects' folders, found by tags.
@@ -24,13 +25,13 @@ import { norm, type SheetActor, type Sheets, type Tag, type TagList } from "./sh
 export const ORIGIN_KINDS = ["here", "disk", "link", "place", "page"] as const;
 export type OriginKind = (typeof ORIGIN_KINDS)[number];
 
-export const MEDIA_STATUSES: [string, string][] = [
+export const MEDIA_STATUSES: [string, string][] = live([
   ["Brouillon", "gray"],
   ["Référence", "blue"],
   ["Sélection", "green"],
   ["Validé", "purple"],
   ["Livré", "orange"],
-];
+]);
 
 /** Originals up to this size stay on the server unless told otherwise. */
 export const KEEP_ORIGINAL_BYTES = (Number(process.env.DADA_MEDIATHEQUE_KEEP_MB) || 200) * 1024 * 1024;
@@ -676,19 +677,19 @@ export class Mediatheque {
       const statusTags = sid ? this.sheets.lists(viewer.workspaceId, []).tags.filter((t) => t.list_id === sid) : [];
       const groups = statusTags.map((t) => {
         const items = rows.filter((r) => r.status_tag === t.id);
-        return { tag: { id: t.id, name: t.name, color: t.color, list_id: t.list_id, list: "Statut" }, count: items.length, items: this.view(viewer, items.slice(0, per)) };
+        return { tag: { id: t.id, name: t.name, color: t.color, list_id: t.list_id, list: tr("Statut") }, count: items.length, items: this.view(viewer, items.slice(0, per)) };
       });
       const none = rows.filter((r) => !r.status_tag);
-      return { list: { id: "status", name: "Statut" }, groups: [...groups.filter((g) => g.count), ...(none.length ? [{ tag: null, count: none.length, items: this.view(viewer, none.slice(0, per)) }] : [])] };
+      return { list: { id: "status", name: tr("Statut") }, groups: [...groups.filter((g) => g.count), ...(none.length ? [{ tag: null, count: none.length, items: this.view(viewer, none.slice(0, per)) }] : [])] };
     }
     if (q.list === "folder") {
       const visible = this.library.visibleFolders(viewer);
       const by = new Map<string, Row[]>();
       for (const r of rows) by.set(r.folder_id ?? "", [...(by.get(r.folder_id ?? "") ?? []), r]);
       return {
-        list: { id: "folder", name: "Dossier" },
+        list: { id: "folder", name: tr("Dossier") },
         groups: [...by.entries()].map(([fid, items]) => ({
-          tag: { id: fid, name: fid ? (visible.get(fid)?.name ?? "Dossier") : "À ranger", color: "gray", list_id: "folder", list: "Dossier" },
+          tag: { id: fid, name: fid ? (visible.get(fid)?.name ?? tr("Dossier")) : tr("À ranger"), color: "gray", list_id: "folder", list: tr("Dossier") },
           count: items.length,
           items: this.view(viewer, items.slice(0, per)),
         })),
@@ -982,7 +983,7 @@ export class Mediatheque {
   private ensureStatusList(actor: SheetActor): string {
     const id = this.statusListId(actor.workspaceId);
     if (id && this.sheets.list(actor.workspaceId, id)) return id;
-    const list = this.sheets.createList(actor, { name: "Statut des médias", kind: "tag" });
+    const list = this.sheets.createList(actor, { name: tr("Statut des médias"), kind: "tag" });
     for (const [name, color] of MEDIA_STATUSES) this.sheets.saveTag(actor, list.id, { name, color });
     this.db.prepare("INSERT INTO mediatheque_settings (workspace_id, key, value) VALUES (?, 'status_list', ?) ON CONFLICT (workspace_id, key) DO UPDATE SET value = excluded.value").run(actor.workspaceId, list.id);
     return list.id;
@@ -1041,8 +1042,8 @@ export class Mediatheque {
     }
     const found = this.findTagByName(actor.workspaceId, folderId, name);
     if (found) return found;
-    let list = usable.find((l) => norm(l.name) === "etiquettes");
-    if (!list) list = this.sheets.createList(actor, { name: "Étiquettes", kind: "tag", folder_id: this.projectOf(folderId) });
+    let list = usable.find((l) => ["etiquettes", "tags"].includes(norm(l.name)));
+    if (!list) list = this.sheets.createList(actor, { name: tr("Étiquettes"), kind: "tag", folder_id: this.projectOf(folderId) });
     return this.sheets.saveTag(actor, list.id, { name });
   }
 
@@ -1144,7 +1145,7 @@ export class Mediatheque {
       if (!tagId) return null;
       if (!statusCache.has(tagId)) {
         const t = this.sheets.tag(viewer.workspaceId, tagId);
-        statusCache.set(tagId, t ? { id: t.id, name: t.name, color: t.color, list_id: t.list_id, list: "Statut" } : null);
+        statusCache.set(tagId, t ? { id: t.id, name: t.name, color: t.color, list_id: t.list_id, list: tr("Statut") } : null);
       }
       return statusCache.get(tagId)!;
     };

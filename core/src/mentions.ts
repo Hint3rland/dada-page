@@ -3,6 +3,7 @@ import type { Store } from "./db.ts";
 import type { Library, Viewer } from "./library.ts";
 import { mentionMail, type Mailer } from "./mail.ts";
 import type { Notifier } from "./inbox-routes.ts";
+import { tr } from "./lang/index.ts";
 
 /**
  * @mentions in comments.
@@ -75,7 +76,7 @@ export function mentionsRouter(deps: MentionDeps): Router {
     const members = deps.store.members(viewer.workspaceId).filter((m) => m.status === "active" && (!known || known.has(m.id)));
     const author = members.find((m) => m.id === viewer.userId);
     const targets = members.filter((m) => m.id !== viewer.userId && wanted.some((w) => w === m.id || w.toLowerCase() === m.email.toLowerCase()));
-    const authorName = author?.name || author?.email || "Quelqu'un";
+    const authorName = author?.name || author?.email || tr("Quelqu'un");
     deps.notifier?.mentioned(viewer.workspaceId, { id: viewer.userId, name: authorName, role: "human" }, {
       people: targets.map((t) => t.id),
       excerpt,

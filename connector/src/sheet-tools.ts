@@ -9,7 +9,7 @@ import { CARD_META, type SheetCard } from "./cards.js";
  * The agent reads it as a text table and edits it by names (columns by name, rows by id or by their
  * first text, tags and people by name): core turns names into ids and creates missing tags.
  */
-export const SHEET_INSTRUCTIONS = `Dada Sheet is a shared table with typed columns (text, number, status, tags, people, date, link to a Dada item, checkbox) and views (Tableau, Kanban, Frise/timeline). Tags live in team or project lists that every sheet shares, so a tag created once ("Réalisation", "Quai de Seine", a client) is found everywhere. Read the guide "dada-sheet" before your first change.
+export const SHEET_INSTRUCTIONS = `Dada Sheet is a shared table with typed columns (text, number, status, tags, people, date, link to a Dada item, checkbox) and views (Table, Kanban, Timeline). Tags live in team or project lists that every sheet shares, so a tag created once ("Réalisation", "Quai de Seine", a client) is found everywhere. Read the guide "dada-sheet" before your first change.
 Use create_sheet for a new table, read_sheet to see one, edit_sheet to add or change rows, columns, views and comments (by names, only what changes), list_tags to see the team's lists, save_tag to add or rename a tag or a contact. People also send you requests from a sheet: they arrive through check_page_requests with the sheet_id in their context.`;
 
 interface Item {
@@ -232,7 +232,7 @@ export function registerSheetTools(server: McpServer, library: LibraryClient): v
     {
       title: "Create a sheet",
       description:
-        "Create a new Dada Sheet: a shared table with typed columns and Tableau, Kanban and Frise (timeline) views. Give your own columns and first rows, or leave columns out for the default (Nom, Statut, Qui, Début, Fin). Returns its sheet_id and link.",
+        "Create a new Dada Sheet: a shared table with typed columns and Table, Kanban and Timeline views. Give your own columns and first rows, or leave columns out for the default (Name, Status, Who, Start, End). Returns its sheet_id and link.",
       inputSchema: z.object({
         title: z.string().min(1).max(200).describe('The sheet\'s title, e.g. "Planning tournage".'),
         folder: z.string().max(400).optional().describe('Project or folder to file it in: a path like "Nuit Blanche" or a folder id. Its tag lists then belong to that project.'),

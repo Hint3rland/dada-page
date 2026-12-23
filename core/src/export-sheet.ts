@@ -1,5 +1,6 @@
 import ExcelJS from "exceljs";
 import { escapeHtml, printPage } from "./export-print.ts";
+import { tr } from "./lang/index.ts";
 
 /**
  * A Dada Sheet as Excel (.xlsx), CSV, a Markdown table and a page to print.
@@ -69,7 +70,7 @@ export function flattenSheet(title: string, items: SheetItemLike[], look: SheetL
           case "number":
             return typeof v === "number" && Number.isFinite(v) ? { value: v, text: String(v).replace(".", ",") } : { value: null, text: "" };
           case "check":
-            return v === undefined || v === null ? { value: null, text: "" } : { value: !!v, text: v ? "Oui" : "Non" };
+            return v === undefined || v === null ? { value: null, text: "" } : { value: !!v, text: v ? tr("Oui") : tr("Non") };
           case "date": {
             const s = typeof v === "string" ? v.slice(0, 10) : "";
             if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return { value: null, text: "" };
@@ -105,7 +106,7 @@ export function flattenSheet(title: string, items: SheetItemLike[], look: SheetL
 
 /** A sheet name Excel accepts: 31 characters, none of []:*?/\ */
 export function excelSheetName(s: string): string {
-  return (s.replace(/[[\]:*?/\\]/g, " ").trim() || "Feuille").slice(0, 31);
+  return (s.replace(/[[\]:*?/\\]/g, " ").trim() || tr("Feuille")).slice(0, 31);
 }
 
 export async function sheetToXlsx(sheet: FlatSheet, meta: { author?: string } = {}): Promise<Buffer> {

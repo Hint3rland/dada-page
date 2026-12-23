@@ -9,6 +9,7 @@ import type { Media } from "./media.ts";
 import type { Mediatheque } from "./mediatheque.ts";
 import { publicFetch, saveTo } from "./public-fetch.ts";
 import type { VersionStore } from "./versions.ts";
+import { tr } from "./lang/index.ts";
 
 /**
  * Finds the photos, videos and sounds that the project's pages, decks, docs and canvases show, and
@@ -239,7 +240,7 @@ export class MediaIndexer {
         const ext = MIME_EXT[r.value] ?? "bin";
         const path = join(work, `pasted.${ext}`);
         writeFileSync(path, bytes);
-        const file = await media.adopt(viewer, path, { name: `${title} · ${r.value.startsWith("video") ? "vidéo" : r.value.startsWith("audio") ? "son" : "image"} ${n}.${ext}`, mime: r.value });
+        const file = await media.adopt(viewer, path, { name: `${title} · ${r.value.startsWith("video") ? tr("vidéo") : r.value.startsWith("audio") ? "son" : "image"} ${n}.${ext}`, mime: r.value });
         return mediatheque.addFound({ workspaceId, userId, agent, fileId: file.id, folderId, name: file.name, key: r.key, ownsSource: true, keepOriginal: false, origin: { kind: "page", label: title } });
       }
       // From the web: download once for the previews, keep only the address.

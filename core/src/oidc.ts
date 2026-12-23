@@ -5,6 +5,7 @@ import { exportJWK, generateKeyPair, type JWK } from "jose";
 import Provider, { errors, type Adapter, type AdapterPayload, type Configuration } from "oidc-provider";
 import type { Config } from "./config.ts";
 import type { Store } from "./db.ts";
+import { tr } from "./lang/index.ts";
 
 /** The first-party client artifact-server uses for browser sign-in (public client, PKCE). */
 export const ARTIFACT_SERVER_CLIENT_ID = "artifact-server";
@@ -186,7 +187,7 @@ export async function createProvider(config: Config, store: Store): Promise<Prov
       const clientId = "clientId" in token ? (token.clientId as string | undefined) : undefined;
       const agent =
         workspace && clientId && clientId !== ARTIFACT_SERVER_CLIENT_ID
-          ? agentForToken(store, workspace.id, token.accountId as string, clientId, (ctx?.oidc?.client?.clientName as string | undefined) ?? "Agent")
+          ? agentForToken(store, workspace.id, token.accountId as string, clientId, (ctx?.oidc?.client?.clientName as string | undefined) ?? tr("Agent"))
           : null;
       // RFC 8693 "act": the person stays the subject, the agent is who acts.
       const act = agent ? { act: { sub: agent.id, name: agent.name, kind: agent.kind }, agent_id: agent.id } : {};
@@ -245,7 +246,7 @@ export async function createProvider(config: Config, store: Store): Promise<Prov
     },
     renderError: async (ctx, out) => {
       ctx.type = "html";
-      ctx.body = `<!doctype html><meta charset="utf-8"><title>Erreur</title><body style="font-family:system-ui;padding:40px"><h1>Connexion impossible</h1><p>${escapeHtml(String(out.error_description ?? out.error))}</p></body>`;
+      ctx.body = tr`<!doctype html><meta charset="utf-8"><title>Erreur</title><body style="font-family:system-ui;padding:40px"><h1>Connexion impossible</h1><p>${escapeHtml(String(out.error_description ?? out.error))}</p></body>`;
     },
   };
 

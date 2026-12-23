@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { tr } from "./lang/index.ts";
 
 /**
  * Dada Canvas: an infinite board shared by a team and its agents.
@@ -190,7 +191,7 @@ export class Canvases {
   // ---------- canvases ----------
 
   create(actor: CanvasActor, input: { title?: string; pageName?: string }): { canvas: CanvasInfo; nodes: NodeOut[] } {
-    const title = cleanTitle(input.title) || "Canvas sans titre";
+    const title = cleanTitle(input.title) || tr("Canvas sans titre");
     const id = `cnv_${randomUUID().replace(/-/g, "").slice(0, 20)}`;
     const now = this.stamp();
     this.db
@@ -323,7 +324,7 @@ export class Canvases {
     // A version by itself on the first change after an hour without one.
     if (!opts.noAutoVersion && row.versioned_seq < row.seq) {
       const last = row.versioned_at ? Date.parse(row.versioned_at) : Date.parse(row.created_at);
-      if (this.now().getTime() - last >= CANVAS_LIMITS.autoVersionMs) this.saveVersion(actor, id, "Enregistrement automatique", row.seq);
+      if (this.now().getTime() - last >= CANVAS_LIMITS.autoVersionMs) this.saveVersion(actor, id, tr("Enregistrement automatique"), row.seq);
     }
     const ids = [...touched.keys()];
     const rows = this.db
@@ -375,7 +376,7 @@ export class Canvases {
     const info = this.info(actor, id);
     const row = this.db.prepare("SELECT versioned_seq FROM canvases WHERE id = ?").get(id) as { versioned_seq: number };
     if (row.versioned_seq >= info.seq) return null;
-    return this.saveVersion(actor, id, label?.trim() || `Après le travail de ${actor.agent ?? actor.userName}`);
+    return this.saveVersion(actor, id, label?.trim() || tr`Après le travail de ${actor.agent ?? actor.userName}`);
   }
 
   // ---------- versions ----------
@@ -423,7 +424,7 @@ export class Canvases {
   /** Puts the canvas back as it was in version n. The current state is saved as a version first. */
   restore(actor: CanvasActor, id: string, n: number): { canvas: CanvasInfo; nodes: NodeOut[] } {
     const { nodes: old } = this.version(actor, id, n);
-    this.saveVersion(actor, id, `Avant le retour à la version ${n}`);
+    this.saveVersion(actor, id, tr`Avant le retour à la version ${n}`);
     const now = this.read(actor, id).nodes.filter((x) => x.type !== "claim");
     const keep = new Set(old.map((x) => x.id));
     const ops: Op[] = [

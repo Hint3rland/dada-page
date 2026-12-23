@@ -59,7 +59,7 @@ describe("the connector over HTTP, with a real MCP client", () => {
     expect(client.getNegotiatedProtocolVersion()).toBe("2026-07-28");
     const r = await call(client);
     expect(asked).toHaveLength(1);
-    expect(asked[0]).toContain("Publier maintenant ?");
+    expect(asked[0]).toContain("Publish now?");
     expect(r.content[0]!.text).toContain("published it from the chat");
     expect(c.published).toHaveLength(1);
   });

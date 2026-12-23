@@ -1,6 +1,7 @@
 import type { BlockNoteEditor } from "@blocknote/core";
 import type { EditorView } from "prosemirror-view";
 import { useEffect, useRef, useState } from "react";
+import { tr } from "./lang.js";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Editor = BlockNoteEditor<any, any, any>;
@@ -108,12 +109,12 @@ export function Footnotes({ editor, wrapRef, readOnly }: { editor: Editor; wrapR
         <div className="dw-fn-card" style={{ top: open.top, left: open.left }} onMouseDown={(e) => e.stopPropagation()}>
           <div className="dw-fn-card__head">Note {number || ""}</div>
           {readOnly ? (
-            <p className="dw-fn-card__text">{draft || "Note vide"}</p>
+            <p className="dw-fn-card__text">{draft || tr("Note vide")}</p>
           ) : (
             <textarea
               ref={area}
               value={draft}
-              placeholder="Écrire la note…"
+              placeholder={tr("Écrire la note…")}
               rows={3}
               onChange={(e) => setDraft(e.target.value)}
               onKeyDown={(e) => {
@@ -126,22 +127,22 @@ export function Footnotes({ editor, wrapRef, readOnly }: { editor: Editor; wrapR
           {!readOnly && (
             <div className="dw-fn-card__foot">
               <button type="button" className="dw-fn-del" onMouseDown={(e) => e.preventDefault()} onClick={() => { setNote(editor, open.pos, null); setOpen(null); }}>
-                Supprimer la note
+                {tr("Supprimer la note")}
               </button>
-              <span className="dw-fn-hint">Entrée pour valider</span>
+              <span className="dw-fn-hint">{tr("Entrée pour valider")}</span>
             </div>
           )}
         </div>
       )}
       {notes.length > 0 && (
-        <section className="dw-notes" aria-label="Notes de bas de page">
+        <section className="dw-notes" aria-label={tr("Notes de bas de page")}>
           <h4>Notes</h4>
           <ol>
             {notes.map((n, i) => (
               <li key={n.pos}>
                 <button type="button" onClick={() => openAt(n.pos)}>
                   <span className="dw-notes__n">{i + 1}</span>
-                  <span className={n.text ? "" : "is-empty"}>{n.text || "Note vide"}</span>
+                  <span className={n.text ? "" : "is-empty"}>{n.text || tr("Note vide")}</span>
                 </button>
               </li>
             ))}

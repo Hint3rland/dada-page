@@ -3,6 +3,7 @@ import express, { type Request, type Response } from "express";
 import type { Config } from "./config.ts";
 import type { Role, Store, User, Workspace } from "./db.ts";
 import { esc, page } from "./views.ts";
+import { live, locale, tr } from "./lang/index.ts";
 
 /**
  * Bug reports from agents ("Signalements").
@@ -70,7 +71,7 @@ export interface Report {
 }
 
 const SEVERITIES = ["blocking", "annoying", "minor"] as const;
-const severityLabel: Record<string, string> = { blocking: "Bloquant", annoying: "Gênant", minor: "Mineur" };
+const severityLabel: Record<string, string> = live({ blocking: "Bloquant", annoying: "Gênant", minor: "Mineur" });
 
 function text(v: unknown, max: number): string | null {
   if (typeof v !== "string") return null;
@@ -260,7 +261,7 @@ export function reportRoutes(deps: ReportDeps, reports: Reports): express.Router
     if (!user) return null;
     const { workspace, role } = currentWorkspace(req, user)!;
     if (role !== "owner" && role !== "admin") {
-      res.status(403).send(page({ title: "Signalements", user, body: `<h1>Signalements</h1><p class="lead">Seuls les propriétaires et les admins de l'espace voient les signalements.</p>` }));
+      res.status(403).send(page({ title: tr("Signalements"), user, body: tr`<h1>Signalements</h1><p class="lead">Seuls les propriétaires et les admins de l'espace voient les signalements.</p>` }));
       return null;
     }
     return { user, workspace, role };
@@ -303,23 +304,23 @@ export function reportRoutes(deps: ReportDeps, reports: Reports): express.Router
 }
 
 function reportCard(r: Report, opts: { canShare: boolean; received: boolean }): string {
-  const when = new Date(r.created_at).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Paris" });
+  const when = new Date(r.created_at).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Paris" });
   const sev = `<span class="tag${r.severity === "blocking" ? " red" : ""}">${esc(severityLabel[r.severity] ?? r.severity)}</span>`;
-  const status = r.status === "fixed" ? ` <span class="tag">Réglé</span>` : "";
-  const shared = r.shared_at ? ` <span class="tag">Envoyé à l'équipe Dada</span>` : "";
-  const meta = [r.agent ? esc(r.agent) : "", r.tool ? `outil <code>${esc(r.tool)}</code>` : "", r.item_id ? `élément <code>${esc(r.item_id)}</code>` : "", r.user_email && !opts.received ? esc(r.user_email) : "", opts.received && r.install_id ? `installation <code>${esc(r.install_id)}</code>` : "", when]
+  const status = r.status === "fixed" ? tr` <span class="tag">Réglé</span>` : "";
+  const shared = r.shared_at ? tr` <span class="tag">Envoyé à l'équipe Dada</span>` : "";
+  const meta = [r.agent ? esc(r.agent) : "", r.tool ? tr`outil <code>${esc(r.tool)}</code>` : "", r.item_id ? tr`élément <code>${esc(r.item_id)}</code>` : "", r.user_email && !opts.received ? esc(r.user_email) : "", opts.received && r.install_id ? tr`installation <code>${esc(r.install_id)}</code>` : "", when]
     .filter(Boolean)
     .join(" · ");
   const detail = (label: string, v: string | null) => (v ? `<p><b>${label}</b><br>${esc(v).replace(/\n/g, "<br>")}</p>` : "");
   const actions = [
-    `<form method="post" action="/id/reports/${esc(r.id)}/status"><input type="hidden" name="status" value="${r.status === "fixed" ? "open" : "fixed"}"><button class="ghost">${r.status === "fixed" ? "Rouvrir" : "Marquer réglé"}</button></form>`,
+    `<form method="post" action="/id/reports/${esc(r.id)}/status"><input type="hidden" name="status" value="${r.status === "fixed" ? "open" : "fixed"}"><button class="ghost">${r.status === "fixed" ? tr("Rouvrir") : tr("Marquer réglé")}</button></form>`,
     opts.canShare && !r.shared_at
-      ? `<form method="post" action="/id/reports/${esc(r.id)}/share"><button class="ghost">Envoyer à l'équipe Dada</button></form>`
+      ? tr`<form method="post" action="/id/reports/${esc(r.id)}/share"><button class="ghost">Envoyer à l'équipe Dada</button></form>`
       : "",
   ].join("");
   return `<details class="report${r.status === "fixed" ? " fixed" : ""}"><summary><span class="sum">${esc(r.summary)}</span>${sev}${status}${shared}</summary>
-<div class="meta">${meta}</div>${detail("Ce qui s'est passé", r.what_happened)}${detail("Attendu", r.expected)}${detail("Étapes", r.steps)}
-${r.share_error && !r.shared_at ? `<p class="error">L'envoi à l'équipe a échoué (${esc(r.share_error)}). Réessaie plus tard.</p>` : ""}
+<div class="meta">${meta}</div>${detail(tr("Ce qui s'est passé"), r.what_happened)}${detail(tr("Attendu"), r.expected)}${detail(tr("Étapes"), r.steps)}
+${r.share_error && !r.shared_at ? tr`<p class="error">L'envoi à l'équipe a échoué (${esc(r.share_error)}). Réessaie plus tard.</p>` : ""}
 <div class="actions">${actions}</div></details>`;
 }
 
@@ -343,32 +344,32 @@ function reportsPage(reports: Reports, user: User, workspace: Workspace, role: R
   const list = received ? reports.received() : reports.forWorkspace(workspace.id);
   const open = list.filter((r) => r.status === "open").length;
   const tabs = inbox
-    ? `<div class="tabs"><a href="/id/reports" class="${received ? "" : "on"}">De nos agents</a><a href="/id/reports?tab=received" class="${received ? "on" : ""}">Reçus des installations</a></div>`
+    ? tr`<div class="tabs"><a href="/id/reports" class="${received ? "" : "on"}">De nos agents</a><a href="/id/reports?tab=received" class="${received ? "on" : ""}">Reçus des installations</a></div>`
     : "";
   const sharing = reports.sharing(workspace.id);
   const shareBox =
     !received && reports.upstream
-      ? `<form method="post" action="/id/reports/settings" class="share"><input type="checkbox" id="share" name="share" ${sharing ? "checked" : ""} onchange="this.form.requestSubmit()">
+      ? tr`<form method="post" action="/id/reports/settings" class="share"><input type="checkbox" id="share" name="share" ${sharing ? "checked" : ""} onchange="this.form.requestSubmit()">
 <label for="share" style="margin:0;font-weight:400"><b>Envoyer les signalements à l'équipe Dada Page</b>
 <small>Pour nous aider à corriger les bugs. Seule la description part (résumé, ce qui s'est passé, l'outil, l'agent). Jamais le contenu de tes pages, ni qui l'a signalé, ni le nom de ton espace. Sans cette case, rien ne part, sauf si tu demandes explicitement à ton agent de nous envoyer un signalement.</small></label>
 <noscript><button class="btn inline">Enregistrer</button></noscript></form>`
       : "";
   const notes: Record<string, string> = {
-    settings: sharing ? "C'est noté : les prochains signalements seront envoyés à l'équipe Dada Page." : "C'est noté : les signalements restent ici.",
-    shared: "Envoyé à l'équipe Dada Page. Merci.",
-    "share-failed": "L'envoi n'a pas marché. Réessaie plus tard.",
+    settings: sharing ? tr("C'est noté : les prochains signalements seront envoyés à l'équipe Dada Page.") : tr("C'est noté : les signalements restent ici."),
+    shared: tr("Envoyé à l'équipe Dada Page. Merci."),
+    "share-failed": tr("L'envoi n'a pas marché. Réessaie plus tard."),
   };
   const note = notes[done] ? `<div class="note">${esc(notes[done]!)}</div>` : "";
   const empty = received
-    ? `<p class="lead">Aucun signalement reçu pour l'instant.</p>`
-    : `<p class="lead">Aucun signalement pour l'instant. Quand un agent (Claude, ChatGPT…) rencontre un bug avec Dada Page, il le note ici.</p>`;
+    ? tr`<p class="lead">Aucun signalement reçu pour l'instant.</p>`
+    : tr`<p class="lead">Aucun signalement pour l'instant. Quand un agent (Claude, ChatGPT…) rencontre un bug avec Dada Page, il le note ici.</p>`;
   const cards = list.map((r) => reportCard(r, { canShare: !received && !!reports.upstream, received })).join("");
   const lead = received
-    ? `Les signalements que d'autres installations ont choisi de nous envoyer. ${open} à traiter.`
-    : `Les bugs que les agents de l'espace ont rencontrés. ${open} à traiter.`;
+    ? tr`Les signalements que d'autres installations ont choisi de nous envoyer. ${open} à traiter.`
+    : tr`Les bugs que les agents de l'espace ont rencontrés. ${open} à traiter.`;
   return page({
-    title: "Signalements",
+    title: tr("Signalements"),
     user,
-    body: `${STYLE}<h1>Signalements</h1>${tabs}<p class="lead">${list.length ? lead : ""}</p>${note}${shareBox}${list.length ? cards : empty}`,
+    body: tr`${STYLE}<h1>Signalements</h1>${tabs}<p class="lead">${list.length ? lead : ""}</p>${note}${shareBox}${list.length ? cards : empty}`,
   });
 }

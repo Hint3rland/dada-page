@@ -5,6 +5,7 @@ import type { Library, Viewer } from "./library.ts";
 import { errorBox, esc, page } from "./views.ts";
 import type { Actor } from "./work-routes.ts";
 import type { Here } from "./here.ts";
+import { browserTr, tr, trPage } from "./lang/index.ts";
 
 /**
  * HTTP for Dada Canvas. JSON under /id/api/canvas (the board in the browser and the connector use
@@ -49,7 +50,7 @@ export function mountCanvas(app: Express, deps: CanvasDeps): void {
     userName: a.user.name || a.user.email,
     workspaceId: a.workspaceId,
     // The connector's token names its agent; a token without one is still an agent.
-    agent: a.agent ? a.agent.name : req.get("authorization")?.startsWith("Bearer ") || req.get("x-dada-internal-secret") ? "Agent" : null,
+    agent: a.agent ? a.agent.name : req.get("authorization")?.startsWith("Bearer ") || req.get("x-dada-internal-secret") ? tr("Agent") : null,
   });
   const viewer = (a: Actor): Viewer => ({ userId: a.user.id, workspaceId: a.workspaceId, role: a.role });
   /** 404 when the canvas sits in a project this person cannot open. */
@@ -131,7 +132,7 @@ export function mountCanvas(app: Express, deps: CanvasDeps): void {
     api((a, req) => ({ version: canvases.finishClaim(who(a, req), String(req.params.id), String(req.params.cid), req.body?.label) })),
   );
   app.get("/id/api/canvas/:id/versions", api((a, req) => ({ versions: canvases.versions(a, String(req.params.id)) })));
-  app.post("/id/api/canvas/:id/versions", json, api((a, req) => ({ version: canvases.saveVersion(who(a, req), String(req.params.id), String(req.body?.label ?? "").trim() || "Version enregistrée") })));
+  app.post("/id/api/canvas/:id/versions", json, api((a, req) => ({ version: canvases.saveVersion(who(a, req), String(req.params.id), String(req.body?.label ?? "").trim() || tr("Version enregistrée")) })));
   app.get("/id/api/canvas/:id/versions/:n", api((a, req) => canvases.version(a, String(req.params.id), Number(req.params.n))));
   app.post("/id/api/canvas/:id/versions/:n/restore", json, api((a, req) => canvases.restore(who(a, req), String(req.params.id), Number(req.params.n))));
   app.post(
@@ -161,7 +162,9 @@ export function mountCanvas(app: Express, deps: CanvasDeps): void {
   app.get("/id/canvas-app/:file", (req, res) => {
     const file = String(req.params.file);
     if (!/^board\.(js|css)$/.test(file)) return res.status(404).end();
-    res.type(file.endsWith(".js") ? "js" : "css").set("Cache-Control", "no-cache").send(asset(file));
+    // The script reads its texts through tr, in the language of the person.
+    const js = file.endsWith(".js");
+    res.type(js ? "js" : "css").set("Cache-Control", "no-cache").send(js ? browserTr() + asset(file) : asset(file));
   });
 
   // The board, for a person in the browser.
@@ -185,14 +188,14 @@ export function mountCanvas(app: Express, deps: CanvasDeps): void {
         .type("html")
         .set("Cache-Control", "no-store")
         .send(
-          asset("board.html")
+          trPage(asset("board.html"))
             .replace("{{TITLE}}", esc(canvas.title))
             .replace("{{BOOT}}", JSON.stringify(boot).replace(/</g, "\\u003c"))
             .replace("<!--theme-->", deps.themeCss ? themeStyle(deps.themeCss(a, folder?.id ?? null)) : ""),
         );
     } catch (error) {
       if (!(error instanceof CanvasError)) throw error;
-      res.status(error.status).send(page({ title: "Canvas", user: a.user, body: errorBox("Ce canvas est introuvable, ou vous n'y avez pas accès.") }));
+      res.status(error.status).send(page({ title: "Canvas", user: a.user, body: errorBox(tr("Ce canvas est introuvable, ou vous n'y avez pas accès.")) }));
     }
   });
 }

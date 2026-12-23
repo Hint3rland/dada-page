@@ -1,6 +1,7 @@
 import { App, applyDocumentTheme, applyHostFonts, applyHostStyleVariables, type McpUiHostContext } from "@modelcontextprotocol/ext-apps";
 import { iconSvg, type IconName } from "../src/icons.js";
 import type { CanvasCard, SheetCard } from "../src/cards.js";
+import { say, setLang } from "./lang.js";
 import "./work-card.css";
 
 /**
@@ -32,6 +33,7 @@ let docInput: { title?: string; markdown?: string } = {};
 const app = new App({ name: "Dada Page work card", version: "0.1.0" });
 
 const applyHost = (ctx: McpUiHostContext) => {
+  setLang(ctx, { open: ["Open", "Ouvrir"] });
   if (ctx.theme) applyDocumentTheme(ctx.theme);
   if (ctx.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
   if (ctx.styles?.css?.fonts) applyHostFonts(ctx.styles.css.fonts);
@@ -43,7 +45,7 @@ const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "
 function head(icon: IconName, eyebrow: string, title: string, meta = "") {
   badgeEl.innerHTML = iconSvg(icon);
   eyebrowEl.textContent = eyebrow;
-  titleEl.textContent = title || "Sans titre";
+  titleEl.textContent = title || say("Untitled", "Sans titre");
   metaEl.textContent = meta;
 }
 
@@ -63,7 +65,7 @@ app.ontoolinput = (params) => {
 
 app.ontoolresult = (result) => {
   if (result.isError) {
-    head("logo", "Dada Page", "Pas fait", result.content?.map((c: any) => c.text).join(" ") ?? "");
+    head("logo", "Dada Page", say("Not done", "Pas fait"), result.content?.map((c: any) => c.text).join(" ") ?? "");
     return;
   }
   const card = result._meta?.["dada/card"] as SheetCard | CanvasCard | undefined;
@@ -82,18 +84,18 @@ app.ontoolresult = (result) => {
     head("canvas", "Canvas", "Canvas");
     return setLink(data.link);
   }
-  head("logo", "Dada Page", data.message ?? "C'est fait");
+  head("logo", "Dada Page", data.message ?? say("Done", "C'est fait"));
 };
 
 function showSheet(c: SheetCard) {
-  head("sheet", "Sheet", c.title, `${c.total} ligne${c.total > 1 ? "s" : ""}`);
+  head("sheet", "Sheet", c.title, `${c.total} ${say("row", "ligne")}${c.total > 1 ? "s" : ""}`);
   setLink(c.link);
   if (!c.columns.length) return;
   const rows = c.rows
     .map((r) => `<tr>${r.cells.map((v, i) => `<td>${r.colors[i] ? `<span class="chip c-${esc(r.colors[i]).replace(/[^a-z]/g, "")}">${esc(v)}</span>` : esc(v)}</td>`).join("")}</tr>`)
     .join("");
-  const more = c.total > c.rows.length ? `<div class="more">… et ${c.total - c.rows.length} de plus dans Dada Page</div>` : "";
-  bodyEl.innerHTML = `<table><thead><tr>${c.columns.map((col) => `<th>${esc(col.name)}</th>`).join("")}</tr></thead><tbody>${rows || `<tr><td colspan="${c.columns.length}">Pas encore de ligne.</td></tr>`}</tbody></table>${more}`;
+  const more = c.total > c.rows.length ? `<div class="more">${say(`… and ${c.total - c.rows.length} more in Dada Page`, `… et ${c.total - c.rows.length} de plus dans Dada Page`)}</div>` : "";
+  bodyEl.innerHTML = `<table><thead><tr>${c.columns.map((col) => `<th>${esc(col.name)}</th>`).join("")}</tr></thead><tbody>${rows || `<tr><td colspan="${c.columns.length}">${say("No row yet.", "Pas encore de ligne.")}</td></tr>`}</tbody></table>${more}`;
   bodyEl.hidden = false;
 }
 
@@ -101,11 +103,11 @@ const STICKY: Record<string, string> = { yellow: "#fde68a", pink: "#fbcfe8", blu
 
 function showCanvas(c: CanvasCard) {
   const count = c.nodes.filter((n) => n.type !== "arrow").length;
-  head("canvas", "Canvas", c.title, `${c.page || "Page 1"} · ${count} élément${count > 1 ? "s" : ""}${c.pages > 1 ? ` · ${c.pages} pages` : ""}`);
+  head("canvas", "Canvas", c.title, `${c.page || "Page 1"} · ${count} ${say("item", "élément")}${count > 1 ? "s" : ""}${c.pages > 1 ? ` · ${c.pages} pages` : ""}`);
   setLink(c.link);
   const boxes = c.nodes.filter((n) => n.type !== "arrow");
   if (!boxes.length) {
-    bodyEl.innerHTML = `<div class="more">Le tableau est vide pour l'instant.</div>`;
+    bodyEl.innerHTML = `<div class="more">${say("The canvas is empty for now.", "Le tableau est vide pour l'instant.")}</div>`;
     bodyEl.hidden = false;
     return;
   }
@@ -144,7 +146,7 @@ function showCanvas(c: CanvasCard) {
         return `<rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="${font / 2}" fill="none" stroke="currentColor" stroke-opacity=".4"/>`;
     }
   });
-  bodyEl.innerHTML = `<svg class="map" viewBox="${vb}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Aperçu du tableau">${shapes.join("")}</svg>`;
+  bodyEl.innerHTML = `<svg class="map" viewBox="${vb}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${say("Preview of the canvas", "Aperçu du tableau")}">${shapes.join("")}</svg>`;
   bodyEl.hidden = false;
 }
 
@@ -187,7 +189,7 @@ function markdown(md: string): string {
 
 function showDoc(data: Record<string, any>) {
   const title = docInput.title ?? data.title ?? "Document";
-  head("doc", "Doc", title, "Document créé");
+  head("doc", "Doc", title, say("Document created", "Document créé"));
   setLink(data.link);
   const md = docInput.markdown ?? data.markdown ?? "";
   if (md.trim()) {
@@ -196,26 +198,26 @@ function showDoc(data: Record<string, any>) {
   }
 }
 
-const COLUMNS: [string, string][] = [
-  ["todo", "À faire"],
-  ["doing", "En cours"],
-  ["review", "À relire"],
-  ["done", "Fait"],
+const columns = (): [string, string][] => [
+  ["todo", say("To do", "À faire")],
+  ["doing", say("In progress", "En cours")],
+  ["review", say("To check", "À relire")],
+  ["done", say("Done", "Fait")],
 ];
 
 function who(t: Task): string {
   const bits = [];
-  if (t.for_you) bits.push("pour toi");
-  else if (t.for) bits.push(`pour ${t.for}`);
-  if (t.holder) bits.push(`pris par ${t.holder}`);
+  if (t.for_you) bits.push(say("for you", "pour toi"));
+  else if (t.for) bits.push(`${say("for", "pour")} ${t.for}`);
+  if (t.holder) bits.push(`${say("taken by", "pris par")} ${t.holder}`);
   return bits.join(" · ");
 }
 
 function showBoard(project: { name?: string; link?: string } | undefined, tasks: Task[]) {
   const open = tasks.filter((t) => t.status !== "done").length;
-  head("task", "Tâches", project?.name ?? "Projet", `${open} ouverte${open > 1 ? "s" : ""} · ${tasks.length} en tout`);
+  head("task", say("Tasks", "Tâches"), project?.name ?? say("Project", "Projet"), say(`${open} open · ${tasks.length} in all`, `${open} ouverte${open > 1 ? "s" : ""} · ${tasks.length} en tout`));
   setLink(project?.link ?? tasks[0]?.link);
-  const cols = COLUMNS.map(([status, label]) => {
+  const cols = columns().map(([status, label]) => {
     const mine = tasks.filter((t) => t.status === status);
     const cards = mine
       .slice(0, 12)
@@ -229,16 +231,16 @@ function showBoard(project: { name?: string; link?: string } | undefined, tasks:
 }
 
 function showProjects(projects: { name: string; open_tasks: number; open_proposals: number; link?: string }[]) {
-  head("task", "Tâches", "Projets", `${projects.length} projet${projects.length > 1 ? "s" : ""}`);
+  head("task", say("Tasks", "Tâches"), say("Projects", "Projets"), `${projects.length} ${say("project", "projet")}${projects.length > 1 ? "s" : ""}`);
   bodyEl.innerHTML = projects
-    .map((p) => `<div class="task" data-link="${esc(p.link)}">${esc(p.name)}<small>${p.open_tasks} tâche(s) ouverte(s) · ${p.open_proposals} proposition(s)</small></div>`)
+    .map((p) => `<div class="task" data-link="${esc(p.link)}">${esc(p.name)}<small>${say(`${p.open_tasks} open task(s) · ${p.open_proposals} proposal(s)`, `${p.open_tasks} tâche(s) ouverte(s) · ${p.open_proposals} proposition(s)`)}</small></div>`)
     .join("");
   bodyEl.style.padding = "10px";
   bodyEl.hidden = false;
 }
 
 function showTask(t: Task, existed?: boolean) {
-  head("task", existed ? "Tâche (existait déjà)" : "Tâche", t.title, who(t));
+  head("task", existed ? say("Task (already there)", "Tâche (existait déjà)") : say("Task", "Tâche"), t.title, who(t));
   setLink(t.link);
   bodyEl.innerHTML = `<div class="one"><span class="pill">${esc(t.status_label ?? t.status)}</span>${esc(t.title)}</div>`;
   bodyEl.hidden = false;

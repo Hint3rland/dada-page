@@ -1,4 +1,5 @@
 // The small check that keeps Réglages du projet > Stockage up to date on its own.
+import { tr } from "./lang/index.ts";
 // An agent installs it on a Mac (or Linux machine) once. Every minute it looks which of the
 // project's disks and folders are there, and tells Dada Page. It never reads, moves or copies a file.
 
@@ -34,7 +35,7 @@ curl -sS -m 20 -X POST "$url/id/api/setup/report" -H "authorization: Key $key" -
 
 /** What the agent is asked to do, copied from the Stockage tab. */
 export function setupAsk(project: string, publicUrl: string): string {
-  return `Dans le projet « ${project} » sur Dada Page, mets en place le suivi du stockage.
+  return tr`Dans le projet « ${project} » sur Dada Page, mets en place le suivi du stockage.
 1. Déclare où sont ses fichiers avec l'outil report_setup : chaque disque, dossier, NAS ou Drive (nom, chemin, ce qu'il contient, s'il est joignable maintenant), et pour chacun où est sa copie (backup, ou "" s'il n'en a pas). Marque le lieu principal avec default.
 2. Si tu as un terminal sur cet ordinateur, installe la vérification automatique, pour que l'état reste à jour sans toi :
 - télécharge ${publicUrl}/id/storage/check.sh dans ~/.dada/check.sh et rends-le exécutable. Lis-le : il teste seulement que chaque chemin existe, il ne lit, ne déplace et ne copie aucun fichier ;
@@ -46,5 +47,5 @@ Dis à la personne en une phrase ce que tu as installé et comment l'enlever.`;
 
 /** Copied by "Vérifier maintenant": the agent looks right away and reports. */
 export function checkAsk(project: string): string {
-  return `Dans le projet « ${project} » sur Dada Page, vérifie maintenant le stockage : lis read_setup, regarde depuis cet ordinateur quels disques et dossiers du projet sont branchés (sans rien ouvrir, déplacer ni copier), puis envoie l'état avec report_setup (online true ou false pour chacun). Si ~/.dada/check.sh est installé, lance-le simplement. Dis-moi ensuite en une phrase ce qui est joignable et ce qui ne l'est pas.`;
+  return tr`Dans le projet « ${project} » sur Dada Page, vérifie maintenant le stockage : lis read_setup, regarde depuis cet ordinateur quels disques et dossiers du projet sont branchés (sans rien ouvrir, déplacer ni copier), puis envoie l'état avec report_setup (online true ou false pour chacun). Si ~/.dada/check.sh est installé, lance-le simplement. Dis-moi ensuite en une phrase ce qui est joignable et ce qui ne l'est pas.`;
 }

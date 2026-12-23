@@ -64,9 +64,9 @@ export interface ConnectorOptions {
   media?: MediaClient;
   /** Projects' setup: AIs, places, machines, what is blocked (core). */
   setup?: SetupClient;
-  /** Dadaland on the team's credits, through core (Réglages > Outils reliés). */
+  /** Dadaland on the team's credits, through core (Settings > Linked tools). */
   dadaland?: DadalandClient;
-  /** The person's linked Drive files and Obsidian notes (core, Réglages > Outils reliés). */
+  /** The person's linked Drive files and Obsidian notes (core, Settings > Linked tools). */
   sources?: SourceClient;
   /** Who is calling: the assistant and, when sign-in is on, the person. */
   caller?: WriteCaller & ReportContext;

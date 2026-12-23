@@ -1,4 +1,5 @@
 import { esc } from "./views.ts";
+import { lang, tr } from "./lang/index.ts";
 
 /**
  * Sending e-mail: sign-in codes and invitations.
@@ -92,7 +93,7 @@ const logoFrom = (link: string) => {
   }
 };
 
-const shell = (product: string, inner: string, link = "") => `<!doctype html><html lang="fr"><body style="margin:0;background:#f7f7f5;padding:32px 16px;font-family:Inter,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;color:#1f1e1c">
+const shell = (product: string, inner: string, link = "") => `<!doctype html><html lang="${lang()}"><body style="margin:0;background:#f7f7f5;padding:32px 16px;font-family:Inter,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;color:#1f1e1c">
 <div style="max-width:420px;margin:0 auto;background:#fff;border-radius:10px;padding:28px;box-shadow:0 0 0 1px #ebeae6">
 <div style="font-size:14px;font-weight:600;margin-bottom:20px">${logoFrom(link) ? `<img src="${esc(logoFrom(link))}" width="20" height="20" alt="" style="display:inline-block;vertical-align:-5px;border:0;margin-right:8px">` : ""}${esc(product)}</div>
 ${inner}
@@ -105,14 +106,14 @@ export function signInMail(product: string, to: string, code: string, link: stri
   const spaced = `${code.slice(0, 3)} ${code.slice(3)}`;
   return {
     to,
-    subject: `Ton code ${product} : ${spaced}`,
-    text: `Ton code de connexion : ${spaced}\n\nOu ouvre ce lien sur cet appareil :\n${link}\n\nIl marche 10 minutes. Tu n'as rien demandé ? Ignore cet e-mail, rien ne se passera.`,
+    subject: tr`Ton code ${product} : ${spaced}`,
+    text: tr`Ton code de connexion : ${spaced}\n\nOu ouvre ce lien sur cet appareil :\n${link}\n\nIl marche 10 minutes. Tu n'as rien demandé ? Ignore cet e-mail, rien ne se passera.`,
     html: shell(
       product,
-      `<div style="font-size:16px;font-weight:600">Ton code de connexion</div>
+      tr`<div style="font-size:16px;font-weight:600">Ton code de connexion</div>
 <div style="font:500 30px ui-monospace,Menlo,monospace;letter-spacing:.2em;background:#f7f7f5;border-radius:6px;padding:12px;text-align:center;margin:14px 0">${esc(spaced)}</div>
 <p style="margin:0 0 14px;color:#73726e;font-size:14px">Ou clique ici, sur cet appareil :</p>
-${button(link, `Se connecter à ${product}`)}
+${button(link, tr`Se connecter à ${product}`)}
 <p style="margin:18px 0 0;color:#a6a5a1;font-size:12px">Il marche 10 minutes. Tu n'as rien demandé ? Ignore cet e-mail, rien ne se passera.</p>`,
       link,
     ),
@@ -123,13 +124,13 @@ ${button(link, `Se connecter à ${product}`)}
 export function projectInviteMail(product: string, to: string, inviter: string, project: string, team: string, role: string, link: string): Mail {
   return {
     to,
-    subject: `${inviter} t'invite dans le projet ${project}`,
-    text: `${inviter} t'invite dans le projet ${project} (${team}) sur ${product}, comme ${role}.\n\nOuvre le projet :\n${link}\n\nLe lien marche 14 jours.`,
+    subject: tr`${inviter} t'invite dans le projet ${project}`,
+    text: tr`${inviter} t'invite dans le projet ${project} (${team}) sur ${product}, comme ${role}.\n\nOuvre le projet :\n${link}\n\nLe lien marche 14 jours.`,
     html: shell(
       product,
-      `<div style="font-size:16px;font-weight:600;margin-bottom:6px">${esc(inviter)} t'invite dans le projet ${esc(project)}</div>
+      tr`<div style="font-size:16px;font-weight:600;margin-bottom:6px">${esc(inviter)} t'invite dans le projet ${esc(project)}</div>
 <p style="margin:0 0 18px;color:#73726e;font-size:14px">Espace ${esc(team)} · ton rôle : ${esc(role)}.</p>
-${button(link, "Ouvrir le projet")}
+${button(link, tr("Ouvrir le projet"))}
 <p style="margin:18px 0 0;color:#a6a5a1;font-size:12px">Le lien marche 14 jours.</p>`,
       link,
     ),
@@ -140,13 +141,13 @@ ${button(link, "Ouvrir le projet")}
 export function trialEndingMail(product: string, to: string, team: string, endsOn: string, link: string): Mail {
   return {
     to,
-    subject: `Votre essai ${product} se termine le ${endsOn}`,
-    text: `Votre essai de ${product} pour ${team} se termine le ${endsOn}. Le premier paiement aura lieu ce jour-là.\n\nPour changer de formule ou annuler, en un clic :\n${link}\n\nSi tout vous convient, vous n'avez rien à faire.`,
+    subject: tr`Votre essai ${product} se termine le ${endsOn}`,
+    text: tr`Votre essai de ${product} pour ${team} se termine le ${endsOn}. Le premier paiement aura lieu ce jour-là.\n\nPour changer de formule ou annuler, en un clic :\n${link}\n\nSi tout vous convient, vous n'avez rien à faire.`,
     html: shell(
       product,
-      `<div style="font-size:16px;font-weight:600;margin-bottom:6px">Votre essai se termine le ${esc(endsOn)}</div>
+      tr`<div style="font-size:16px;font-weight:600;margin-bottom:6px">Votre essai se termine le ${esc(endsOn)}</div>
 <p style="margin:0 0 18px;color:#73726e;font-size:14px">Le premier paiement pour ${esc(team)} aura lieu ce jour-là. Si tout vous convient, vous n'avez rien à faire.</p>
-${button(link, "Changer de formule ou annuler")}`,
+${button(link, tr("Changer de formule ou annuler"))}`,
       link,
     ),
   };
@@ -155,13 +156,13 @@ ${button(link, "Changer de formule ou annuler")}`,
 export function inviteMail(product: string, to: string, inviter: string, team: string, link: string): Mail {
   return {
     to,
-    subject: `${inviter} t'invite dans l'espace ${team}`,
-    text: `${inviter} t'invite dans l'espace ${team} sur ${product}.\n\nRejoins l'équipe :\n${link}\n\nLe lien marche 14 jours.`,
+    subject: tr`${inviter} t'invite dans l'espace ${team}`,
+    text: tr`${inviter} t'invite dans l'espace ${team} sur ${product}.\n\nRejoins l'équipe :\n${link}\n\nLe lien marche 14 jours.`,
     html: shell(
       product,
-      `<div style="font-size:16px;font-weight:600;margin-bottom:6px">${esc(inviter)} t'invite dans l'espace ${esc(team)}</div>
+      tr`<div style="font-size:16px;font-weight:600;margin-bottom:6px">${esc(inviter)} t'invite dans l'espace ${esc(team)}</div>
 <p style="margin:0 0 18px;color:#73726e;font-size:14px">Les pages que l'équipe fait avec Claude ou ChatGPT, au même endroit.</p>
-${button(link, "Rejoindre l'équipe")}
+${button(link, tr("Rejoindre l'équipe"))}
 <p style="margin:18px 0 0;color:#a6a5a1;font-size:12px">Le lien marche 14 jours.</p>`,
       link,
     ),
@@ -169,16 +170,16 @@ ${button(link, "Rejoindre l'équipe")}
 }
 
 export function mentionMail(product: string, to: string, author: string, pageTitle: string, excerpt: string, link: string): Mail {
-  const where = pageTitle ? ` dans « ${pageTitle} »` : "";
+  const where = pageTitle ? tr` dans « ${pageTitle} »` : "";
   return {
     to,
-    subject: `${author} t'a mentionné${where}`,
-    text: `${author} t'a mentionné${where} :\n\n« ${excerpt} »\n\nVoir le commentaire :\n${link}`,
+    subject: tr`${author} t'a mentionné${where}`,
+    text: tr`${author} t'a mentionné${where} :\n\n« ${excerpt} »\n\nVoir le commentaire :\n${link}`,
     html: shell(
       product,
-      `<div style="font-size:16px;font-weight:600;margin-bottom:10px">${esc(author)} t'a mentionné${esc(where)}</div>
+      tr`<div style="font-size:16px;font-weight:600;margin-bottom:10px">${esc(author)} t'a mentionné${esc(where)}</div>
 <div style="border-left:3px solid #d9634c;padding:4px 0 4px 12px;margin:0 0 18px;color:#1f1e1c;font-size:14px;white-space:pre-wrap">${esc(excerpt)}</div>
-${button(link, "Voir le commentaire")}`,
+${button(link, tr("Voir le commentaire"))}`,
       link,
     ),
   };

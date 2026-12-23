@@ -150,6 +150,8 @@ export interface RenderOptions {
    * from the team's server, so the published page holds them and needs nothing from elsewhere.
    */
   assets?: Record<string, string>;
+  /** Language of the buttons, when it is not the deck's own: the person's, in the editor. */
+  ui?: Lang;
   /** Optional links shown in the top bar. */
   links?: {
     /** Opens the editable page (for published pages whose id is known). */
@@ -162,7 +164,7 @@ export interface RenderOptions {
 /** Turns a deck into one self-contained HTML page: no outside scripts, styles or fonts. */
 export function renderDeck(input: Deck | DeckInput, options: RenderOptions = {}): string {
   const deck = normalizeDeck(input as DeckInput);
-  const w = WORDS[deck.lang];
+  const w = WORDS[options.ui ?? deck.lang];
   const asset = (url: string) => options.assets?.[url] ?? url;
   const total = deck.slides.length;
   const frames = deck.slides

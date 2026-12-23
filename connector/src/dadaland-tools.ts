@@ -4,7 +4,7 @@ import type { LibraryAuth } from "./library.js";
 
 /**
  * Dadaland through Dada Page (core, /id/api/dadaland): images, video, voice, 3D and heavy jobs on the
- * team's Dadaland credits. The team links Dadaland once in Réglages > Outils reliés; the key stays in
+ * team's Dadaland credits. The team links Dadaland once in Settings > Linked tools; the key stays in
  * Dada Page. Dada Page checks the team's limits and writes each run in a history people can read.
  */
 export class DadalandClient {
@@ -36,7 +36,7 @@ export class DadalandClient {
   }
 }
 
-export const DADALAND_INSTRUCTIONS = `Dadaland makes images, video, voice and 3D, and runs heavy jobs, on the team's Dadaland credits, when the team linked it in Réglages > Outils reliés. Use the tool dadaland: get_balance first (it shows the team's limits too), list_techniques or list_models to choose, dry_run: true for the price, then the run with the project it is for, then get_run until it is done. Put the results in the project with add_media or add_file (the result's https address, origin "Dadaland"). A run above the team's limit per task is refused with ASK_PERSON: tell the person the price and let them decide; never split a job to stay under the limit. Every run is written in the team's history with the project and your name.`;
+export const DADALAND_INSTRUCTIONS = `Dadaland makes images, video, voice and 3D, and runs heavy jobs, on the team's Dadaland credits, when the team linked it in Settings > Linked tools. Use the tool dadaland: get_balance first (it shows the team's limits too), list_techniques or list_models to choose, dry_run: true for the price, then the run with the project it is for, then get_run until it is done. Put the results in the project with add_media or add_file (the result's https address, origin "Dadaland"). A run above the team's limit per task is refused with ASK_PERSON: tell the person the price and let them decide; never split a job to stay under the limit. Every run is written in the team's history with the project and your name.`;
 
 export function registerDadalandTools(server: McpServer, dadaland: DadalandClient): void {
   const projectId = async (ref: string) => {

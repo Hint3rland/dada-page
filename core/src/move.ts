@@ -7,6 +7,7 @@ import { pipeline } from "node:stream/promises";
 import type { DatabaseSync } from "node:sqlite";
 import { publicFetch } from "./public-fetch.ts";
 import { compareVersions } from "./updates.ts";
+import { locale, tr } from "./lang/index.ts";
 
 /**
  * Moving a whole Dada Page, from one's own server to the hosted offer or back.
@@ -120,7 +121,7 @@ export class Moves {
     if (!m) return null;
     const r = this.read<{ id: string; state: "done" | "failed"; message?: string }>("in-result.json");
     if (r?.id === m.id && m.status === "restoring") return { ...m, status: r.state, message: r.message };
-    if ((m.status === "waiting" || m.status === "receiving") && Date.parse(m.expires_at) < Date.now()) return { ...m, status: "failed", message: "Ce code a expiré. Prépares-en un autre." };
+    if ((m.status === "waiting" || m.status === "receiving") && Date.parse(m.expires_at) < Date.now()) return { ...m, status: "failed", message: tr("Ce code a expiré. Prépares-en un autre.") };
     return m;
   }
   incomingFor(id: string, token: string): Incoming | null {
@@ -183,9 +184,9 @@ export interface Code {
 
 export function readCode(raw: string, side: "in" | "out"): Code {
   const m = /^(https?:\/\/[^/\s#?@]+)\/id\/move\/(in|out)\/(mv_[a-f0-9]{16})#([A-Za-z0-9_-]{32})$/.exec(raw.trim());
-  if (!m || m[2] !== side) throw new MoveError("Ce code n'est pas complet. Copie-le en entier, avec la partie après le #.");
+  if (!m || m[2] !== side) throw new MoveError(tr("Ce code n'est pas complet. Copie-le en entier, avec la partie après le #."));
   const host = new URL(m[1]!).hostname;
-  if (!m[1]!.startsWith("https://") && host !== "localhost" && host !== "127.0.0.1") throw new MoveError("Ce code doit commencer par https://");
+  if (!m[1]!.startsWith("https://") && host !== "localhost" && host !== "127.0.0.1") throw new MoveError(tr("Ce code doit commencer par https://"));
   return { url: `${m[1]}/id/move/${side}/${m[3]}`, origin: m[1]!, id: m[3]!, token: m[4]! };
 }
 
@@ -202,7 +203,7 @@ export function isEmptyInstall(db: DatabaseSync): boolean {
 export function versionProblem(from: string, here: string): string | null {
   // Only the numbers: a build made between two releases (v1.1.0-abc123) reads the same databases.
   const base = (v: string) => /^v?\d{1,6}\.\d{1,6}\.\d{1,6}/.exec(v)?.[0] ?? "";
-  return compareVersions(base(from), base(here)) > 0 ? `L'archive vient de la version ${from}, plus récente que celle d'arrivée (${here}). Mets d'abord l'arrivée à jour.` : null;
+  return compareVersions(base(from), base(here)) > 0 ? tr`L'archive vient de la version ${from}, plus récente que celle d'arrivée (${here}). Mets d'abord l'arrivée à jour.` : null;
 }
 
 export async function sha256File(file: string): Promise<string> {
@@ -237,11 +238,11 @@ export async function askPlace(c: Code, allowPrivate = false): Promise<Welcome> 
 /** Can the new place take this? Asked again just before the long work: its plan may have changed since. */
 export async function placeReady(c: Code, version: string, used: number, f: typeof fetch = fetch): Promise<void> {
   const place = await ask<Welcome>(c.url, c.token, {}, f);
-  if (place.status !== "waiting" && place.status !== "receiving") throw new MoveError("Ce code a déjà servi. Prépares-en un autre.");
+  if (place.status !== "waiting" && place.status !== "receiving") throw new MoveError(tr("Ce code a déjà servi. Prépares-en un autre."));
   const old = versionProblem(version, place.version);
   if (old) throw new MoveError(old);
-  const go = (n: number) => `${(n / 1e9).toLocaleString("fr-FR", { maximumFractionDigits: 1 })} Go`;
-  if (place.limit !== null && used > place.limit) throw new MoveError(`Il faut ${go(used)}, et la nouvelle organisation a ${go(place.limit)}. Ajoute l'option Stockage dans son abonnement, puis réessaie.`);
+  const go = (n: number) => tr`${(n / 1e9).toLocaleString(locale(), { maximumFractionDigits: 1 })} Go`;
+  if (place.limit !== null && used > place.limit) throw new MoveError(tr`Il faut ${go(used)}, et la nouvelle organisation a ${go(place.limit)}. Ajoute l'option Stockage dans son abonnement, puis réessaie.`);
 }
 
 const PART = 32 * 1024 * 1024;
@@ -280,9 +281,9 @@ export async function sendArchive(input: SendInput): Promise<void> {
         input.progress?.({ status: "sending", sent: received, size });
         const part = Buffer.alloc(Math.min(partBytes, size - received));
         const { bytesRead } = await archive.read(part, 0, part.length, received);
-        if (bytesRead !== part.length) throw new MoveError("L'archive a changé pendant l'envoi.");
+        if (bytesRead !== part.length) throw new MoveError(tr("L'archive a changé pendant l'envoi."));
         const next: { received: number } = await ask(`${code.url}?offset=${received}`, code.token, { method: "PUT", headers: { "content-type": "application/octet-stream" }, body: part, signal: AbortSignal.timeout(15 * 60_000) }, f);
-        if (!(next.received > received)) throw new Error("Rien n'est arrivé.");
+        if (!(next.received > received)) throw new Error(tr("Rien n'est arrivé."));
         received = next.received;
         failures = 0;
       } catch (error) {
@@ -312,9 +313,9 @@ export async function sendArchive(input: SendInput): Promise<void> {
     await pause(wait);
     const s = await ask<Welcome>(code.url, code.token, {}, f).catch(() => null);
     if (s?.status === "done") return;
-    if (s?.status === "failed") throw new MoveError(s.message ?? "La mise en place a échoué.");
+    if (s?.status === "failed") throw new MoveError(s.message ?? tr("La mise en place a échoué."));
   }
-  throw new MoveError("La mise en place prend trop de temps. Regarde l'état dans la nouvelle organisation.");
+  throw new MoveError(tr("La mise en place prend trop de temps. Regarde l'état dans la nouvelle organisation."));
 }
 
 /** Fetches an archive the host prepared, goes on where it stopped, and checks it is whole. */

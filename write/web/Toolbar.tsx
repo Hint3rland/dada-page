@@ -21,6 +21,7 @@ import { useEffect, useRef, useState } from "react";
 import { Icon, type IconName } from "./icons.js";
 import { insertFootnote } from "./Footnotes.js";
 import { searchTaggable, type Taggable } from "./people.js";
+import { LOCALE, tr } from "./lang.js";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Editor = BlockNoteEditor<any, any, any>;
@@ -28,9 +29,9 @@ export type Mode = "edit" | "suggest" | "comment";
 
 /** The three modes: icons only, the name and what it does show on hover. */
 const MODES: { id: Mode; label: string; tip: string; icon: IconName }[] = [
-  { id: "edit", label: "Écrire", tip: "Écrire : tes modifications changent le texte tout de suite", icon: "pen" },
-  { id: "suggest", label: "Suggérer", tip: "Suggérer : tes modifications restent à accepter", icon: "suggest" },
-  { id: "comment", label: "Commenter", tip: "Commenter : le texte ne bouge pas, tu laisses des notes", icon: "cmt" },
+  { id: "edit", label: tr("Écrire"), tip: tr("Écrire : tes modifications changent le texte tout de suite"), icon: "pen" },
+  { id: "suggest", label: tr("Suggérer"), tip: tr("Suggérer : tes modifications restent à accepter"), icon: "suggest" },
+  { id: "comment", label: tr("Commenter"), tip: tr("Commenter : le texte ne bouge pas, tu laisses des notes"), icon: "cmt" },
 ];
 
 interface Choice {
@@ -41,35 +42,35 @@ interface Choice {
 }
 
 const STYLES: (Choice & { type: string; level?: number })[] = [
-  { id: "p", label: "Texte", icon: "text", type: "paragraph", hint: "Ctrl+Alt+0" },
-  { id: "h1", label: "Titre 1", icon: "h1", type: "heading", level: 1, hint: "Ctrl+Alt+1" },
-  { id: "h2", label: "Titre 2", icon: "h2", type: "heading", level: 2, hint: "Ctrl+Alt+2" },
-  { id: "h3", label: "Titre 3", icon: "h3", type: "heading", level: 3, hint: "Ctrl+Alt+3" },
-  { id: "quote", label: "Citation", icon: "quote", type: "quote", hint: "> espace" },
-  { id: "code", label: "Bloc de code", icon: "code", type: "codeBlock", hint: "```" },
+  { id: "p", label: tr("Texte"), icon: "text", type: "paragraph", hint: "Ctrl+Alt+0" },
+  { id: "h1", label: tr("Titre 1"), icon: "h1", type: "heading", level: 1, hint: "Ctrl+Alt+1" },
+  { id: "h2", label: tr("Titre 2"), icon: "h2", type: "heading", level: 2, hint: "Ctrl+Alt+2" },
+  { id: "h3", label: tr("Titre 3"), icon: "h3", type: "heading", level: 3, hint: "Ctrl+Alt+3" },
+  { id: "quote", label: tr("Citation"), icon: "quote", type: "quote", hint: tr("> espace") },
+  { id: "code", label: tr("Bloc de code"), icon: "code", type: "codeBlock", hint: "```" },
 ];
 
 const LISTS: (Choice & { type: string })[] = [
-  { id: "ul", label: "Liste à puces", icon: "list", type: "bulletListItem", hint: "- espace" },
-  { id: "ol", label: "Liste numérotée", icon: "ol", type: "numberedListItem", hint: "1. espace" },
-  { id: "todo", label: "Cases à cocher", icon: "todo", type: "checkListItem", hint: "[] espace" },
+  { id: "ul", label: tr("Liste à puces"), icon: "list", type: "bulletListItem", hint: tr("- espace") },
+  { id: "ol", label: tr("Liste numérotée"), icon: "ol", type: "numberedListItem", hint: tr("1. espace") },
+  { id: "todo", label: tr("Cases à cocher"), icon: "todo", type: "checkListItem", hint: tr("[] espace") },
 ];
 
 const MEDIA: Choice[] = [
-  { id: "image", label: "Image…", icon: "image" },
-  { id: "video", label: "Vidéo…", icon: "play" },
-  { id: "audio", label: "Son…", icon: "play" },
-  { id: "file", label: "Fichier…", icon: "download" },
+  { id: "image", label: tr("Image…"), icon: "image" },
+  { id: "video", label: tr("Vidéo…"), icon: "play" },
+  { id: "audio", label: tr("Son…"), icon: "play" },
+  { id: "file", label: tr("Fichier…"), icon: "download" },
 ];
 
 const INSERTS: Choice[] = [
-  { id: "quote", label: "Citation", icon: "quote" },
-  { id: "codeBlock", label: "Bloc de code", icon: "code" },
-  { id: "divider", label: "Séparateur", icon: "minus" },
-  { id: "toggleListItem", label: "Liste dépliable", icon: "chevDown" },
-  { id: "date", label: "Date", icon: "clock" },
-  { id: "footnote", label: "Note de bas de page", icon: "footnote" },
-  { id: "mention", label: "Lien vers une page", icon: "link", hint: "@" },
+  { id: "quote", label: tr("Citation"), icon: "quote" },
+  { id: "codeBlock", label: tr("Bloc de code"), icon: "code" },
+  { id: "divider", label: tr("Séparateur"), icon: "minus" },
+  { id: "toggleListItem", label: tr("Liste dépliable"), icon: "chevDown" },
+  { id: "date", label: tr("Date"), icon: "clock" },
+  { id: "footnote", label: tr("Note de bas de page"), icon: "footnote" },
+  { id: "mention", label: tr("Lien vers une page"), icon: "link", hint: "@" },
 ];
 
 function styleOf(editor: Editor) {
@@ -163,7 +164,7 @@ function countWords(editor: Editor) {
   return { words: (text.match(/\S+/g) ?? []).length, chars: text.replace(/\s/g, "").length };
 }
 
-const plural = (n: number, one: string, many: string) => `${n.toLocaleString("fr-FR")} ${n > 1 ? many : one}`;
+const plural = (n: number, one: string, many: string) => `${n.toLocaleString(LOCALE)} ${n > 1 ? many : one}`;
 
 /** The floating toolbar at the bottom of the page, like Claude's documents. */
 export function BottomBar({
@@ -229,7 +230,7 @@ export function BottomBar({
     }
     if (id === "date") {
       editor.focus();
-      editor.insertInlineContent(new Date().toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" }) + " ");
+      editor.insertInlineContent(new Date().toLocaleDateString(LOCALE, { day: "numeric", month: "long", year: "numeric" }) + " ");
       return;
     }
     if (id === "footnote") return insertFootnote(editor);
@@ -245,31 +246,31 @@ export function BottomBar({
   };
 
   return (
-    <div className="dw-tools" role="toolbar" aria-label="Outils" onMouseDown={(e) => e.preventDefault()}>
+    <div className="dw-tools" role="toolbar" aria-label={tr("Outils")} onMouseDown={(e) => e.preventDefault()}>
       {mode !== "comment" && (
         <>
-          <button className="dw-tb" onClick={table} data-tip="Tableau" aria-label="Tableau" type="button">
+          <button className="dw-tb" onClick={table} data-tip={tr("Tableau")} aria-label={tr("Tableau")} type="button">
             <Icon name="sheet" />
           </button>
-          <Dropdown icon="image" title="Médias" choices={MEDIA} onPick={(id) => put({ type: id })} />
+          <Dropdown icon="image" title={tr("Médias")} choices={MEDIA} onPick={(id) => put({ type: id })} />
           <Dropdown
             icon={state.list?.icon ?? "list"}
-            title="Listes"
+            title={tr("Listes")}
             choices={LISTS}
             active={state.list?.id}
             onPick={(id) => setType(LISTS.find((x) => x.id === id)!.type)}
           />
-          <Dropdown icon="plus" title="Insérer" choices={INSERTS} onPick={insert} />
+          <Dropdown icon="plus" title={tr("Insérer")} choices={INSERTS} onPick={insert} />
           <Dropdown
             icon="dots"
-            title="Plus"
+            title={tr("Plus")}
             onOpen={() => setCounts(countWords(editor))}
-            header={`${plural(counts.words, "mot", "mots")} sur cette page · ${plural(counts.chars, "caractère", "caractères")}`}
+            header={tr`${plural(counts.words, "mot", "mots")} sur cette page · ${plural(counts.chars, tr("caractère"), tr("caractères"))}`}
             choices={[
-              { id: "font", label: "Polices…", icon: "type", hint: fontLabel },
-              { id: "undo", label: "Annuler", icon: "undo", hint: "⌘Z" },
-              { id: "redo", label: "Rétablir", icon: "redo", hint: "⇧⌘Z" },
-              { id: "keys", label: "Raccourcis clavier", icon: "text", hint: "⌘/" },
+              { id: "font", label: tr("Polices…"), icon: "type", hint: fontLabel },
+              { id: "undo", label: tr("Annuler|undo"), icon: "undo", hint: "⌘Z" },
+              { id: "redo", label: tr("Rétablir"), icon: "redo", hint: "⇧⌘Z" },
+              { id: "keys", label: tr("Raccourcis clavier"), icon: "text", hint: "⌘/" },
             ]}
             onPick={(id) => {
               if (id === "font") onFonts();
@@ -282,7 +283,7 @@ export function BottomBar({
         </>
       )}
       {extra}
-      <div className="dw-switch" role="radiogroup" aria-label="Mode">
+      <div className="dw-switch" role="radiogroup" aria-label={tr("Mode")}>
         {MODES.map((m) => (
           <button
             key={m.id}
@@ -349,12 +350,12 @@ function CommentButton({ label }: { label?: boolean }) {
     <button
       className={`dw-bubble-btn ${label ? "with-label" : ""}`}
       onMouseDown={(e) => (e.preventDefault(), start())}
-      title="Commenter"
-      aria-label="Commenter"
+      title={tr("Commenter")}
+      aria-label={tr("Commenter")}
       type="button"
     >
       <Icon name="cmt" />
-      {label && <span>Commenter</span>}
+      {label && <span>{tr("Commenter")}</span>}
     </button>
   );
 }
@@ -439,7 +440,7 @@ export function makeComposer(present: () => string[]) {
       >
         <FloatingComposer {...(props as Parameters<typeof FloatingComposer>[0])} />
         <div className="dw-composer__hint">
-          <kbd>@</kbd> taguer quelqu'un ou ton agent
+          <kbd>@</kbd>{tr(" taguer quelqu'un ou ton agent")}
         </div>
         {menu && (
           <div className="dw-tag-menu" role="listbox" onMouseDown={(e) => e.preventDefault()}>
@@ -518,12 +519,12 @@ export function Outline({ editor, title }: { editor: Editor; title: string }) {
     el?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
   return (
-    <nav className="dw-toc" aria-label="Sommaire">
+    <nav className="dw-toc" aria-label={tr("Sommaire")}>
       <ol>
         <li>
           <button className={`l1 ${current === "top" ? "is-on" : ""}`} onClick={() => go("top")}>
             <i />
-            <span>{title || "Sans titre"}</span>
+            <span>{title || tr("Sans titre")}</span>
           </button>
         </li>
         {items.map((h) => (

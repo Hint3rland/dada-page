@@ -11,6 +11,7 @@ import { KEEP_CHOICES, type InstallBackup } from "./install-backup.ts";
 import type { Mediatheque } from "./mediatheque.ts";
 import { esc, page } from "./views.ts";
 import type { Actor } from "./work-routes.ts";
+import { decimal, tr, trScript } from "./lang/index.ts";
 
 /**
  * Réglages > Outils reliés, a project's Drive (Réglages du projet > Stockage), and the API behind them.
@@ -65,13 +66,13 @@ const embedded = (req: Request) => req.query.embed === "1" || req.body?.embed ==
 const q = (req: Request) => (embedded(req) ? "?embed=1" : "");
 const ago = (iso: string, now = Date.now()) => {
   const m = Math.max(0, Math.round((now - Date.parse(iso)) / 60_000));
-  if (m < 1) return "à l'instant";
-  if (m < 60) return `il y a ${m} min`;
+  if (m < 1) return tr("à l'instant");
+  if (m < 60) return tr`il y a ${m} min`;
   const h = Math.round(m / 60);
-  if (h < 48) return `il y a ${h} h`;
-  return `il y a ${Math.round(h / 24)} jours`;
+  if (h < 48) return tr`il y a ${h} h`;
+  return tr`il y a ${Math.round(h / 24)} jours`;
 };
-const weight = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1).replace(".", ",")} Go` : `${Math.max(1, Math.round(n / 1e6))} Mo`);
+const weight = (n: number) => (n >= 1e9 ? tr`${decimal((n / 1e9).toFixed(1))} Go` : tr`${Math.max(1, Math.round(n / 1e6))} Mo`);
 const driveFolderUrl = (id: string) => `https://drive.google.com/drive/folders/${encodeURIComponent(id)}`;
 
 const DRIVE_ICON = `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="#0066da" d="m3.4 19.3.9 1.6c.2.3.5.6.8.8l3.2-5.6H2c0 .4.1.7.3 1z"/><path fill="#00ac47" d="M12 8.4 8.8 2.8c-.3.2-.6.5-.8.8L2.3 13.5c-.2.3-.3.7-.3 1.1h6.3z"/><path fill="#ea4335" d="M18.9 21.7c.3-.2.6-.5.8-.8l.4-.6 1.8-3.1c.2-.3.3-.7.3-1h-6.3l1.3 2.7z"/><path fill="#00832d" d="M12 8.4 15.2 2.8c-.3-.2-.7-.3-1-.3H9.8c-.4 0-.7.1-1 .3z"/><path fill="#2684fc" d="M15.7 16.1H8.3l-3.2 5.6c.3.2.7.3 1 .3h11.8c.4 0 .7-.1 1-.3z"/><path fill="#ffba00" d="m18.9 8.9-2.9-5.1c-.2-.3-.5-.6-.8-.8L12 8.4l3.7 6.2H22c0-.4-.1-.7-.3-1.1z"/></svg>`;
@@ -130,7 +131,7 @@ export function mountConnections(app: Express, d: ConnectionRouteDeps): { cloudB
   const need = async (req: Request, res: Response): Promise<Actor | null> => {
     const a = await d.actor(req);
     if (!a) {
-      if (req.path.startsWith("/id/api/")) res.status(401).json({ error: "Connectez-vous d'abord." });
+      if (req.path.startsWith("/id/api/")) res.status(401).json({ error: tr("Connectez-vous d'abord.") });
       else res.redirect(`/id/login?next=${encodeURIComponent(req.originalUrl)}`);
       return null;
     }
@@ -149,7 +150,7 @@ export function mountConnections(app: Express, d: ConnectionRouteDeps): { cloudB
     return c;
   };
   const humanOnly = (a: Actor) => {
-    if (a.agent) throw new ConnectionError(403, "Seule la personne peut relier ou couper une connexion, pas son agent.");
+    if (a.agent) throw new ConnectionError(403, tr("Seule la personne peut relier ou couper une connexion, pas son agent."));
   };
 
   // ---------- the page ----------
@@ -170,27 +171,27 @@ export function mountConnections(app: Express, d: ConnectionRouteDeps): { cloudB
     const drive_ = c.provider === "google-drive";
     if (!list.length && !drive_) return "";
     const n = list.length;
-    const what = drive_ ? "fichier" : "note";
-    const summary = n ? `${n} ${what}${n > 1 ? "s" : ""} retrouvable${n > 1 ? "s" : ""}` : `Aucun ${what} retrouvable`;
-    const pick = drive_ && c.status === "active" && drive?.pickerReady ? `<button type="button" class="btn sm" data-pick="${esc(c.id)}">Ajouter des fichiers</button>` : "";
+    const what = drive_ ? tr("fichier") : "note";
+    const summary = n ? tr`${n} ${what}${n > 1 ? "s" : ""} retrouvable${n > 1 ? "s" : ""}` : tr`Aucun ${what} retrouvable`;
+    const pick = drive_ && c.status === "active" && drive?.pickerReady ? tr`<button type="button" class="btn sm" data-pick="${esc(c.id)}">Ajouter des fichiers</button>` : "";
     const rows = list
       .map(
         (s) =>
           `<li><a href="${esc(s.url ?? "#")}" target="_blank" rel="noopener">${esc(s.path ? `${s.path}` : s.title)}</a><small>${s.modified_at ? esc(ago(s.modified_at)) : ""}</small>${
             drive_
-              ? `<form method="post" action="/id/connections/${esc(c.id)}/sources/remove${q(req)}"><input type="hidden" name="ext" value="${esc(s.external_id)}"><button class="cx-x" title="Ne plus retrouver ce fichier" aria-label="Ne plus retrouver ${esc(s.title)}">×</button></form>`
+              ? tr`<form method="post" action="/id/connections/${esc(c.id)}/sources/remove${q(req)}"><input type="hidden" name="ext" value="${esc(s.external_id)}"><button class="cx-x" title="Ne plus retrouver ce fichier" aria-label="Ne plus retrouver ${esc(s.title)}">×</button></form>`
               : ""
           }</li>`,
       )
       .join("");
     const all =
       drive_ && n
-        ? `<form method="post" action="/id/connections/${esc(c.id)}/sources/remove${q(req)}" onsubmit="return confirm('Ne plus retrouver aucun de ces fichiers ? Rien n\\'est effacé sur le Drive.')"><input type="hidden" name="all" value="1"><button class="btn sm quiet">Tout retirer</button></form>`
+        ? tr`<form method="post" action="/id/connections/${esc(c.id)}/sources/remove${q(req)}" onsubmit="return confirm('Ne plus retrouver aucun de ces fichiers ? Rien n\\'est effacé sur le Drive.')"><input type="hidden" name="all" value="1"><button class="btn sm quiet">Tout retirer</button></form>`
         : "";
-    const tip = pick ? `<p class="cx-note">Astuce : dans le sélecteur, ouvrez un dossier puis appuyez sur Cmd+A (Ctrl+A sur PC) pour prendre tous ses fichiers d'un coup.</p>` : "";
-    return `<div class="cx-sum"><span>${summary}</span>${n || pick ? `<button type="button" class="cx-link" data-open="cx-src-${esc(c.id)}">Modifier</button>` : ""}</div>
-<dialog class="cx-dlg" id="cx-src-${esc(c.id)}"><div class="cx-dlg-head"><b>${drive_ ? "Fichiers retrouvables" : "Notes retrouvables"}</b><span class="cx-sub">${esc(c.account)} · ${summary}</span><button type="button" class="cx-x" data-close aria-label="Fermer">×</button></div>
-${n ? `<ul class="cx-list">${rows}</ul>` : `<p class="cx-note">Choisissez des fichiers de votre Drive : Dada lit leur texte pour que vous et vos agents les retrouviez. Ils restent sur le Drive.</p>`}
+    const tip = pick ? tr`<p class="cx-note">Astuce : dans le sélecteur, ouvrez un dossier puis appuyez sur Cmd+A (Ctrl+A sur PC) pour prendre tous ses fichiers d'un coup.</p>` : "";
+    return tr`<div class="cx-sum"><span>${summary}</span>${n || pick ? tr`<button type="button" class="cx-link" data-open="cx-src-${esc(c.id)}">Modifier</button>` : ""}</div>
+<dialog class="cx-dlg" id="cx-src-${esc(c.id)}"><div class="cx-dlg-head"><b>${drive_ ? tr("Fichiers retrouvables") : tr("Notes retrouvables")}</b><span class="cx-sub">${esc(c.account)} · ${summary}</span><button type="button" class="cx-x" data-close aria-label="Fermer">×</button></div>
+${n ? `<ul class="cx-list">${rows}</ul>` : tr`<p class="cx-note">Choisissez des fichiers de votre Drive : Dada lit leur texte pour que vous et vos agents les retrouviez. Ils restent sur le Drive.</p>`}
 ${tip}<div class="cx-dlg-foot">${all}<span style="flex:1"></span>${pick}</div></dialog>`;
   };
 
@@ -234,77 +235,77 @@ catch(err){n.textContent="La clé n'a pas pu être lue ou copiée. Affichez-la a
     const newest = await ib.newest();
     const server = ib.server();
     let status: string;
-    if (ib.progress) status = `<i class="cx-dot"></i>Envoi en cours : ${Math.floor((ib.progress.sent / ib.progress.size) * 100)} % de ${esc(weight(ib.progress.size))}`;
+    if (ib.progress) status = tr`<i class="cx-dot"></i>Envoi en cours : ${Math.floor((ib.progress.sent / ib.progress.size) * 100)} % de ${esc(weight(ib.progress.size))}`;
     else if (s.enabled && s.error) status = `<i class="cx-dot bad"></i>${esc(s.error)}`;
-    else if (s.enabled && !newest && !s.last_at && ib.managed) status = `<i class="cx-dot"></i>Activée. La première partira cette nuit.`;
-    else if (s.enabled && s.asked) status = `<i class="cx-dot"></i>Envoi en cours ou au prochain passage (quelques minutes)…`;
-    else if (s.enabled && s.last_at) status = `<i class="cx-dot"></i>Dernière envoyée ${esc(ago(s.last_at))}${ib.checked(s.last_name) ? " et vérifiée" : ""}${s.last_url ? ` · <a href="${esc(s.last_url)}" target="_blank" rel="noopener">Voir sur le Drive</a>` : ""}`;
-    else if (s.enabled && !newest) status = cron ? `<i class="cx-dot"></i>Activée. Le serveur prépare la première sauvegarde.` : "Activée, mais le serveur n'a pas encore fait de sauvegarde.";
-    else if (s.enabled) status = `<i class="cx-dot"></i>Activée. La première partira dans quelques minutes.`;
-    else status = "Pas encore activée.";
-    const who = other && chosen ? `<p class="cx-note">Réglée par ${esc(other.name || other.email)} sur ${esc(chosen.account)}. En enregistrant, vous la passez sur votre Drive.</p>` : "";
+    else if (s.enabled && !newest && !s.last_at && ib.managed) status = tr`<i class="cx-dot"></i>Activée. La première partira cette nuit.`;
+    else if (s.enabled && s.asked) status = tr`<i class="cx-dot"></i>Envoi en cours ou au prochain passage (quelques minutes)…`;
+    else if (s.enabled && s.last_at) status = tr`<i class="cx-dot"></i>Dernière envoyée ${esc(ago(s.last_at))}${ib.checked(s.last_name) ? tr(" et vérifiée") : ""}${s.last_url ? tr` · <a href="${esc(s.last_url)}" target="_blank" rel="noopener">Voir sur le Drive</a>` : ""}`;
+    else if (s.enabled && !newest) status = cron ? tr`<i class="cx-dot"></i>Activée. Le serveur prépare la première sauvegarde.` : tr("Activée, mais le serveur n'a pas encore fait de sauvegarde.");
+    else if (s.enabled) status = tr`<i class="cx-dot"></i>Activée. La première partira dans quelques minutes.`;
+    else status = tr("Pas encore activée.");
+    const who = other && chosen ? tr`<p class="cx-note">Réglée par ${esc(other.name || other.email)} sur ${esc(chosen.account)}. En enregistrant, vous la passez sur votre Drive.</p>` : "";
     // The server's side: the last archive failed, or nothing makes one at night.
     const day = 36 * 3600_000;
     const lost = server?.state === "failed" && (!newest || Date.parse(server.at) > newest.mtime);
     const serverNote = ib.managed
       ? s.enabled && lost
-        ? `<div class="cl-row"><b>À savoir</b><span>La dernière sauvegarde n'a pas pu être faite. Un nouvel essai aura lieu la nuit prochaine, vous n'avez rien à faire.</span></div>`
+        ? tr`<div class="cl-row"><b>À savoir</b><span>La dernière sauvegarde n'a pas pu être faite. Un nouvel essai aura lieu la nuit prochaine, vous n'avez rien à faire.</span></div>`
         : ""
       :
       server && lost
-        ? `<div class="cl-row"><b>À corriger</b><span class="bad">${esc(server.message)}</span></div>`
+        ? tr`<div class="cl-row"><b>À corriger</b><span class="bad">${esc(server.message)}</span></div>`
         : s.enabled && !cron && (!newest || Date.now() - newest.mtime > day) && (!s.last_at || Date.now() - Date.parse(s.last_at) > day)
-          ? `<div class="cl-row"><b>À faire</b><span>Rien ne lance la sauvegarde chaque nuit. À faire une seule fois sur le serveur, dans <code>deploy/selfhost</code> : <code>./update.sh --install-cron</code></span></div>`
+          ? tr`<div class="cl-row"><b>À faire</b><span>Rien ne lance la sauvegarde chaque nuit. À faire une seule fois sur le serveur, dans <code>deploy/selfhost</code> : <code>./update.sh --install-cron</code></span></div>`
           : "";
     const mine = active.find((c) => c.id === s.connection_id) ?? active[0];
-    const place = s.target_id && s.connection_id === mine?.id ? `« ${esc(s.target_name ?? "")} », dossier choisi` : "« Dada Page », dans Mon Drive";
-    const pickFolder = mine && drive.pickerReady ? `<button type="button" class="btn sm" data-pick-folder="${esc(mine.id)}">Choisir un dossier</button>` : "";
-    const resetFolder = s.target_id && mine ? `<form method="post" action="/id/connections/install-backup/folder${q(req)}"><input type="hidden" name="connection_id" value="${esc(mine.id)}"><button class="btn sm quiet">Revenir à Mon Drive</button></form>` : "";
-    const live = `<div class="cl-rows" id="ib-live"><div class="cl-row"><b>État</b><span>${status}</span>${s.enabled && !ib.progress && (!ib.managed || newest) ? `<form method="post" action="/id/connections/install-backup/now${q(req)}"><button class="btn sm">Sauvegarder maintenant</button></form>` : ""}</div>${serverNote}
+    const place = s.target_id && s.connection_id === mine?.id ? tr`« ${esc(s.target_name ?? "")} », dossier choisi` : tr("« Dada Page », dans Mon Drive");
+    const pickFolder = mine && drive.pickerReady ? tr`<button type="button" class="btn sm" data-pick-folder="${esc(mine.id)}">Choisir un dossier</button>` : "";
+    const resetFolder = s.target_id && mine ? tr`<form method="post" action="/id/connections/install-backup/folder${q(req)}"><input type="hidden" name="connection_id" value="${esc(mine.id)}"><button class="btn sm quiet">Revenir à Mon Drive</button></form>` : "";
+    const live = tr`<div class="cl-rows" id="ib-live"><div class="cl-row"><b>État</b><span>${status}</span>${s.enabled && !ib.progress && (!ib.managed || newest) ? tr`<form method="post" action="/id/connections/install-backup/now${q(req)}"><button class="btn sm">Sauvegarder maintenant</button></form>` : ""}</div>${serverNote}
 <div class="cl-row"><b>Dossier</b><span>${place}</span>${pickFolder}${resetFolder}</div></div>`;
     if (only) return live;
     const body = active.length
-      ? `<form class="cl-rows ib-form" method="post" action="/id/connections/install-backup${q(req)}">
+      ? tr`<form class="cl-rows ib-form" method="post" action="/id/connections/install-backup${q(req)}">
 <label class="cl-row"><b>Chaque nuit</b><span><input type="checkbox" name="enabled" value="1"${s.enabled ? " checked" : ""}> Envoyer la sauvegarde complète</span></label>
 <label class="cl-row"><b>Compte</b><span><select name="connection_id">${active.map((c) => `<option value="${esc(c.id)}"${c.id === s.connection_id ? " selected" : ""}>${esc(c.account)}</option>`).join("")}</select></span></label>
-<label class="cl-row"><b>À garder</b><span><select name="keep">${KEEP_CHOICES.map((n) => `<option value="${n}"${n === s.keep ? " selected" : ""}>Les ${n} dernières copies</option>`).join("")}</select></span></label>
-${ib.managed ? "" : `<label class="cl-row"><b>Serveur</b><span><input type="checkbox" name="free_local" value="1"${s.free_local || !s.connection_id ? " checked" : ""}> Libérer la place une fois la copie vérifiée</span></label>`}
-<div class="ib-save"><button class="btn sm primary">Enregistrer</button><span id="ib-msg" class="ib-msg${req.query.saved === "1" ? " yes" : ""}" role="status">${req.query.saved === "1" ? "Enregistré" : ""}</span></div></form>
+<label class="cl-row"><b>À garder</b><span><select name="keep">${KEEP_CHOICES.map((n) => tr`<option value="${n}"${n === s.keep ? " selected" : ""}>Les ${n} dernières copies</option>`).join("")}</select></span></label>
+${ib.managed ? "" : tr`<label class="cl-row"><b>Serveur</b><span><input type="checkbox" name="free_local" value="1"${s.free_local || !s.connection_id ? " checked" : ""}> Libérer la place une fois la copie vérifiée</span></label>`}
+<div class="ib-save"><button class="btn sm primary">Enregistrer</button><span id="ib-msg" class="ib-msg${req.query.saved === "1" ? " yes" : ""}" role="status">${req.query.saved === "1" ? tr("Enregistré") : ""}</span></div></form>
 ${live}
-<div class="cl-rows ib-last"><div class="cl-row ib-top"><b>Clé de secours</b><span>${s.enabled && !s.key_seen && (s.free_local || ib.managed) ? `<span class="bad" id="ib-first">À ranger maintenant${ib.managed ? "." : " : rien n'est effacé du serveur avant."}</span>` : ""}<div class="ib-key"><input readonly value="${"•".repeat(32)}" aria-label="Clé de secours"><button type="button" data-eye title="Afficher la clé" aria-label="Afficher la clé">${EYE}${EYE_OFF}</button><button type="button" title="Copier la clé" aria-label="Copier la clé">${COPY}</button></div>
-<div class="ib-help"><div id="ib-key-msg" role="status">Rangez-la dans votre gestionnaire de mots de passe. Elle sert à rouvrir une sauvegarde, et personne ne peut la retrouver à votre place.</div><details><summary>Rouvrir une sauvegarde</summary>Téléchargez le fichier depuis le Drive. ${ib.managed ? `Sur votre ordinateur (Mac ou Linux), lancez <a href="https://github.com/Hint3rland/dada-page/blob/main/deploy/selfhost/decrypt-backup.sh" target="_blank" rel="noopener">decrypt-backup.sh</a> suivi du nom du fichier,` : `Sur votre serveur, lancez <code>deploy/selfhost/decrypt-backup.sh fichier.dadaenc</code>,`} puis collez la clé quand il la demande.</details></div></span></div></div>${who}`
-      : `<p class="cx-note">Reliez d'abord Google Drive ci-dessus, puis revenez cocher la sauvegarde.</p>`;
-    return `<section class="cx-card"><div class="cx-head"><span class="cx-ic">${DRIVE_ICON}</span><div class="t"><h2>Sauvegarde complète de ce Dada Page</h2><p>Tout ce qu'il faut pour le remonter ailleurs : comptes, équipes, réglages, pages, versions et médias. Chiffrée, puis vérifiée une fois sur votre Drive. On garde aussi la première de chaque mois, sur un an.</p></div></div>${body}</section>`;
+<div class="cl-rows ib-last"><div class="cl-row ib-top"><b>Clé de secours</b><span>${s.enabled && !s.key_seen && (s.free_local || ib.managed) ? tr`<span class="bad" id="ib-first">À ranger maintenant${ib.managed ? "." : tr(" : rien n'est effacé du serveur avant.")}</span>` : ""}<div class="ib-key"><input readonly value="${"•".repeat(32)}" aria-label="Clé de secours"><button type="button" data-eye title="Afficher la clé" aria-label="Afficher la clé">${EYE}${EYE_OFF}</button><button type="button" title="Copier la clé" aria-label="Copier la clé">${COPY}</button></div>
+<div class="ib-help"><div id="ib-key-msg" role="status">Rangez-la dans votre gestionnaire de mots de passe. Elle sert à rouvrir une sauvegarde, et personne ne peut la retrouver à votre place.</div><details><summary>Rouvrir une sauvegarde</summary>Téléchargez le fichier depuis le Drive. ${ib.managed ? tr`Sur votre ordinateur (Mac ou Linux), lancez <a href="https://github.com/Hint3rland/dada-page/blob/main/deploy/selfhost/decrypt-backup.sh" target="_blank" rel="noopener">decrypt-backup.sh</a> suivi du nom du fichier,` : tr`Sur votre serveur, lancez <code>deploy/selfhost/decrypt-backup.sh fichier.dadaenc</code>,`} puis collez la clé quand il la demande.</details></div></span></div></div>${who}`
+      : tr`<p class="cx-note">Reliez d'abord Google Drive ci-dessus, puis revenez cocher la sauvegarde.</p>`;
+    return tr`<section class="cx-card"><div class="cx-head"><span class="cx-ic">${DRIVE_ICON}</span><div class="t"><h2>Sauvegarde complète de ce Dada Page</h2><p>Tout ce qu'il faut pour le remonter ailleurs : comptes, équipes, réglages, pages, versions et médias. Chiffrée, puis vérifiée une fois sur votre Drive. On garde aussi la première de chaque mois, sur un an.</p></div></div>${body}</section>`;
   };
 
   const connectionsPage = async (a: Actor, req: Request, extra = "") => {
     const mineDrive = connections.mine(a.workspaceId, a.user.id, "google-drive");
     const mineObs = connections.mine(a.workspaceId, a.user.id, "obsidian");
-    const linked = req.query.linked === "1" ? `<div class="cx-ok">Google Drive est relié. Choisissez maintenant dans un projet (Réglages du projet > Stockage) ce qui va sur ce Drive.</div>` : "";
+    const linked = req.query.linked === "1" ? tr`<div class="cx-ok">Google Drive est relié. Choisissez maintenant dans un projet (Réglages du projet > Stockage) ce qui va sur ce Drive.</div>` : "";
     const err = typeof req.query.error === "string" ? `<div class="cx-err">${esc(req.query.error)}</div>` : "";
 
     const driveAccounts = mineDrive
       .map((c) => {
         const used = projectsUsing(c);
-        const state = c.status === "active" ? `<span class="cx-dot"></span>Relié` : `<span class="cx-dot bad"></span>${esc(c.error ?? "Accès perdu")}`;
-        return `<div class="cx-acc"><div class="cx-who"><b>${esc(c.account)}</b><span class="cx-sub">${state}${used.length ? ` · Projets : ${used.map(esc).join(", ")}` : ""}</span></div>
-${c.status !== "active" ? `<form method="post" action="/id/connections/google-drive/start" target="_top"><input type="hidden" name="back" value="${embedded(req) ? "app" : "core"}"><button class="btn sm primary">Relier à nouveau</button></form>` : ""}
+        const state = c.status === "active" ? tr`<span class="cx-dot"></span>Relié` : `<span class="cx-dot bad"></span>${esc(c.error ?? tr("Accès perdu"))}`;
+        return tr`<div class="cx-acc"><div class="cx-who"><b>${esc(c.account)}</b><span class="cx-sub">${state}${used.length ? tr` · Projets : ${used.map(esc).join(", ")}` : ""}</span></div>
+${c.status !== "active" ? tr`<form method="post" action="/id/connections/google-drive/start" target="_top"><input type="hidden" name="back" value="${embedded(req) ? "app" : "core"}"><button class="btn sm primary">Relier à nouveau</button></form>` : ""}
 <form method="post" action="/id/connections/${esc(c.id)}/remove${q(req)}" onsubmit="return confirm('Couper ce Drive ? Les originaux et sauvegardes déjà envoyés restent sur le Drive. Les projets qui l\\'utilisent garderont leurs nouveaux fichiers ici.')"><button class="btn sm quiet">Déconnecter</button></form></div>${sourceList(c, req)}`;
       })
       .join("");
     const driveBody = drive
-      ? `${driveAccounts}<div class="cx-acc" style="${mineDrive.length ? "" : "border-top:0;margin-top:10px;padding-top:0"}"><form method="post" action="/id/connections/google-drive/start" target="_top"><input type="hidden" name="back" value="${embedded(req) ? "app" : "core"}"><button class="btn sm${mineDrive.length ? "" : " primary"}">${mineDrive.length ? "Relier un autre compte" : "Relier Google Drive"}</button></form></div>
+      ? tr`${driveAccounts}<div class="cx-acc" style="${mineDrive.length ? "" : "border-top:0;margin-top:10px;padding-top:0"}"><form method="post" action="/id/connections/google-drive/start" target="_top"><input type="hidden" name="back" value="${embedded(req) ? "app" : "core"}"><button class="btn sm${mineDrive.length ? "" : " primary"}">${mineDrive.length ? tr("Relier un autre compte") : "Relier Google Drive"}</button></form></div>
 <p class="cx-note">Dada ne voit que les fichiers qu'il crée lui-même (dossier « Dada Page » de votre Drive) et ceux que vous choisissez. Rien d'autre de votre Drive.</p>`
-      : `<div class="cx-off">Pas encore disponible ici. La personne qui gère cette installation doit ajouter un accès Google (DADA_DRIVE_CLIENT_ID et DADA_DRIVE_CLIENT_SECRET, voir la documentation).</div>`;
+      : tr`<div class="cx-off">Pas encore disponible ici. La personne qui gère cette installation doit ajouter un accès Google (DADA_DRIVE_CLIENT_ID et DADA_DRIVE_CLIENT_SECRET, voir la documentation).</div>`;
 
     const obsKeys = mineObs
       .map((c) => {
         const n = connections.counts(c.id);
-        return `<div class="cx-acc"><div class="cx-who"><b>${esc(c.account)}</b><span class="cx-sub">${c.last_used_at ? `Synchronisé ${esc(ago(c.last_used_at))}` : "Pas encore utilisée"}${n ? ` · ${n} note${n > 1 ? "s" : ""} retrouvable${n > 1 ? "s" : ""}` : ""}</span></div>
+        return tr`<div class="cx-acc"><div class="cx-who"><b>${esc(c.account)}</b><span class="cx-sub">${c.last_used_at ? tr`Synchronisé ${esc(ago(c.last_used_at))}` : tr("Pas encore utilisée")}${n ? tr` · ${n} note${n > 1 ? "s" : ""} retrouvable${n > 1 ? "s" : ""}` : ""}</span></div>
 <form method="post" action="/id/connections/${esc(c.id)}/remove${q(req)}" onsubmit="return confirm('Couper cette clé ? Le plugin ne pourra plus synchroniser, et ses notes ne seront plus retrouvables ici.')"><button class="btn sm quiet">Couper</button></form></div>`;
       })
       .join("");
-    const obsBody = `${obsKeys}<form class="cx-new" method="post" action="/id/connections/obsidian${q(req)}"><input class="in" name="name" maxlength="80" placeholder="Nom du coffre" required><button class="btn sm${mineObs.length ? "" : " primary"}">Créer une clé</button></form>
+    const obsBody = tr`${obsKeys}<form class="cx-new" method="post" action="/id/connections/obsidian${q(req)}"><input class="in" name="name" maxlength="80" placeholder="Nom du coffre" required><button class="btn sm${mineObs.length ? "" : " primary"}">Créer une clé</button></form>
 <ol class="cx-steps"><li>Installez le plugin « Dada Page » dans Obsidian (<a href="https://github.com/Hint3rland/dada-page/tree/main/obsidian#install" target="_blank" rel="noopener">comment l'installer</a>).</li><li>Dans ses réglages, collez l'adresse <code>${esc(d.publicUrl)}</code> et la clé créée ici.</li><li>Choisissez les dossiers du coffre à retrouver dans Dada. Une copie Markdown de vos Docs et Sheets arrive dans le dossier « Dada Page » du coffre.</li></ol>`;
 
     const pickerJs = drive?.pickerReady
@@ -321,15 +322,15 @@ new google.picker.PickerBuilder().addView(view(false)).addView(view(true)).enabl
       : "";
 
     return page({
-      title: "Outils reliés",
+      title: tr("Outils reliés"),
       user: a.user,
       full: true,
       embed: embedded(req),
-      body: `${CSS}${embedded(req) ? "" : `<h1>Outils reliés</h1>`}<p class="cx-desc">Reliez vos outils une fois. Dada s'en sert pour ranger les fichiers lourds, sauvegarder les projets et retrouver vos fichiers sans les déplacer.</p>${linked}${err}${extra}
+      body: tr`${CSS}${embedded(req) ? "" : tr`<h1>Outils reliés</h1>`}<p class="cx-desc">Reliez vos outils une fois. Dada s'en sert pour ranger les fichiers lourds, sauvegarder les projets et retrouver vos fichiers sans les déplacer.</p>${linked}${err}${extra}
 ${d.dadalandCard ? await d.dadalandCard(a, req) : ""}
 <section class="cx-card"><div class="cx-head"><span class="cx-ic">${DRIVE_ICON}</span><div class="t"><h2>Google Drive</h2><p>Originaux lourds des médias, copie de chaque projet la nuit, et fichiers choisis retrouvables dans Dada et par vos agents.</p></div></div>${driveBody}</section>
 ${await installCard(a, req, mineDrive)}
-<section class="cx-card"><div class="cx-head"><span class="cx-ic">${OBSIDIAN_ICON}</span><div class="t"><h2>Obsidian</h2><p>Vos notes retrouvables dans Dada et par vos agents, et une copie Markdown de vos Docs dans votre coffre. Marche où que soit le coffre : ordinateur, serveur, Obsidian Sync ou stockage privé.</p></div></div>${obsBody}</section>${DIALOG_JS}${BACKUP_JS}${pickerJs}`,
+<section class="cx-card"><div class="cx-head"><span class="cx-ic">${OBSIDIAN_ICON}</span><div class="t"><h2>Obsidian</h2><p>Vos notes retrouvables dans Dada et par vos agents, et une copie Markdown de vos Docs dans votre coffre. Marche où que soit le coffre : ordinateur, serveur, Obsidian Sync ou stockage privé.</p></div></div>${obsBody}</section>${DIALOG_JS}${trScript(BACKUP_JS)}${pickerJs}`,
     });
   };
 
@@ -348,7 +349,7 @@ ${await installCard(a, req, mineDrive)}
   app.post("/id/connections/install-backup", d.form, d.sameOrigin, async (req, res) => {
     const a = await need(req, res);
     if (!a) return;
-    if (!ib?.dir || !isAdmin(a)) return res.status(403).send("Réservé aux responsables de cette installation.");
+    if (!ib?.dir || !isAdmin(a)) return res.status(403).send(tr("Réservé aux responsables de cette installation."));
     try {
       const id = String(req.body?.connection_id ?? "");
       own(a, id, "google-drive");
@@ -364,7 +365,7 @@ ${await installCard(a, req, mineDrive)}
   app.post("/id/connections/install-backup/now", d.form, d.sameOrigin, async (req, res) => {
     const a = await need(req, res);
     if (!a) return;
-    if (!ib?.dir || !isAdmin(a)) return res.status(403).send("Réservé aux responsables de cette installation.");
+    if (!ib?.dir || !isAdmin(a)) return res.status(403).send(tr("Réservé aux responsables de cette installation."));
     // A fresh archive when the server can make one, else the newest it has.
     if (d.updaterOnline?.()) ib.requestArchive();
     else {
@@ -378,7 +379,7 @@ ${await installCard(a, req, mineDrive)}
   app.post("/id/connections/install-backup/folder", d.form, json, d.sameOrigin, async (req, res) => {
     const a = await need(req, res);
     if (!a) return;
-    if (!ib?.dir || !drive || !isAdmin(a)) return res.status(403).json({ error: "Réservé aux responsables de cette installation." });
+    if (!ib?.dir || !drive || !isAdmin(a)) return res.status(403).json({ error: tr("Réservé aux responsables de cette installation.") });
     try {
       const c = own(a, String(req.body?.connection_id ?? ""), "google-drive");
       const picked = req.body?.folder_id ? await drive.pickedFolder(c.id, String(req.body.folder_id)) : null;
@@ -393,7 +394,7 @@ ${await installCard(a, req, mineDrive)}
   app.post("/id/connections/install-backup/key", d.form, d.sameOrigin, async (req, res) => {
     const a = await need(req, res);
     if (!a) return;
-    if (!ib?.dir || !isAdmin(a)) return res.status(403).json({ error: "Réservé aux responsables de cette installation." });
+    if (!ib?.dir || !isAdmin(a)) return res.status(403).json({ error: tr("Réservé aux responsables de cette installation.") });
     res.set("cache-control", "no-store");
     const key = ib.recoveryKey().toString("hex");
     ib.keySeen();
@@ -421,15 +422,15 @@ ${await installCard(a, req, mineDrive)}
     const p = pending.get(state);
     pending.delete(state);
     const a = await d.actor(req);
-    if (!p || !a || a.user.id !== p.userId) return res.redirect(`/id/connections?error=${encodeURIComponent("Ce lien a expiré. Recommencez depuis Réglages > Outils reliés.")}`);
-    if (req.query.error || !req.query.code) return res.redirect(backTo(p.back, `?error=${encodeURIComponent("Google Drive n'a pas été relié.")}`));
+    if (!p || !a || a.user.id !== p.userId) return res.redirect(`/id/connections?error=${encodeURIComponent(tr("Ce lien a expiré. Recommencez depuis Réglages > Outils reliés."))}`);
+    if (req.query.error || !req.query.code) return res.redirect(backTo(p.back, `?error=${encodeURIComponent(tr("Google Drive n'a pas été relié."))}`));
     try {
       const t = await drive!.finish(String(req.query.code), p.verifier, redirectUri);
       const c = connections.saveGoogle(p.workspaceId, p.userId, t.email, t);
       await drive!.root(c.id).catch(() => undefined);
       res.redirect(backTo(p.back, "?linked=1"));
     } catch (error) {
-      res.redirect(backTo(p.back, `?error=${encodeURIComponent(error instanceof Error ? error.message : "Google Drive n'a pas été relié.")}`));
+      res.redirect(backTo(p.back, `?error=${encodeURIComponent(error instanceof Error ? error.message : tr("Google Drive n'a pas été relié."))}`));
     }
   });
 
@@ -465,9 +466,9 @@ ${await installCard(a, req, mineDrive)}
   app.post("/id/connections/obsidian", d.form, d.sameOrigin, async (req, res) => {
     const a = await need(req, res);
     if (!a) return;
-    if (a.agent) return res.status(403).send("Seule la personne peut créer une clé.");
+    if (a.agent) return res.status(403).send(tr("Seule la personne peut créer une clé."));
     const { key, connection } = connections.createObsidianKey(a.workspaceId, a.user.id, String(req.body?.name ?? "Obsidian"));
-    const shown = `<div class="cx-card" style="border-color:var(--d-accent,#d9634c)"><b>Clé pour « ${esc(connection.account)} »</b><p class="cx-note" style="margin-top:4px">Copiez-la maintenant dans le plugin Dada Page d'Obsidian : elle ne sera plus affichée.</p>
+    const shown = tr`<div class="cx-card" style="border-color:var(--d-accent,#d9634c)"><b>Clé pour « ${esc(connection.account)} »</b><p class="cx-note" style="margin-top:4px">Copiez-la maintenant dans le plugin Dada Page d'Obsidian : elle ne sera plus affichée.</p>
 <div class="cx-key"><input id="obs-key" class="in" readonly value="${esc(key)}"><button type="button" class="btn sm primary" data-copy="obs-key">Copier</button></div>
 <div class="cx-key"><input id="obs-url" class="in" readonly value="${esc(d.publicUrl)}"><button type="button" class="btn sm" data-copy="obs-url">Copier l'adresse</button></div></div>`;
     res.set("Cache-Control", "no-store").send(await connectionsPage(a, req, shown));
@@ -511,7 +512,7 @@ ${await installCard(a, req, mineDrive)}
       humanOnly(a);
       const c = own(a, String(_req.params.id), "google-drive");
       const p = drive?.picker();
-      if (!p) throw new ConnectionError(404, "Le sélecteur Google n'est pas réglé sur cette installation.");
+      if (!p) throw new ConnectionError(404, tr("Le sélecteur Google n'est pas réglé sur cette installation."));
       res.set("Cache-Control", "no-store");
       return { token: await drive!.token(c.id), apiKey: p.apiKey, appId: p.appId };
     }),
@@ -522,9 +523,9 @@ ${await installCard(a, req, mineDrive)}
     json,
     api(async (a, req) => {
       const c = own(a, String(req.params.id), "google-drive");
-      if (!d.jobs) throw new ConnectionError(404, "Google Drive n'est pas réglé ici.");
+      if (!d.jobs) throw new ConnectionError(404, tr("Google Drive n'est pas réglé ici."));
       const ids = Array.isArray(req.body?.ids) ? (req.body.ids as unknown[]).map(String).filter((x) => /^[\w-]{10,200}$/.test(x)) : [];
-      if (!ids.length) throw new ConnectionError(400, "Aucun fichier choisi.");
+      if (!ids.length) throw new ConnectionError(400, tr("Aucun fichier choisi."));
       return d.jobs.indexDrive(c.id, ids);
     }),
   );
@@ -558,7 +559,7 @@ ${await installCard(a, req, mineDrive)}
     "/id/api/sources/:id",
     api((a, req) => {
       const s = connections.readable(a.workspaceId, a.user.id, String(req.params.id));
-      if (!s) throw new ConnectionError(404, "Fichier introuvable, ou pas à vous.");
+      if (!s) throw new ConnectionError(404, tr("Fichier introuvable, ou pas à vous."));
       return { ...sourceOut(s), text: s.text };
     }),
   );
@@ -570,9 +571,9 @@ ${await installCard(a, req, mineDrive)}
     if (!a) return;
     try {
       const ext = d.mediatheque.externalOriginal(viewerOf(a), String(req.params.id));
-      if (!ext || !drive) throw new ConnectionError(404, "Cet original n'est pas sur un Drive relié.");
+      if (!ext || !drive) throw new ConnectionError(404, tr("Cet original n'est pas sur un Drive relié."));
       const r = await drive.download(ext.connection_id, ext.file_id, req.get("range") ?? undefined);
-      if (!r.ok || !r.body) throw new ConnectionError(r.status === 404 ? 404 : 502, r.status === 404 ? "L'original n'est plus sur le Drive (supprimé ou déplacé hors de Dada)." : "Le Drive ne répond pas. Réessayez.");
+      if (!r.ok || !r.body) throw new ConnectionError(r.status === 404 ? 404 : 502, r.status === 404 ? tr("L'original n'est plus sur le Drive (supprimé ou déplacé hors de Dada).") : tr("Le Drive ne répond pas. Réessayez."));
       res.status(r.status);
       for (const h of ["content-length", "content-range", "accept-ranges"]) {
         const v = r.headers.get(h);
@@ -614,10 +615,10 @@ ${await installCard(a, req, mineDrive)}
     if (!c) {
       if (!edit) return "";
       if (!mine.length)
-        return `${CSS}<div class="cl-box">${head(`Envoyez les originaux lourds des médias et une copie du projet chaque nuit sur un Google Drive. <a href="/review/settings/connections" target="_top">Reliez d'abord votre Drive dans Réglages > Outils reliés</a>.`)}</div>`;
-      return `${CSS}<div class="cl-box">${head("Les originaux lourds des médias et une copie du projet chaque nuit, sur votre Google Drive.")}
+        return `${CSS}<div class="cl-box">${head(tr`Envoyez les originaux lourds des médias et une copie du projet chaque nuit sur un Google Drive. <a href="/review/settings/connections" target="_top">Reliez d'abord votre Drive dans Réglages > Outils reliés</a>.`)}</div>`;
+      return tr`${CSS}<div class="cl-box">${head(tr("Les originaux lourds des médias et une copie du projet chaque nuit, sur votre Google Drive."))}
 <form class="cl-form" method="post" action="${action}"><input type="hidden" name="do" value="use">${
-        mine.length > 1 ? `<label>Compte <select name="connection_id">${mine.map((m) => `<option value="${esc(m.id)}">${esc(m.account)}</option>`).join("")}</select></label>` : `<input type="hidden" name="connection_id" value="${esc(mine[0]!.id)}"><span>${esc(mine[0]!.account)}</span>`
+        mine.length > 1 ? tr`<label>Compte <select name="connection_id">${mine.map((m) => `<option value="${esc(m.id)}">${esc(m.account)}</option>`).join("")}</select></label>` : `<input type="hidden" name="connection_id" value="${esc(mine[0]!.id)}"><span>${esc(mine[0]!.account)}</span>`
       }
 <label><input type="checkbox" name="originals" value="1" checked> Originaux des médias</label><label><input type="checkbox" name="backup" value="1" checked> Copie chaque nuit</label>
 <button class="btn sm primary">Utiliser ce Drive</button></form></div>`;
@@ -627,31 +628,31 @@ ${await installCard(a, req, mineDrive)}
     const where = `Dada Page/${safeName(p.name, "Projet")}`;
     const folderLink = c.folder_id && owner ? `<a href="${esc(driveFolderUrl(c.folder_id))}" target="_blank" rel="noopener">${esc(where)}</a>` : esc(where);
     const counts = d.mediatheque.offloadCounts(a.workspaceId, foldersIn(a, p));
-    const brokenNote = cx?.status !== "active" ? ` <span class="bad">· ${esc(cx?.error ?? "Accès perdu")} ${owner ? `<a href="/review/settings/connections" target="_top">Relier à nouveau</a>` : ""}</span>` : "";
+    const brokenNote = cx?.status !== "active" ? ` <span class="bad">· ${esc(cx?.error ?? tr("Accès perdu"))} ${owner ? tr`<a href="/review/settings/connections" target="_top">Relier à nouveau</a>` : ""}</span>` : "";
     const originals = c.originals
-      ? `${counts.sent} sur le Drive${counts.waiting ? ` · ${counts.waiting} en cours d'envoi` : ""}${counts.failed ? ` · <span class="bad">${counts.failed} en échec</span>` : ""}${counts.here ? ` · ${counts.here} encore ici` : ""}`
-      : "Restent ici";
+      ? tr`${counts.sent} sur le Drive${counts.waiting ? tr` · ${counts.waiting} en cours d'envoi` : ""}${counts.failed ? tr` · <span class="bad">${counts.failed} en échec</span>` : ""}${counts.here ? tr` · ${counts.here} encore ici` : ""}`
+      : tr("Restent ici");
     const sendExisting =
       c.originals && edit && (counts.here || counts.failed)
-        ? `<form method="post" action="${action}"><input type="hidden" name="do" value="send"><button class="btn sm">Envoyer aussi ${counts.here + counts.failed} original${counts.here + counts.failed > 1 ? "aux" : ""}</button></form>`
+        ? tr`<form method="post" action="${action}"><input type="hidden" name="do" value="send"><button class="btn sm">Envoyer aussi ${counts.here + counts.failed} ${counts.here + counts.failed > 1 ? tr("originaux") : tr("original")}</button></form>`
         : "";
     const backup = !c.backup
-      ? "Pas de copie automatique"
+      ? tr("Pas de copie automatique")
       : c.backup_asked
-        ? "Copie en cours…"
+        ? tr("Copie en cours…")
         : c.backup_error
-          ? `<span class="bad">Dernier essai raté : ${esc(c.backup_error)}</span>${c.last_backup_at ? ` · dernière réussie ${esc(ago(c.last_backup_at))}` : ""}`
+          ? tr`<span class="bad">Dernier essai raté : ${esc(c.backup_error)}</span>${c.last_backup_at ? tr` · dernière réussie ${esc(ago(c.last_backup_at))}` : ""}`
           : c.last_backup_at
-            ? `Dernière ${esc(ago(c.last_backup_at))}${c.last_backup_url && owner ? ` · <a href="${esc(c.last_backup_url)}" target="_blank" rel="noopener">${esc(c.last_backup_name ?? "ouvrir")}</a>` : ""} · les 7 dernières sont gardées`
-            : "Première copie dans quelques minutes";
-    const backupNow = c.backup && edit && !c.backup_asked ? `<form method="post" action="${action}"><input type="hidden" name="do" value="backup"><button class="btn sm">Sauvegarder maintenant</button></form>` : "";
+            ? tr`Dernière ${esc(ago(c.last_backup_at))}${c.last_backup_url && owner ? ` · <a href="${esc(c.last_backup_url)}" target="_blank" rel="noopener">${esc(c.last_backup_name ?? "ouvrir")}</a>` : ""} · les 7 dernières sont gardées`
+            : tr("Première copie dans quelques minutes");
+    const backupNow = c.backup && edit && !c.backup_asked ? tr`<form method="post" action="${action}"><input type="hidden" name="do" value="backup"><button class="btn sm">Sauvegarder maintenant</button></form>` : "";
     const settings = edit
-      ? `<form class="cl-form" method="post" action="${action}"><input type="hidden" name="do" value="use"><input type="hidden" name="connection_id" value="${esc(c.connection_id)}">
+      ? tr`<form class="cl-form" method="post" action="${action}"><input type="hidden" name="do" value="use"><input type="hidden" name="connection_id" value="${esc(c.connection_id)}">
 <label><input type="checkbox" name="originals" value="1"${c.originals ? " checked" : ""}> Originaux des médias</label><label><input type="checkbox" name="backup" value="1"${c.backup ? " checked" : ""}> Copie chaque nuit</label>
 <button class="btn sm">Enregistrer</button></form>
 <form method="post" action="${action}" style="margin-top:8px" onsubmit="return confirm('Ne plus utiliser ce Drive pour le projet ? Ce qui y est déjà reste sur le Drive.')"><input type="hidden" name="do" value="stop"><button class="btn sm quiet">Ne plus utiliser ce Drive</button></form>`
       : "";
-    return `${CSS}<div class="cl-box">${head(`Drive de ${esc(cx?.account ?? "quelqu'un")} · ${folderLink}${brokenNote}`)}
+    return tr`${CSS}<div class="cl-box">${head(tr`Drive de ${esc(cx?.account ?? tr("quelqu'un"))} · ${folderLink}${brokenNote}`)}
 <div class="cl-rows"><div class="cl-row"><b>Originaux</b><span>${originals}</span>${sendExisting}</div><div class="cl-row"><b>Sauvegarde</b><span>${backup}</span>${backupNow}</div></div>${settings}</div>`;
   };
 
@@ -661,7 +662,7 @@ ${await installCard(a, req, mineDrive)}
     const back = `/id/projects/${encodeURIComponent(String(req.params.id))}/storage${q(req)}`;
     try {
       const p = projectOf(a, String(req.params.id));
-      if (!mayEdit(a, p)) throw new ConnectionError(403, "Il faut pouvoir modifier le projet pour changer son Drive.");
+      if (!mayEdit(a, p)) throw new ConnectionError(403, tr("Il faut pouvoir modifier le projet pour changer son Drive."));
       const c = connections.cloudOf(a.workspaceId, p.id);
       switch (String(req.body?.do ?? "")) {
         case "use": {
@@ -692,7 +693,7 @@ ${await installCard(a, req, mineDrive)}
       if (d.jobs) setTimeout(() => void d.jobs!.tick(), 200).unref?.();
       res.redirect(back);
     } catch (error) {
-      res.status(error instanceof ConnectionError ? error.status : 500).send(page({ title: "Stockage", user: a.user, embed: embedded(req), body: `<div class="cx-err">${esc(error instanceof Error ? error.message : String(error))}</div><p><a href="${esc(back)}">Retour</a></p>` }));
+      res.status(error instanceof ConnectionError ? error.status : 500).send(page({ title: tr("Stockage"), user: a.user, embed: embedded(req), body: tr`<div class="cx-err">${esc(error instanceof Error ? error.message : String(error))}</div><p><a href="${esc(back)}">Retour</a></p>` }));
     }
   });
 
@@ -714,7 +715,7 @@ ${await installCard(a, req, mineDrive)}
       // The plugin runs in Obsidian (app://obsidian.md): it calls with its key, never with cookies.
       res.set("Access-Control-Allow-Origin", "*");
       const k = keyActor(req);
-      if (!k) return void res.status(401).json({ error: "Clé inconnue ou coupée. Créez-en une dans Dada Page > Réglages > Outils reliés." });
+      if (!k) return void res.status(401).json({ error: tr("Clé inconnue ou coupée. Créez-en une dans Dada Page > Réglages > Outils reliés.") });
       try {
         res.json(await fn(k, req));
       } catch (error) {

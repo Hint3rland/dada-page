@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import { tr } from "./lang/index.ts";
 
 /**
  * Connections to outside tools (Réglages > Outils reliés).
@@ -295,7 +296,7 @@ export class Connections {
         .run(tokens.refresh_token ? this.box.seal(tokens.refresh_token) : null, this.box.seal(tokens.access_token), exp, found.id);
       return this.get(found.id)!;
     }
-    if (!tokens.refresh_token) throw new ConnectionError(400, "Google n'a pas donné d'accès durable. Réessayez : la fenêtre Google doit demander l'accès hors ligne.");
+    if (!tokens.refresh_token) throw new ConnectionError(400, tr("Google n'a pas donné d'accès durable. Réessayez : la fenêtre Google doit demander l'accès hors ligne."));
     const id = `cnx_${randomBytes(10).toString("hex")}`;
     this.db
       .prepare(

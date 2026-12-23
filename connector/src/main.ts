@@ -157,14 +157,14 @@ function setupFor(personToken: string | undefined): SetupClient | undefined {
   if (internalSecret && !issuer) return new SetupClient(libraryUrl, { internalSecret, user: env("LIBRARY_USER") });
   return undefined;
 }
-/** Dadaland on the team's credits (Réglages > Outils reliés), with the same access as the library. */
+/** Dadaland on the team's credits (Settings > Linked tools), with the same access as the library. */
 function dadalandFor(personToken: string | undefined): DadalandClient | undefined {
   if (!libraryUrl) return undefined;
   if (issuer && personToken) return new DadalandClient(libraryUrl, { personToken });
   if (internalSecret && !issuer) return new DadalandClient(libraryUrl, { internalSecret, user: env("LIBRARY_USER") });
   return undefined;
 }
-/** The person's linked Drive files and Obsidian notes (Réglages > Outils reliés). */
+/** The person's linked Drive files and Obsidian notes (Settings > Linked tools). */
 function sourcesFor(personToken: string | undefined): SourceClient | undefined {
   if (!libraryUrl) return undefined;
   if (issuer && personToken) return new SourceClient(libraryUrl, { personToken });

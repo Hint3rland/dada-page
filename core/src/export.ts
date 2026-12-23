@@ -10,6 +10,7 @@ import type { Folder, Item, ItemKind, Library, Viewer } from "./library.ts";
 import type { Sheets } from "./sheet.ts";
 import type { VersionStore } from "./versions.ts";
 import type { Actor } from "./work-routes.ts";
+import { live, tr } from "./lang/index.ts";
 
 /**
  * Exports: every Dada brick in the formats people use elsewhere, and a whole project in one archive.
@@ -36,7 +37,7 @@ export interface FormatInfo {
   hint: string;
 }
 
-const F: Record<ExportFormat, Omit<FormatInfo, "format">> = {
+const F: Record<ExportFormat, Omit<FormatInfo, "format">> = live({
   docx: { label: "Word", hint: ".docx, à modifier dans Word, Pages ou Google Docs" },
   xlsx: { label: "Excel", hint: ".xlsx, à ouvrir dans Excel, Numbers ou Google Sheets" },
   pptx: { label: "PowerPoint", hint: ".pptx, à modifier dans PowerPoint, Keynote ou Google Slides" },
@@ -45,7 +46,7 @@ const F: Record<ExportFormat, Omit<FormatInfo, "format">> = {
   csv: { label: "CSV", hint: ".csv, données brutes pour un autre outil" },
   html: { label: "HTML", hint: ".html, la page telle quelle, lisible hors ligne" },
   svg: { label: "Image", hint: ".svg, le tableau en image" },
-};
+});
 
 /** The formats each brick offers, the main one first. */
 export const FORMATS: Record<ItemKind, ExportFormat[]> = {
@@ -118,7 +119,7 @@ const TYPES: Record<ExportFormat, string> = {
 };
 
 /** A file or folder name that works on Mac, Windows and Linux. */
-export function safeName(s: string, fallback = "Sans titre"): string {
+export function safeName(s: string, fallback = tr("Sans titre")): string {
   const out = String(s ?? "")
     .normalize("NFC")
     .replace(/[\u0000-\u001f\u007f/\\:*?"<>|]+/g, " ")
@@ -147,7 +148,7 @@ export class Exporter {
       const byRef = this.d.library.itemByRef(a.workspaceId, kind, id);
       if (byRef && this.d.library.canSeeItem(this.viewer(a), byRef)) return { item: byRef };
     }
-    throw new ExportError(404, "Rien à exporter ici, ou vous n'y avez pas accès.");
+    throw new ExportError(404, tr("Rien à exporter ici, ou vous n'y avez pas accès."));
   }
 
   // ---------- reading each brick ----------
@@ -157,7 +158,7 @@ export class Exporter {
     if (live) return live;
     const saved = await this.d.versions?.readAt(a.workspaceId, "write", item.ref, "doc.md", "main").catch(() => null);
     if (saved) return { title: item.title, markdown: saved };
-    throw new ExportError(502, "Le document n'a pas pu être lu. Réessayez dans un instant.");
+    throw new ExportError(502, tr("Le document n'a pas pu être lu. Réessayez dans un instant."));
   }
 
   private async deckOf(a: Actor, item: Item): Promise<{ deck: DeckData; html?: string }> {
@@ -171,7 +172,7 @@ export class Exporter {
         /* fall through */
       }
     }
-    throw new ExportError(502, "Le deck n'a pas pu être lu. Réessayez dans un instant.");
+    throw new ExportError(502, tr("Le deck n'a pas pu être lu. Réessayez dans un instant."));
   }
 
   private async pageOf(a: Actor, item: Item): Promise<string> {
@@ -179,7 +180,7 @@ export class Exporter {
     if (live) return live.html;
     const saved = await this.d.versions?.readAt(a.workspaceId, "page", item.ref, "index.html", "main").catch(() => null);
     if (saved) return saved;
-    throw new ExportError(502, "La page n'a pas pu être lue. Réessayez dans un instant.");
+    throw new ExportError(502, tr("La page n'a pas pu être lue. Réessayez dans un instant."));
   }
 
   sheetOf(a: Actor, item: Item): FlatSheet {
@@ -220,7 +221,7 @@ export class Exporter {
   // ---------- one item ----------
 
   async exportItem(a: Actor, item: Item, format: ExportFormat): Promise<ExportFile[]> {
-    if (!FORMATS[item.kind]?.includes(format)) throw new ExportError(400, `Un ${KIND_LABEL[item.kind] ?? item.kind} ne s'exporte pas en ${F[format]?.label ?? format}.`);
+    if (!FORMATS[item.kind]?.includes(format)) throw new ExportError(400, tr`Un ${KIND_LABEL[item.kind] ?? item.kind} ne s'exporte pas en ${F[format]?.label ?? format}.`);
     const base = safeName(item.title);
     const author = a.user.name || a.user.email;
     const file = (body: Buffer | string, ext: string = format, name = base): ExportFile => ({ filename: `${name}.${ext}`, contentType: TYPES[ext as ExportFormat] ?? "application/octet-stream", body });
@@ -259,7 +260,7 @@ export class Exporter {
         return [print(withPrint(html))];
       }
     }
-    throw new ExportError(400, "Ce type d'élément ne s'exporte pas encore.");
+    throw new ExportError(400, tr("Ce type d'élément ne s'exporte pas encore."));
   }
 
   // ---------- a whole project or folder ----------
@@ -281,7 +282,7 @@ export class Exporter {
       used.add(p.toLowerCase());
       return p;
     };
-    const root = safeName(folder.name, "Projet");
+    const root = safeName(folder.name, tr("Projet"));
     let count = 0;
 
     const walk = async (f: Folder, dir: string, depth: number) => {
@@ -302,10 +303,10 @@ export class Exporter {
           }
         }
         count++;
-        summary.push(`${"  ".repeat(depth + 1)}- ${KIND_LABEL[item.kind] ?? item.kind} « ${item.title} » : ${names.length ? names.join(", ") : "non exporté"}`);
+        summary.push(tr`${"  ".repeat(depth + 1)}- ${KIND_LABEL[item.kind] ?? item.kind} « ${item.title} » : ${names.length ? names.join(", ") : tr("non exporté")}`);
       }
       for (const sub of (children.get(f.id) ?? []).sort((x, y) => x.name.localeCompare(y.name, "fr"))) {
-        await walk(sub, `${dir}/${safeName(sub.name, "Dossier")}`, depth + 1);
+        await walk(sub, `${dir}/${safeName(sub.name, tr("Dossier"))}`, depth + 1);
       }
     };
     await walk(folder, root, 0);
@@ -314,15 +315,15 @@ export class Exporter {
     const readme = [
       `# ${folder.name}`,
       "",
-      `Exporté de Dada Page le ${date.split("-").reverse().join("/")} par ${a.user.name || a.user.email}. ${count} élément${count > 1 ? "s" : ""}.`,
+      tr`Exporté de Dada Page le ${date.split("-").reverse().join("/")} par ${a.user.name || a.user.email}. ${count} élément${count > 1 ? "s" : ""}.`,
       "",
-      "Docs en Word (.docx) et Markdown (.md), Sheets en Excel (.xlsx) et CSV, Decks en PowerPoint (.pptx), Markdown et page HTML, Canvas en image (.svg) et Markdown, pages Web en HTML.",
-      "Pour un PDF : ouvrez l'élément dans Dada Page, puis Exporter, puis PDF.",
+      tr("Docs en Word (.docx) et Markdown (.md), Sheets en Excel (.xlsx) et CSV, Decks en PowerPoint (.pptx), Markdown et page HTML, Canvas en image (.svg) et Markdown, pages Web en HTML."),
+      tr("Pour un PDF : ouvrez l'élément dans Dada Page, puis Exporter, puis PDF."),
       "",
       "## Contenu",
       "",
       ...summary,
-      ...(failed.length ? ["", "## Pas exporté", "", ...failed] : []),
+      ...(failed.length ? ["", tr("## Pas exporté"), "", ...failed] : []),
       "",
     ].join("\n");
     files[`${root}/Sommaire.md`] = strToU8(readme);
@@ -335,14 +336,14 @@ export class Exporter {
 export function exportChooser(input: { title: string; kind: ItemKind | "folder"; id: string; count?: number }): string {
   const rows =
     input.kind === "folder"
-      ? `<a class="fmt main" href="/id/export/${encodeURIComponent(input.id)}/zip" download><b>Tout le projet (.zip)</b><span>Chaque élément dans son format : Word, Excel, PowerPoint, Markdown, HTML, images${input.count !== undefined ? ` · ${input.count} élément${input.count > 1 ? "s" : ""}` : ""}</span></a>`
+      ? tr`<a class="fmt main" href="/id/export/${encodeURIComponent(input.id)}/zip" download><b>Tout le projet (.zip)</b><span>Chaque élément dans son format : Word, Excel, PowerPoint, Markdown, HTML, images${input.count !== undefined ? tr` · ${input.count} élément${input.count > 1 ? "s" : ""}` : ""}</span></a>`
       : formatsFor(input.kind)
           .map(
             (f, i) =>
               `<a class="fmt${i === 0 ? " main" : ""}" href="/id/export/${encodeURIComponent(input.id)}/${f.format}"${f.format === "pdf" ? ' target="_blank" rel="noopener"' : " download"}><b>${escapeHtml(f.label)}</b><span>${escapeHtml(f.hint)}</span></a>`,
           )
           .join("");
-  const what = input.kind === "folder" ? "Projet" : KIND_LABEL[input.kind];
-  return `<style>.exp{max-width:520px}.exp h1{margin:0 0 4px}.exp .sub{color:var(--muted,#73726E);margin:0 0 20px}.fmt{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border-radius:8px;border:1px solid #EBEAE6;margin:0 0 8px;color:inherit;text-decoration:none}.fmt:hover{background:rgba(55,53,47,.04)}.fmt b{font-weight:500}.fmt span{color:#73726E;font-size:13px}.fmt.main{border-color:#1F1E1C}</style>
+  const what = input.kind === "folder" ? tr("Projet") : KIND_LABEL[input.kind];
+  return tr`<style>.exp{max-width:520px}.exp h1{margin:0 0 4px}.exp .sub{color:var(--muted,#73726E);margin:0 0 20px}.fmt{display:flex;flex-direction:column;gap:2px;padding:12px 14px;border-radius:8px;border:1px solid #EBEAE6;margin:0 0 8px;color:inherit;text-decoration:none}.fmt:hover{background:rgba(55,53,47,.04)}.fmt b{font-weight:500}.fmt span{color:#73726E;font-size:13px}.fmt.main{border-color:#1F1E1C}</style>
 <div class="exp"><h1>Exporter</h1><p class="sub">${escapeHtml(what)} · ${escapeHtml(input.title)}</p>${rows}</div>`;
 }

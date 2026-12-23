@@ -3,6 +3,7 @@ import { url } from "./base.js";
 import { initials } from "./App.js";
 import { me } from "./identity.js";
 import { Icon } from "./icons.js";
+import { LOCALE, tr } from "./lang.js";
 
 /**
  * The history of a document, like Google Docs: the list of versions on the right,
@@ -21,24 +22,24 @@ interface Preview {
   pages: { id: string; title: string; html: string }[];
 }
 
-const time = (iso: string) => new Date(iso).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }).replace(":", "h");
+const time = (iso: string) => new Date(iso).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" }).replace(":", "h");
 function day(iso: string) {
   const d = new Date(iso);
   const today = new Date();
   const yest = new Date(Date.now() - 86_400_000);
-  if (d.toDateString() === today.toDateString()) return "Aujourd'hui";
-  if (d.toDateString() === yest.toDateString()) return "Hier";
-  return d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+  if (d.toDateString() === today.toDateString()) return tr("Aujourd'hui");
+  if (d.toDateString() === yest.toDateString()) return tr("Hier");
+  return d.toLocaleDateString(LOCALE, { weekday: "long", day: "numeric", month: "long" });
 }
 const fullDate = (iso: string) =>
-  `${new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "long" })}, ${time(iso)}`;
+  `${new Date(iso).toLocaleDateString(LOCALE, { day: "numeric", month: "long" })}, ${time(iso)}`;
 
 function label(v: Version, all: Version[]) {
-  if (v.reason === "start") return "Version de départ";
-  if (v.reason === "before-restore") return "Avant une restauration";
+  if (v.reason === "start") return tr("Version de départ");
+  if (v.reason === "before-restore") return tr("Avant une restauration");
   if (v.reason === "restore") {
     const from = all.find((x) => x.id === v.restored);
-    return from ? `Retour à la version du ${fullDate(from.at)}` : "Version restaurée";
+    return from ? tr`Retour à la version du ${fullDate(from.at)}` : tr("Version restaurée");
   }
   return null;
 }
@@ -98,19 +99,19 @@ export function HistoryPanel({ docId, onClose }: { docId: string; onClose: () =>
       body: JSON.stringify({ name: me().name }),
     });
     setBusy(false);
-    if (!r.ok) return setError("La restauration n'a pas marché. Réessaie dans un instant.");
+    if (!r.ok) return setError(tr("La restauration n'a pas marché. Réessaie dans un instant."));
     onClose();
   };
 
   const shown = preview?.pages[page];
   return (
-    <div className="dw-hist" role="dialog" aria-label="Historique des versions">
+    <div className="dw-hist" role="dialog" aria-label={tr("Historique des versions")}>
       <div className="dw-hist__main">
         <div className="dw-hist__bar">
-          <button className="icon-btn" onClick={onClose} aria-label="Revenir au document" data-tip="Revenir au document">
+          <button className="icon-btn" onClick={onClose} aria-label={tr("Revenir au document")} data-tip={tr("Revenir au document")}>
             <Icon name="x" />
           </button>
-          <span className="dw-hist__when">{current ? fullDate(current.at) : "Historique"}</span>
+          <span className="dw-hist__when">{current ? fullDate(current.at) : tr("Historique")}</span>
           {preview && preview.pages.length > 1 && (
             <div className="dw-hist__tabs">
               {preview.pages.map((p, i) => (
@@ -124,28 +125,28 @@ export function HistoryPanel({ docId, onClose }: { docId: string; onClose: () =>
           {error && <span className="dw-hist__error">{error}</span>}
           {current && !isLatest && (
             <button className="primary" disabled={busy} onClick={restore}>
-              {busy ? "Restauration…" : "Restaurer cette version"}
+              {busy ? tr("Restauration…") : tr("Restaurer cette version")}
             </button>
           )}
-          {isLatest && <span className="dw-hist__latest">Dernière version enregistrée</span>}
+          {isLatest && <span className="dw-hist__latest">{tr("Dernière version enregistrée")}</span>}
         </div>
         <div className="dw-hist__scroll">
           {preview ? (
             <article className="dw-hist__page">
-              <h1 className="dw-hist__title">{preview.title || "Sans titre"}</h1>
+              <h1 className="dw-hist__title">{preview.title || tr("Sans titre")}</h1>
               <div className="bn-container">
                 <div className="bn-default-styles dw-hist__body" dangerouslySetInnerHTML={{ __html: shown?.html ?? "" }} />
               </div>
             </article>
           ) : (
-            <div className="dw-hist__empty">{versions && !versions.length ? "" : "Chargement…"}</div>
+            <div className="dw-hist__empty">{versions && !versions.length ? "" : tr("Chargement…")}</div>
           )}
         </div>
       </div>
       <aside className="dw-hist__side">
-        <div className="dw-hist__head">Historique des versions</div>
+        <div className="dw-hist__head">{tr("Historique des versions")}</div>
         {versions && !versions.length && (
-          <p className="dw-hist__none">Pas encore de version. Une version est enregistrée toutes les 10 minutes pendant qu'on écrit, et quand tout le monde quitte le document.</p>
+          <p className="dw-hist__none">{tr("Pas encore de version. Une version est enregistrée toutes les 10 minutes pendant qu'on écrit, et quand tout le monde quitte le document.")}</p>
         )}
         {groups.map(([d, list]) => (
           <section key={d}>

@@ -8,7 +8,7 @@ import type { LibraryClient } from "./library.js";
  * or behind a link. The agent files media, tags them with the project's lists (scenes, people,
  * places…) and gives them a status; people browse them in /id/mediatheque.
  */
-export const MEDIATHEQUE_INSTRUCTIONS = `The media library ("Médias" of a project) holds photos, videos and sounds in the projects' folders. The server keeps light previews (photo 2048 px, video 720p); the heavy original stays here only when small, else on the person's disk or storage, and the library records where. Tags come from the team's and the project's lists (the same lists as Dada Sheet: Scènes, Personnes, Lieux…), plus a status (Brouillon, Référence, Sélection, Validé, Livré).
+export const MEDIATHEQUE_INSTRUCTIONS = `The media library ("Media" of a project) holds photos, videos and sounds in the projects' folders. The server keeps light previews (photo 2048 px, video 720p); the heavy original stays here only when small, else on the person's disk or storage, and the library records where. Tags come from the team's and the project's lists (the same lists as Dada Sheet: Scènes, Personnes, Lieux…), plus a status (Brouillon, Référence, Sélection, Validé, Livré).
 Use list_media to see what a project holds (without filters it shows the cards by list and what is left to sort), read_media for one media, add_media to file media (after add_file, or from a public https address), tag_media to tag, change the status, rename or move several at once. Before filing heavy files for a project, ask the person once where the originals live (here, a disk, a shared storage) and record it in origin. When you made the media or know how it was made, fill made_with (technique, model, prompt, context). Never delete or move the originals themselves. Propose tags from the project's documents (script, breakdown, schedule) rather than inventing lists. Images and videos used in the project's pages, decks, docs and canvases join the library by themselves (source "page"): no need to add them again.`;
 
 interface MediaTag {
@@ -167,7 +167,7 @@ export function registerMediathequeTools(server: McpServer, library: LibraryClie
         search: z.string().max(200).optional().describe("Words in the name, tags or folder."),
         kind: z.enum(["image", "video", "audio", "pdf", "other"]).optional(),
         source: z.enum(["upload", "page"]).optional().describe('"upload": sent to the library; "page": found by itself in the project\'s pages, decks, docs and canvases.'),
-        status: z.array(z.string().max(100)).max(10).optional().describe('Status names, e.g. ["Sélection", "Validé"].'),
+        status: z.array(z.string().max(100)).max(10).optional().describe('Status names, e.g. ["Selected", "Approved"] (in French: Sélection, Validé).'),
         tags: z.array(z.string().max(200)).max(10).optional().describe('Tags the media must all have, e.g. ["Lieux/Cabane", "Inès"].'),
         untagged: z.boolean().optional().describe("Only media without any tag (left to sort)."),
         sort: z.enum(["new", "old", "taken", "name"]).optional(),
@@ -249,7 +249,7 @@ export function registerMediathequeTools(server: McpServer, library: LibraryClie
     url: z.string().max(2000).optional().describe("Or a public https address: the file is fetched from there."),
     name: z.string().max(200).optional().describe("The name shown, e.g. \"A001_C003.mov\". Default: the file's name."),
     tags: z.array(tagSpec).max(30).optional().describe('Tags: "Lieux/Cabane", {"list": "Personnes", "name": "Inès"}, or a name alone (found in the project\'s lists, else created in the list "Étiquettes").'),
-    status: z.string().max(100).optional().describe("Brouillon, Référence, Sélection, Validé or Livré."),
+    status: z.string().max(100).optional().describe("Draft, Reference, Selected, Approved or Delivered (Brouillon, Référence, Sélection, Validé, Livré in a French library)."),
     keep_original: z.boolean().optional().describe("Keep the full file here. Default: yes up to 200 MB when the original has no other home, else only the previews."),
     origin: origin.optional(),
     taken_at: z.string().max(40).optional().describe("When it was shot (ISO date), if the file does not say."),

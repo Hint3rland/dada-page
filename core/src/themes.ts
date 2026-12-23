@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { Viewer } from "./library.ts";
+import { live, tr } from "./lang/index.ts";
 
 /**
  * Team themes: the colours, fonts, logos and images that pages, decks and documents are dressed in.
@@ -136,7 +137,7 @@ export class ThemeError extends Error {
 }
 
 const SYSTEM_SANS = "Inter";
-const BUILTIN: Record<BuiltinTheme, { name: string; description: string; spec: ThemeSpec }> = {
+const BUILTIN: Record<BuiltinTheme, { name: string; description: string; spec: ThemeSpec }> = live({
   clair: {
     name: "Dada Clair",
     description: "Blanc, noir doux, un bleu. Calme, comme un document bien tenu. Le thème par défaut.",
@@ -173,7 +174,7 @@ const BUILTIN: Record<BuiltinTheme, { name: string; description: string; spec: T
       fonts: { titles: "Iowan Old Style", body: SYSTEM_SANS, title_weight: 500, title_tracking: "-0.02em" },
     },
   },
-};
+});
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS themes (
@@ -343,7 +344,7 @@ export class Themes {
       .prepare(
         "INSERT INTO themes (id, workspace_id, name, description, status, locked, based_on, version, created_by, created_via, created_at, updated_at) VALUES (?, ?, ?, ?, 'draft', 0, ?, 1, ?, ?, ?, ?)",
       )
-      .run(id, viewer.workspaceId, name, cleanDescription(input.description ?? (input.based_on ? `D'après ${from.name}.` : "")), from.id, viewer.userId, via, now, now);
+      .run(id, viewer.workspaceId, name, cleanDescription(input.description ?? (input.based_on ? tr`D'après ${from.name}.` : "")), from.id, viewer.userId, via, now, now);
     this.db.prepare("INSERT INTO theme_versions (theme_id, version, spec, created_by, created_at) VALUES (?, 1, ?, ?, ?)").run(id, JSON.stringify(spec), viewer.userId, now);
     return this.get(viewer, id);
   }
@@ -357,7 +358,7 @@ export class Themes {
       name = base;
       for (let n = 2; this.nameTaken(viewer, name); n++) name = `${from.name} (copie ${n})`;
     }
-    return this.create(viewer, { name, description: `Copie de ${from.name}.`, based_on: from.id }, via);
+    return this.create(viewer, { name, description: tr`Copie de ${from.name}.`, based_on: from.id }, via);
   }
 
   private nameTaken(viewer: Viewer, name: string): boolean {

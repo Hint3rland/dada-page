@@ -5,14 +5,14 @@ description: Work on a Dada Sheet, the shared table of Dada Page (like Airtable 
 
 # Dada Sheet
 
-A sheet is a table shared by a team and its agents. Each **column has a type**: text, number, status, tags, people, date, link (to a Dada page, deck, doc or canvas) or check. Rows show in **views**: Tableau (with filter, sort, groups), Kanban (lanes by status or tag) and Frise (a timeline between two date columns). People edit it live while you work: send only what changes.
+A sheet is a table shared by a team and its agents. Each **column has a type**: text, number, status, tags, people, date, link (to a Dada page, deck, doc or canvas) or check. Rows show in **views**: Table (with filter, sort, groups), Kanban (lanes by status or tag) and Timeline (a timeline between two date columns). People edit it live while you work: send only what changes.
 
 ## Tags are shared, not typed
 
 Status, tags and people are **smart chips**, not free text. A tags column draws from a **list** ("Lieux", "Département", "Clients"). Lists belong to the team or to a project, and every sheet of that team or project uses the same tags: rename "Toit Pigalle" once and it changes everywhere.
 
 - Write chips by name: `"Lieu": ["Quai de Seine", "Toit Pigalle"]`. A missing tag is added to the list (the result tells you which ones were new). Check spelling against `read_sheet` or `list_tags` first so you do not create near-duplicates.
-- Statuses come from the team's "Statut" list: À faire, En cours, En attente, Fait. Use these unless the person asks for others.
+- Statuses come from the team's status list: To do, In progress, Waiting, Done (À faire, En cours, En attente, Fait in a French team). Use these unless the person asks for others.
 - People cells hold team members, agents and **contacts** (people outside the team, in the team's "Contacts" list). Write a first name, a full name or an e-mail. An unknown name becomes a new contact: add their role or e-mail with `save_tag` (list "Contacts", `fields`).
 - A list for one project only ("Lieux" of a shoot) is made in that project: create the sheet with `folder`, or pass `folder` to `save_tag`.
 
@@ -27,7 +27,7 @@ Status, tags and people are **smart chips**, not free text. A tags column draws 
 ## Shaping a new sheet
 
 - The first text column names each row: keep it short ("Repérages de nuit", not a sentence). Long text goes in a Doc, linked in a link column.
-- A planning: Nom, Statut, Qui, Début, Fin, then what the team needs (Département, Lieu…). The Kanban groups by Statut and the Frise uses Début → Fin, lines by Qui.
+- A planning: Name, Status, Who, Start, End, in the team's language, then what the team needs (department, place…). The Kanban groups by status and the Timeline uses start → end, lines by who.
 - Prefer a tags column over a text column whenever values repeat (places, departments, clients, rooms): that is what makes filters, kanban lanes and the timeline useful.
 - 5 to 9 columns is easy to read. Hide nothing the person asked for.
 
