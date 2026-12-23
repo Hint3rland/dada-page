@@ -1,0 +1,40 @@
+:root {
+  color-scheme: light dark;
+  --bg: var(--color-background-primary, light-dark(#fff, #1b1b1b));
+  --soft: var(--color-background-secondary, light-dark(#f7f7f5, #262626));
+  --fg: var(--color-text-primary, light-dark(#141414, #f2f2f0));
+  --muted: var(--color-text-secondary, light-dark(#6b6b6b, #a3a3a0));
+  --line: var(--color-border-primary, light-dark(#e4e4e4, #383838));
+  font-family: var(--font-sans, system-ui, sans-serif);
+}
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+* { box-sizing: border-box; }
+/* "hidden" wins over any display set below: a hidden row of buttons must never show. */
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--fg); font-size: 14px; line-height: 1.45; }
+/* The question on the left, its two answers on the right. The page, when there is one to see, above them. */
+main { padding: 14px 16px; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px 16px; }
+.ask { min-width: 0; }
+h1 { margin: 0; font-size: 15px; font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; }
+.line { margin: 2px 0 0; display: flex; flex-wrap: wrap; gap: 0 12px; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.preview { order: -1; grid-column: 1 / -1; }
+a { font-size: 13px; line-height: 20px; color: var(--muted); text-underline-offset: 3px; }
+/* The page as on a computer, made smaller to fit: what the person sees is what gets published. */
+.preview { position: relative; width: 100%; overflow: hidden; border-radius: 8px; background: var(--soft); }
+.preview::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--line); pointer-events: none; }
+iframe { position: absolute; top: 0; left: 0; border: 0; transform-origin: 0 0; background: #fff; }
+.buttons { display: flex; gap: 8px; }
+button { font: inherit; font-weight: 500; height: 36px; padding: 0 16px; border: 0; border-radius: 8px; background: transparent; color: var(--fg); box-shadow: inset 0 0 0 1px var(--line); cursor: pointer; }
+button.primary { background: var(--fg); color: var(--bg); box-shadow: none; }
+button[aria-busy="true"] { opacity: .55; cursor: default; }
+@media (hover: hover) {
+  button:hover { background: var(--soft); }
+  button.primary:hover { background: color-mix(in srgb, var(--fg) 86%, var(--bg)); }
+  a:hover { color: var(--fg); }
+}
+:focus-visible { outline: 2px solid var(--fg); outline-offset: 2px; }
+@media (max-width: 460px) {
+  main { grid-template-columns: 1fr; }
+  .buttons button { flex: 1; height: 44px; }
+}

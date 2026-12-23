@@ -2,7 +2,7 @@ import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { LibraryClient } from "./library.js";
 import { afterWork } from "./reminders.js";
-import { CARD_META, type SheetCard } from "./cards.js";
+import type { SheetCard } from "./cards.js";
 
 /**
  * Dada Sheet for agents: a table with typed columns shared with people (served by core, /id/api/sheet).
@@ -78,7 +78,6 @@ const short = (s: unknown, max = 80) => {
   return t.length > max ? `${t.slice(0, max)}…` : t;
 };
 
-/** The sheet as text an agent can read: columns with their lists, views, rows as a table, open comments. */
 /** The card's table: the visible columns and the first 8 rows as text, with the colour of a status. */
 export function sheetCard(data: SheetJson, link: string): SheetCard {
   const cols = data.items.filter((x) => x.type === "column" && !x.hidden && !x.deleted).sort((a, b) => Number(a.order) - Number(b.order)).slice(0, 8);
@@ -106,8 +105,8 @@ export function sheetCard(data: SheetJson, link: string): SheetCard {
     total: rows.length,
   };
 }
-const withCard = (r: CallToolResult, card: SheetCard): CallToolResult => ({ ...r, _meta: { ...r._meta, [CARD_META]: card } });
 
+/** The sheet as text an agent can read: columns with their lists, views, rows as a table, open comments. */
 export function describeSheet(data: SheetJson, limit = 300): string {
   const cols = data.items.filter((x) => x.type === "column").sort((a, b) => Number(a.order) - Number(b.order));
   const rows = data.items.filter((x) => x.type === "row").sort((a, b) => Number(a.order) - Number(b.order));
@@ -259,11 +258,10 @@ export function registerSheetTools(server: McpServer, library: LibraryClient): v
           made = await api<SheetJson>("GET", `/sheet/${id}`);
         }
         const board = await afterWork(library, { kind: "sheet", ref: id, title: made.sheet.title, path: where ? where.path.split(" / ") : [], task_id });
-        const created = ok(`Sheet "${made.sheet.title}" created ${where ? `in "${where.path}"` : "outside any project"} [sheet_id ${id}].${extra}${board} Link: ${link(id)}\n\n${describeSheet(made)}`, {
+        return ok(`Sheet "${made.sheet.title}" created ${where ? `in "${where.path}"` : "outside any project"} [sheet_id ${id}].${extra}${board} Link: ${link(id)}\n\n${describeSheet(made)}`, {
           sheet_id: id,
           link: link(id),
         });
-        return withCard(created, sheetCard(made, link(id)));
       }),
   );
 
@@ -308,10 +306,7 @@ export function registerSheetTools(server: McpServer, library: LibraryClient): v
         const added = out.items.filter((x) => x.type === "row" && !x.deleted).map((x) => x.id);
         if (added.length) lines.push(`Rows changed: ${added.slice(0, 50).join(", ")}${added.length > 50 ? "…" : ""}.`);
         lines.push(`Link: ${link(sheet_id)}`);
-        // The answer may hold only what changed: the card shows the whole table.
-        const whole = out.sheet && Array.isArray(out.tags) && Array.isArray(out.people) && out.items.some((x) => x.type === "column") ? out : await api<SheetJson>("GET", `/sheet/${sheet_id}`).catch(() => null);
-        const saved = ok(lines.join("\n"), { sheet_id, link: link(sheet_id) });
-        return whole ? withCard(saved, sheetCard(whole, link(sheet_id))) : saved;
+        return ok(lines.join("\n"), { sheet_id, link: link(sheet_id) });
       }),
   );
 

@@ -62,7 +62,7 @@ A project must hold everything another person of the team, or their agent, needs
 
 ## 4. While you work
 
-- Every piece of work is on the board. Take the task (`take_task`) or create it, and pass `task_id` when you publish or edit. If you forget, Dada Page puts a task on the board itself and tells you.
+- Every piece of work is on the board, quietly: the board is there for whoever looks at it, not to be told in the chat. Take the task (`take_task`) or create it, and pass `task_id` when you publish or edit. No update at each step. If you forget, Dada Page puts a task on the board itself and tells you.
 - File everything in the right folder, with a clear name. Nothing left "Untitled" or outside the project.
 - Reuse instead of recreating: a new version behind the same link, an existing tag rather than a near duplicate.
 - Link things together: the project sheet points to the breakdown, the "Suivi" sheet points to the pages.

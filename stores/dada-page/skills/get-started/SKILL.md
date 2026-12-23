@@ -21,6 +21,6 @@ Dada Page keeps what you make with people: web pages, slide decks, documents, bo
 
 ## Good to know
 
-- A page or deck that is already published changes through a proposal. Ask the person in the chat, in one sentence; when they say yes, `answer_proposal` publishes it.
+- A page or deck that is already published changes through a proposal. When the work is done, `ask_to_publish` asks the person once, in the chat; if they answer in words, `answer_proposal` passes it on.
 - Scripts and styles from other websites are blocked on published pages: inline everything.
 - You only see the organizations and projects the person's account can open.

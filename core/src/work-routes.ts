@@ -82,12 +82,11 @@ const RENDER_FILE = "render.html";
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 
 /**
- * Chat tickets: the person keeps or refuses an agent's proposal from the agent's own chat (a card with
- * buttons in Claude or ChatGPT, or a yes/no question the agent app asks), without opening Dada Page.
- * The connector asks for a ticket when it proposes, and gives it only to the card, never to the model:
- * the model can propose, it cannot confirm. The ticket is bound to the proposal and the agent, works once,
- * and a new draft of the same proposal makes the old ticket useless. Kept in memory: after a restart the
- * button says to open the proposal instead.
+ * Chat tickets: the person keeps or refuses an agent's proposal with the buttons of the card shown in the
+ * agent's own chat, without opening Dada Page. The connector asks for a ticket when it shows the card, and
+ * gives it only to the card, never to the model. The ticket is bound to the proposal and the agent, works
+ * once, and a new draft of the same proposal makes the old ticket useless. Kept in memory: after a restart
+ * the button says to open the proposal instead.
  */
 export class ChatTickets {
   private readonly tickets = new Map<string, { hash: Buffer; agent: string; until: number }>();
@@ -649,6 +648,8 @@ export function mountWork(app: Express, deps: WorkDeps): void {
     }
     let p: Proposal;
     if (existing) {
+      // A card already in the chat shows the older draft: its buttons can no longer confirm.
+      chatTickets.drop(existing.id);
       work.touchProposal(existing.id, summary, taskId);
       p = work.proposal(existing.id)!;
     } else {
@@ -677,12 +678,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
       notifier.proposalOpened(p, whoOf(a), p.kind === SKILL_KIND ? skills.confirmers(a.workspaceId, p) : p.kind === ROLES_KIND ? roleConfirmers(a.workspaceId, p.ref) : notifier.confirmersOf(a.workspaceId, proj, rules?.confirm === "leads"));
     }
     res.status(existing ? 200 : 201);
-    // The connector asks for a ticket so the person can keep or refuse this from the agent's chat.
-    // Each new draft gets a new one: a button showing an older draft can no longer confirm.
-    const chat = a.agent && b.chat_ticket === true && (p.kind === "page" || p.kind === "deck") ? chatTickets.issue(p.id, a.agent.id) : null;
-    // Whether a plain "yes" from the agent's person is enough here, or someone else has to confirm.
-    const inChat = Boolean(a.agent && SAID_KINDS.has(p.kind) && !canConfirm({ ...a, agent: null }, p));
-    return { proposal: proposalJson(p), revised: Boolean(existing), ...(chat ? { chat_ticket: chat } : {}), ...(a.agent ? { can_say_yes: inChat } : {}) };
+    return { proposal: proposalJson(p), revised: Boolean(existing), ...(a.agent ? { can_say_yes: canSayYes(a, p) } : {}) };
   }));
 
   app.get("/id/api/proposals", api((a, req) => {
@@ -707,6 +703,8 @@ export function mountWork(app: Express, deps: WorkDeps): void {
     // The person who kept it publishes it from the page, right away.
     return a.user.id === p.person_id || a.user.id === p.decided_by || admin ? null : "Not yours to push.";
   };
+  /** Whether a plain "yes" from the agent's person is enough for this one, or someone else has to confirm. */
+  const canSayYes = (a: Actor, p: Proposal): boolean => Boolean(a.agent && SAID_KINDS.has(p.kind) && !canConfirm({ ...a, agent: null }, p));
   /** The HTML a proposal would publish: the page itself, or the deck's page made from this very deck.json. */
   const draftHtml = async (a: Actor, p: Proposal, exact: boolean): Promise<string | null> => {
     const rev = p.branch.startsWith("prop/") && p.status !== "pushed" ? p.branch : (p.pushed_sha ?? "main");
@@ -738,6 +736,20 @@ export function mountWork(app: Express, deps: WorkDeps): void {
       res.status(status).type("text/plain").send(status === 404 ? "No such proposal." : status === 403 ? "Not allowed." : "Something went wrong.");
     }
   });
+  /**
+   * What the question in the agent's chat needs: a ticket for its buttons when the agent's person may decide
+   * and, when they have to see the change ({ preview: true }), the draft as people will see it.
+   * Only for the agent that proposed it.
+   */
+  app.post("/id/api/proposals/:id/card", json, api(async (a, req) => {
+    const p = proposalIn(a, String(req.params.id));
+    if (!a.agent || a.agent.id !== p.agent_id) throw new WorkError(403, "Only the agent that proposed it can show it in its chat.");
+    if (!SAID_KINDS.has(p.kind)) throw new WorkError(403, "This one is read in Dada Page.");
+    if (p.status !== "open") throw new WorkError(409, `This proposal is already ${proposalStatusLabel[p.status].toLowerCase()}.`);
+    const html = (req.body as { preview?: unknown } | undefined)?.preview === true ? await draftHtml(a, p, false) : null;
+    const inChat = canSayYes(a, p);
+    return { proposal: proposalJson(p), can_say_yes: inChat, preview_html: html === null ? null : previewable(a, p.kind, p.ref, html), ...(inChat ? { ticket: chatTickets.issue(p.id, a.agent.id) } : {}) };
+  }));
   /** What to publish for a kept proposal, for the person who kept it (the page view publishes it with their session). */
   app.get("/id/api/proposals/:id/publishable", api(async (a, req) => {
     const p = proposalIn(a, String(req.params.id));
@@ -766,7 +778,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
   }));
 
   // ======================= the page as the agent writes it =======================
-  /** The chat card sends what the agent has written so far (the connector's stream_draft). */
+  /** An agent app sends what the agent has written so far. */
   app.post("/id/api/drafts/live", json, api((a, req) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const ref = String(b.ref ?? "");
@@ -805,9 +817,9 @@ export function mountWork(app: Express, deps: WorkDeps): void {
   app.post("/id/api/proposals/:id/:action", json, api(async (a, req) => {
     const p = proposalIn(a, String(req.params.id));
     let action = String(req.params.action);
-    // Kept or refused from the agent's chat: the person answered on the card or the question the agent app
-    // showed them. The agent's connector sends the ticket only it holds; the decision is the person's.
-    // Without a card, the person simply answers in the chat ("oui"): the agent sends their words (`said`).
+    // Kept or refused from the agent's chat. Most often the person simply answers in the chat ("oui"): the
+    // agent sends their words (`said`). When there was something to look at, they may press a button of the
+    // card instead: the connector then sends the ticket only the card holds.
     // The server cannot check those words, so they are kept with the decision and in the history, and the
     // person gets an inbox line. Skills and roles, which set what agents may do, still need a real click.
     if (action === "chat-confirm" || action === "chat-refuse") {

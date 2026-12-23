@@ -1,19 +1,19 @@
 /**
- * Keep or refuse an agent's proposal from the agent's own chat, without opening Dada Page.
+ * Publish or refuse an agent's changes from the agent's own chat, without opening Dada Page.
  *
- * Three ways, depending on what the agent app can show:
- * - a card in the conversation (MCP Apps: Claude, ChatGPT) with the preview and two buttons;
- * - a yes/no question the agent app asks the person itself (MCP elicitation), for apps without cards.
- *   It uses the 2026-07-28 protocol (the app asks, then calls the tool again with the answer), the only
- *   way a stateless server can get an answer. The connector still speaks 2025-11-25: the question turns
- *   on by itself once it speaks 2026-07-28.
- * - anywhere else (and there too, if the person prefers to write): the agent asks in one sentence, the person
- *   answers "yes" in the chat, and the agent passes their words on with answer_proposal. Nobody opens a page,
- *   unless the change is something to look at.
+ * The agent finishes its work, then asks once, with ask_to_publish: one question for everything that waits,
+ * and two answers, Publish or Refuse. Nothing else, unless the person has to see a change to judge it: then
+ * the page is drawn with the question. What the person gets depends on their agent app:
+ * - a small card (MCP Apps: Claude, ChatGPT). It is the only card of this connector: a card means "Dada Page
+ *   needs you", so nothing else shows one, neither the work done nor the tasks;
+ * - the app's own question (MCP elicitation), in apps without cards that speak MCP 2026-07-28: the app asks,
+ *   then calls the tool again with the answer, the only way a stateless server can get one;
+ * - anywhere else, the agent asks in one sentence. The person can always just write "yes": the agent passes
+ *   their words on with answer_proposal.
  *
- * With the card and the question, the model cannot confirm by itself. Core gives the connector a ticket for each draft; the ticket goes only to the
- * card (in the result's _meta, which hosts do not show to the model) and to the app-only tool the card
- * calls. With a question, the answer comes from the person through the agent app, not from the model.
+ * The buttons do not go through the model. Core gives the connector a ticket for each change asked about; the
+ * tickets go only to the card (in the result's _meta, which hosts do not show to the model) and to the
+ * app-only tool its buttons call.
  * With a written "yes" we rely on the agent to report it truthfully: core keeps the words with the decision
  * and in the history, tells the person in their inbox, and the earlier version stays one click away.
  */
@@ -25,13 +25,15 @@ import type { ArtifactServerClient } from "./artifact-server.js";
 import { publishDeck } from "./deck-tools.js";
 import type { LibraryClient } from "./library.js";
 
-/** Where a proposal result keeps what only the card may see. */
-export const CHAT_META = "dada/chat";
+export const DECISION_CARD_URI = "ui://open-base/decision-card.html";
 
-export interface ChatMeta {
-  proposal_id: string;
-  ticket: string;
-  /** The deck's page, so the card can show the draft (a page's HTML already comes with the tool input). */
+/** Where ask_to_publish keeps what only the card may see. */
+export const CARD_META = "dada/decision";
+
+export interface CardMeta {
+  /** For the buttons: one ticket per change. */
+  tickets: { proposal_id: string; ticket: string }[];
+  /** The change to look at, as people will see it. Missing when there is nothing to see. */
   preview_html?: string;
 }
 
@@ -110,34 +112,109 @@ export function registerAnswerProposal(server: McpServer, client: ArtifactServer
   );
 }
 
-/** The tool the card's buttons call. Hidden from the model. */
-export function registerChatConfirm(server: McpServer, client: ArtifactServerClient, library: LibraryClient, cardUri: string, editorBase?: string): void {
+interface Asked {
+  proposal: ProposalJson & { summary: string };
+  can_say_yes: boolean;
+  preview_html: string | null;
+  ticket?: string;
+}
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** Publishes or refuses each change; one that fails does not stop the others. */
+async function decideAll(library: LibraryClient, client: ArtifactServerClient, editorBase: string | undefined, tickets: CardMeta["tickets"], decision: Decision) {
+  const results: { proposal_id: string; status: "published" | "refused" | "failed"; name?: string; version_number?: number; review_link?: string; error?: string }[] = [];
+  for (const { proposal_id, ticket } of tickets) {
+    try {
+      const { decided_by: _by, ...r } = { decided_by: null, ...(await decide(library, client, editorBase, { proposal_id, ticket, decision })) };
+      results.push({ proposal_id, ...r });
+    } catch (error) {
+      results.push({ proposal_id, status: "failed", error: message(error) });
+    }
+  }
+  const lines = results.map((r) =>
+    r.status === "published" ? `The person published "${r.name}" (version ${r.version_number}). Link: ${r.review_link}` : r.status === "refused" ? `The person refused ${r.proposal_id}. Nothing was published; ask what to change if they did not say.` : `${r.proposal_id}: ${r.error}`,
+  );
+  return { ...(results.every((r) => r.status === "failed") ? { isError: true } : {}), content: [{ type: "text" as const, text: lines.join("\n") }], structuredContent: { results } } satisfies CallToolResult;
+}
+
+/** The one question of the work, and the tool the card's buttons call. */
+export function registerAskToPublish(server: McpServer, client: ArtifactServerClient, library: LibraryClient, editorBase?: string): void {
+  registerAppTool(
+    server,
+    "ask_to_publish",
+    {
+      title: "Ask the person to publish",
+      description:
+        "Ask the person, in this chat, to publish or refuse the changes you proposed: one question, two answers. Call it once, when all your work is done, with every proposal that waits. Never in the middle of the work, never once per change, never to show progress: it interrupts the person.",
+      inputSchema: z.object({
+        proposal_ids: z.array(z.string()).min(1).max(20),
+        question: z.string().trim().min(1).max(240).describe('One short question in the person\'s language: what changes for them, then whether to publish. Example: "The board now opens at once. Publish it?" No ids, no technical words.'),
+        look_at: z.string().optional().describe("Only when the person must see a change to judge it (new design, layout, images): the proposal_id to draw with the question, the one that matters most. Leave out for text, fixes, speed or anything invisible."),
+      }),
+      _meta: { ui: { resourceUri: DECISION_CARD_URI } },
+    },
+    async ({ proposal_ids, question, look_at }, ctx): Promise<CallToolResult> => {
+      const asked: Asked[] = [];
+      const problems: string[] = [];
+      for (const id of new Set([...proposal_ids, ...(look_at ? [look_at] : [])])) {
+        try {
+          const d = await library.core<Asked>("POST", `/proposals/${encodeURIComponent(id)}/card`, { preview: id === look_at });
+          if (d.ticket) asked.push(d);
+          else problems.push(`"${d.proposal.title}" is not in the question: someone in charge of the project confirms it here: ${library.link(d.proposal.link)}`);
+        } catch (error) {
+          problems.push(`${id} is not in the question: ${message(error)}`);
+        }
+      }
+      if (!asked.length) return { isError: true, content: [{ type: "text", text: problems.join("\n") }] };
+      const tickets = asked.map((d) => ({ proposal_id: d.proposal.id, ticket: d.ticket! }));
+      const seen = asked.find((d) => d.proposal.id === look_at);
+
+      // An app without cards that can ask by itself: it asks, then calls again with the answer.
+      const can = chatAbilities(ctx);
+      if (can.answer) {
+        const choice = can.answer.kind === "elicit" && can.answer.action === "accept" ? String(can.answer.content?.choice ?? "") : "later";
+        if (choice === "keep" || choice === "refuse") return decideAll(library, client, editorBase, tickets, choice);
+        return { content: [{ type: "text", text: "The person will decide later. Nothing was published; do not ask again now." }] };
+      }
+      if (can.question && !can.card) {
+        const text = seen ? `${question}\n${library.link(seen.proposal.link)}` : question;
+        return inputRequired({ inputRequests: { [ASK_KEY]: inputRequired.elicit({ message: text, requestedSchema: ASK_SCHEMA }) } }) as unknown as CallToolResult;
+      }
+
+      const card: CardMeta = { tickets, ...(seen?.preview_html ? { preview_html: seen.preview_html } : {}) };
+      return {
+        content: [
+          {
+            type: "text",
+            text: [
+              `Asked. In apps that show cards, the question is on screen with its two answers: do not write it again, and do not describe the card. If your app shows no cards, ask it yourself in the chat, with the same two answers (publish or refuse)${seen ? ` and this link to look at: ${library.link(seen.proposal.link)}` : ""}. If the person answers in words, call answer_proposal with those words. Then stop and wait.`,
+              ...problems,
+            ].join("\n"),
+          },
+        ],
+        structuredContent: {
+          question,
+          changes: asked.map((d) => ({ proposal_id: d.proposal.id, name: d.proposal.title, summary: d.proposal.summary, review_link: library.link(d.proposal.link) })),
+          ...(seen ? { look_at: seen.proposal.id } : {}),
+        },
+        _meta: { [CARD_META]: card },
+      };
+    },
+  );
+
   registerAppTool(
     server,
     "answer_proposal_card",
     {
-      title: "Keep or refuse a proposal (card button)",
-      description: "Called by the proposal card when the person presses Publish or Refuse. Not for the model.",
+      title: "Publish or refuse (card button)",
+      description: "Called by the question's card when the person presses Publish or Refuse. Not for the model.",
       inputSchema: z.object({
-        proposal_id: z.string(),
-        ticket: z.string(),
+        proposals: z.array(z.object({ proposal_id: z.string(), ticket: z.string() })).min(1).max(20),
         decision: z.enum(["keep", "refuse"]),
-        note: z.string().max(2000).optional(),
       }),
-      _meta: { ui: { resourceUri: cardUri, visibility: ["app"] } },
+      _meta: { ui: { resourceUri: DECISION_CARD_URI, visibility: ["app"] } },
     },
-    async ({ proposal_id, ticket, decision, note }): Promise<CallToolResult> => {
-      try {
-        const r = await decide(library, client, editorBase, { proposal_id, ticket, decision, note });
-        const text =
-          r.status === "published"
-            ? `The person kept the proposal from the chat. Published "${r.name}" (version ${r.version_number}). Link: ${r.review_link}`
-            : "The person refused the proposal from the chat. Nothing was published.";
-        return { content: [{ type: "text", text }], structuredContent: { proposal_id, ...r } };
-      } catch (error) {
-        return { isError: true, content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }] };
-      }
-    },
+    async ({ proposals, decision }): Promise<CallToolResult> => decideAll(library, client, editorBase, proposals, decision),
   );
 }
 
@@ -146,7 +223,7 @@ const CAPS_KEY = "io.modelcontextprotocol/clientCapabilities";
 const UI_EXTENSION = "io.modelcontextprotocol/ui";
 
 /** What the request says the agent app can show: cards (MCP Apps) and questions (elicitation). */
-export function chatAbilities(ctx: unknown): { card: boolean; question: boolean; answer: ReturnType<typeof inputResponse> | null } {
+function chatAbilities(ctx: unknown): { card: boolean; question: boolean; answer: ReturnType<typeof inputResponse> | null } {
   const req = (ctx as { mcpReq?: { envelope?: Record<string, unknown>; inputResponses?: Record<string, unknown> } } | undefined)?.mcpReq;
   const caps = (req?.envelope?.[CAPS_KEY] ?? null) as { elicitation?: { form?: unknown } | Record<string, never>; extensions?: Record<string, unknown> } | null;
   const answer = req?.inputResponses && ASK_KEY in req.inputResponses ? inputResponse(req.inputResponses, ASK_KEY) : null;
@@ -158,50 +235,13 @@ const ASK_SCHEMA = {
   properties: {
     choice: {
       type: "string" as const,
-      title: "Ta décision",
+      title: "Ta réponse",
       oneOf: [
-        { const: "keep", title: "Publier maintenant" },
+        { const: "keep", title: "Publier" },
         { const: "refuse", title: "Refuser" },
-        { const: "later", title: "Décider plus tard" },
+        { const: "later", title: "Plus tard" },
       ],
     },
   },
   required: ["choice"],
 };
-
-/**
- * After a proposal: in an agent app that shows no card but can ask, ask the person to publish now
- * (multi-round-trip elicitation: the app asks, then calls the tool again with the answer, and the
- * proposal is simply updated with the same content). Returns the result to send instead, or null.
- */
-export async function askInChat(
-  ctx: unknown,
-  library: LibraryClient | undefined,
-  client: ArtifactServerClient,
-  editorBase: string | undefined,
-  proposed: CallToolResult,
-): Promise<CallToolResult | null> {
-  const chat = (proposed._meta?.[CHAT_META] ?? null) as ChatMeta | null;
-  if (!library || !chat || proposed.isError) return null;
-  const can = chatAbilities(ctx);
-  if (can.answer) {
-    const choice = can.answer.kind === "elicit" && can.answer.action === "accept" ? String(can.answer.content?.choice ?? "") : "later";
-    if (choice !== "keep" && choice !== "refuse") return null;
-    try {
-      const r = await decide(library, client, editorBase, { proposal_id: chat.proposal_id, ticket: chat.ticket, decision: choice });
-      const text =
-        r.status === "published"
-          ? `The person published it from the chat: "${r.name}" (version ${r.version_number}). Link: ${r.review_link}`
-          : "The person refused this proposal from the chat. Nothing was published; ask what to change.";
-      // Same shape as the proposal (publish_page and edit_deck declare it), with what changed.
-      const { decided_by: _by, ...shown } = r as typeof r & { decided_by?: unknown };
-      return { content: [{ type: "text", text }], structuredContent: { ...(proposed.structuredContent ?? {}), proposal_id: chat.proposal_id, ...shown } };
-    } catch (error) {
-      return { isError: true, content: [{ type: "text", text: `Proposed, but publishing from the chat failed: ${error instanceof Error ? error.message : String(error)}` }] };
-    }
-  }
-  if (can.card || !can.question) return null;
-  const s = (proposed.structuredContent ?? {}) as { name?: string; summary?: string; review_link?: string; to_look_at?: boolean };
-  const message = [`Un agent propose un changement à « ${s.name ?? "la page"} ».`, s.summary ? s.summary : "", s.to_look_at && s.review_link ? `Aperçu : ${s.review_link}` : "", "Publier maintenant ?"].filter(Boolean).join("\n");
-  return inputRequired({ inputRequests: { [ASK_KEY]: inputRequired.elicit({ message, requestedSchema: ASK_SCHEMA }) } }) as unknown as CallToolResult;
-}
