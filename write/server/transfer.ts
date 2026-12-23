@@ -18,6 +18,34 @@ export function replaceAll(s: string, map: Map<string, string>): string {
   return out;
 }
 
+/**
+ * After the ids were replaced: an address of the first organisation (`from`) that now names something which
+ * travelled (one of its new ids is in it) moves to the new organisation (`to`). Same rule as core/src/transfer.ts.
+ */
+export function rehost(s: string, from: string, to: string, ids: Set<string>): string {
+  if (!s || !from || from === to || ids.size === 0 || !s.includes(from)) return s;
+  const re = new RegExp(`${from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(/[^\\s"'<>()\\\\]*)?`, "g");
+  return s.replace(re, (whole: string, path: string | undefined) => {
+    if (!path) return whole;
+    let plain = path.replace(/&amp;/g, "&");
+    try {
+      plain = decodeURIComponent(plain);
+    } catch {
+      /* keep it */
+    }
+    return plain.split(/[^A-Za-z0-9_-]+/).some((t) => t.length >= 8 && ids.has(t)) ? `${to}${path}` : whole;
+  });
+}
+
+/** The rewriting of one string: ids and addresses from the map, then the first organisation's host. */
+export function linkRewriter(map: Map<string, string>, move?: { from: string; to: string; ids: string[] } | null): (s: string) => string {
+  const ids = new Set(move?.ids ?? []);
+  return (s: string) => {
+    const out = replaceAll(s, map);
+    return move ? rehost(out, move.from, move.to, ids) : out;
+  };
+}
+
 /** Rewrites strings in attributes and marks of every page of the document. Returns how many values changed. */
 export function rewriteDocLinks(doc: Y.Doc, map: Map<string, string> | ((s: string) => string)): number {
   if (map instanceof Map && map.size === 0) return 0;
@@ -67,7 +95,7 @@ export function rewriteDocLinks(doc: Y.Doc, map: Map<string, string> | ((s: stri
 }
 
 /** A new document from another one's state: links rewritten, and no longer tied to the old library folder. */
-export function importedState(state: Uint8Array, map: Map<string, string>): { state: Uint8Array; changed: number } {
+export function importedState(state: Uint8Array, map: Map<string, string> | ((s: string) => string)): { state: Uint8Array; changed: number } {
   const doc = new Y.Doc();
   Y.applyUpdate(doc, state);
   const changed = rewriteDocLinks(doc, map);
@@ -86,6 +114,8 @@ export interface PackedMeta {
   /** When the state could not be read: the text, as Markdown. */
   markdown?: string;
   replace?: Record<string, string>;
+  /** Addresses of the first organisation that name something which travelled move to this one (see rehost). */
+  rehost?: { from: string; to: string; ids: string[] };
 }
 
 /** One body for a document and its settings: 4 bytes (length of the JSON header), the header, the state. */
