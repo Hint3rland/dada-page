@@ -55,6 +55,34 @@ export class Notifier {
     const first = n.place.split(" / ")[0]?.trim();
     return first ? (projectNames.get(first) ?? null) : null;
   }
+  /** One sentence after an action in the inbox: what just happened, and who gets it. Null when the line still waits. */
+  noticeFor(n: Notification, archived: boolean): string | null {
+    if (!n.done_at) return null;
+    if (archived) return "Archivé. Rien n'a été envoyé.";
+    if (n.subject_kind === "rule") return `Réponse envoyée à ${n.actor_name}.`;
+    if (n.subject_kind === "task") return "Tâche mise à jour.";
+    if (n.subject_kind !== "proposal") return null;
+    const p = this.store.db.prepare("SELECT status, review FROM proposals WHERE id = ?").get(n.subject_id) as Pick<Proposal, "status" | "review"> | undefined;
+    if (!p || p.status === "open") return null;
+    if (p.status === "refused") return reviewOfProposal(p)?.note ? `Retour envoyé à ${n.actor_name}.` : "Refusé. Rien n'est publié.";
+    return p.status === "pushed" ? "Confirmé et publié." : `Confirmé. ${n.actor_name} peut maintenant publier.`;
+  }
+  /** What the right panel shows for a line: the proposal, the task, the question, or the page a comment is on. */
+  previewOfLine(a: Actor, n: Notification): string | null {
+    const id = encodeURIComponent(n.subject_id);
+    if (n.subject_kind === "proposal") return `/id/proposals/${id}?peek=1&embed=1`;
+    if (n.subject_kind === "task") return `/id/tasks/${id}?embed=1`;
+    if (n.subject_kind === "rule") return `/id/rules/questions/${id}?embed=1`;
+    // A comment only keeps its link: the page's id is one of its parts.
+    const viewer = { userId: a.user.id, workspaceId: a.workspaceId, role: a.role };
+    for (const part of n.link.split(/[?#]/)[0]!.split("/").filter(Boolean)) {
+      for (const kind of ["page", "deck", "write"] as const) {
+        const it = this.library.itemByRef(a.workspaceId, kind, part);
+        if (it && this.library.canSeeItem(viewer, it)) return `/id/versions/${kind}/${encodeURIComponent(part)}?peek=1&embed=1`;
+      }
+    }
+    return null;
+  }
   /** The workspace's projects by name, for older lines that only kept the name. */
   projectNames(a: Actor): Map<string, string> {
     const names = new Map<string, string>();
@@ -149,6 +177,8 @@ export class Notifier {
 
   /** A task moved: its creator hears when it is done or waiting for review; its assignee's line closes. */
   taskStatus(t: Task, by: Who): void {
+    // The person who asked for the task answers it (validates it, or sends it back): their own line is dealt with.
+    if (by.id === t.created_by && by.id !== t.assignee) this.inbox.doneFor(t.workspace_id, { kind: "task", id: t.id }, by.id);
     if (t.status === "done" || t.status === "review") {
       if (t.assignee) this.inbox.doneFor(t.workspace_id, { kind: "task", id: t.id }, t.assignee);
       if (by.role === "agent") this.inbox.doneFor(t.workspace_id, { kind: "task", id: t.id }, by.id);
@@ -192,7 +222,7 @@ export class Notifier {
   proposalDecided(p: Proposal, by: Who): void {
     this.inbox.doneFor(p.workspace_id, { kind: "proposal", id: p.id });
     const confirmed = p.status === "confirmed";
-    const line = (recipient: string, summary: string) =>
+    const line = (recipient: string, summary: string, excerpt = "") =>
       this.inbox.notify({
         workspaceId: p.workspace_id,
         recipient,
@@ -200,6 +230,7 @@ export class Notifier {
         subject: { kind: "proposal", id: p.id },
         title: p.title,
         summary,
+        excerpt,
         link: `/id/proposals/${p.id}`,
         place: this.projectName(p.project_id),
         projectId: p.project_id,
@@ -209,11 +240,12 @@ export class Notifier {
     const r = reviewOfProposal(p);
     const partly = r && confirmed && r.kept < r.total ? ` (${r.kept} changement${r.kept > 1 ? "s" : ""} sur ${r.total})` : "";
     const notes = r ? [...r.changes.filter((c) => c.note).map((c) => `${c.n}. ${c.note}`), ...(r.note ? [r.note] : [])] : [];
-    const said = notes.length ? ` · Retours : ${notes.join(" · ")}`.slice(0, 600) : "";
-    if (p.agent_id) line(p.agent_id, (confirmed ? `${by.name} a confirmé ta proposition${partly} : tu peux la publier` : `${by.name} a refusé ta proposition`) + said);
+    const said = notes.length ? `Retours : ${notes.join(" · ")}` : "";
+    if (p.agent_id) line(p.agent_id, (confirmed ? `${by.name} a confirmé ta proposition${partly} : tu peux la publier` : said ? `${by.name} te demande de revoir ta proposition` : `${by.name} a refusé ta proposition`), said);
     line(p.person_id, confirmed ? `${by.name} a confirmé la proposition` : `${by.name} a refusé la proposition`);
-    // The agent's own "publish it" line is open now; it closes when it pushes.
-    if (!confirmed && p.agent_id) this.inbox.doneFor(p.workspace_id, { kind: "proposal", id: p.id }, p.agent_id);
+    // The agent's own "publish it" line is open now; it closes when it pushes. A refusal with notes stays open too:
+    // the agent has something to change. A plain refusal asks nothing more.
+    if (!confirmed && !said && p.agent_id) this.inbox.doneFor(p.workspace_id, { kind: "proposal", id: p.id }, p.agent_id);
   }
 
   /** A skill proposal confirmed: the skill changed at once, so everyone's line closes and the proposer hears. */
@@ -485,7 +517,10 @@ export function mountInbox(app: Express, deps: InboxDeps): void {
     const wanted = typeof req.query.n === "string" ? items.find((n) => n.id === req.query.n) : undefined;
     const sel = wanted ?? items[0] ?? null;
     if (sel && !sel.read_at && wanted) inbox.setRead(sel.id, true);
-    return page({ title: "Boîte de réception", user: a.user, embed, full: true, body: inboxPage(store, a, view, items, sel, { ...counts, proposals: proposalsTodo }, embed, projectId) });
+    const acted = typeof req.query.after === "string" ? inbox.get(req.query.after) : null;
+    const said = acted && acted.workspace_id === a.workspaceId && acted.recipient === me(a) ? notifier.noticeFor(acted, req.query.did === "archive") : null;
+    const notice = said ? { id: acted!.id, title: acted!.title, text: said } : null;
+    return page({ title: "Boîte de réception", user: a.user, embed, full: true, body: inboxPage(store, a, view, items, sel, { ...counts, proposals: proposalsTodo }, embed, projectId, sel ? notifier.previewOfLine(a, sel) : null, notice) });
   }));
   app.post("/id/inbox/read-all", form, sameOrigin, html((a, req, res) => {
     inbox.readAll(a.workspaceId, me(a));
@@ -534,6 +569,8 @@ function backTo(req: Request): string {
 
 const ICONS: Record<string, string> = {
   mention: `<circle cx="8" cy="8" r="2.6"/><path d="M10.6 8v1.2a1.8 1.8 0 0 0 3.4.6A6 6 0 1 0 11 13.2"/>`,
+  more: `<circle cx="3.5" cy="8" r=".6"/><circle cx="8" cy="8" r=".6"/><circle cx="12.5" cy="8" r=".6"/>`,
+  archive: `<path d="M2.5 3h11v3h-11zM3.5 6v6.5a1 1 0 0 0 1 1h7a1 1 0 0 0 1-1V6M6.5 9h3"/>`,
   confirm: `<path d="m3.5 8.5 3 3 6-7"/>`,
   task: `<rect x="3" y="3" width="10" height="10" rx="2.5"/><path d="m6 8 1.5 1.5L10.5 6.5"/>`,
   reply: `<path d="M13.5 8.5a5 5 0 0 1-7.4 4.4L3 13.5l.7-2.8A5 5 0 1 1 13.5 8.5z"/>`,
@@ -548,7 +585,7 @@ const icon = (name: string, cls = "") => `<svg class="ic ${cls}" viewBox="0 0 16
 
 const CSS = `<style>
 .ibx{--acc:var(--d-accent);display:flex;height:calc(100vh - 120px);min-height:460px;border:1px solid var(--d-line);border-radius:12px;overflow:hidden;background:var(--d-bg);font-size:13.5px;line-height:1.45}
-main.embed .ibx{height:calc(100vh - 48px);border:0;border-radius:0}
+main.embed .ibx{height:100vh;border:0;border-radius:0}
 main.col.full.embed{padding:0}
 .ibx .ic{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
 .ibx-list{width:420px;flex:none;border-right:1px solid var(--d-line);display:flex;flex-direction:column;min-width:0}
@@ -578,28 +615,44 @@ main.col.full.embed{padding:0}
 .ibx-l2{color:var(--d-ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:13px}
 .ibx-l2 b{font-weight:500;color:var(--d-ink)}
 .ibx-row.rd .ibx-ttl{font-weight:500;color:var(--d-ink-2)}.ibx-row.rd .ibx-l2,.ibx-row.rd .ibx-l2 b{color:var(--d-ink-3)}
+.ibx-l2.pl{display:flex;align-items:center;gap:8px}.ibx-l2.pl>span:first-child{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}.ibx-l2.pl .ibx-pill{flex:none;margin:0}
 .ibx-pill{display:inline-block;font-size:11.5px;font-weight:500;padding:0 7px;border-radius:5px;background:var(--d-bg-soft);color:var(--d-ink-2);margin-left:2px}
 .ibx-pill.confirm{background:light-dark(#fdf0ea,#3a2a22);color:light-dark(#b4502a,#f0a07c)}
 .ibx-empty{padding:60px 28px;text-align:center;color:var(--d-ink-3)}
 .ibx-empty .ic{width:28px;height:28px;margin-bottom:10px}
 .ibx-det{flex:1;display:flex;flex-direction:column;min-width:0}
-.ibx-dh{display:flex;align-items:center;gap:8px;height:48px;padding:0 12px 0 28px;border-bottom:1px solid var(--d-line);color:var(--d-ink-2);font-size:13px;flex:none}
-.ibx-dh .sp{margin-left:auto}
-.ibx-dh form{margin:0}
 .ibx-btn{display:inline-flex;align-items:center;gap:6px;font:500 12.5px/1 inherit;font-family:inherit;padding:7px 10px;border-radius:7px;border:1px solid var(--d-line);background:var(--d-bg);color:var(--d-ink);text-decoration:none;cursor:pointer;white-space:nowrap}
 .ibx-btn:hover{background:var(--d-hover)}
 .ibx-btn.dk{background:var(--d-primary);color:var(--d-on-primary);border-color:var(--d-primary)}
 .ibx-kb{font-size:10.5px;color:var(--d-ink-3);border:1px solid var(--d-line);border-radius:4px;padding:1px 4px;font-weight:500;line-height:1.2}
 .ibx-btn.dk .ibx-kb{color:inherit;opacity:.6;border-color:currentColor}
-.ibx-dc{padding:28px;max-width:760px;overflow:auto;flex:1}
-.ibx-why{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--d-ink-2);margin-bottom:10px}
-.ibx-dc h2{font:600 24px/1.2 "Source Serif 4",Georgia,serif;margin:0 0 4px;letter-spacing:-.01em;color:var(--d-ink)}
-.ibx-sub{font-size:13px;color:var(--d-ink-3);margin-bottom:22px}
-.ibx-msg{display:flex;gap:10px;padding:14px 16px;border:1px solid var(--d-line);border-radius:10px;margin-bottom:16px}
-.ibx-msg .who{font-size:13px;color:var(--d-ink-3)}.ibx-msg .who b{font-weight:600;color:var(--d-ink);margin-right:6px}
-.ibx-msg .tx{margin-top:3px;font-size:14px;color:var(--d-ink);white-space:pre-wrap;overflow-wrap:anywhere}
+.ibx-dc{padding:20px 24px 18px;flex:none;max-height:60%;overflow:auto}
+.ibx-dc:has(.ibx-menu[open]){overflow:visible}
+.ibx-top{display:flex;align-items:center;gap:12px}
+.ibx-top h2{font:600 16px/1.3 var(--d-font);margin:0;color:var(--d-ink);overflow-wrap:anywhere}
+.ibx-top p{margin:2px 0 0;font-size:13px;color:var(--d-ink-2)}
+.ibx-ex{margin:14px 0 0;max-width:760px;font-size:14px;line-height:1.5;color:var(--d-ink);white-space:pre-wrap;overflow-wrap:anywhere}
 .ibx-at{color:#4a6cf7;font-weight:500}
-.ibx-acts{display:flex;gap:8px;flex-wrap:wrap}
+.ibx-act{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:16px}.ibx-open{margin-left:auto}
+/* A question answered in the page below: only "open" and the menu are left, on the title's line. */
+.ibx-dc.solo{display:flex;align-items:center;justify-content:space-between;gap:12px}.ibx-dc.solo .ibx-top{min-width:0}
+.ibx-dc.solo .ibx-act{flex:none;margin:0}.ibx-dc.solo .ibx-menu{order:1}.ibx-dc.solo .ibx-menu>div{left:auto;right:0}.ibx-act form{margin:0}
+.ibx-ans{display:contents}.ibx-ch{display:flex;gap:8px}.ibx-ch[hidden],.ibx-fb[hidden]{display:none}
+/* Writing a note takes the whole row: one box, its buttons inside; the other actions step aside. */
+.ibx-act.fb>:not(.ibx-ans){display:none}
+.ibx-fb{flex:1 1 100%;max-width:680px;border:1px solid var(--d-line-strong);border-radius:10px;background:var(--d-bg);padding:10px 10px 10px 14px}
+.ibx-fb:focus-within{border-color:var(--d-ink-3)}
+.ibx-fb textarea{display:block;width:100%;min-height:44px;max-height:180px;padding:0;border:0;outline:0;background:none;resize:none;font:14px/1.5 var(--d-font);color:var(--d-ink)}
+.ibx-fb textarea::placeholder{color:var(--d-ink-3)}
+.ibx-fbb{display:flex;justify-content:flex-end;gap:6px;margin-top:8px}
+.ibx-fbb .ibx-btn:not(.dk){border-color:transparent;color:var(--d-ink-2)}
+.ibx-menu{position:relative}.ibx-menu summary{list-style:none}.ibx-menu summary::-webkit-details-marker{display:none}
+.ibx-menu>div{position:absolute;left:0;top:34px;z-index:5;padding:4px;border-radius:9px;background:var(--d-bg);box-shadow:var(--d-shadow-menu)}
+.ibx-menu>div button{display:flex;align-items:center;gap:9px;width:100%;padding:7px 12px 7px 9px;border:0;border-radius:6px;background:none;color:var(--d-ink);font:13px/1.3 var(--d-font);white-space:nowrap}
+.ibx-menu>div button:hover{background:var(--d-hover)}.ibx-menu>div .ic{color:var(--d-ink-2)}
+.ibx-note{display:flex;align-items:center;gap:8px;padding:9px 24px;border-bottom:1px solid var(--d-line);background:var(--d-bg-soft);font-size:13px;color:var(--d-ink-2)}
+.ibx-note b{font-weight:500;color:var(--d-ink)}.ibx-note .ic{color:#2f9a5a}.ibx-note a{margin-left:auto;color:var(--d-ink)}
+.ibx-pv{flex:1;min-height:0;width:100%;border:0;border-top:1px solid var(--d-line);background:var(--d-bg-side)}
 .ibx-foot{display:flex;gap:16px;padding:12px 28px;border-top:1px solid var(--d-line);font-size:12px;color:var(--d-ink-3);flex:none}
 .ibx-foot .ibx-kb{margin-right:3px}
 .ibx-more{display:flex;align-items:center;gap:6px;margin:10px 16px 16px;padding:8px 10px;border-radius:8px;font-size:13px;color:var(--d-ink-2);text-decoration:none}
@@ -657,7 +710,7 @@ function withMentions(text: string): string {
 
 type PageView = InboxView | "proposals";
 
-function inboxPage(store: Store, a: Actor, view: PageView, items: Notification[], sel: Notification | null, counts: { unread: number; todo: number; proposals: number }, embed: boolean, projectId: string | null = null): string {
+function inboxPage(store: Store, a: Actor, view: PageView, items: Notification[], sel: Notification | null, counts: { unread: number; todo: number; proposals: number }, embed: boolean, projectId: string | null = null, preview: string | null = null, notice: { id: string; title: string; text: string } | null = null): string {
   const keep = { ...(projectId ? { project: projectId } : {}), ...(embed ? { embed: "1" } : {}) };
   const qs = (extra: Record<string, string>) => {
     const p = new URLSearchParams({ ...(view !== "todo" ? { view } : {}), ...extra, ...keep });
@@ -668,7 +721,7 @@ function inboxPage(store: Store, a: Actor, view: PageView, items: Notification[]
     [
       ["todo", "À traiter", counts.todo],
       ["all", "Tout", 0],
-      ["done", "Terminé", 0],
+      ["done", "Archives", 0],
       ["proposals", "Propositions", counts.proposals],
     ] as const
   )
@@ -691,7 +744,7 @@ function inboxPage(store: Store, a: Actor, view: PageView, items: Notification[]
     const summary = n.summary.startsWith(n.actor_name) ? `<b>${esc(n.actor_name)}</b>${esc(rest.join(n.actor_name))}` : esc(first ?? n.summary);
     const extra =
       n.reason === "confirm"
-        ? ` · <span class="ibx-pill confirm">À confirmer</span>`
+        ? `<span class="ibx-pill confirm">${n.subject_kind === "rule" ? "À répondre" : "À confirmer"}</span>`
         : n.reason === "mention" && n.excerpt
           ? ` · ${esc(n.excerpt.replace(/\s+/g, " ").slice(0, 90))}`
           : n.count > 1
@@ -700,7 +753,7 @@ function inboxPage(store: Store, a: Actor, view: PageView, items: Notification[]
     rows += `<a class="ibx-row${n.id === sel?.id ? " sel" : ""}${unread ? "" : " rd"}" href="${esc(qs({ n: n.id }))}" data-id="${esc(n.id)}">${unread ? `<span class="un"></span>` : ""}
 <span class="ibx-av">${face(store, n.actor_id, n.actor_name, 28)}<span class="rs ${n.reason}">${icon(n.reason)}</span></span>
 <span class="ibx-rb"><span class="ibx-l1"><span class="ibx-ttl">${esc(n.title)}</span><span class="ibx-tm">${esc(ago(n.updated_at))}</span></span>
-<span class="ibx-l2" style="display:block">${summary}${extra}</span></span></a>`;
+${n.reason === "confirm" ? `<span class="ibx-l2 pl"><span>${summary}</span>${n.done_at ? "" : extra}</span>` : `<span class="ibx-l2" style="display:block">${summary}${extra}</span>`}</span></a>`;
   }
   // The full history of a project's proposals stays one click away (its old page).
   const more = view !== "proposals" || !projectId ? "" : `<a class="ibx-more" href="/id/projects/${esc(encodeURIComponent(projectId))}/proposals${embed ? "?embed=1" : ""}">Historique des propositions du projet${icon("open")}</a>`;
@@ -708,7 +761,7 @@ function inboxPage(store: Store, a: Actor, view: PageView, items: Notification[]
     view === "proposals"
       ? "Aucune proposition. Quand un agent propose un changement, il arrive ici pour que tu le confirmes."
       : view === "done"
-      ? "Rien de terminé pour l'instant."
+      ? "Rien dans les archives pour l'instant. Ce que tu as traité ou archivé se retrouve ici."
       : view === "all"
         ? "Rien ici pour l'instant. Quand on te cite, te confie une tâche ou te demande de confirmer, ça arrive ici."
         : "Tout est traité. Quand on te cite, te confie une tâche ou te demande de confirmer, ça arrive ici.";
@@ -716,18 +769,43 @@ function inboxPage(store: Store, a: Actor, view: PageView, items: Notification[]
   const back = qs(sel ? { n: sel.id } : {});
   const form = (action: string, inner: string, cls = "ibx-btn", extra = "") =>
     `<form method="post" action="/id/inbox/${esc(sel!.id)}"${extra}><input type="hidden" name="action" value="${action}"><input type="hidden" name="back" value="${esc(back)}"><button class="${cls}" type="submit">${inner}</button></form>`;
-  const openLabel = sel?.subject_kind === "task" ? "Ouvrir la tâche" : sel?.subject_kind === "proposal" ? "Voir la proposition" : sel?.subject_kind === "rule" ? "Voir la question" : "Ouvrir le fil";
+  const openLabel = sel?.subject_kind === "thread" ? "Ouvrir le fil" : "Afficher en complet";
   const target = embed ? ` target="_top"` : "";
+  // What the person can do comes right after the message: the answer first, then open or archive.
+  const asks = sel !== null && sel.reason === "confirm" && !sel.done_at;
+  const reply = asks && sel.subject_kind === "proposal"
+    ? `<form class="ibx-ans" method="post" action="/id/proposals/${esc(encodeURIComponent(sel.subject_id))}/confirm"><input type="hidden" name="back" value="${esc(qs({ after: sel.id }))}">
+<div class="ibx-fb" hidden><textarea name="note" rows="2" maxlength="2000" placeholder="Que doit changer ${esc(sel.actor_name)} ?"></textarea><div class="ibx-fbb"><button class="ibx-btn" type="button" data-fb="0">Annuler</button><button class="ibx-btn dk" type="submit" formaction="/id/proposals/${esc(encodeURIComponent(sel.subject_id))}/refuse">Envoyer le retour</button></div></div>
+<div class="ibx-ch"><button class="ibx-btn dk" type="submit">${icon("check")}Confirmer</button><button class="ibx-btn" type="button" data-fb="1">${icon("reply")}Faire un retour</button><button class="ibx-btn" type="submit" formaction="/id/proposals/${esc(encodeURIComponent(sel.subject_id))}/refuse">Refuser</button></div></form>`
+    : "";
+  const archiveBack = sel ? `<input type="hidden" name="back" value="${esc(qs({ after: sel.id, did: "archive" }))}">` : "";
+  const archive = !sel
+    ? ""
+    : sel.done_at
+      ? form("undone", `${icon("undo")}Remettre à traiter`, "ibx-btn", ` data-key="e"`)
+      : `<form method="post" action="/id/inbox/${esc(sel.id)}"${asks ? "" : ` data-key="e"`} title="${asks ? "L'agent attend toujours une réponse." : "Archiver (E). Rien n'est envoyé, et tu la retrouves dans Archives."}"><input type="hidden" name="action" value="done">${archiveBack}<button class="${asks ? "" : "ibx-btn"}" type="submit">${icon("archive")}${asks ? "Archiver sans répondre" : "Archiver"}</button></form>`;
+  // The rare actions have words, in one small menu.
+  const unread = sel && !sel.done_at ? form("unread", `${icon("dot")}Marquer comme non lu`, "", ` data-key="u"`) : "";
+  const menu = unread ? `<details class="ibx-menu"><summary class="ibx-ib" aria-label="Autres actions" title="Autres actions">${icon("more")}</summary><div>${asks ? archive : ""}${unread}</div></details>` : "";
+  const open = sel ? `<a class="ibx-btn ibx-open" href="${esc(sel.link)}"${sel.link.startsWith("/id/") && embed ? "" : target} data-open title="${openLabel} (Entrée)">${icon("open")}${openLabel}</a>` : "";
+  const actions = !sel ? "" : `<div class="ibx-act">${reply}${asks ? "" : archive}${menu}${open}</div>`;
+  // One header: who, on what, when. No second title bar above it.
+  const why = sel
+    ? `<div class="ibx-top">${face(store, sel.actor_id, sel.actor_name, 32)}<div><h2>${esc(sel.title)}</h2><p>${esc(sel.summary)}${sel.place ? ` · ${esc(sel.place)}` : ""} · ${esc(ago(sel.updated_at))}${sel.count > 1 ? ` · ${sel.count} nouveautés` : ""}</p></div></div>`
+    : "";
+  const message = sel?.excerpt
+    ? `<p class="ibx-ex">${withMentions(sel.excerpt)}</p>`
+    : "";
+  // With a preview, the words stay short on top and the work takes the room. A task or a question already shows its own text.
+  const words = !sel || sel.subject_kind === "task" || sel.subject_kind === "rule" ? "" : message;
+  const body = !sel
+    ? ""
+    : preview
+      ? `<div class="ibx-dc pv${sel.subject_kind === "rule" && asks ? " solo" : ""}">${why}${words}${actions}</div>
+<iframe class="ibx-pv" src="${esc(preview)}" data-after="${esc(qs({ n: sel.id, after: sel.id }))}" title="Aperçu : ${esc(sel.title)}"></iframe>`
+      : `<div class="ibx-dc">${why}${message}${actions}</div>`;
   const detail = sel
-    ? `<div class="ibx-dh">${sel.place ? `<span>${esc(sel.place)}</span><span style="color:var(--d-ink-3)">/</span>` : ""}<span style="color:var(--d-ink)">${esc(sel.title)}</span><span class="sp"></span>
-<a class="ibx-btn" href="${esc(sel.link)}"${sel.link.startsWith("/id/") && embed ? "" : target} data-open>${icon("open")}${openLabel}</a>
-${sel.done_at ? form("undone", `${icon("undo")}Remettre à traiter`, "ibx-btn", ` data-key="e"`) : form("done", `${icon("check")}Terminé<span class="ibx-kb">E</span>`, "ibx-btn dk", ` data-key="e"`)}
-${!sel.done_at ? form("unread", icon("dot"), "ibx-ib", ` data-key="u" title="Marquer non lu (U)"`) : ""}</div>
-<div class="ibx-dc"><div class="ibx-why">${face(store, sel.actor_id, sel.actor_name, 20)}<span>${esc(sel.summary)} · ${esc(ago(sel.updated_at))}${sel.count > 1 ? ` · ${sel.count} nouveautés` : ""}</span></div>
-<h2>${esc(sel.title)}</h2><div class="ibx-sub">${esc(reasonLabel[sel.reason])}${sel.place ? ` · ${esc(sel.place)}` : ""}</div>
-${sel.excerpt ? `<div class="ibx-msg">${face(store, sel.actor_id, sel.actor_name, 22)}<div><div class="who"><b>${esc(sel.actor_name)}</b>${esc(ago(sel.updated_at))}</div><div class="tx">${withMentions(sel.excerpt)}</div></div></div>` : ""}
-</div>
-<div class="ibx-foot"><span><span class="ibx-kb">J</span><span class="ibx-kb">K</span>naviguer</span><span><span class="ibx-kb">↵</span>ouvrir</span><span><span class="ibx-kb">E</span>terminé</span><span><span class="ibx-kb">U</span>non lu</span></div>`
+    ? body
     : `<div class="ibx-empty" style="margin:auto">${icon("inbox")}<div>Sélectionne une ligne pour la voir ici.</div></div>`;
 
   const readAll = counts.unread
@@ -736,20 +814,61 @@ ${sel.excerpt ? `<div class="ibx-msg">${face(store, sel.actor_id, sel.actor_name
   return `${CSS}<div class="ibx">
 <section class="ibx-list"><div class="ibx-lh">${embed ? "" : "<h1>Boîte de réception</h1>"}<div class="ibx-seg">${tabs}</div>${readAll}</div>
 <div class="ibx-scroll">${rows || `<div class="ibx-empty">${icon("inbox")}<div>${esc(empty)}</div></div>`}${more}</div></section>
-<section class="ibx-det">${detail}</section></div>
+<section class="ibx-det">${notice ? `<div class="ibx-note" role="status">${icon("check")}<span><b>${esc(notice.title)}</b> · ${esc(notice.text)}</span><a href="${esc(`/id/inbox?${new URLSearchParams({ view: "all", n: notice.id, ...keep })}`)}">Revoir</a></div>` : ""}${detail}</section></div>
 <script>
 (() => {
   const rows = [...document.querySelectorAll(".ibx-row")];
   const at = rows.findIndex((r) => r.classList.contains("sel"));
   const go = (i) => { const r = rows[Math.max(0, Math.min(rows.length - 1, i))]; if (r) location.href = r.href; };
-  document.addEventListener("keydown", (e) => {
-    if (e.metaKey || e.ctrlKey || e.altKey || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName ?? "")) return;
+  const onKey = (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey || /^(INPUT|TEXTAREA|SELECT|BUTTON|SUMMARY)$/.test(e.target?.tagName ?? "")) return;
     const k = e.key.toLowerCase();
+    if (["j", "k", "e", "u"].includes(k)) e.stopImmediatePropagation();
     if (k === "j" || e.key === "ArrowDown") { e.preventDefault(); go(at + 1); }
     else if (k === "k" || e.key === "ArrowUp") { e.preventDefault(); go(at - 1); }
     else if (e.key === "Enter") { const o = document.querySelector("[data-open]"); if (o) o.click(); }
     else if (k === "e" || k === "u") { const f = document.querySelector('form[data-key="' + k + '"]'); if (f) f.submit(); }
+  };
+  document.addEventListener("keydown", onKey);
+  // « Faire un retour » opens the text box in place of the buttons.
+  const fb = document.querySelector(".ibx-fb");
+  document.querySelectorAll("[data-fb]").forEach((b) => b.addEventListener("click", () => {
+    const on = b.dataset.fb === "1", t = fb.querySelector("textarea");
+    fb.hidden = !on; document.querySelector(".ibx-ch").hidden = on;
+    fb.closest(".ibx-act").classList.toggle("fb", on);
+    t.required = on; if (on) t.focus(); else t.value = "";
+  }));
+  // The box grows with the text; Escape closes it, Cmd or Ctrl + Enter sends.
+  fb?.querySelector("textarea").addEventListener("input", (e) => { e.target.style.height = "auto"; e.target.style.height = e.target.scrollHeight + "px"; });
+  fb?.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") fb.querySelector('[data-fb="0"]').click();
+    else if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) fb.querySelector("[type=submit]").click();
   });
+  document.addEventListener("click", (e) => { const m = document.querySelector(".ibx-menu[open]"); if (m && !m.contains(e.target)) m.open = false; });
+  // The notice says what just happened, once: a reload does not repeat it.
+  if (/[?&]after=/.test(location.search)) { const u = new URL(location.href); u.searchParams.delete("after"); u.searchParams.delete("did"); history.replaceState(history.state, "", u); }
+  // The preview: same shortcuts, no breadcrumb of its own, and its links open in full, not inside the panel.
+  const pv = document.querySelector(".ibx-pv");
+  let sent = false;
+  const ready = () => {
+    const doc = pv.contentDocument;
+    if (!doc || doc.URL === "about:blank" || doc.dadaReady) return;
+    doc.dadaReady = true;
+    // An answer given inside the preview (a task's status, a rule's question) went through: the list follows.
+    if (sent && doc.location.pathname === new URL(pv.src).pathname) { location.href = pv.dataset.after; return; }
+    doc.addEventListener("submit", () => { sent = true; });
+    doc.querySelectorAll(".crumbs").forEach((c) => c.remove());
+    doc.defaultView.addEventListener("keydown", onKey, true);
+    doc.addEventListener("click", (e) => {
+      const a = e.target.closest?.("a[href]");
+      if (!a || a.target || a.origin !== location.origin || a.getAttribute("href").startsWith("#") || e.metaKey || e.ctrlKey) return;
+      e.preventDefault();
+      const to = new URL(a.href);
+      if (!${embed}) to.searchParams.delete("embed");
+      location.href = to.href;
+    });
+  };
+  if (pv) { pv.addEventListener("load", ready); if (pv.contentDocument?.readyState === "complete") ready(); }
 })();
 </script>`;
 }

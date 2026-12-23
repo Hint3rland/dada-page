@@ -313,6 +313,15 @@ export function mountWork(app: Express, deps: WorkDeps): void {
   };
   const embedded = (req: Request) => req.query.embed === "1";
   const q = (req: Request) => (embedded(req) ? "?embed=1" : "");
+  /** ?peek=1: only the work itself, to read, in the inbox's right panel. */
+  const peeking = (req: Request) => req.query.peek === "1";
+  const peekPage = (title: string, kind: string, inner: string, note = "") =>
+    page({
+      title,
+      viewer: true,
+      embed: true,
+      body: `<section class="vw-stage rv"><div class="vw-canvas rv-canvas rv-peek">${note ? `<p class="rv-peek-note">${esc(note)}</p>` : ""}<div class="rv-panes"><div class="pane${kind === "page" ? " rv-wide" : ""}">${inner}</div></div></div></section>${kind === "page" ? WIDE_SCRIPT : ""}`,
+    });
 
   /** The projects the person sees: top-level folders of the library. */
   const projectsOf = (a: Actor): Folder[] =>
@@ -2196,12 +2205,12 @@ ${props.length ? `<h2>Propositions</h2><table>${props.map((x) => proposalRow(x, 
   }));
 
   /** What a proposal looks like for review: the published (or base) text, the proposed one, and the review of the two. */
-  const reviewFor = async (a: Actor, p: Proposal) => {
+  const reviewFor = async (a: Actor, p: Proposal, buttons = true) => {
     const proposed = (await versions.readAt(a.workspaceId, p.kind, p.ref, p.file, p.status === "pushed" && p.pushed_sha ? p.pushed_sha : p.branch)) ?? "";
     const before = (await versions.readAt(a.workspaceId, p.kind, p.ref, p.file, "main")) ?? "";
     const base = p.status === "pushed" && p.base_sha ? ((await versions.readAt(a.workspaceId, p.kind, p.ref, p.file, p.base_sha)) ?? "") : before;
     const left = p.status === "pushed" ? base : before;
-    return { proposed, left, rv: p.kind === ROLES_KIND ? null : reviewOf(p.kind, left, proposed) };
+    return { proposed, left, rv: p.kind === ROLES_KIND ? null : reviewOf(p.kind, left, proposed, buttons) };
   };
 
   /**
@@ -2259,7 +2268,20 @@ ${props.length ? `<h2>Propositions</h2><table>${props.map((x) => proposalRow(x, 
     const person = store.userById(p.person_id);
     const agent = p.agent_id ? store.agentById(p.agent_id) : null;
     const author: Who = agent ? { key: agent.id, name: agent.name, owner: person?.name ?? "?" } : { key: person?.email ?? p.person_id, name: person?.name ?? "?", owner: null };
-    const { proposed, left, rv } = await reviewFor(a, p);
+    const { proposed, left, rv } = await reviewFor(a, p, !peeking(req));
+    if (peeking(req)) {
+      // Refused: its draft is gone, so show the version in place. Otherwise the changes marked in the work;
+      // a page that is decided, or whose change is mostly pictures, shows as it looks.
+      const gone = p.status === "refused" && !proposed;
+      const marked = !gone && rv && rv.changes.length > 0 && (p.kind !== "page" || (p.status === "open" && !rv.visual));
+      const inner =
+        p.kind === ROLES_KIND
+          ? rolesPreview(a.workspaceId, p.ref, left, gone ? left : proposed)
+          : marked
+            ? rv.body
+            : previewOf(p.kind, gone ? left : proposed, "Aperçu");
+      return peekPage(p.title, p.kind, inner, gone ? "Proposition refusée. Voici la version en place." : "");
+    }
     const moved = p.status === "open" && (await versions.lastTouch(a.workspaceId, p.kind, p.ref)) !== p.base_sha;
     const why = canConfirm(a, p);
     const decider = p.decided_by ? store.userById(p.decided_by) : null;
@@ -2397,6 +2419,9 @@ ${deciding ? `<div class="rv-float">${noteFields}<p class="rv-recap"${picking ? 
     if (d.kind === SKILL_KIND && action === "confirm") await skills.publish(a, d);
     else if (d.kind === ROLES_KIND && action === "confirm") await publishRoles(a, d);
     else told.decided(d, a);
+    // Decided from the inbox: back to it, on the next line.
+    const back = String(req.body?.back ?? "");
+    if (back.startsWith("/id/inbox?")) return res.redirect(back);
     res.redirect(`/id/proposals/${p.id}${q(req)}`);
   }));
 
@@ -2432,6 +2457,7 @@ ${deciding ? `<div class="rv-float">${noteFields}<p class="rv-recap"${picking ? 
     const selSha = typeof req.query.v === "string" && history.some((h) => h.sha === req.query.v) ? req.query.v : (history[0]?.sha ?? null);
     const sel = numbered.find((x) => x.v.sha === selSha) ?? null;
     const content = sel ? ((await versions.readAt(a.workspaceId, kind, ref, ITEM_FILE[kind]!, sel.v.sha)) ?? "") : "";
+    if (peeking(req)) return peekPage(item?.title ?? "Aperçu", kind, content ? previewOf(kind, content, "Aperçu") : `<p class="vw-muted" style="margin:40px auto">Pas d'aperçu pour cette page.</p>`);
     const link = (o: { v?: string | null; who?: string | null }) => {
       const params = new URLSearchParams();
       if (embedded(req)) params.set("embed", "1");

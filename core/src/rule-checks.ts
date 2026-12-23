@@ -532,10 +532,16 @@ export function mountRuleChecks(app: Express, deps: RuleCheckDeps): void {
 .rq .rules li{border:1px solid var(--d-line-strong);border-radius:8px;padding:10px 12px;margin:0 0 8px}
 .rq .rules .src{font-size:12px;color:var(--d-ink-3)}
 .rq .rules .why{color:var(--d-ink-2);margin-top:4px}
-.rq .choices{display:grid;gap:10px;margin-top:18px}
-.rq .choice{border:1px solid var(--d-line-strong);border-radius:8px;padding:12px}
-.rq .choice p{margin:4px 0 10px;color:var(--d-ink-2)}
-.rq textarea{width:100%;min-height:70px;border-radius:8px;border:1px solid var(--d-line-strong);padding:8px 10px;font:inherit;background:var(--d-bg);color:var(--d-ink)}
+.rq .choices{margin-top:22px}
+.rq .opts{border:1px solid var(--d-line-strong);border-radius:10px;overflow:hidden}
+.rq .choice{display:flex;gap:12px;align-items:flex-start;margin:0;padding:12px 14px;color:var(--d-ink);font-size:14px;cursor:pointer}
+.rq .choice+.choice{border-top:1px solid var(--d-line)}
+.rq .choice:hover{background:var(--d-hover)}.rq .choice:has(:checked){background:var(--d-bg-soft)}
+.rq .choice input{flex:none;width:16px;height:16px;margin:3px 0 0;accent-color:var(--d-ink)}
+.rq .choice b{font-weight:500}.rq .choice span span{display:block;margin-top:1px;font-size:13px;color:var(--d-ink-2)}
+.rq textarea{display:block;width:100%;min-height:64px;margin-top:10px;border-radius:10px;border:1px solid var(--d-line-strong);padding:10px 14px;font:inherit;font-size:14px;background:var(--d-bg);color:var(--d-ink);resize:none;outline:0}
+.rq textarea:focus{border-color:var(--d-ink-3)}
+.rq .send{margin-top:12px}.rq .send .btn{height:36px;font-size:14px}
 .rq .state{border-radius:8px;background:var(--d-bg-soft);padding:10px 12px;margin-top:16px}
 </style>`;
 
@@ -548,12 +554,13 @@ export function mountRuleChecks(app: Express, deps: RuleCheckDeps): void {
       .map((r) => `<li><div class="src">${r.source === "team" ? "Règle de l'équipe" : r.source === "dada" ? "Vérifié par Dada Page" : `Règle du projet ${esc(project?.name ?? "")}`}</div><div>${esc(r.text)}</div><div class="why">${r.source === "dada" ? "Trouvé" : esc(q.agent_name)} : ${esc(r.note)}</div></li>`)
       .join("");
     const embed = req.query.embed === "1" ? "?embed=1" : "";
-    const choice = (action: string, title: string, text: string, primary = false) =>
-      `<form class="choice" method="post" action="/id/rules/questions/${esc(q.id)}/${action}${embed}"><b>${esc(title)}</b><p>${esc(text)}</p><textarea name="note" placeholder="Un mot pour l'agent (facultatif)"></textarea><div style="margin-top:8px"><button class="btn ${primary ? "primary" : "quiet"} inline">${esc(title)}</button></div></form>`;
+    // One answer among three, one note, one button.
+    const choice = (action: string, title: string, text: string, first = false) =>
+      `<label class="choice"><input type="radio" name="answer" value="${action}"${first ? " checked" : ""}><span><b>${esc(title)}</b><span>${esc(text)}</span></span></label>`;
     const state =
       q.status === "open"
         ? can
-          ? `<div class="choices">${blocked.some((r) => r.id === "d-theme") ? choice("rule", "Mettre à jour le thème du projet", `${q.agent_name} fait un thème à partir du style de la page ; tu l'appliques au projet dans Réglages > Thèmes, puis il republie la page avec ce thème.`, true) : blocked.every((r) => r.id === "d-tabs") ? choice("rule", "Faire de vrais onglets", `${q.agent_name} publie chaque onglet comme une page du dossier et en fait un ensemble : Dada Page dessine la barre d'onglets.`, true) : choice("rule", "Mettre à jour la règle", `${q.agent_name} propose le changement de règle ; tu le confirmes, puis il reprend en suivant la nouvelle règle.`, true)}${choice("allow", "Continuer quand même, cette fois", "L'action se fait une fois, marquée « hors règle » avec la raison. La règle ne change pas.")}${choice("refuse", "Ne pas continuer", `${q.agent_name} ne publie pas et reprend son travail.`)}</div>`
+          ? `<form class="choices" method="post" action="/id/rules/questions/${esc(q.id)}/answer${embed}"><div class="opts">${blocked.some((r) => r.id === "d-theme") ? choice("rule", "Mettre à jour le thème du projet", `${q.agent_name} fait un thème à partir du style de la page ; tu l'appliques au projet dans Réglages > Thèmes, puis il republie la page avec ce thème.`, true) : blocked.every((r) => r.id === "d-tabs") ? choice("rule", "Faire de vrais onglets", `${q.agent_name} publie chaque onglet comme une page du dossier et en fait un ensemble : Dada Page dessine la barre d'onglets.`, true) : choice("rule", "Mettre à jour la règle", `${q.agent_name} propose le changement de règle ; tu le confirmes, puis il reprend en suivant la nouvelle règle.`, true)}${choice("allow", "Continuer quand même, cette fois", "L'action se fait une fois, marquée « hors règle » avec la raison. La règle ne change pas.")}${choice("refuse", "Ne pas continuer", `${q.agent_name} ne publie pas et reprend son travail.`)}</div><textarea name="note" rows="2" placeholder="Un mot pour ${esc(q.agent_name)} (facultatif)"></textarea><div class="send"><button class="btn primary inline">Répondre</button></div></form>`
           : `<div class="state">En attente d'une réponse. Les règles de l'équipe ou du projet ne te laissent pas répondre ici.</div>`
         : `<div class="state"><b>${esc(questionStatusLabel[q.status])}</b>${q.decided_by_name ? ` · par ${esc(q.decided_by_name)}` : ""}${q.decided_note ? `<br>${esc(q.decided_note)}` : ""}</div>`;
     return page({
@@ -565,7 +572,8 @@ export function mountRuleChecks(app: Express, deps: RuleCheckDeps): void {
   }));
 
   app.post("/id/rules/questions/:id/:action", form, sameOrigin, html(async (a, req, res) => {
-    const q = await decideQuestion(a, String(req.params.id), String(req.params.action), String(req.body?.note ?? ""));
+    const asked = String(req.params.action);
+    const q = await decideQuestion(a, String(req.params.id), asked === "answer" ? String(req.body?.answer ?? "") : asked, String(req.body?.note ?? ""));
     res.redirect(`/id/rules/questions/${q.id}${req.query.embed === "1" ? "?embed=1" : ""}`);
   }));
 }
