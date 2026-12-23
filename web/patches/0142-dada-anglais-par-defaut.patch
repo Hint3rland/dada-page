@@ -1,0 +1,748 @@
+From 5c4ea6f0dd6bf8a6a5a94a393be26e1af7c987a5 Mon Sep 17 00:00:00 2001
+From: christophedbr <88616489+christophedbr@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 09:29:52 +0000
+Subject: [PATCH] =?UTF-8?q?Dada:=20l'interface=20s'ouvre=20en=20anglais,?=
+ =?UTF-8?q?=20le=20fran=C3=A7ais=20reste=20un=20choix=20;=20textes=20sans?=
+ =?UTF-8?q?=20anglais=20traduits?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/web/review.html                   |   2 +-
+ apps/web/src/dada/comments.tsx         |   4 +-
+ apps/web/src/dada/core-pages.tsx       |   2 +-
+ apps/web/src/dada/covers.ts            |   2 +-
+ apps/web/src/dada/dada-shell.tsx       |   2 +-
+ apps/web/src/dada/i18n.ts              | 146 ++++++++++++++++++++++++-
+ apps/web/src/dada/live-bridge.ts       |   7 +-
+ apps/web/src/dada/live-consent.tsx     |  11 +-
+ apps/web/src/dada/mentions.ts          |   5 +-
+ apps/web/src/dada/note-editor.tsx      |  14 +--
+ apps/web/src/dada/pond2.tsx            |   6 +-
+ apps/web/src/dada/publish.ts           |   3 +-
+ apps/web/src/dada/share.tsx            |   6 +-
+ apps/web/src/review/review-app.tsx     |  21 ++--
+ apps/web/src/review/review-preview.tsx |  33 +++---
+ tests/browser/dada-capture.ts          |   2 +
+ tests/browser/dada-here.ts             |   2 +
+ tests/browser/dada-live-draft.ts       |   4 +
+ tests/browser/dada-nav-capture.ts      |   2 +
+ tests/browser/dada-public-link.ts      |   4 +-
+ tests/browser/dada-streaming.ts        |   4 +
+ 21 files changed, 219 insertions(+), 63 deletions(-)
+
+diff --git a/apps/web/review.html b/apps/web/review.html
+index 7ac6067..a38eff2 100644
+--- a/apps/web/review.html
++++ b/apps/web/review.html
+@@ -1,5 +1,5 @@
+ <!doctype html>
+-<html lang="fr" data-review-theme="dawn">
++<html lang="en" data-review-theme="dawn">
+   <head>
+     <meta charset="UTF-8" />
+     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+diff --git a/apps/web/src/dada/comments.tsx b/apps/web/src/dada/comments.tsx
+index 0dc11eb..0bb4ea0 100644
+--- a/apps/web/src/dada/comments.tsx
++++ b/apps/web/src/dada/comments.tsx
+@@ -43,10 +43,10 @@ export function DadaComments({
+       {session.error === null ? null : <p className="dc-error" role="alert">{frenchError(session.error.message)}</p>}
+       <div className="dc-tabs" role="tablist">
+         <button aria-selected={view === "open"} onClick={() => setView("open")} role="tab" type="button">
+-          Ouverts{open.length > 0 ? <span>{open.length}</span> : null}
++          {t("Ouverts")}{open.length > 0 ? <span>{open.length}</span> : null}
+         </button>
+         <button aria-selected={view === "resolved"} onClick={() => setView("resolved")} role="tab" type="button">
+-          Résolus{resolved.length > 0 ? <span>{resolved.length}</span> : null}
++          {t("Résolus")}{resolved.length > 0 ? <span>{resolved.length}</span> : null}
+         </button>
+       </div>
+       {shown.length === 0 ? (
+diff --git a/apps/web/src/dada/core-pages.tsx b/apps/web/src/dada/core-pages.tsx
+index 081cfa4..fa86c3b 100644
+--- a/apps/web/src/dada/core-pages.tsx
++++ b/apps/web/src/dada/core-pages.tsx
+@@ -285,7 +285,7 @@ export function CoreView({
+           <button className="dada-find dada-find--top dada-find--button" style={{ marginLeft: "auto" }} onClick={onSearch} type="button"><Icon name="search" /><span>{t("Chercher")}</span></button>
+         ) : null}
+         {inProject && !quiet && !ownBar && onNew !== undefined ? (
+-          <button aria-haspopup="menu" className="dada-b dada-b--primary" data-new-page="" onClick={onNew} title="Nouveau (N)" type="button"><Icon name="plus" />{t("Nouveau")}<Icon name="down" size={12} /></button>
++          <button aria-haspopup="menu" className="dada-b dada-b--primary" data-new-page="" onClick={onNew} title={`${t("Nouveau")} (N)`} type="button"><Icon name="plus" />{t("Nouveau")}<Icon name="down" size={12} /></button>
+         ) : null}
+       </header>
+       <iframe className="dada-core-frame" key={path} onLoad={onLoad} ref={ref} src={src} title={title} />
+diff --git a/apps/web/src/dada/covers.ts b/apps/web/src/dada/covers.ts
+index 0bb6432..05f16d1 100644
+--- a/apps/web/src/dada/covers.ts
++++ b/apps/web/src/dada/covers.ts
+@@ -84,7 +84,7 @@ export async function saveCover(ref: string, body: CoverBody, options: { readonl
+     method: "PUT",
+   });
+   const out = (await response.json().catch(() => null)) as (Cover & { error?: string }) | null;
+-  if (!response.ok || out === null || out.error !== undefined) throw new Error(out?.error ?? `La couverture n'a pas pu être gardée (${response.status}).`);
++  if (!response.ok || out === null || out.error !== undefined) throw new Error(out?.error ?? t("La couverture n'a pas pu être gardée ({status}).", { status: response.status }));
+   set(ref, out);
+   return out;
+ }
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index 57cfc8e..d56a5fa 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -912,7 +912,7 @@ function Library({
+               <Icon name="search" />
+               <input aria-label={t("Chercher une page")} id="dada-q" onChange={(event) => setQuery(event.target.value)} placeholder={t("Chercher")} type="search" value={query} />
+             </label>
+-            <button aria-haspopup="menu" aria-keyshortcuts="N" className="dada-b dada-b--primary" data-new-page="" onClick={onNew} title="Nouveau (N)" type="button"><Icon name="plus" />{t("Nouveau")}<Icon name="down" size={12} /></button>
++            <button aria-haspopup="menu" aria-keyshortcuts="N" className="dada-b dada-b--primary" data-new-page="" onClick={onNew} title={`${t("Nouveau")} (N)`} type="button"><Icon name="plus" />{t("Nouveau")}<Icon name="down" size={12} /></button>
+           </>
+         }
+       >
+diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
+index 2b8255e..32a2883 100644
+--- a/apps/web/src/dada/i18n.ts
++++ b/apps/web/src/dada/i18n.ts
+@@ -1,7 +1,8 @@
+ /**
+- * Interface language. French is written in the code; English comes from this
+- * table, keyed by the French text. The choice stays on the device and applies
+- * after a reload, so module-level labels pick it up too.
++ * Interface language. English unless the person picked French in the settings.
++ * French is written in the code; English comes from this table, keyed by the
++ * French text. The choice stays on the device and applies after a reload, so
++ * module-level labels pick it up too.
+  */
+ export type Lang = "fr" | "en";
+ const KEY = "dada-lang";
+@@ -11,10 +12,10 @@ function initial(): Lang {
+     const stored = window.localStorage.getItem(KEY);
+     if (stored === "fr" || stored === "en") return stored;
+   } catch { /* storage off */ }
+-  return "fr";
++  return "en";
+ }
+ 
+-export const lang: Lang = typeof window === "undefined" ? "fr" : initial();
++export const lang: Lang = typeof window === "undefined" ? "en" : initial();
+ if (typeof document !== "undefined") document.documentElement.lang = lang;
+ 
+ export function setLang(next: Lang): void {
+@@ -641,4 +642,139 @@ const EN: Readonly<Record<string, string>> = {
+   "Laisser entrer le support Dada Page pour un temps limité. Tout ce qu'il fait est noté, et l'accès se coupe à tout moment.": "Let Dada Page support in for a limited time. Everything it does is logged, and you can end the access at any time.",
+   "Mises à jour": "Updates",
+   "La version installée, les nouveautés et la mise à jour automatique.": "The installed version, what is new, and automatic updates.",
++  // Texts that had no English yet
++  "Afficher la conversation": "Show the conversation",
++  "Conversation": "Conversation",
++  "Masquer la conversation": "Hide the conversation",
++  "Écris à {name}…": "Write to {name}…",
++  "Commentaire": "Comment",
++  "Ouverts": "Open",
++  "Résolus": "Resolved",
++  "Propositions": "Proposals",
++  "Menu": "Menu",
++  "Déplier la barre latérale": "Open the sidebar",
++  "Nouveau": "New",
++  "La couverture n'a pas pu être gardée ({status}).": "The cover could not be saved ({status}).",
++  "Replier (Cmd + B)": "Close (Cmd + B)",
++  "Ouvrir (Cmd + B)": "Open (Cmd + B)",
++  "Dossier précédent": "Previous folder",
++  "Avancer": "Forward",
++  "Dossier suivant": "Next folder",
++  "Remettre le projet dans la liste": "Put the project back in the list",
++  "Archivé": "Archived",
++  "Restaurer": "Restore",
++  "Toutes les pages, de la plus récente à la plus ancienne": "All pages, newest first",
++  "Feed": "Feed",
++  "texte, notes": "text, notes",
++  "présentation": "slides",
++  "Modifier le projet": "Edit project",
++  "Icône, couleur et nom": "Icon, colour and name",
++  "Restaurer le projet": "Restore project",
++  "Archiver le projet": "Archive project",
++  "Icône et couleur": "Icon and colour",
++  "« {title} » archivé.": "“{title}” archived.",
++  "« {title} » restauré.": "“{title}” restored.",
++  "Voir tous les dossiers et pages": "See all folders and pages",
++  "Dossiers et pages": "Folders and pages",
++  "Archivés": "Archived",
++  "envoyer des questions à l'agent": "send questions to the agent",
++  "obtenir des réponses instantanées de l'IA": "get instant answers from AI",
++  "enregistrer des données partagées avec l'équipe (vos réponses, votes, modifications)": "save data shared with the team (your answers, votes, changes)",
++  "Autoriser cette page": "Allow this page",
++  "Cette page veut :": "This page wants to:",
++  "Elle agit en votre nom, seulement sur cette page.": "It acts in your name, on this page only.",
++  "Pas maintenant": "Not now",
++  "Autoriser": "Allow",
++  "pour {name}": "for {name}",
++  "Changer d'organisation": "Switch organisation",
++  "Toutes les organisations": "All organisations",
++  "Échap": "Esc",
++  "Réinitialiser l'icône et la couleur": "Reset icon and colour",
++  "Échec ({status})": "Failed ({status})",
++  "Jamais vu": "Never seen",
++  "Actif · à l'instant": "Active · just now",
++  "Actif · il y a {n} min": "Active · {n} min ago",
++  "Vu il y a {n} h": "Seen {n} h ago",
++  "Vu le {date}": "Seen on {date}",
++  "Nouvelle clé créée.": "New key created.",
++  "Nom enregistré.": "Name saved.",
++  "Accès coupé": "Access off",
++  "Agent": "Agent",
++  "Pas de clé": "No key",
++  "Clé …{hint}": "Key …{hint}",
++  "Plus d'actions pour {name}": "More actions for {name}",
++  "Clé permanente…": "Permanent key…",
++  "Accès rétabli. Reconnecte l'agent depuis son application.": "Access restored. Reconnect the agent from its app.",
++  "Rétablir l'accès": "Restore access",
++  "Voir son activité": "See its activity",
++  "Identifiant copié.": "ID copied.",
++  "Copier l'identifiant": "Copy ID",
++  "Couper l'accès…": "Turn off access…",
++  "Mes agents": "My agents",
++  "Ajouter un agent": "Add an agent",
++  "Aucun agent pour l'instant.": "No agents yet.",
++  "Relier un agent": "Connect an agent",
++  "Agents de l'équipe": "Team agents",
++  "En tant qu'admin, tu peux renommer ou couper n'importe quel agent. ": "As an admin, you can rename or turn off any agent. ",
++  "Pour relier Claude, ChatGPT ou un autre agent :": "To connect Claude, ChatGPT or another agent:",
++  "Clé supprimée : l'agent qui l'utilisait n'a plus accès.": "Key deleted: the agent that used it no longer has access.",
++  "Ancienne clé supprimée.": "Old key deleted.",
++  "Couper l'accès de {name} ?": "Turn off access for {name}?",
++  "Il ne pourra plus rien lire ni publier, et ses clés sont supprimées. Les autres agents ne sont pas touchés. Ce qu'il a déjà fait reste en place.": "It can no longer read or publish anything, and its keys are deleted. Other agents are not affected. What it already made stays.",
++  "Accès coupé. Les autres agents ne sont pas touchés.": "Access turned off. Other agents are not affected.",
++  "Couper l'accès": "Turn off access",
++  "Nom de l'agent": "Agent name",
++  "Enregistrer": "Save",
++  "Enregistrer (Entrée)": "Save (Enter)",
++  "Annuler (Échap)": "Cancel (Esc)",
++  "pas encore utilisée": "not used yet",
++  "utilisée le {date}": "used on {date}",
++  "Clé permanente de {name}": "Permanent key for {name}",
++  "Avec une clé, l'agent reste connecté sans redemander l'accès : utile pour Codex, Hermes ou un bot perso. Elle s'arrête quand tu la supprimes ou coupes l'agent.": "With a key, the agent stays connected without asking for access again: useful for Codex, Hermes or your own bot. It stops when you delete it or turn off the agent.",
++  "Créer une nouvelle clé": "Create a new key",
++  "Créer une clé": "Create a key",
++  "Clé de {name}": "Key for {name}",
++  "Copie la clé": "Copy the key",
++  "Elle ne s'affichera plus": "It will not be shown again",
++  "Donne-la à l'agent": "Give it to the agent",
++  "Autre agent": "Other agent",
++  "À coller dans": "Paste into",
++  "à la place de l'ancien bloc Dada, puis relance Codex.": "in place of the old Dada block, then restart Codex.",
++  "En-tête": "Header",
++  "Pour Hermes, un bot perso ou tout agent qui accepte un connecteur MCP.": "For Hermes, your own bot or any agent that accepts an MCP connector.",
++  "Supprimer les {n} anciennes clés": "Delete the {n} old keys",
++  "Supprimer l'ancienne clé …{hint}": "Delete the old key …{hint}",
++  "La clé s'arrête si tu la supprimes ou coupes l'agent.": "The key stops if you delete it or turn off the agent.",
++  "Terminé": "Done",
++  "Pour un agent qui se connecte avec une clé : Codex, Hermes, un bot perso. Claude et ChatGPT se relient plutôt depuis": "For an agent that connects with a key: Codex, Hermes, your own bot. For Claude and ChatGPT, use",
++  "ex. Hermes": "e.g. Hermes",
++  "Il agira pour toi, jamais avec plus de droits que toi.": "It will act for you, never with more rights than you.",
++  "Sa clé s'affiche une seule fois, à l'étape suivante.": "Its key is shown only once, in the next step.",
++  "Créer l'agent et sa clé": "Create the agent and its key",
++  "Chaque agent a son identifiant et agit pour une seule personne, jamais avec plus de droits qu'elle.": "Each agent has its own ID and acts for one person only, never with more rights than that person.",
++  "Tes agents": "Your agents",
++  "Les renommer, leur donner une clé permanente ou couper leur accès.": "Rename them, give them a permanent key or turn off their access.",
++  "Par défaut, suit le réglage de l'ordinateur. Le choix reste sur cet appareil.": "By default, follows the computer's setting. The choice stays on this device.",
++  "Système": "System",
++  "Partager « {name} »": "Share “{name}”",
++  "Ouverture de tes pages.": "Opening your pages.",
++  "Chargement de Dada Page": "Loading Dada Page",
++  "Réessayer": "Try again",
++  "Dada Page est indisponible": "Dada Page is unavailable",
++  "Ouverture de la page.": "Opening the page.",
++  "Se connecter": "Sign in",
++  "Connecte-toi pour voir les pages de ton équipe.": "Sign in to see your team's pages.",
++  "Connexion": "Sign in",
++  "On t'emmène vers la page de connexion.": "Taking you to the sign-in page.",
++  "Connexion…": "Signing in…",
++  "Chargement de l'aperçu": "Loading the preview",
++  "Fichier introuvable": "File not found",
++  "Aperçu impossible": "No preview for this file",
++  "Aperçu indisponible": "Preview unavailable",
++  "Replier le sommaire": "Close the contents",
++  "Afficher sur la page": "Show on the page",
++  "Chemin": "Path",
++  "Taille": "Size",
++  "Ouvrir seule": "Open on its own",
++  "Télécharger le fichier": "Download the file",
+ };
+diff --git a/apps/web/src/dada/live-bridge.ts b/apps/web/src/dada/live-bridge.ts
+index 34849de..64c2375 100644
+--- a/apps/web/src/dada/live-bridge.ts
++++ b/apps/web/src/dada/live-bridge.ts
+@@ -9,6 +9,7 @@
+  * The page id is the artifact being shown, decided here, never by the page.
+  */
+ 
++import { t } from "./i18n.ts";
+ import { z } from "zod";
+ 
+ const capabilitySchema = z.enum(["data", "agent", "ai"]);
+@@ -313,7 +314,7 @@ export class LiveBridge {
+ 
+ /** Plain-language lines for the consent card. */
+ export const CAPABILITY_TEXT = {
+-  agent: "envoyer des questions à l'agent",
+-  ai: "obtenir des réponses instantanées de l'IA",
+-  data: "enregistrer des données partagées avec l'équipe (vos réponses, votes, modifications)",
++  agent: t("envoyer des questions à l'agent"),
++  ai: t("obtenir des réponses instantanées de l'IA"),
++  data: t("enregistrer des données partagées avec l'équipe (vos réponses, votes, modifications)"),
+ } satisfies Record<Capability, string>;
+diff --git a/apps/web/src/dada/live-consent.tsx b/apps/web/src/dada/live-consent.tsx
+index 7b40ea7..6ff2cd7 100644
+--- a/apps/web/src/dada/live-consent.tsx
++++ b/apps/web/src/dada/live-consent.tsx
+@@ -1,3 +1,4 @@
++import { t } from "./i18n.ts";
+ import { useEffect, useRef, useState, type RefObject } from "react";
+ 
+ import { z } from "zod";
+@@ -70,15 +71,15 @@ export function useLivePage(
+ export function LiveConsentCard({ask}: {readonly ask: ConsentAsk | null}): React.ReactNode {
+   if (ask === null) return null;
+   return (
+-    <div aria-live="polite" className="dada-live-consent" role="dialog" aria-label="Autoriser cette page">
+-      <p className="dada-live-consent__title">Cette page veut :</p>
++    <div aria-live="polite" className="dada-live-consent" role="dialog" aria-label={t("Autoriser cette page")}>
++      <p className="dada-live-consent__title">{t("Cette page veut :")}</p>
+       <ul className="dada-live-consent__list">
+         {ask.capabilities.map((c) => <li key={c}>{CAPABILITY_TEXT[c]}</li>)}
+       </ul>
+-      <p className="dada-live-consent__note">Elle agit en votre nom, seulement sur cette page.</p>
++      <p className="dada-live-consent__note">{t("Elle agit en votre nom, seulement sur cette page.")}</p>
+       <div className="dada-live-consent__actions">
+-        <button className="dada-b" onClick={() => ask.resolve([])} type="button">Pas maintenant</button>
+-        <button className="dada-b dada-b--primary" onClick={() => ask.resolve(ask.capabilities)} type="button">Autoriser</button>
++        <button className="dada-b" onClick={() => ask.resolve([])} type="button">{t("Pas maintenant")}</button>
++        <button className="dada-b dada-b--primary" onClick={() => ask.resolve(ask.capabilities)} type="button">{t("Autoriser")}</button>
+       </div>
+     </div>
+   );
+diff --git a/apps/web/src/dada/mentions.ts b/apps/web/src/dada/mentions.ts
+index de311e0..2b9b083 100644
+--- a/apps/web/src/dada/mentions.ts
++++ b/apps/web/src/dada/mentions.ts
+@@ -6,6 +6,7 @@
+  * comments through the connector, so nothing is sent for them. When core is
+  * not there (artifact-server alone), the list is empty and nothing is sent.
+  */
++import { t } from "./i18n.ts";
+ 
+ export interface Mentionable {
+   readonly kind: "person" | "agent";
+@@ -89,13 +90,13 @@ function fetchMentionables(): Promise<readonly Mentionable[]> {
+       .filter((agent) => agent.status !== "revoked")
+       .sort((a, b) => Number(b.mine === true) - Number(a.mine === true))
+       .map((agent): Mentionable => ({
+-        detail: agent.owner?.name ? `pour ${agent.owner.name}` : "Agent IA",
++        detail: agent.owner?.name ? t("pour {name}", { name: agent.owner.name }) : t("Agent IA"),
+         id: agent.id,
+         kind: "agent",
+         mine: agent.mine === true,
+         name: agent.name,
+       }));
+-    const generic = named.length > 0 ? [] : (people?.agents ?? []).map((agent): Mentionable => ({ detail: "Agent IA", id: agent.handle, kind: "agent", name: agent.name }));
++    const generic = named.length > 0 ? [] : (people?.agents ?? []).map((agent): Mentionable => ({ detail: t("Agent IA"), id: agent.handle, kind: "agent", name: agent.name }));
+     return [
+       ...named,
+       ...generic,
+diff --git a/apps/web/src/dada/note-editor.tsx b/apps/web/src/dada/note-editor.tsx
+index 78db3f2..a2b0a1e 100644
+--- a/apps/web/src/dada/note-editor.tsx
++++ b/apps/web/src/dada/note-editor.tsx
+@@ -138,7 +138,7 @@ const INSERTS: readonly Choice[] = [
+ const SHORTCUTS: readonly (readonly [string, string])[] = [
+   [t("Gras"), `${MOD}B`], [t("Italique"), `${MOD}I`], [t("Souligné"), `${MOD}U`], [t("Barré"), `${MOD}${SHIFT}X`], ["Code", `${MOD}E`], [t("Lien"), `${MOD}K`],
+   [t("Texte"), `${MOD}${ALT}0`], [t("Titre 1, 2, 3"), `${MOD}${ALT}1, 2, 3`], [t("Liste à puces"), `${MOD}${SHIFT}8`], [t("Liste numérotée"), `${MOD}${SHIFT}7`],
+-  [t("Menu des blocs"), "/"], [t("Publier"), `${MOD}Entrée`],
++  [t("Menu des blocs"), "/"], [t("Publier"), `${MOD}${t("Entrée")}`],
+ ];
+ 
+ function norm(text: string): string {
+@@ -704,7 +704,7 @@ export function NoteEditor({
+         <button className="dada-b" onClick={onCancel} type="button"><Icon name="back" />{existing === null ? t("Annuler") : t("Fermer sans publier")}</button>
+         <span className="dada-sp" />
+         <span className="dn-status">{busy ? t("Publication…") : existing === null ? t("Brouillon") : t("Nouvelle version")}</span>
+-        <button className="dada-b dada-b--primary" disabled={busy || !ready} onClick={() => void publish()} title={`${MOD}Entrée`} type="button">
++        <button className="dada-b dada-b--primary" disabled={busy || !ready} onClick={() => void publish()} title={`${MOD}${t("Entrée")}`} type="button">
+           {existing === null ? t("Publier") : t("Publier la version")}
+         </button>
+       </header>
+@@ -750,13 +750,13 @@ export function NoteEditor({
+         <div className="dn-bubble" onMouseDown={keep} role="toolbar" aria-label={t("Texte sélectionné")} style={{ left: bubble.left, top: bubble.top }}>
+           <Dropdown active={block} choices={[...STYLES, ...LISTS]} icon={styleIcon} label={styleLabel} onPick={(id) => setBlockKind(([...STYLES, ...LISTS].find((c) => c.id === id)?.block) ?? "p")} title={t("Style du bloc")} />
+           <span className="dn-sep" />
+-          <button aria-pressed={marks.bold} className="dn-tb" onClick={() => exec("bold")} title={`Gras  ${MOD}B`} type="button"><Icon name="bold" /></button>
+-          <button aria-pressed={marks.italic} className="dn-tb" onClick={() => exec("italic")} title={`Italique  ${MOD}I`} type="button"><Icon name="italic" /></button>
+-          <button aria-pressed={marks.underline} className="dn-tb" onClick={() => exec("underline")} title={`Souligné  ${MOD}U`} type="button"><Icon name="underline" /></button>
+-          <button aria-pressed={marks.strike} className="dn-tb" onClick={() => exec("strikeThrough")} title={`Barré  ${MOD}${SHIFT}X`} type="button"><Icon name="strike" /></button>
++          <button aria-pressed={marks.bold} className="dn-tb" onClick={() => exec("bold")} title={`${t("Gras")}  ${MOD}B`} type="button"><Icon name="bold" /></button>
++          <button aria-pressed={marks.italic} className="dn-tb" onClick={() => exec("italic")} title={`${t("Italique")}  ${MOD}I`} type="button"><Icon name="italic" /></button>
++          <button aria-pressed={marks.underline} className="dn-tb" onClick={() => exec("underline")} title={`${t("Souligné")}  ${MOD}U`} type="button"><Icon name="underline" /></button>
++          <button aria-pressed={marks.strike} className="dn-tb" onClick={() => exec("strikeThrough")} title={`${t("Barré")}  ${MOD}${SHIFT}X`} type="button"><Icon name="strike" /></button>
+           <button className="dn-tb" onClick={inlineCode} title={`Code  ${MOD}E`} type="button"><Icon name="inlineCode" /></button>
+           <span className="dn-sep" />
+-          <button className="dn-tb" onClick={startLink} title={`Lien  ${MOD}K`} type="button"><Icon name="link" /></button>
++          <button className="dn-tb" onClick={startLink} title={`${t("Lien")}  ${MOD}K`} type="button"><Icon name="link" /></button>
+         </div>
+       ) : null}
+ 
+diff --git a/apps/web/src/dada/pond2.tsx b/apps/web/src/dada/pond2.tsx
+index c8247dd..48ab70c 100644
+--- a/apps/web/src/dada/pond2.tsx
++++ b/apps/web/src/dada/pond2.tsx
+@@ -17,7 +17,7 @@
+ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+ import type { ReactNode } from "react";
+ 
+-import { t } from "./i18n.ts";
++import { lang, t } from "./i18n.ts";
+ import { Icon } from "./icons.tsx";
+ import { isTyping, Kbd, reducedMotion, toast } from "./pond.tsx";
+ 
+@@ -499,9 +499,9 @@ export function KeySheet({ jumps, onClose }: { readonly jumps: readonly Jump[];
+     [["N"], t("Nouvelle page")],
+     [["mod", "K"], t("Chercher")],
+     [["C"], t("Commenter la page ouverte")],
+-    [["Espace"], t("Aperçu rapide de la page survolée")],
++    [[lang === "en" ? "Space" : "Espace"], t("Aperçu rapide de la page survolée")],
+     [["mod", "A"], t("Tout sélectionner (quand des pages sont choisies)")],
+-    [["Échap"], t("Fermer, ou tout désélectionner")],
++    [[t("Échap")], t("Fermer, ou tout désélectionner")],
+     ...jumps.map((jump) => [["G", jump.key.toUpperCase()], t("Aller à : {where}", { where: jump.label })] as const),
+     [["?"], t("Cette liste")],
+   ];
+diff --git a/apps/web/src/dada/publish.ts b/apps/web/src/dada/publish.ts
+index 6afffed..bb1f3e9 100644
+--- a/apps/web/src/dada/publish.ts
++++ b/apps/web/src/dada/publish.ts
+@@ -1,3 +1,4 @@
++import { t } from "./i18n.ts";
+ import { readCsrfToken } from "@/api/client";
+ 
+ /** One file to publish from the browser. */
+@@ -27,7 +28,7 @@ function headers(json: boolean, key?: string): Headers {
+ 
+ async function fail(response: Response): Promise<never> {
+   const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
+-  throw new Error(body?.error?.message ?? `Échec (${response.status})`);
++  throw new Error(body?.error?.message ?? t("Échec ({status})", { status: response.status }));
+ }
+ 
+ /**
+diff --git a/apps/web/src/dada/share.tsx b/apps/web/src/dada/share.tsx
+index 45bcc85..2e10ad4 100644
+--- a/apps/web/src/dada/share.tsx
++++ b/apps/web/src/dada/share.tsx
+@@ -5,7 +5,7 @@ import { api, type AccessSetting, type Artifact, type ArtifactDetails, type Arti
+ import { Icon } from "./icons.tsx";
+ import { Swap } from "./pond.tsx";
+ import { Steps } from "./pond2.tsx";
+-import { t } from "./i18n.ts";
++import { lang, t } from "./i18n.ts";
+ 
+ type Copied = "link" | "version" | "raw" | "agent" | null;
+ 
+@@ -78,7 +78,7 @@ export function DadaShare({
+ 
+   const agentPrompt = details === null || version === null ? "" : [
+     t("Relis la page « {name} » sur Dada Page (version {n}).", { n: version.version.number, name: details.artifact.name }),
+-    `Lien : ${version.links.review}`,
++    `${t("Lien")}${lang === "en" ? "" : " "}: ${version.links.review}`,
+     t("Avec le connecteur Dada Page : lis les commentaires (read_comments), corrige, puis publie une nouvelle version sur le même lien."),
+   ].join("\n");
+ 
+@@ -91,7 +91,7 @@ export function DadaShare({
+         <div className="dada-modal" onClick={(event) => { if (event.target === event.currentTarget && !pending) setOpen(false); }} role="presentation">
+           <div aria-label={t("Partager")} aria-modal="true" className="dada-dialog dada-share" role="dialog">
+             <div className="dada-dialog__head">
+-              <h2>Partager « {details.artifact.name} »</h2>
++              <h2>{t("Partager « {name} »", { name: details.artifact.name })}</h2>
+               <button aria-label={t("Fermer")} className="dada-b dada-b--icon" onClick={() => setOpen(false)} type="button"><Icon name="x" /></button>
+             </div>
+ 
+diff --git a/apps/web/src/review/review-app.tsx b/apps/web/src/review/review-app.tsx
+index ff481eb..28dd1cf 100644
+--- a/apps/web/src/review/review-app.tsx
++++ b/apps/web/src/review/review-app.tsx
+@@ -1,3 +1,4 @@
++import { t } from "../dada/i18n.ts";
+ import {
+   type MouseEvent as ReactMouseEvent,
+   type ReactNode,
+@@ -464,7 +465,7 @@ export function ReviewApp() {
+   }, []);
+ 
+   if (sessionState === "loading") {
+-    return <ReviewGate description="Ouverture de tes pages." title="Chargement de Dada Page" />;
++    return <ReviewGate description={t("Ouverture de tes pages.")} title={t("Chargement de Dada Page")} />;
+   }
+   if (sessionState === "unauthenticated") {
+     const returnTo = `${window.location.pathname}${window.location.search}`;
+@@ -480,9 +481,9 @@ export function ReviewApp() {
+   if (error !== null) {
+     return (
+       <ReviewGate
+-        action={<button className="as-button" onClick={() => void bootstrap()} type="button">Réessayer</button>}
++        action={<button className="as-button" onClick={() => void bootstrap()} type="button">{t("Réessayer")}</button>}
+         description={error.message}
+-        title="Dada Page est indisponible"
++        title={t("Dada Page est indisponible")}
+       />
+     );
+   }
+@@ -2776,14 +2777,14 @@ function PublicPageOrSignIn({
+     };
+   }, [artifactId]);
+   if (state === "checking") {
+-    return <ReviewGate description="Ouverture de la page." title="Chargement…" />;
++    return <ReviewGate description={t("Ouverture de la page.")} title={t("Chargement…")} />;
+   }
+   if (autoSignIn) return <AutoSignIn href={signInHref} />;
+   return (
+     <ReviewGate
+-      action={<a className="as-button as-button--primary" href={signInHref}>Se connecter</a>}
+-      description="Connecte-toi pour voir les pages de ton équipe."
+-      title="Connexion"
++      action={<a className="as-button as-button--primary" href={signInHref}>{t("Se connecter")}</a>}
++      description={t("Connecte-toi pour voir les pages de ton équipe.")}
++      title={t("Connexion")}
+     />
+   );
+ }
+@@ -2794,9 +2795,9 @@ function AutoSignIn({ href }: { readonly href: string }) {
+   }, [href]);
+   return (
+     <ReviewGate
+-      action={<a className="as-button as-button--primary" href={href}>Se connecter</a>}
+-      description="On t'emmène vers la page de connexion."
+-      title="Connexion…"
++      action={<a className="as-button as-button--primary" href={href}>{t("Se connecter")}</a>}
++      description={t("On t'emmène vers la page de connexion.")}
++      title={t("Connexion…")}
+     />
+   );
+ }
+diff --git a/apps/web/src/review/review-preview.tsx b/apps/web/src/review/review-preview.tsx
+index d38e0a8..183f5a0 100644
+--- a/apps/web/src/review/review-preview.tsx
++++ b/apps/web/src/review/review-preview.tsx
+@@ -1,3 +1,4 @@
++import { t } from "../dada/i18n.ts";
+ import { useCallback, useEffect, useRef, useState } from "react";
+ import { ExternalLinkIcon } from "@hugeicons/core-free-icons";
+ import { HugeiconsIcon } from "@hugeicons/react";
+@@ -79,7 +80,7 @@ export function ReviewPreview({
+     return (
+       <PreviewState
+         description="Reading the selected immutable version."
+-        title="Chargement de l'aperçu"
++        title={t("Chargement de l'aperçu")}
+       />
+     );
+   }
+@@ -102,7 +103,7 @@ export function ReviewPreview({
+         mediaType="unknown"
+         path={path}
+         size={null}
+-        title="Fichier introuvable"
++        title={t("Fichier introuvable")}
+       />
+     );
+   }
+@@ -182,7 +183,7 @@ export function ReviewPreview({
+       mediaType={entry.mediaType}
+       path={entry.path}
+       size={entry.size}
+-      title="Aperçu impossible"
++      title={t("Aperçu impossible")}
+     />
+   );
+ }
+@@ -399,7 +400,7 @@ function HtmlPreview({
+     return (
+       <PreviewState
+         description={`Reading ${entry.path} from the selected version.`}
+-        title="Chargement de l'aperçu"
++        title={t("Chargement de l'aperçu")}
+       />
+     );
+   }
+@@ -411,7 +412,7 @@ function HtmlPreview({
+         mediaType={entry.mediaType}
+         path={entry.path}
+         size={entry.size}
+-        title="Aperçu indisponible"
++        title={t("Aperçu indisponible")}
+       />
+     );
+   }
+@@ -470,9 +471,9 @@ function PageIndex({active, go, headings, onPin, pinned}: {
+   ));
+   if (pinned) {
+     return (
+-      <nav aria-label="Sommaire" className="dada-pidx-column">
+-        <button className="dada-pidx__head" onClick={() => onPin(false)} title="Replier le sommaire" type="button">
+-          <LinesIcon /> Sommaire <Chevron />
++      <nav aria-label={t("Sommaire")} className="dada-pidx-column">
++        <button className="dada-pidx__head" onClick={() => onPin(false)} title={t("Replier le sommaire")} type="button">
++          <LinesIcon /> {t("Sommaire")} <Chevron />
+         </button>
+         {list()}
+       </nav>
+@@ -494,7 +495,7 @@ function PageIndex({active, go, headings, onPin, pinned}: {
+               {list(() => setOpen(false))}
+               <div className="dada-pidx__sep" />
+               <label className="dada-pidx__toggle">
+-                Afficher sur la page
++                {t("Afficher sur la page")}
+                 <input checked={pinned} className="dada-pidx__switch" onChange={(event) => { onPin(event.target.checked); setOpen(false); }} type="checkbox" />
+               </label>
+             </div>
+@@ -502,7 +503,7 @@ function PageIndex({active, go, headings, onPin, pinned}: {
+         ) : null}
+       </div>
+       {headings.length >= 3 ? (
+-        <nav aria-label="Sommaire" className="dn-toc dada-ptoc">
++        <nav aria-label={t("Sommaire")} className="dn-toc dada-ptoc">
+           <ol>
+             {headings.map((heading, index) => (
+               <li key={index}>
+@@ -626,7 +627,7 @@ function NativeMediaPreview({
+       {status === "loading" ? (
+         <div className="as-media-preview__loading" role="status">
+           <span aria-hidden="true" className="as-preview-state__mark" />
+-          <strong>Chargement de l'aperçu</strong>
++          <strong>{t("Chargement de l'aperçu")}</strong>
+           <small>{entry.path}</small>
+         </div>
+       ) : null}
+@@ -696,15 +697,15 @@ function TerminalPreviewState({
+       <h3>{title}</h3>
+       <p>{description}</p>
+       <dl className="as-preview-state__details">
+-        <div><dt>Chemin</dt><dd><code>{path}</code></dd></div>
++        <div><dt>{t("Chemin")}</dt><dd><code>{path}</code></dd></div>
+         <div><dt>Type</dt><dd><code>{mediaType}</code></dd></div>
+         {size === null ? null : (
+-          <div><dt>Taille</dt><dd>{formatBytes(size)}</dd></div>
++          <div><dt>{t("Taille")}</dt><dd>{formatBytes(size)}</dd></div>
+         )}
+       </dl>
+       <div className="as-preview-state__actions">
+         {onRetry === undefined ? null : (
+-          <button className="as-button" onClick={onRetry} type="button">Réessayer</button>
++          <button className="as-button" onClick={onRetry} type="button">{t("Réessayer")}</button>
+         )}
+         <button
+           className="as-button as-button--primary"
+@@ -713,10 +714,10 @@ function TerminalPreviewState({
+           type="button"
+         >
+           <HugeiconsIcon aria-hidden="true" icon={ExternalLinkIcon} strokeWidth={1.8} />
+-          {actions.opening ? "Opening…" : "Ouvrir seule"}
++          {actions.opening ? "Opening…" : t("Ouvrir seule")}
+         </button>
+         {actions.downloadUrl === null ? null : (
+-          <a className="as-button" download href={actions.downloadUrl}>Télécharger le fichier</a>
++          <a className="as-button" download href={actions.downloadUrl}>{t("Télécharger le fichier")}</a>
+         )}
+       </div>
+     </div>
+diff --git a/tests/browser/dada-capture.ts b/tests/browser/dada-capture.ts
+index 039d587..a8c2cc1 100644
+--- a/tests/browser/dada-capture.ts
++++ b/tests/browser/dada-capture.ts
+@@ -8,6 +8,8 @@ const installation = await createTestInstallation();
+ const server = await startTestServer(installation);
+ const browser = await chromium.launch({headless: true, executablePath: "/opt/pw-browsers/chromium"});
+ const ctx = await browser.newContext({colorScheme: "light", viewport: {height: 900, width: 1440}, deviceScaleFactor: scale});
++// These checks look for the French texts; the interface opens in English by default.
++await ctx.addInitScript(() => { try { localStorage.setItem("dada-lang", "fr"); } catch { /* sandboxed frame */ } });
+ const page = await ctx.newPage();
+ const errors: string[] = [];
+ page.on("pageerror", (e) => errors.push(e.message));
+diff --git a/tests/browser/dada-here.ts b/tests/browser/dada-here.ts
+index a899152..712087b 100644
+--- a/tests/browser/dada-here.ts
++++ b/tests/browser/dada-here.ts
+@@ -23,6 +23,8 @@ const html = `<!doctype html><title>Repérages</title>${style}<main><h1>Repérag
+ 
+ const open = async (who: "camille" | "nora", width: number, url: string): Promise<Page> => {
+   const ctx = await browser.newContext({viewport: {height: 860, width}, deviceScaleFactor: 2});
++  // These checks look for the French texts; the interface opens in English by default.
++  await ctx.addInitScript(() => { try { localStorage.setItem("dada-lang", "fr"); } catch { /* sandboxed frame */ } });
+ 
+   const page = await ctx.newPage();
+   await page.route(/\/id\//, async (route) => {
+diff --git a/tests/browser/dada-live-draft.ts b/tests/browser/dada-live-draft.ts
+index dbd2a89..8a10ad3 100644
+--- a/tests/browser/dada-live-draft.ts
++++ b/tests/browser/dada-live-draft.ts
+@@ -41,6 +41,10 @@ try {
+   console.log("v1", (await asAgent("POST", "/id/api/versions", {kind: "page", ref: id, title: "Note d'intention", content: note(v1)})).status);
+ 
+   const ctx = await browser.newContext({colorScheme: theme, viewport: {height: 900, width: 1440}, deviceScaleFactor: 2});
++
++  // These checks look for the French texts; the interface opens in English by default.
++
++  await ctx.addInitScript(() => { try { localStorage.setItem("dada-lang", "fr"); } catch { /* sandboxed frame */ } });
+   await ctx.addInitScript((t) => { try { localStorage.setItem("artifact-review-theme", t === "dark" ? "moon" : "sun"); } catch {} }, theme);
+   const page = await ctx.newPage();
+   page.on("pageerror", (e) => { if (!/ViewTransition/.test(e.message)) errors.push(e.message); });
+diff --git a/tests/browser/dada-nav-capture.ts b/tests/browser/dada-nav-capture.ts
+index 1c1e342..2bdb161 100644
+--- a/tests/browser/dada-nav-capture.ts
++++ b/tests/browser/dada-nav-capture.ts
+@@ -18,6 +18,8 @@ const api = (method: string, path: string, body?: unknown) =>
+ 
+ async function newPage(theme: "light" | "dark", width = 1440, height = 900): Promise<Page> {
+   const ctx = await browser.newContext({colorScheme: theme, viewport: {height, width}, deviceScaleFactor: 2});
++  // These checks look for the French texts; the interface opens in English by default.
++  await ctx.addInitScript(() => { try { localStorage.setItem("dada-lang", "fr"); } catch { /* sandboxed frame */ } });
+   await ctx.addInitScript((t) => { try { localStorage.setItem("artifact-review-theme", t === "dark" ? "moon" : "sun"); } catch {} }, theme);
+   const [name, value] = [info.cookie.slice(0, info.cookie.indexOf("=")), info.cookie.slice(info.cookie.indexOf("=") + 1)];
+   await ctx.addCookies([{name, value, url: core}]);
+diff --git a/tests/browser/dada-public-link.ts b/tests/browser/dada-public-link.ts
+index 5d072be..088f376 100644
+--- a/tests/browser/dada-public-link.ts
++++ b/tests/browser/dada-public-link.ts
+@@ -32,7 +32,7 @@ let failed = false;
+ const asksToSignIn = async (page: import("@playwright/test").Page, issuer: string): Promise<boolean> => {
+   await page.waitForTimeout(1500);
+   if (new URL(page.url()).origin === new URL(issuer).origin) return true;
+-  return page.getByRole("link", {name: "Se connecter"}).isVisible();
++  return page.getByRole("link", {name: /Se connecter|Sign in/}).isVisible();
+ };
+ const check = (label: string, ok: boolean, detail: string) => {
+   console.log(`${ok ? "ok  " : "FAIL"} ${label}: ${detail}`);
+@@ -66,7 +66,7 @@ try {
+   check("stable link, team page, no account", noJson && await asksToSignIn(page, provider.issuer), page.url());
+ 
+   // A team member who signs in from there lands on the page in the app.
+-  await page.getByRole("link", {name: "Se connecter"}).click();
++  await page.getByRole("link", {name: /Se connecter|Sign in/}).click();
+   await page.waitForURL((url) => url.pathname === "/review" && url.searchParams.get("artifact") === closed.body.artifact.id, {timeout: 15_000}).catch(() => {});
+   await page.getByText("Page équipe").first().waitFor({timeout: 15_000}).catch(() => {});
+   check("stable link, team page, member", new URL(page.url()).searchParams.get("artifact") === closed.body.artifact.id && await page.getByText("Page équipe").first().isVisible(), page.url());
+diff --git a/tests/browser/dada-streaming.ts b/tests/browser/dada-streaming.ts
+index e95a2f1..31ed4d9 100644
+--- a/tests/browser/dada-streaming.ts
++++ b/tests/browser/dada-streaming.ts
+@@ -33,6 +33,10 @@ try {
+   await asAgent("POST", "/id/api/versions", {kind: "page", ref: id, title: "Repérages", content: v1});
+ 
+   const ctx = await browser.newContext({colorScheme: theme, viewport: {height: 900, width: 1440}, deviceScaleFactor: 2});
++
++  // These checks look for the French texts; the interface opens in English by default.
++
++  await ctx.addInitScript(() => { try { localStorage.setItem("dada-lang", "fr"); } catch { /* sandboxed frame */ } });
+   await ctx.addInitScript((t) => { try { localStorage.setItem("artifact-review-theme", t === "dark" ? "moon" : "sun"); } catch {} }, theme);
+   const page = await ctx.newPage();
+   page.on("pageerror", (e) => { if (!/ViewTransition/.test(e.message)) errors.push(e.message); });
+-- 
+2.43.0
+
