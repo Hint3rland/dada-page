@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createRequire } from "node:module";
 import express, { type NextFunction, type Request, type Response } from "express";
+import { rateLimit } from "express-rate-limit";
 import { importJWK, jwtVerify, createLocalJWKSet, SignJWT, type JWK } from "jose";
 import type Provider from "oidc-provider";
 import { ArtifactServerBridge } from "./artifact-server.ts";
@@ -447,12 +448,14 @@ export async function createApp(
     }
     res.status(404).send(authPage({ title: "Invitation", body: `<h1>Invitation expirée</h1><p class="lead">Ce lien n'est plus valable. Demande-en un nouveau à ton équipe.</p>` }));
   };
-  app.get("/id/invite/:token", (req, res) => {
+  // Slows down anyone trying links one after the other.
+  const inviteLimit = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: "draft-8", legacyHeaders: false, validate: { trustProxy: false } });
+  app.get("/id/invite/:token", inviteLimit, (req, res) => {
     const invite = store.inviteByToken(req.params.token);
     if (!invite) return closedInvite(req, res);
     res.send(invitePage(req, invite));
   });
-  app.post("/id/invite/:token", form, sameOrigin, async (req, res) => {
+  app.post("/id/invite/:token", inviteLimit, form, sameOrigin, async (req, res) => {
     const invite = store.inviteByToken(req.params.token);
     if (!invite) return closedInvite(req, res);
     let user = currentUser(req);
