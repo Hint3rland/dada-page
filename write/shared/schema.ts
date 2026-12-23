@@ -1,3 +1,4 @@
+import { tr } from "../web/lang.js";
 import { BlockNoteSchema, createInlineContentSpec, defaultInlineContentSpecs } from "@blocknote/core";
 
 /**
@@ -47,7 +48,7 @@ export const Mention = createInlineContentSpec(
       a.className = `mention mention-${kind}`;
       a.href = href;
       a.dataset.mentionId = id;
-      a.title = `${KIND_LABELS[kind] ?? "Lien"} · ${title}`;
+      a.title = `${tr(KIND_LABELS[kind] ?? "Lien")} · ${title}`;
       const icon = document.createElement("span");
       icon.className = "mention-icon";
       icon.textContent = kindIcon(kind);

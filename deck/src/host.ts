@@ -1,6 +1,6 @@
 import { escapeHtml } from "./markup.js";
 import { renderDeck } from "./render.js";
-import type { Deck } from "./types.js";
+import type { Deck, Lang } from "./types.js";
 
 /**
  * The editable deck page, served on the app's own address with the person's session.
@@ -19,12 +19,16 @@ export function renderEditorPage(input: {
   commentsUrl?: string;
   /** Same-origin address that takes POST {selector, tag, quote, body, slide} and saves a comment. */
   commentUrl?: string;
+  /** Language of the buttons: the person's. The deck's own when left out. */
+  ui?: Lang;
 }): string {
+  const ui = input.ui ?? input.deck.lang;
   const deckHtml = renderDeck(input.deck, {
+    ui,
     edit: { saveUrl: "parent", baseVersion: input.versionId, comments: !!input.commentUrl },
     links: { comments: input.commentsUrl },
   });
-  const unsaved = input.deck.lang === "en" ? "Some changes are not saved." : "Des modifications ne sont pas enregistrées.";
+  const unsaved = ui === "en" ? "Some changes are not saved." : "Des modifications ne sont pas enregistrées.";
   return `<!DOCTYPE html>
 <html lang="${input.deck.lang}">
 <head>

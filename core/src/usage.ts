@@ -6,6 +6,7 @@ import type { Role, Store, User, Workspace } from "./db.ts";
 import { FREE_PLAN, PAID_PLAN } from "./plans.ts";
 import { emailHash } from "./hub.ts";
 import { esc, page } from "./views.ts";
+import { decimal, live, tr } from "./lang/index.ts";
 
 /**
  * Usage, without content.
@@ -274,7 +275,7 @@ export function usageRoutes(deps: UsageDeps, usage: Usage): express.Router {
     const user = deps.requireUser(req, res);
     if (!user) return;
     const { role } = deps.currentWorkspace(req, user)!;
-    if (role !== "owner" && role !== "admin") return res.status(403).send(page({ title: "Utilisation", user, body: `<h1>Utilisation</h1><p class="lead">Réservé aux propriétaires et aux admins.</p>` }));
+    if (role !== "owner" && role !== "admin") return res.status(403).send(page({ title: tr("Utilisation"), user, body: tr`<h1>Utilisation</h1><p class="lead">Réservé aux propriétaires et aux admins.</p>` }));
     res.send(usagePage(user, usage));
   });
 
@@ -282,9 +283,9 @@ export function usageRoutes(deps: UsageDeps, usage: Usage): express.Router {
 }
 
 const fmtBytes = (n: number) =>
-  n >= 1e9 ? `${(n / 1e9).toFixed(1).replace(".", ",")} Go` : n >= 1e6 ? `${Math.round(n / 1e6)} Mo` : `${Math.round(n / 1e3)} Ko`;
+  n >= 1e9 ? tr`${decimal((n / 1e9).toFixed(1))} Go` : n >= 1e6 ? tr`${Math.round(n / 1e6)} Mo` : tr`${Math.round(n / 1e3)} Ko`;
 
-const kindLabel: Record<string, string> = { page: "Pages Web", deck: "Decks", doc: "Docs", write: "Docs", canvas: "Canvas", board: "Canvas", sheet: "Sheets", media: "Médias" };
+const kindLabel: Record<string, string> = live({ page: "Pages Web", deck: "Decks", doc: "Docs", write: "Docs", canvas: "Canvas", board: "Canvas", sheet: "Sheets", media: "Médias" });
 
 export function usagePage(user: User, usage: Usage): string {
   const since = today(new Date(Date.now() - 29 * 86400_000));
@@ -310,32 +311,32 @@ export function usagePage(user: User, usage: Usage): string {
     )
     .join("");
   const clients = [...byClient].sort((a, b) => b[1] - a[1]).map(([c, n]) => `${esc(c)} ${n}`).join(" · ");
-  const items = Object.entries(snap.items).map(([k, n]) => `${esc(kindLabel[k] ?? k)} ${n}`).join(" · ") || "aucune";
+  const items = Object.entries(snap.items).map(([k, n]) => `${esc(kindLabel[k] ?? k)} ${n}`).join(" · ") || tr("aucune");
   const linked = usage.upstream ? null : usage.linked?.current();
   const sent = usage.upstream
-    ? `<h2>Ce qui est envoyé à l'équipe Dada Page</h2><p class="lead">Tous les quarts d'heure. Seulement des chiffres : jamais un titre, un texte, un nom de fichier ou un nom de personne. Les membres sont envoyés brouillés (empreinte SHA-256 de l'e-mail), pour que chacun retrouve ses organisations.${
-        usage.lastPush ? ` Dernier envoi : ${esc(usage.lastPush.at.slice(0, 16).replace("T", " "))} UTC, ${usage.lastPush.ok ? "reçu" : `échec (${esc(usage.lastPush.error ?? "")})`}.` : ""
+    ? tr`<h2>Ce qui est envoyé à l'équipe Dada Page</h2><p class="lead">Tous les quarts d'heure. Seulement des chiffres : jamais un titre, un texte, un nom de fichier ou un nom de personne. Les membres sont envoyés brouillés (empreinte SHA-256 de l'e-mail), pour que chacun retrouve ses organisations.${
+        usage.lastPush ? tr` Dernier envoi : ${esc(usage.lastPush.at.slice(0, 16).replace("T", " "))} UTC, ${usage.lastPush.ok ? tr("reçu") : tr`échec (${esc(usage.lastPush.error ?? "")})`}.` : ""
       }</p><pre style="max-height:320px;overflow:auto;font-size:12px">${esc(JSON.stringify(usage.payload(), null, 2))}</pre>`
     : linked
-      ? `<h2>Ce qui est envoyé à votre compte Dada Page</h2><p class="lead">Tous les quarts d'heure, vers ${esc(new URL(linked.url).host)}. ${
+      ? tr`<h2>Ce qui est envoyé à votre compte Dada Page</h2><p class="lead">Tous les quarts d'heure, vers ${esc(new URL(linked.url).host)}. ${
           linked.share
-            ? "« Aider à améliorer Dada Page » est activé : les chiffres ci-dessous partent aussi."
-            : "Seulement la version et les membres brouillés (empreinte SHA-256 de l'e-mail). Aucun compteur."
+            ? tr("« Aider à améliorer Dada Page » est activé : les chiffres ci-dessous partent aussi.")
+            : tr("Seulement la version et les membres brouillés (empreinte SHA-256 de l'e-mail). Aucun compteur.")
         } <a class="link" href="/id/hub/settings">Régler</a></p><pre style="max-height:320px;overflow:auto;font-size:12px">${esc(JSON.stringify(usage.payload(new Date(), { cellId: linked.cellId, share: linked.share }), null, 2))}</pre>`
-      : `<h2>Envoi</h2><p class="lead">Rien n'est envoyé hors de ce serveur.</p>`;
+      : tr`<h2>Envoi</h2><p class="lead">Rien n'est envoyé hors de ce serveur.</p>`;
   return page({
-    title: "Utilisation",
+    title: tr("Utilisation"),
     user,
-    body: `<h1>Utilisation</h1><p class="lead">Ce que font les agents dans cet espace, sur 30 jours. Que des compteurs, jamais le contenu.</p>
+    body: tr`<h1>Utilisation</h1><p class="lead">Ce que font les agents dans cet espace, sur 30 jours. Que des compteurs, jamais le contenu.</p>
 <table>
-<tr><td>Appels d'outils</td><td>${total}${total ? ` (${errors} en erreur, ${Math.round((errors / total) * 100)} %)` : ""}</td></tr>
+<tr><td>Appels d'outils</td><td>${total}${total ? tr` (${errors} en erreur, ${Math.round((errors / total) * 100)} %)` : ""}</td></tr>
 <tr><td>Par application</td><td>${clients || "—"}</td></tr>
 <tr><td>Personnes</td><td>${snap.people}</td></tr>
 <tr><td>Agents</td><td>${snap.agents} (${snap.agents_active_7d} actifs cette semaine)</td></tr>
 <tr><td>Éléments</td><td>${items} · ${snap.folders} dossiers</td></tr>
 <tr><td>Stockage</td><td>${fmtBytes(snap.storage_bytes)}</td></tr>
 </table>
-<h2>Outils</h2>${toolRows ? `<table><tr><th>Outil</th><th>Appels</th><th>Erreurs</th><th>Temps moyen</th></tr>${toolRows}</table>` : `<p class="lead">Aucun appel pour l'instant.</p>`}
+<h2>Outils</h2>${toolRows ? tr`<table><tr><th>Outil</th><th>Appels</th><th>Erreurs</th><th>Temps moyen</th></tr>${toolRows}</table>` : tr`<p class="lead">Aucun appel pour l'instant.</p>`}
 ${sent}`,
   });
 }

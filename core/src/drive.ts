@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { open, stat } from "node:fs/promises";
 import { ConnectionError, type Connections, type DriveApp } from "./connections.ts";
+import { tr } from "./lang/index.ts";
 
 /**
  * Google Drive, with the "drive.file" access only: Dada sees the files it made and the ones the person picks.
@@ -57,7 +58,7 @@ export interface UploadSource {
 function busy(status: number, body: string): boolean {
   return status === 429 || status >= 500 || (status === 403 && /rateLimitExceeded|quotaExceeded|backendError/i.test(body) && !/storageQuotaExceeded/i.test(body));
 }
-const refused = (status: number, body: string) => (/storageQuotaExceeded/i.test(body) ? "Ce Google Drive est plein." : `Drive a coupé l'envoi (${status}).`);
+const refused = (status: number, body: string) => (/storageQuotaExceeded/i.test(body) ? tr("Ce Google Drive est plein.") : tr`Drive a coupé l'envoi (${status}).`);
 
 const b64url = (b: Buffer) => b.toString("base64url");
 
@@ -111,12 +112,12 @@ export class Drive {
       body: new URLSearchParams({ code, code_verifier: verifier, client_id: this.app.clientId, client_secret: this.app.clientSecret, redirect_uri: redirectUri, grant_type: "authorization_code" }),
     });
     const t = (await r.json().catch(() => ({}))) as { access_token?: string; refresh_token?: string; expires_in?: number; scope?: string; error?: string };
-    if (!r.ok || !t.access_token) throw new ConnectionError(502, `Google a refusé la connexion${t.error ? ` (${t.error})` : ""}.`);
+    if (!r.ok || !t.access_token) throw new ConnectionError(502, tr`Google a refusé la connexion${t.error ? ` (${t.error})` : ""}.`);
     const scope = t.scope ?? "";
-    if (!scope.includes("drive.file")) throw new ConnectionError(400, "L'accès aux fichiers Drive n'a pas été donné. Recommencez et laissez la case Drive cochée.");
+    if (!scope.includes("drive.file")) throw new ConnectionError(400, tr("L'accès aux fichiers Drive n'a pas été donné. Recommencez et laissez la case Drive cochée."));
     const u = await fetch(this.urls.userinfo, { headers: { authorization: `Bearer ${t.access_token}` } });
     const info = (await u.json().catch(() => ({}))) as { email?: string };
-    if (!info.email) throw new ConnectionError(502, "Google n'a pas donné l'adresse du compte.");
+    if (!info.email) throw new ConnectionError(502, tr("Google n'a pas donné l'adresse du compte."));
     return { email: info.email.toLowerCase(), refresh_token: t.refresh_token, access_token: t.access_token, expires_in: t.expires_in, scope };
   }
 
@@ -132,7 +133,7 @@ export class Drive {
   /** A fresh access token, renewed when it is about to end. */
   async token(connectionId: string): Promise<string> {
     const t = this.connections.googleTokens(connectionId);
-    if (!t) throw new ConnectionError(404, "Ce Google Drive n'est plus relié.");
+    if (!t) throw new ConnectionError(404, tr("Ce Google Drive n'est plus relié."));
     if (t.access && t.exp > Date.now() + 30_000) return t.access;
     const r = await fetch(this.urls.token, {
       method: "POST",
@@ -142,10 +143,10 @@ export class Drive {
     const body = (await r.json().catch(() => ({}))) as { access_token?: string; expires_in?: number; error?: string };
     if (!r.ok || !body.access_token) {
       if (body.error === "invalid_grant") {
-        this.connections.broken(connectionId, "Google a retiré l'accès. Reliez le Drive à nouveau.");
-        throw new ConnectionError(401, "Google a retiré l'accès à ce Drive. Reliez-le à nouveau dans Réglages > Outils reliés.");
+        this.connections.broken(connectionId, tr("Google a retiré l'accès. Reliez le Drive à nouveau."));
+        throw new ConnectionError(401, tr("Google a retiré l'accès à ce Drive. Reliez-le à nouveau dans Réglages > Outils reliés."));
       }
-      throw new ConnectionError(502, `Google ne répond pas (${r.status}). Nouvel essai plus tard.`);
+      throw new ConnectionError(502, tr`Google ne répond pas (${r.status}). Nouvel essai plus tard.`);
     }
     this.connections.saveAccess(connectionId, body.access_token, body.expires_in ?? 3600);
     return body.access_token;
@@ -157,7 +158,7 @@ export class Drive {
       const headers = new Headers(init.headers);
       headers.set("authorization", `Bearer ${access}`);
       const r = await fetch(path.startsWith("http") ? path : `${this.urls.api}${path}`, { ...init, headers });
-      if (r.status === 401) this.connections.broken(connectionId, "Google a refusé l'accès.");
+      if (r.status === 401) this.connections.broken(connectionId, tr("Google a refusé l'accès."));
       // "Too many requests" was not carried out: safe to ask again. After a 5xx, only a read is.
       const again = r.status === 429 || r.status === 403 || (r.status >= 500 && (init.method ?? "GET") === "GET");
       if (!again || attempt >= this.retry.tries || !busy(r.status, await r.clone().text().catch(() => ""))) return r;
@@ -183,8 +184,8 @@ export class Drive {
   /** A folder the person picked, in their Drive or a shared one, where files can be added. */
   async pickedFolder(connectionId: string, folderId: string): Promise<DriveFile> {
     const f = await this.json<DriveFile>(connectionId, `/drive/v3/files/${encodeURIComponent(folderId)}?fields=${FIELDS},capabilities(canAddChildren)&supportsAllDrives=true`);
-    if (f.mimeType !== FOLDER || f.trashed) throw new ConnectionError(400, "Choisissez un dossier.");
-    if (f.capabilities?.canAddChildren === false) throw new ConnectionError(403, `Ce compte ne peut pas ajouter de fichiers dans « ${f.name} ».`);
+    if (f.mimeType !== FOLDER || f.trashed) throw new ConnectionError(400, tr("Choisissez un dossier."));
+    if (f.capabilities?.canAddChildren === false) throw new ConnectionError(403, tr`Ce compte ne peut pas ajouter de fichiers dans « ${f.name} ».`);
     return f;
   }
 
@@ -244,14 +245,14 @@ export class Drive {
       body: JSON.stringify({ name: input.name, parents: [input.parentId] }),
     });
     const session = start.headers.get("location");
-    if (!start.ok || !session) throw new ConnectionError(502, start.ok ? "Drive n'accepte pas l'envoi." : refused(start.status, await start.text().catch(() => "")));
+    if (!start.ok || !session) throw new ConnectionError(502, start.ok ? tr("Drive n'accepte pas l'envoi.") : refused(start.status, await start.text().catch(() => "")));
     const fh = !input.body && !input.source ? await open(input.path!, "r") : null;
     const read = async (offset: number, length: number): Promise<Uint8Array> => {
       if (input.body) return input.body.subarray(offset, offset + length);
       if (input.source) return input.source.read(offset, length);
       const buf = new Uint8Array(length);
       const { bytesRead } = await fh!.read(buf, 0, length, offset);
-      if (bytesRead !== length) throw new ConnectionError(500, "Lecture du fichier interrompue.");
+      if (bytesRead !== length) throw new ConnectionError(500, tr("Lecture du fichier interrompue."));
       return buf;
     };
     try {
@@ -263,7 +264,7 @@ export class Drive {
         if ("id" in r) return r;
         // Google answers but does not take the piece: try again a few times, never forever.
         if (r.next > offset) stuck = 0;
-        else if (++stuck > this.retry.tries) throw new ConnectionError(502, "Google Drive n'accepte pas la suite de l'envoi.");
+        else if (++stuck > this.retry.tries) throw new ConnectionError(502, tr("Google Drive n'accepte pas la suite de l'envoi."));
         else await this.pause(stuck);
         offset = r.next;
         input.onProgress?.(offset, size);
@@ -300,7 +301,7 @@ export class Drive {
         if (!busy(r.status, body)) throw new ConnectionError(502, problem);
       } catch (error) {
         if (error instanceof ConnectionError) throw error;
-        problem = "La connexion avec Google Drive a été coupée.";
+        problem = tr("La connexion avec Google Drive a été coupée.");
       }
       if (attempt >= this.retry.tries) throw new ConnectionError(502, problem);
       await this.pause(attempt);
@@ -316,7 +317,7 @@ export class Drive {
       const t = await this.call(connectionId, `/drive/v3/files/${encodeURIComponent(fileId)}?supportsAllDrives=true`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ trashed: true }) });
       if (t.ok) return;
     }
-    throw new ConnectionError(502, `Drive refuse la suppression (${r.status}).`);
+    throw new ConnectionError(502, tr`Drive refuse la suppression (${r.status}).`);
   }
 
   /** The file's bytes, as Google sends them (a stream). Range is passed on for videos. */

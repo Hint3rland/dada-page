@@ -333,8 +333,8 @@ export function registerLibraryTools(server: McpServer, library: LibraryClient):
         const r = await library.core<{ status: string; confirm_url: string }>("POST", "/move/request", { action, code });
         const next = {
           send: "They check the new address and confirm there. Then follow it with check_move.",
-          receive: "Once they pressed « Préparer la réception », check_move gives you the code.",
-          export: "Once they pressed « Préparer l'archive », check_move says when it is ready.",
+          receive: "Once they pressed “Prepare to receive”, check_move gives you the code.",
+          export: "Once they pressed “Prepare the archive”, check_move says when it is ready.",
         }[action];
         return ok(`Nothing has started. Give the person this link: ${r.confirm_url}\n${next}`, r);
       }),

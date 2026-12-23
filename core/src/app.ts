@@ -63,6 +63,7 @@ import { Drive, googleUrls, type GoogleUrls } from "./drive.ts";
 import { InstallBackup } from "./install-backup.ts";
 import { finishOnDadaPage } from "./agent-done.ts";
 import { authPage, copyField, errorBox, esc, icons, logoSvg, page, pageScope, PRODUCT, roleLabel } from "./views.ts";
+import { lang, langOf, locale, tr, withLang } from "./lang/index.ts";
 
 const SESSION_COOKIE = "dada_session";
 /** Which team the person is looking at, when they belong to several (hosted). */
@@ -230,7 +231,8 @@ export async function createApp(
   });
 
   // Core pages shown inside the app (a frame, or ?embed=1) draw no header of their own.
-  app.use((req, _res, next) => pageScope.run({ embed: req.query.embed === "1" || req.get("sec-fetch-dest") === "iframe" }, next));
+  // And in the language the person chose (see lang/index.ts).
+  app.use((req, _res, next) => withLang(langOf(req), () => pageScope.run({ embed: req.query.embed === "1" || req.get("sec-fetch-dest") === "iframe" }, next)));
   // Opened on their own in a browser tab (often from a link an agent gave), these pages go to their place inside the app, so nobody
   // lands on an older-looking page without the app's sidebar. ?classic=1 keeps the page alone (a core without the app).
   app.get(/^\/id\/(team|connect|connections|roles|reports|updates|usage|support|inbox|transfers|move|transfer\/(import|(send|in)\/[\w-]+)|folders\/[\w-]+|hub\/settings|settings\/themes|settings\/skills|skills\/[\w-]+\/edit|agents\/agt_[a-f0-9]+|proposals\/[\w-]+|tasks\/[\w-]+|rules\/questions\/[\w-]+|projects(\/[\w-]+(\/[\w-]+)?)?|versions\/[\w-]+\/[\w.:-]+)$/i, (req, res, next) => {
@@ -278,7 +280,7 @@ export async function createApp(
   // A self-host its owner may link to a Dada Page account (the hub), while it runs. Hosted organisations already are.
   const hubLink = config.mode === "selfhost" && !hub ? new HubLink(store, opts.linkHub !== undefined ? opts.linkHub : linkHubUrl(process.env)) : null;
   const linkedButton = hubLink ? (next: string) => (hubLink.get() ? hubButton(next) : "") : undefined;
-  const signIn = signInRoutes({ ...ctx, bridge, mailer, social, afterSpace, extraButtons: hub ? hubButton : linkedButton, hubSignIn: hub ? { orgName: process.env["DADA_ORG_NAME"]?.trim() || "Mon équipe" } : undefined });
+  const signIn = signInRoutes({ ...ctx, bridge, mailer, social, afterSpace, extraButtons: hub ? hubButton : linkedButton, hubSignIn: hub ? { orgName: process.env["DADA_ORG_NAME"]?.trim() || tr("Mon équipe") } : undefined });
   app.use(signIn.router);
   // Hosted organisations have a storage limit (base + the "Stockage" option); self-hosted installs do not.
   const quota = new StorageQuota(store, config.dataDir, Boolean(hub));
@@ -323,9 +325,9 @@ export async function createApp(
     if (!user) return;
     res.send(
       page({
-        title: "Relier un agent",
+        title: tr("Relier un agent"),
         user,
-        body: `<h1>Relier Claude ou ChatGPT</h1><p class="lead">Ajoute cette adresse comme connecteur. La première fois, l'agent te demandera de te connecter ici.</p>
+        body: tr`<h1>Relier Claude ou ChatGPT</h1><p class="lead">Ajoute cette adresse comme connecteur. La première fois, l'agent te demandera de te connecter ici.</p>
 <label>Adresse du connecteur</label>${copyField("mcp", config.connectorResource ?? `${config.publicUrl}/connect/mcp`)}
 <h2 id="claude">Claude</h2><p>Paramètres → Connecteurs → Ajouter un connecteur personnalisé, puis colle l'adresse.</p>
 <h2 id="chatgpt">ChatGPT</h2><p>Paramètres → Applications → Créer (mode développeur), puis colle l'adresse.</p>
@@ -355,9 +357,9 @@ export async function createApp(
       const cards = mine.map((x) => `<a class="card" href="/id/projects/${esc(x.f!.id)}"><b>${esc(x.f!.name)}</b><span>${esc(library.access.roleDef(workspace.id, x.f!.id, x.m.role)?.label ?? "")}</span></a>`).join("");
       return res.send(
         page({
-          title: "Mes projets",
+          title: tr("Mes projets"),
           user,
-          body: `<h1>${esc(workspace.name)}</h1><p class="lead">Tu es invité dans ${mine.length > 1 ? "ces projets" : "ce projet"}.</p>${cards ? `<div class="cards">${cards}</div>` : `<p class="lead">Aucun projet pour l'instant.</p>`}${teamSwitcher(store, user, workspace.id, config.mode === "hosted")}`,
+          body: tr`<h1>${esc(workspace.name)}</h1><p class="lead">Tu es invité dans ${mine.length > 1 ? tr("ces projets") : tr("ce projet")}.</p>${cards ? `<div class="cards">${cards}</div>` : tr`<p class="lead">Aucun projet pour l'instant.</p>`}${teamSwitcher(store, user, workspace.id, config.mode === "hosted")}`,
         }),
       );
     }
@@ -368,7 +370,7 @@ export async function createApp(
     const user = requireUser(req, res);
     if (!user) return;
     const { workspace, role } = currentWorkspace(req, user)!;
-    if (!canManage(role)) return res.status(403).send("Seuls les propriétaires et admins peuvent inviter.");
+    if (!canManage(role)) return res.status(403).send(tr("Seuls les propriétaires et admins peuvent inviter."));
     const email = String(req.body.email ?? "");
     const newRole = (String(req.body.role ?? "member") === "admin" ? "admin" : "member") as Role;
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) {
@@ -376,7 +378,7 @@ export async function createApp(
     }
     const existing = store.userByEmail(email);
     if (existing && store.membership(workspace.id, existing.id)?.status === "active") {
-      return res.status(400).send(teamPage(store, config, user, workspace.id, role, { error: "Cette personne fait déjà partie de l'équipe." }));
+      return res.status(400).send(teamPage(store, config, user, workspace.id, role, { error: tr("Cette personne fait déjà partie de l'équipe.") }));
     }
     const limit = memberLimitMessage(config, store, workspace);
     if (limit) return res.status(402).send(teamPage(store, config, user, workspace.id, role, { error: limit }));
@@ -424,26 +426,26 @@ export async function createApp(
       res.redirect("/id/team");
     } catch (error) {
       console.error("team sync:", error);
-      res.status(502).send(teamPage(store, config, user, workspace.id, role, { error: syncError }));
+      res.status(502).send(teamPage(store, config, user, workspace.id, role, { error: syncError() }));
     }
   });
 
   // ---------- accept an invitation ----------
   app.get("/id/invite/:token", (req, res) => {
     const invite = store.inviteByToken(req.params.token);
-    if (!invite) return res.status(404).send(authPage({ title: "Invitation", body: `<h1>Invitation expirée</h1><p class="lead">Ce lien n'est plus valable. Demande-en un nouveau à ton équipe.</p>` }));
+    if (!invite) return res.status(404).send(authPage({ title: tr("Invitation"), body: tr`<h1>Invitation expirée</h1><p class="lead">Ce lien n'est plus valable. Demande-en un nouveau à ton équipe.</p>` }));
     res.send(invitePage(req, invite));
   });
   app.post("/id/invite/:token", form, sameOrigin, async (req, res) => {
     const invite = store.inviteByToken(req.params.token);
-    if (!invite) return res.status(404).send(authPage({ title: "Invitation", body: `<h1>Invitation expirée</h1><p class="lead">Ce lien n'est plus valable.</p>` }));
+    if (!invite) return res.status(404).send(authPage({ title: tr("Invitation"), body: tr`<h1>Invitation expirée</h1><p class="lead">Ce lien n'est plus valable.</p>` }));
     let user = currentUser(req);
     if (!user && signIn.passwords && !store.userByEmail(invite.email)) {
       // No e-mail service: the invitation link is the proof. Make the account here.
       const name = String(req.body.name ?? "").trim().slice(0, 80);
       const password = String(req.body.password ?? "");
-      if (!name) return res.status(400).send(invitePage(req, invite, "Indique ton nom."));
-      if (password.length < 10) return res.status(400).send(invitePage(req, invite, "Le mot de passe doit faire au moins 10 caractères."));
+      if (!name) return res.status(400).send(invitePage(req, invite, tr("Indique ton nom.")));
+      if (password.length < 10) return res.status(400).send(invitePage(req, invite, tr("Le mot de passe doit faire au moins 10 caractères.")));
       user = store.createUser(invite.email, name, password);
       setSession(res, user);
     }
@@ -455,7 +457,7 @@ export async function createApp(
       await bridge.admit(invite.workspace_id, user.email, user.name || user.email, teamRole);
     } catch (error) {
       console.error("team sync:", error);
-      return res.status(502).send(invitePage(req, invite, syncError));
+      return res.status(502).send(invitePage(req, invite, syncError()));
     }
     store.addMember(invite.workspace_id, user.id, teamRole);
     const project = invite.project_id ? library.folder(invite.project_id) : null;
@@ -476,34 +478,34 @@ export async function createApp(
     const proj = invite.project_id ? library.folder(invite.project_id) : null;
     const roleWord = proj ? (library.access.roleDef(invite.workspace_id, proj.id, invite.project_role ?? null)?.label ?? "") : "";
     const who = proj
-      ? `<div class="who"><span class="av">${esc(initials)}</span><div><b style="font-weight:500">${esc(inviter?.name ?? "Ton équipe")}</b> t'invite dans le projet <b style="font-weight:500">${esc(proj.name)}</b> (${esc(ws?.name ?? "")})${roleWord ? `, comme ${esc(roleWord.toLowerCase())}` : ""}</div></div>`
-      : `<div class="who"><span class="av">${esc(initials)}</span><div><b style="font-weight:500">${esc(inviter?.name ?? "Ton équipe")}</b> t'invite dans l'espace <b style="font-weight:500">${esc(ws?.name ?? "")}</b></div></div>`;
-    const join = proj ? "Rejoins le projet" : "Rejoins l'équipe";
+      ? tr`<div class="who"><span class="av">${esc(initials)}</span><div><b style="font-weight:500">${esc(inviter?.name ?? tr("Ton équipe"))}</b> t'invite dans le projet <b style="font-weight:500">${esc(proj.name)}</b> (${esc(ws?.name ?? "")})${roleWord ? `, comme ${esc(roleWord.toLowerCase())}` : ""}</div></div>`
+      : tr`<div class="who"><span class="av">${esc(initials)}</span><div><b style="font-weight:500">${esc(inviter?.name ?? tr("Ton équipe"))}</b> t'invite dans l'espace <b style="font-weight:500">${esc(ws?.name ?? "")}</b></div></div>`;
+    const join = proj ? tr("Rejoins le projet") : tr("Rejoins l'équipe");
     let action: string;
     if (user && user.email === invite.email) {
-      action = `<h1 style="font-size:28px">${join}</h1><p class="lead">Tu es connecté avec <b>${esc(user.email)}</b>.</p>${errorBox(error)}
-<form method="post" action="${esc(here)}"><button class="btn primary">Rejoindre ${esc(proj?.name ?? ws?.name ?? "l'espace")}</button></form>`;
+      action = tr`<h1 style="font-size:28px">${join}</h1><p class="lead">Tu es connecté avec <b>${esc(user.email)}</b>.</p>${errorBox(error)}
+<form method="post" action="${esc(here)}"><button class="btn primary">Rejoindre ${esc(proj?.name ?? ws?.name ?? tr("l'espace"))}</button></form>`;
     } else if (user) {
-      action = `<h1 style="font-size:28px">Mauvaise adresse</h1><p class="lead">Cette invitation est pour <b>${esc(invite.email)}</b>, et tu es connecté avec <b>${esc(user.email)}</b>.</p>
+      action = tr`<h1 style="font-size:28px">Mauvaise adresse</h1><p class="lead">Cette invitation est pour <b>${esc(invite.email)}</b>, et tu es connecté avec <b>${esc(user.email)}</b>.</p>
 <a class="btn" href="/id/logout">Changer d'adresse</a>`;
     } else if (signIn.passwords && !store.userByEmail(invite.email)) {
-      action = `<h1 style="font-size:28px">${join}</h1><p class="lead">Crée ton compte pour <b>${esc(invite.email)}</b>.</p>${errorBox(error)}
+      action = tr`<h1 style="font-size:28px">${join}</h1><p class="lead">Crée ton compte pour <b>${esc(invite.email)}</b>.</p>${errorBox(error)}
 <form method="post" action="${esc(here)}">
 <label for="name">Ton nom</label><input class="in" id="name" name="name" autocomplete="name" required>
 <label for="password">Choisis un mot de passe (10 caractères minimum)</label><input class="in" id="password" name="password" type="password" autocomplete="new-password" minlength="10" required>
 <button class="btn primary">Rejoindre</button></form>`;
     } else {
-      const buttons = social.map((p) => `<a class="btn" href="/id/oauth/${p.id}?next=${encodeURIComponent(here)}">${icons[p.id]}Continuer avec ${esc(p.label)}</a>`).join("");
+      const buttons = social.map((p) => tr`<a class="btn" href="/id/oauth/${p.id}?next=${encodeURIComponent(here)}">${icons[p.id]}Continuer avec ${esc(p.label)}</a>`).join("");
       const form = signIn.passwords
-        ? `<form method="post" action="/id/login/password"><input type="hidden" name="next" value="${esc(here)}"><input type="hidden" name="email" value="${esc(invite.email)}">
+        ? tr`<form method="post" action="/id/login/password"><input type="hidden" name="next" value="${esc(here)}"><input type="hidden" name="email" value="${esc(invite.email)}">
 <label for="password">Ton mot de passe</label><input class="in" id="password" name="password" type="password" autocomplete="current-password" required>
 <button class="btn primary">Se connecter</button></form>`
-        : `<form method="post" action="/id/login/email"><input type="hidden" name="next" value="${esc(here)}"><input type="hidden" name="email" value="${esc(invite.email)}">
+        : tr`<form method="post" action="/id/login/email"><input type="hidden" name="next" value="${esc(here)}"><input type="hidden" name="email" value="${esc(invite.email)}">
 <button class="btn primary">Recevoir un code par e-mail</button></form>`;
-      action = `<h1 style="font-size:28px">${join}</h1><p class="lead">Connecte-toi avec <b>${esc(invite.email)}</b>, l'adresse invitée.</p>${errorBox(error)}${buttons}${form}
+      action = tr`<h1 style="font-size:28px">${join}</h1><p class="lead">Connecte-toi avec <b>${esc(invite.email)}</b>, l'adresse invitée.</p>${errorBox(error)}${buttons}${form}
 <p class="legal">Pas besoin de compte pour lire une page partagée par lien public.</p>`;
     }
-    return authPage({ title: "Invitation", signedIn: Boolean(user), body: who + action });
+    return authPage({ title: tr("Invitation"), signedIn: Boolean(user), body: who + action });
   };
 
   // ---------- OpenID Connect sign-in for the library and for agents ----------
@@ -526,7 +528,7 @@ export async function createApp(
       if (details.prompt.name === "consent") {
         const firstParty = client?.clientId === ARTIFACT_SERVER_CLIENT_ID || Boolean(serviceUser);
         if (firstParty) return await grantConsent(provider, req, res, details);
-        const clientName = (client?.clientName as string | undefined) ?? "Une application";
+        const clientName = (client?.clientName as string | undefined) ?? tr("Une application");
         const known = user && active && client ? store.agentFor(active.workspace.id, user.id, client.clientId, true) : null;
         const mine = user && active && !known ? store.agentsOf(active.workspace.id, user.id) : [];
         const guess = known ?? (mine.length ? store.sameAgent(mine, clientName, clientName) : undefined);
@@ -545,7 +547,7 @@ export async function createApp(
         const sure = sameApp.length === 1 ? sameApp[0] : undefined;
         return res.send(consentPage(details.uid, clientName, user, active?.workspace.name ?? "", known?.name ?? clientName, known || sure ? [] : mine, guess?.id, sure, clientOrigin(client)));
       }
-      res.status(400).send("Étape de connexion inconnue");
+      res.status(400).send(tr("Étape de connexion inconnue"));
     } catch (error) {
       next(error);
     }
@@ -555,14 +557,14 @@ export async function createApp(
     try {
       const details = await provider.interactionDetails(req, res);
       if (req.body.decision !== "allow" && req.body.decision !== "other") {
-        return await provider.interactionFinished(req, res, { error: "access_denied", error_description: "Refusé par la personne" }, { mergeWithLastSubmission: false });
+        return await provider.interactionFinished(req, res, { error: "access_denied", error_description: tr("Refusé par la personne") }, { mergeWithLastSubmission: false });
       }
       const user = details.session?.accountId ? store.userById(details.session.accountId) : null;
       const team = user ? store.membershipsOf(user.id)[0] : undefined;
       const client = await provider.Client.find(details.params.client_id as string);
       if (user && team && client && client.clientId !== ARTIFACT_SERVER_CLIENT_ID) {
         const reuse = req.body.decision === "other" ? "new" : typeof req.body.agent === "string" && req.body.agent ? String(req.body.agent) : undefined;
-        store.ensureAgent(team.workspace_id, user.id, client.clientId, (client.clientName as string | undefined) ?? "Agent", reuse && reuse !== "new" ? "" : String(req.body.agent_name ?? ""), reuse);
+        store.ensureAgent(team.workspace_id, user.id, client.clientId, (client.clientName as string | undefined) ?? tr("Agent"), reuse && reuse !== "new" ? "" : String(req.body.agent_name ?? ""), reuse);
       }
       await grantConsent(provider, req, res, details);
     } catch (error) {
@@ -609,20 +611,20 @@ export async function createApp(
     const { token } = await libraryToken(user, "dada-deck-editor");
     return fetch(`${config.connectorInternalUrl}${path}`, {
       ...init,
-      headers: { ...(init.headers ?? {}), "x-dada-internal-secret": config.internalSecret, authorization: `Bearer ${token}` },
+      headers: { ...(init.headers ?? {}), "x-dada-internal-secret": config.internalSecret, "x-dada-lang": lang(), authorization: `Bearer ${token}` },
     });
   };
   app.get("/id/deck/:id", async (req, res) => {
     const user = requireUser(req, res);
     if (!user) return;
     const id = deckId(req);
-    if (!id) return res.status(404).send(page({ title: "Deck introuvable", body: errorBox("Ce deck n'existe pas."), user }));
+    if (!id) return res.status(404).send(page({ title: tr("Deck introuvable"), body: errorBox(tr("Ce deck n'existe pas.")), user }));
     try {
       const upstream = await toConnector(`/internal/deck/${id}/page?save_url=${encodeURIComponent(`/id/deck/${id}/save`)}`, user);
       if (!upstream.ok) {
         const body = (await upstream.json().catch(() => ({}))) as { error?: string };
         const status = upstream.status === 404 ? 404 : 502;
-        return res.status(status).send(page({ title: "Deck", user, body: errorBox(status === 404 ? "Ce deck est introuvable, ou vous n'y avez pas accès." : `Le deck n'a pas pu s'ouvrir : ${body.error ?? upstream.status}`) }));
+        return res.status(status).send(page({ title: "Deck", user, body: errorBox(status === 404 ? tr("Ce deck est introuvable, ou vous n'y avez pas accès.") : tr`Le deck n'a pas pu s'ouvrir : ${body.error ?? upstream.status}`) }));
       }
       let html = await upstream.text();
       const ws = currentWorkspace(req, user);
@@ -640,7 +642,7 @@ export async function createApp(
       }
       res.set("Cache-Control", "no-store").set("X-Frame-Options", "SAMEORIGIN").type("html").send(html);
     } catch (error) {
-      res.status(502).send(page({ title: "Deck", user, body: errorBox(`Le deck n'a pas pu s'ouvrir : ${error instanceof Error ? error.message : error}`) }));
+      res.status(502).send(page({ title: "Deck", user, body: errorBox(tr`Le deck n'a pas pu s'ouvrir : ${error instanceof Error ? error.message : error}`) }));
     }
   });
 
@@ -653,12 +655,12 @@ export async function createApp(
     const user = currentUser(req);
     const ws = user ? currentWorkspace(req, user) : null;
     if (!user || !ws) {
-      res.status(401).json({ error: "Votre session a expiré. Reconnectez-vous." });
+      res.status(401).json({ error: tr("Votre session a expiré. Reconnectez-vous.") });
       return null;
     }
     const origin = req.get("origin");
     if (req.method !== "GET" && (origin ? origin !== config.publicUrl : req.get("sec-fetch-site") !== "same-origin")) {
-      res.status(403).json({ error: "Requête refusée." });
+      res.status(403).json({ error: tr("Requête refusée.") });
       return null;
     }
     const id = deckId(req);
@@ -688,7 +690,7 @@ export async function createApp(
     const from = String(req.body?.from ?? "");
     // version 0: whatever applies now, the latest version of the same theme included.
     const offer = from ? themes.offer(who.viewer, { id: from, version: 0 }, deckFolderChain(who.viewer, who.id)) : null;
-    if (!offer) return res.status(400).json({ error: "Ce deck a déjà le bon thème." });
+    if (!offer) return res.status(400).json({ error: tr("Ce deck a déjà le bon thème.") });
     try {
       const upstream = await toConnector(`/internal/deck/${who.id}/theme`, who.user, {
         method: "POST",
@@ -721,7 +723,7 @@ export async function createApp(
     if (!who) return;
     const from = String(req.body?.from ?? "");
     const offer = from ? themes.offer(who.viewer, { id: from, version: 0 }, deckFolderChain(who.viewer, who.id, "page")) : null;
-    if (!offer) return res.status(400).json({ error: "Cette page a déjà le bon thème." });
+    if (!offer) return res.status(400).json({ error: tr("Cette page a déjà le bon thème.") });
     try {
       const upstream = await toConnector(`/internal/page/${who.id}/theme`, who.user, {
         method: "POST",
@@ -768,20 +770,20 @@ export async function createApp(
   app.post("/id/deck/new", express.json({ limit: "64kb" }), sameOrigin, async (req, res) => {
     const user = currentUser(req);
     const ws = user ? currentWorkspace(req, user) : null;
-    if (!user || !ws) return res.status(401).json({ error: "Votre session a expiré. Reconnectez-vous." });
-    if (req.get("origin") === undefined && req.get("sec-fetch-site") !== "same-origin") return res.status(403).json({ error: "Requête refusée." });
+    if (!user || !ws) return res.status(401).json({ error: tr("Votre session a expiré. Reconnectez-vous.") });
+    if (req.get("origin") === undefined && req.get("sec-fetch-site") !== "same-origin") return res.status(403).json({ error: tr("Requête refusée.") });
     const viewer = { userId: user.id, workspaceId: ws.workspace.id, role: ws.role };
     const folderId = req.body?.folder_id ? String(req.body.folder_id) : null;
-    if (folderId && !library.canSeeFolder(viewer, folderId)) return res.status(404).json({ error: "Dossier introuvable." });
-    if (!library.allowed(viewer, folderId, "edit")) return res.status(403).json({ error: "Votre rôle dans ce projet ne permet pas d'y ajouter un deck." });
+    if (folderId && !library.canSeeFolder(viewer, folderId)) return res.status(404).json({ error: tr("Dossier introuvable.") });
+    if (!library.allowed(viewer, folderId, "edit")) return res.status(403).json({ error: tr("Votre rôle dans ce projet ne permet pas d'y ajouter un deck.") });
     try {
       const upstream = await toConnector("/internal/deck/new", user, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ title: req.body?.title, lang: req.body?.lang, ...deckTheme(viewer, folderId) }),
+        body: JSON.stringify({ title: req.body?.title, lang: req.body?.lang ?? lang(), ...deckTheme(viewer, folderId) }),
       });
       const made = (await upstream.json().catch(() => ({}))) as { id?: string; review_link?: string; title?: string; error?: string };
-      if (!upstream.ok || !made.id) return res.status(upstream.ok ? 502 : upstream.status).json({ error: made.error ?? "Le deck n'a pas pu être créé." });
+      if (!upstream.ok || !made.id) return res.status(upstream.ok ? 502 : upstream.status).json({ error: made.error ?? tr("Le deck n'a pas pu être créé.") });
       const item = library.upsertItem(viewer, { kind: "deck", ref: made.id, title: made.title ?? "Deck", url: made.review_link, folderId });
       res.status(201).json({ id: made.id, item_id: item.id, folder_id: item.folder_id, edit_url: `/id/deck/${made.id}`, review_link: made.review_link });
     } catch (error) {
@@ -791,8 +793,8 @@ export async function createApp(
 
   app.post("/id/deck/:id/save", express.json({ limit: "2mb" }), sameOrigin, async (req, res) => {
     const user = currentUser(req);
-    if (!user || !currentWorkspace(req, user)) return res.status(401).json({ error: "Votre session a expiré. Reconnectez-vous." });
-    if (req.get("origin") === undefined && req.get("sec-fetch-site") !== "same-origin") return res.status(403).json({ error: "Requête refusée." });
+    if (!user || !currentWorkspace(req, user)) return res.status(401).json({ error: tr("Votre session a expiré. Reconnectez-vous.") });
+    if (req.get("origin") === undefined && req.get("sec-fetch-site") !== "same-origin") return res.status(403).json({ error: tr("Requête refusée.") });
     const id = deckId(req);
     if (!id) return res.status(404).json({ error: "Deck introuvable." });
     try {
@@ -809,8 +811,8 @@ export async function createApp(
 
   app.post("/id/deck/:id/comment", express.json({ limit: "64kb" }), sameOrigin, async (req, res) => {
     const user = currentUser(req);
-    if (!user || !currentWorkspace(req, user)) return res.status(401).json({ error: "Votre session a expiré. Reconnectez-vous." });
-    if (req.get("origin") === undefined && req.get("sec-fetch-site") !== "same-origin") return res.status(403).json({ error: "Requête refusée." });
+    if (!user || !currentWorkspace(req, user)) return res.status(401).json({ error: tr("Votre session a expiré. Reconnectez-vous.") });
+    if (req.get("origin") === undefined && req.get("sec-fetch-site") !== "same-origin") return res.status(403).json({ error: tr("Requête refusée.") });
     const id = deckId(req);
     if (!id) return res.status(404).json({ error: "Deck introuvable." });
     try {
@@ -840,10 +842,10 @@ export async function createApp(
     try {
       const upstream = await toConnector(`/internal/page/${encodeURIComponent(ref)}/html`, user);
       res.set("Content-Security-Policy", sandbox).set("Cache-Control", "private, no-cache").type("html");
-      if (!upstream.ok) return res.status(upstream.status).send(frameShell(upstream.status === 404 ? "Cette page est introuvable, ou vous n'y avez pas accès." : "Cette page n'a pas pu s'ouvrir."));
+      if (!upstream.ok) return res.status(upstream.status).send(frameShell(upstream.status === 404 ? tr("Cette page est introuvable, ou vous n'y avez pas accès.") : tr("Cette page n'a pas pu s'ouvrir.")));
       res.send(await upstream.text());
     } catch {
-      res.status(502).set("Content-Security-Policy", sandbox).type("html").send(frameShell("Cette page n'a pas pu s'ouvrir."));
+      res.status(502).set("Content-Security-Policy", sandbox).type("html").send(frameShell(tr("Cette page n'a pas pu s'ouvrir.")));
     }
   });
 
@@ -1045,7 +1047,7 @@ export async function createApp(
     const existing = store.userByEmail(email);
     const membership = existing && store.membership(workspace.id, existing.id);
     if (existing && membership) {
-      if (membership.status !== "active") return { kind: "error", email, error: "Cette personne est désactivée dans l'équipe. Réactive-la d'abord dans Équipe." };
+      if (membership.status !== "active") return { kind: "error", email, error: tr("Cette personne est désactivée dans l'équipe. Réactive-la d'abord dans Équipe.") };
       library.access.setMember(project.id, existing.id, role, a.user.id);
       return { kind: "added", email, name: existing.name || email };
     }
@@ -1270,7 +1272,7 @@ export async function createApp(
   app.use((error: unknown, _req: Request, res: Response, _next: NextFunction) => {
     console.error(error);
     if (res.headersSent) return;
-    res.status(500).send(page({ title: "Erreur", narrow: true, body: `<h1>Un problème est survenu</h1><p class="lead">Réessaie. Si ça continue, regarde les journaux du serveur.</p>` }));
+    res.status(500).send(page({ title: tr("Erreur"), narrow: true, body: tr`<h1>Un problème est survenu</h1><p class="lead">Réessaie. Si ça continue, regarde les journaux du serveur.</p>` }));
   });
 
   return { app, provider, bridge, mailer, updates, mediaIndex, cloudJobs };
@@ -1280,11 +1282,11 @@ function teamSwitcher(store: Store, user: User, currentId: string, hosted: boole
   const others = store.membershipsOf(user.id).filter((m) => m.workspace_id !== currentId);
   if (!others.length && !hosted) return "";
   const links = others.map((m) => `<a class="card" href="/id/switch/${esc(m.workspace_id)}"><b>${esc(m.name)}</b><span>${esc(roleLabel[m.role])}</span></a>`).join("");
-  const create = hosted ? `<a class="card" href="/id/space"><b>+ Nouvel espace</b><span>Pour une autre équipe ou un autre client.</span></a>` : "";
-  return `<h2>Tes autres espaces</h2><div class="cards">${links}${create}</div>`;
+  const create = hosted ? tr`<a class="card" href="/id/space"><b>+ Nouvel espace</b><span>Pour une autre équipe ou un autre client.</span></a>` : "";
+  return tr`<h2>Tes autres espaces</h2><div class="cards">${links}${create}</div>`;
 }
 
-const syncError = "La bibliothèque n'a pas pu être mise à jour. Le propriétaire doit l’ouvrir une fois, puis réessaie.";
+const syncError = () => tr("La bibliothèque n'a pas pu être mise à jour. Le propriétaire doit l’ouvrir une fois, puis réessaie.");
 
 /** True when every return address of an app is on the person's own computer (127.0.0.1, ::1 or localhost). */
 export function onThisComputer(uris: readonly string[] | undefined): boolean {
@@ -1347,7 +1349,7 @@ function clientOrigin(client: { clientId: string; redirectUris?: readonly string
   if (!first) return undefined;
   try {
     const u = new URL(first);
-    if (["127.0.0.1", "[::1]", "localhost"].includes(u.hostname)) return { host: "ton ordinateur", verified: false };
+    if (["127.0.0.1", "[::1]", "localhost"].includes(u.hostname)) return { host: tr("ton ordinateur"), verified: false };
     return { host: u.host, verified: false };
   } catch {
     return undefined;
@@ -1356,16 +1358,16 @@ function clientOrigin(client: { clientId: string; redirectUris?: readonly string
 
 function consentPage(uid: string, clientName: string, user: User | null, team: string, agentName: string, mine: Agent[] = [], guess?: string, sure?: Agent, origin?: { host: string; verified: boolean }) {
   const from = origin
-    ? `<p class="lead" style="text-align:center;margin-top:-6px;font-size:14px">${origin.verified ? `Vient de <b>${esc(origin.host)}</b> (adresse vérifiée)` : `Revient vers <b>${esc(origin.host)}</b>`}</p>`
+    ? `<p class="lead" style="text-align:center;margin-top:-6px;font-size:14px">${origin.verified ? tr`Vient de <b>${esc(origin.host)}</b> (adresse vérifiée)` : tr`Revient vers <b>${esc(origin.host)}</b>`}</p>`
     : "";
   const perm = (text: string) => `<li>${icons.check}${esc(text)}</li>`;
   if (sure) {
     return authPage({
-      title: "Reconnecter",
+      title: tr("Reconnecter"),
       signedIn: true,
-      body: `<div style="display:flex;justify-content:center;margin-bottom:14px">${avatar({ key: sure.id, name: sure.name, owner: user?.name ?? "" }, 48)}</div>
+      body: tr`<div style="display:flex;justify-content:center;margin-bottom:14px">${avatar({ key: sure.id, name: sure.name, owner: user?.name ?? "" }, 48)}</div>
 <h1 style="text-align:center;font-size:28px">${esc(sure.name)} se reconnecte</h1>
-${from}<p class="lead" style="text-align:center">C'est le même agent, avec le même identifiant${team ? ` dans ${esc(team)}` : ""}. Connecté en tant que <b>${esc(user?.name ?? "")}</b>.</p>
+${from}<p class="lead" style="text-align:center">C'est le même agent, avec le même identifiant${team ? tr` dans ${esc(team)}` : ""}. Connecté en tant que <b>${esc(user?.name ?? "")}</b>.</p>
 <form method="post" action="/id/interaction/${esc(uid)}/consent" style="display:flex;flex-direction:column;gap:12px"><input type="hidden" name="agent" value="${esc(sure.id)}">
 <button class="btn primary" name="decision" value="allow" autofocus>Continuer</button>
 <button class="btn quiet" name="decision" value="other">C'est un autre agent</button>
@@ -1375,21 +1377,21 @@ ${from}<p class="lead" style="text-align:center">C'est le même agent, avec le m
   }
   // A reconnection (or the same app on another computer) is the same agent: offer the person's agents first.
   const choice = mine.length
-    ? `<fieldset class="pick"><legend>C'est lequel de tes agents ?</legend>${mine
+    ? tr`<fieldset class="pick"><legend>C'est lequel de tes agents ?</legend>${mine
         .map(
           (a) =>
-            `<label><input type="radio" name="agent" value="${esc(a.id)}"${a.id === guess ? " checked" : ""}>${avatar({ key: a.id, name: a.name, owner: user?.name ?? "" }, 24)}<span><b>${esc(a.name)}</b><small>${a.status === "active" ? "le même, qui se reconnecte" : "accès coupé, il revient"}</small></span></label>`,
+            `<label><input type="radio" name="agent" value="${esc(a.id)}"${a.id === guess ? " checked" : ""}>${avatar({ key: a.id, name: a.name, owner: user?.name ?? "" }, 24)}<span><b>${esc(a.name)}</b><small>${a.status === "active" ? tr("le même, qui se reconnecte") : tr("accès coupé, il revient")}</small></span></label>`,
         )
         .join("")}<label><input type="radio" name="agent" value="new"${guess ? "" : " checked"}><span class="av-new">+</span><span><b>Un nouvel agent</b><small>avec son propre identifiant</small></span></label></fieldset>
 <label for="agent_name" style="margin:0 0 -6px">Nom du nouvel agent</label><input id="agent_name" type="text" name="agent_name" value="${esc(agentName)}" maxlength="60">`
-    : `<label for="agent_name" style="margin:0 0 -6px">Nom de l'agent</label><input id="agent_name" type="text" name="agent_name" value="${esc(agentName)}" maxlength="60">`;
+    : tr`<label for="agent_name" style="margin:0 0 -6px">Nom de l'agent</label><input id="agent_name" type="text" name="agent_name" value="${esc(agentName)}" maxlength="60">`;
   return authPage({
-    title: "Autoriser",
+    title: tr("Autoriser"),
     signedIn: true,
-    body: `<div class="apps"><span class="ic">${/claude/i.test(clientName) ? icons.claude : `<b>${esc(clientName.slice(0, 1).toUpperCase())}</b>`}</span><span class="dots">· · ·</span><span class="ic">${logoSvg("width:30px;height:30px")}</span></div>
+    body: tr`<div class="apps"><span class="ic">${/claude/i.test(clientName) ? icons.claude : `<b>${esc(clientName.slice(0, 1).toUpperCase())}</b>`}</span><span class="dots">· · ·</span><span class="ic">${logoSvg("width:30px;height:30px")}</span></div>
 <h1 style="text-align:center;font-size:28px">${esc(clientName)} veut rejoindre ${team ? esc(team) : esc(PRODUCT)} comme ton agent</h1>
-${from}<p class="lead" style="text-align:center">Connecté en tant que <b>${esc(user?.name ?? "")}</b>. ${mine.length ? "Une reconnexion garde le même agent, avec le même identifiant." : `Ce que fera l'agent s'affichera « ${esc(agentName)} · pour ${esc(user?.name ?? "toi")} ».`}</p>
-<ul class="perm">${perm("Publier et mettre à jour des pages en ton nom")}${perm("Lire les pages et les commentaires de ton espace")}${perm("Jamais supprimer une page, ni changer qui y a accès")}</ul>
+${from}<p class="lead" style="text-align:center">Connecté en tant que <b>${esc(user?.name ?? "")}</b>. ${mine.length ? tr("Une reconnexion garde le même agent, avec le même identifiant.") : tr`Ce que fera l'agent s'affichera « ${esc(agentName)} · pour ${esc(user?.name ?? "toi")} ».`}</p>
+<ul class="perm">${perm(tr("Publier et mettre à jour des pages en ton nom"))}${perm(tr("Lire les pages et les commentaires de ton espace"))}${perm(tr("Jamais supprimer une page, ni changer qui y a accès"))}</ul>
 <form method="post" action="/id/interaction/${esc(uid)}/consent" style="display:flex;flex-direction:column;gap:12px">
 ${choice}
 <button class="btn primary" name="decision" value="allow">Autoriser</button>
@@ -1408,16 +1410,16 @@ function teamPage(
 ) {
   const manage = role === "owner" || role === "admin";
   const domain = store.workspace(workspaceId)?.allowed_domain;
-  const openNote = domain ? ` Toute personne avec une adresse @${esc(domain)} peut aussi entrer.` : "";
+  const openNote = domain ? tr` Toute personne avec une adresse @${esc(domain)} peut aussi entrer.` : "";
   const members = store.members(workspaceId);
   const invites = store.pendingInvites(workspaceId);
   const rows = members
     .map((m) => {
-      const status = m.status === "disabled" ? ` <span class="tag red">Désactivé</span>` : "";
+      const status = m.status === "disabled" ? tr` <span class="tag red">Désactivé</span>` : "";
       const action =
         manage && m.role !== "owner" && m.user_id !== user.id
           ? `<form method="post" action="/id/team/member"><input type="hidden" name="user" value="${esc(m.user_id)}">
-<button class="ghost" name="action" value="${m.status === "disabled" ? "enable" : "disable"}">${m.status === "disabled" ? "Réactiver" : "Désactiver"}</button></form>`
+<button class="ghost" name="action" value="${m.status === "disabled" ? "enable" : "disable"}">${m.status === "disabled" ? tr("Réactiver") : tr("Désactiver")}</button></form>`
           : "";
       return `<tr><td>${esc(m.name)}${status}</td><td>${esc(m.email)}</td><td><span class="tag">${esc(roleLabel[m.role])}</span></td><td>${action}</td></tr>`;
     })
@@ -1428,49 +1430,49 @@ function teamPage(
   const seen = (iso: string | null) => {
     if (!iso) return "jamais";
     const min = Math.round((Date.now() - new Date(iso).getTime()) / 60_000);
-    if (min < 2) return "à l'instant";
-    if (min < 60) return `il y a ${min} min`;
-    if (min < 24 * 60) return `il y a ${Math.round(min / 60)} h`;
-    return `le ${new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "short" })}`;
+    if (min < 2) return tr("à l'instant");
+    if (min < 60) return tr`il y a ${min} min`;
+    if (min < 24 * 60) return tr`il y a ${Math.round(min / 60)} h`;
+    return tr`le ${new Date(iso).toLocaleDateString(locale(), { day: "numeric", month: "short" })}`;
   };
   const agentRows = agents
     .map(
       (a) =>
         `<tr><td><span class="who-cell">${avatar({ key: a.id, name: a.name, owner: a.owner_name }, 22)}${esc(a.name)}</span></td><td><span class="who-cell">${avatar({ key: a.owner_email, name: a.owner_name, owner: null }, 22)}${esc(a.owner_name)}</span></td><td>${esc(seen(a.last_seen_at))}</td><td>${
-          manage || a.owner_user_id === user.id ? `<a class="ghost" href="/review/settings/agents" target="_top">Gérer</a>` : ""
+          manage || a.owner_user_id === user.id ? tr`<a class="ghost" href="/review/settings/agents" target="_top">Gérer</a>` : ""
         }</td></tr>`,
     )
     .join("");
-  const agentsTable = `<h2>Agents</h2>${
+  const agentsTable = tr`<h2>Agents</h2>${
     agents.length
-      ? `<table><tr><th>Agent</th><th>Agit pour</th><th>Dernière activité</th><th></th></tr>${agentRows}</table>`
-      : `<p class="lead">Aucun agent pour l'instant. Un agent apparaît ici quand quelqu'un relie Claude, ChatGPT ou son propre agent.</p>`
-  }<p class="hint">Chaque agent a son propre identifiant et agit pour une seule personne, jamais avec plus de droits qu'elle.${cut ? ` ${cut} accès coupé${cut > 1 ? "s" : ""} ne ${cut > 1 ? "sont" : "est"} pas affiché${cut > 1 ? "s" : ""}.` : ""}</p>`;
+      ? tr`<table><tr><th>Agent</th><th>Agit pour</th><th>Dernière activité</th><th></th></tr>${agentRows}</table>`
+      : tr`<p class="lead">Aucun agent pour l'instant. Un agent apparaît ici quand quelqu'un relie Claude, ChatGPT ou son propre agent.</p>`
+  }<p class="hint">Chaque agent a son propre identifiant et agit pour une seule personne, jamais avec plus de droits qu'elle.${cut ? tr` ${cut} accès coupé${cut > 1 ? "s" : ""} ne ${cut > 1 ? tr("sont") : tr("est")} pas affiché${cut > 1 ? "s" : ""}.` : ""}</p>`;
   const pending = invites.length
-    ? `<h2>Invitations en attente</h2><table>${invites
+    ? tr`<h2>Invitations en attente</h2><table>${invites
         .map(
           (i) =>
-            `<tr><td>${esc(i.email)}</td><td><span class="tag">${esc(roleLabel[i.role])}</span></td><td>expire le ${esc(i.expires_at.slice(0, 10))}</td><td>${
+            tr`<tr><td>${esc(i.email)}</td><td><span class="tag">${esc(roleLabel[i.role])}</span></td><td>expire le ${esc(i.expires_at.slice(0, 10))}</td><td>${
               manage
-                ? `<form method="post" action="/id/team/revoke-invite"><input type="hidden" name="id" value="${esc(i.id)}"><button class="ghost">Annuler</button></form>`
+                ? tr`<form method="post" action="/id/team/revoke-invite"><input type="hidden" name="id" value="${esc(i.id)}"><button class="ghost">Annuler</button></form>`
                 : ""
             }</td></tr>`,
         )
         .join("")}</table>`
     : "";
   const link = opts.inviteLink
-    ? `<div class="note"><b>${opts.mailed ? `Invitation envoyée par e-mail à ${esc(opts.invitedEmail)}.` : `Invitation créée pour ${esc(opts.invitedEmail)}.`}</b> ${opts.mailed ? "Tu peux aussi lui passer ce lien" : "Envoie-lui ce lien"} (valable 14 jours) :${copyField("invite", opts.inviteLink)}</div>`
+    ? tr`<div class="note"><b>${opts.mailed ? tr`Invitation envoyée par e-mail à ${esc(opts.invitedEmail)}.` : tr`Invitation créée pour ${esc(opts.invitedEmail)}.`}</b> ${opts.mailed ? tr("Tu peux aussi lui passer ce lien") : tr("Envoie-lui ce lien")} (valable 14 jours) :${copyField("invite", opts.inviteLink)}</div>`
     : "";
   const inviteForm = manage
-    ? `<h2>Inviter quelqu'un</h2>${link}<form method="post" action="/id/team/invite" class="inline-form">
+    ? tr`<h2>Inviter quelqu'un</h2>${link}<form method="post" action="/id/team/invite" class="inline-form">
 <div><label>Adresse e-mail</label><input name="email" type="email" required></div>
 <div class="shrink"><label>Rôle</label><select name="role"><option value="member">Membre</option><option value="admin">Admin</option></select></div>
 <div class="shrink"><button class="btn primary inline">Inviter</button></div></form>`
     : "";
   return page({
-    title: "Équipe",
+    title: tr("Équipe"),
     user,
-    body: `<h1>Équipe</h1><p class="lead">Les personnes qui ont accès à cet espace.${openNote} <a class="link" href="/id/roles">Rôles de l'équipe</a></p>${errorBox(opts.error)}${inviteForm}
+    body: tr`<h1>Équipe</h1><p class="lead">Les personnes qui ont accès à cet espace.${openNote} <a class="link" href="/id/roles">Rôles de l'équipe</a></p>${errorBox(opts.error)}${inviteForm}
 <h2>Membres</h2><table><tr><th>Nom</th><th>Email</th><th>Rôle</th><th></th></tr>${rows}</table>${agentsTable}${pending}${teamSwitcher(store, user, workspaceId, config.mode === "hosted")}`,
   });
 }

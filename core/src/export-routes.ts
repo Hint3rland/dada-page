@@ -4,6 +4,7 @@ import { ExportError, exportChooser, Exporter, formatsFor, KIND_LABEL, type Expo
 import { PRINT_HEADERS } from "./export-print.ts";
 import { errorBox, page } from "./views.ts";
 import type { Actor } from "./work-routes.ts";
+import { SCRIPT_CACHE, tr, trScript } from "./lang/index.ts";
 
 /**
  * HTTP for exports. The id is a library item (Doc, Sheet, Deck, Canvas, Web) or a folder (a project).
@@ -42,7 +43,7 @@ export function mountExport(app: Express, deps: ExportRouteDeps): void {
 
   // The "Exporter" menu any Dada screen can use: <button data-export="<id>">.
   app.get("/id/export-menu.js", (_req, res) => {
-    res.type("text/javascript").set("Cache-Control", "public, max-age=300").send(MENU_JS);
+    res.type("text/javascript").set(SCRIPT_CACHE).send(trScript(MENU_JS));
   });
 
   app.get("/id/api/export/:id", async (req, res, next) => {
@@ -52,7 +53,7 @@ export function mountExport(app: Express, deps: ExportRouteDeps): void {
       const id = String(req.params.id);
       const found = exporter.find(a, id);
       const base = `/id/export/${encodeURIComponent(id)}`;
-      if ("folder" in found) return res.json({ kind: "folder", title: found.folder.name, formats: [{ format: "zip", label: "Tout le projet (.zip)", url: `${base}/zip` }], page: base });
+      if ("folder" in found) return res.json({ kind: "folder", title: found.folder.name, formats: [{ format: "zip", label: tr("Tout le projet (.zip)"), url: `${base}/zip` }], page: base });
       res.json({
         kind: found.item.kind,
         title: found.item.title,
@@ -75,9 +76,9 @@ export function mountExport(app: Express, deps: ExportRouteDeps): void {
         "folder" in found
           ? exportChooser({ title: found.folder.name, kind: "folder", id: found.folder.id })
           : exportChooser({ title: found.item.title, kind: found.item.kind, id: found.item.id });
-      res.set("Cache-Control", "no-store").send(page({ title: "Exporter", body, user: a.user, embed }));
+      res.set("Cache-Control", "no-store").send(page({ title: tr("Exporter"), body, user: a.user, embed }));
     } catch (error) {
-      if (error instanceof ExportError) return res.status(error.status).send(page({ title: "Exporter", body: errorBox(error.message) }));
+      if (error instanceof ExportError) return res.status(error.status).send(page({ title: tr("Exporter"), body: errorBox(error.message) }));
       next(error);
     }
   });
@@ -89,19 +90,19 @@ export function mountExport(app: Express, deps: ExportRouteDeps): void {
       const found = exporter.find(a, String(req.params.id));
       const format = String(req.params.format);
       if ("folder" in found) {
-        if (format !== "zip") throw new ExportError(400, "Un projet s'exporte en .zip.");
+        if (format !== "zip") throw new ExportError(400, tr("Un projet s'exporte en .zip."));
         return send(res, await exporter.exportFolder(a, found.folder));
       }
-      if (format === "zip") throw new ExportError(400, `Un ${KIND_LABEL[found.item.kind]} ne s'exporte pas en .zip.`);
+      if (format === "zip") throw new ExportError(400, tr`Un ${KIND_LABEL[found.item.kind]} ne s'exporte pas en .zip.`);
       const files = await exporter.exportItem(a, found.item, format as ExportFormat);
-      if (!files.length) throw new ExportError(404, "Rien à exporter dans ce format.");
+      if (!files.length) throw new ExportError(404, tr("Rien à exporter dans ce format."));
       if (files.length === 1) return send(res, files[0]!);
       // A canvas with several pages as pictures: one .zip of pictures.
       const { zipSync, strToU8 } = await import("fflate");
       const zip = zipSync(Object.fromEntries(files.map((f) => [f.filename, typeof f.body === "string" ? strToU8(f.body) : new Uint8Array(f.body)])));
       send(res, { filename: `${files[0]!.filename.replace(/ - [^-]*\.[a-z]+$/, "")}.zip`, contentType: "application/zip", body: Buffer.from(zip) });
     } catch (error) {
-      if (error instanceof ExportError) return res.status(error.status).send(page({ title: "Exporter", body: errorBox(error.message) }));
+      if (error instanceof ExportError) return res.status(error.status).send(page({ title: tr("Exporter"), body: errorBox(error.message) }));
       next(error);
     }
   });

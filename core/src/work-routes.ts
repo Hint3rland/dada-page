@@ -18,6 +18,7 @@ import { agentFaceUrl, avatar, changeList, dayLabel, previewOf, timeOf, whoLine,
 import { assessReadiness, readinessAsk, readinessForAgent, type Readiness, type ReadinessFacts } from "./readiness.ts";
 import type { Themes } from "./themes.ts";
 import type { Here } from "./here.ts";
+import { live, locale, tr } from "./lang/index.ts";
 
 /**
  * Side by side, each page is drawn at a desktop width and scaled down to its half of the screen, so a rich
@@ -192,7 +193,7 @@ const STREAM_FRAME = `<!doctype html><html><head><meta charset="utf-8"><style id
 })();
 </script></body></html>`;
 
-const KIND_LABEL: Record<string, string> = { page: "Page", deck: "Deck", write: "Document", sheet: "Tableur", skill: "Skill", roles: "Rôles" };
+const KIND_LABEL: Record<string, string> = live({ page: "Page", deck: "Deck", write: "Document", sheet: "Tableur", skill: "Skill", roles: "Rôles" });
 
 /** Who acts, as stored on tasks and events: the agent when there is one. */
 function who(a: Actor): { id: string; name: string; owner?: string } {
@@ -215,22 +216,22 @@ export function whoPill(label: string, isAgent: boolean, agentId?: string | null
   if (isAgent) {
     const [agent, owner] = label.split(" · pour ");
     if (agentId?.startsWith("agt_"))
-      return `<span class="who-pill agent" title="Agent"><img class="dot face" src="${agentFaceUrl(agentId)}" alt=""><b>${esc(agent)}</b>${owner ? ` · pour ${esc(owner)}` : ""}</span>`;
-    return `<span class="who-pill agent" title="Agent"><span class="dot">${esc((agent ?? "A").trim().charAt(0).toUpperCase())}</span><b>${esc(agent)}</b>${owner ? ` · pour ${esc(owner)}` : ""}</span>`;
+      return tr`<span class="who-pill agent" title="Agent"><img class="dot face" src="${agentFaceUrl(agentId)}" alt=""><b>${esc(agent)}</b>${owner ? tr`${tr(" · pour ")}${esc(owner)}` : ""}</span>`;
+    return tr`<span class="who-pill agent" title="Agent"><span class="dot">${esc((agent ?? "A").trim().charAt(0).toUpperCase())}</span><b>${esc(agent)}</b>${owner ? tr`${tr(" · pour ")}${esc(owner)}` : ""}</span>`;
   }
   return `<span class="who-pill"><span class="dot">${esc(initials(label))}</span><b>${esc(label)}</b></span>`;
 }
 
 function when(iso: string | null): string {
   if (!iso) return "";
-  return new Date(iso).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  return new Date(iso).toLocaleString(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 
 /** A small line diff (longest common subsequence), with long unchanged runs folded. */
 export function lineDiff(before: string, after: string): { kind: "same" | "add" | "del" | "gap"; text: string }[] {
   const a = before.split("\n");
   const b = after.split("\n");
-  if (a.length * b.length > 4_000_000) return [{ kind: "gap", text: "Trop long pour être comparé ligne à ligne." }];
+  if (a.length * b.length > 4_000_000) return [{ kind: "gap", text: tr("Trop long pour être comparé ligne à ligne.") }];
   const n = a.length;
   const m = b.length;
   const dp = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
@@ -256,7 +257,7 @@ export function lineDiff(before: string, after: string): { kind: "same" | "add" 
     while (e < out.length && out[e]!.kind === "same") e++;
     const run = out.slice(k, e);
     if (run.length > 6) {
-      folded.push(...run.slice(0, k === 0 ? 0 : 2), { kind: "gap", text: `… ${run.length - (k === 0 ? 2 : 4) - (e === out.length ? -2 : 0)} lignes identiques …` }, ...run.slice(e === out.length ? run.length : -2));
+      folded.push(...run.slice(0, k === 0 ? 0 : 2), { kind: "gap", text: tr`… ${run.length - (k === 0 ? 2 : 4) - (e === out.length ? -2 : 0)} lignes identiques …` }, ...run.slice(e === out.length ? run.length : -2));
     } else folded.push(...run);
     k = e;
   }
@@ -265,7 +266,7 @@ export function lineDiff(before: string, after: string): { kind: "same" | "add" 
 
 function diffHtml(before: string, after: string): string {
   const rows = lineDiff(before, after);
-  if (!rows.some((r) => r.kind === "add" || r.kind === "del")) return `<p class="lead">Aucune différence avec la version publiée.</p>`;
+  if (!rows.some((r) => r.kind === "add" || r.kind === "del")) return tr`<p class="lead">Aucune différence avec la version publiée.</p>`;
   return `<div class="diff">${rows.map((r) => `<div class="${r.kind}">${r.kind === "add" ? "+ " : r.kind === "del" ? "− " : r.kind === "gap" ? "" : "  "}${esc(r.text)}</div>`).join("")}</div>`;
 }
 
@@ -410,7 +411,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
     const opt = (x: { id: string; name: string }) => `<option value="${esc(x.id)}"${x.id === current ? " selected" : ""}>${esc(x.name)}</option>`;
     const people = list.filter((x) => !x.owner);
     const agents = list.filter((x) => x.owner);
-    return `<option value="">Tout le projet</option><optgroup label="Personnes">${people.map(opt).join("")}</optgroup>${agents.length ? `<optgroup label="Agents">${agents.map(opt).join("")}</optgroup>` : ""}`;
+    return tr`<option value="">Tout le projet</option><optgroup label="Personnes">${people.map(opt).join("")}</optgroup>${agents.length ? `<optgroup label="Agents">${agents.map(opt).join("")}</optgroup>` : ""}`;
   };
   const whoAvatar = (id: string, name: string, size = 20): string => {
     if (id.startsWith("agt_")) {
@@ -489,7 +490,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
       } catch (error) {
         const status = error instanceof WorkError ? error.status : 500;
         if (!(error instanceof WorkError)) console.error(error);
-        res.status(status).send(page({ title: "Oups", body: `<h1>Impossible</h1><p class="lead">${esc(error instanceof Error ? error.message : "")}</p>` }));
+        res.status(status).send(page({ title: tr("Oups"), body: tr`<h1>Impossible</h1><p class="lead">${esc(error instanceof Error ? error.message : "")}</p>` }));
       }
     };
 
@@ -586,9 +587,9 @@ export function mountWork(app: Express, deps: WorkDeps): void {
     const title =
       String(b.title ?? "").trim() ||
       (kind === SKILL_KIND
-        ? `Skill · ${skillProject ? skillProject.name : "équipe"}`
+        ? `Skill · ${skillProject ? skillProject.name : tr("équipe")}`
         : kind === ROLES_KIND
-          ? `Rôles · ${skillProject ? skillProject.name : "équipe"}`
+          ? tr`Rôles · ${skillProject ? skillProject.name : tr("équipe")}`
           : (library.itemByRef(a.workspaceId, kind as never, ref)?.title ?? ref));
     const summary = String(b.summary ?? "").slice(0, 1000);
     const taskId = typeof b.task_id === "string" && b.task_id ? taskIn(a, b.task_id).id : null;
@@ -807,7 +808,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
       chatTickets.drop(p.id);
       const d = work.decide(p.id, decided === "confirm" ? "confirmed" : "refused", a.user.id);
       if (decided === "refuse") {
-        if (d.task_id) work.setStatus(d.task_id, "doing", who(person), "proposition refusée");
+        if (d.task_id) work.setStatus(d.task_id, "doing", who(person), tr("proposition refusée"));
         await versions.dropBranch(a.workspaceId, p.branch);
         presence.clear(a.workspaceId, p.ref);
       }
@@ -822,7 +823,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
       action = await prepareDecision(a, p, action, decisionInput((req.body ?? {}) as Record<string, unknown>));
       const d = work.decide(p.id, action === "confirm" ? "confirmed" : "refused", a.user.id);
       chatTickets.drop(p.id);
-      if (d.task_id && action === "refuse") work.setStatus(d.task_id, "doing", who(a), "proposition refusée");
+      if (d.task_id && action === "refuse") work.setStatus(d.task_id, "doing", who(a), tr("proposition refusée"));
       if (action === "refuse") await versions.dropBranch(a.workspaceId, p.branch);
       if (action === "refuse") presence.clear(a.workspaceId, p.ref);
       // A skill has nothing else to publish: it changes as soon as it is confirmed.
@@ -857,7 +858,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
       presence.clear(a.workspaceId, p.ref);
       if (done.task_id) {
         const t = work.task(done.task_id)!;
-        told.status(t, work.setStatus(done.task_id, "done", who(a), "proposition publiée"), a);
+        told.status(t, work.setStatus(done.task_id, "done", who(a), tr("proposition publiée")), a);
       }
       notifier?.proposalPushed(done, whoOf(a));
       return { proposal: proposalJson(done) };
@@ -874,15 +875,15 @@ export function mountWork(app: Express, deps: WorkDeps): void {
         const tasks = work.tasks(p.id);
         const open = tasks.filter((t) => t.status !== "done").length;
         const props = work.proposals(a.workspaceId, { projectId: p.id, status: ["open"] }).length;
-        return `<a class="card" href="/id/projects/${esc(p.id)}${q(req)}"><b>${esc(p.name)}</b><span>${open} tâche${open > 1 ? "s" : ""} en cours${props ? ` · ${props} à confirmer` : ""}</span></a>`;
+        return tr`<a class="card" href="/id/projects/${esc(p.id)}${q(req)}"><b>${esc(p.name)}</b><span>${open} tâche${open > 1 ? "s" : ""} en cours${props ? tr` · ${props} à confirmer` : ""}</span></a>`;
       })
       .join("");
     return page({
-      title: "Projets",
+      title: tr("Projets"),
       user: a.user,
       embed: embedded(req),
-      body: `<h1>Projets</h1><p class="lead">Un projet regroupe des dossiers, ses membres, ses tâches et ses règles de validation.</p>
-${list.length ? `<div class="cards">${cards}</div>` : `<p class="lead">Pas encore de projet. <a class="link" href="/">Crée un dossier</a> à la racine de la bibliothèque : il devient un projet.</p>`}`,
+      body: tr`<h1>Projets</h1><p class="lead">Un projet regroupe des dossiers, ses membres, ses tâches et ses règles de validation.</p>
+${list.length ? `<div class="cards">${cards}</div>` : tr`<p class="lead">Pas encore de projet. <a class="link" href="/">Crée un dossier</a> à la racine de la bibliothèque : il devient un projet.</p>`}`,
     });
   }));
 
@@ -908,40 +909,40 @@ ${list.length ? `<div class="cards">${cards}</div>` : `<p class="lead">Pas encor
     if (embedded(req)) {
       if (tab === "tasks") {
         const open = work.tasks(p.id).filter((t) => t.status !== "done").length;
-        return `<div class="pbar"><span class="pcount">${plural(open, "tâche en cours", "tâches en cours")}</span>${extra}</div>`;
+        return `<div class="pbar"><span class="pcount">${plural(open, tr("tâche en cours"), tr("tâches en cours"))}</span>${extra}</div>`;
       }
       if (tab === "proposals") {
         const open = work.proposals(a.workspaceId, { projectId: p.id, status: ["open"] }).length;
-        return `<div class="pbar"><span class="pcount">${plural(open, "proposition ouverte", "propositions ouvertes")}</span></div>`;
+        return `<div class="pbar"><span class="pcount">${plural(open, tr("proposition ouverte"), tr("propositions ouvertes"))}</span></div>`;
       }
       if (tab === "members" || tab === "files") return "";
       // Réglages du projet: its parts as tabs.
       const settings = [
-        ["readiness", "Reprise", `/id/projects/${p.id}/readiness`],
-        ["rules", "Règles", `/id/projects/${p.id}/rules`],
+        ["readiness", tr("Reprise"), `/id/projects/${p.id}/readiness`],
+        ["rules", tr("Règles"), `/id/projects/${p.id}/rules`],
         ["skills", "Skills", `/id/projects/${p.id}/skills`],
         ...(deps.setup
           ? [
-              ["storage", "Stockage", `/id/projects/${p.id}/storage`],
-              ["software", "Logiciels", `/id/projects/${p.id}/software`],
+              ["storage", tr("Stockage"), `/id/projects/${p.id}/storage`],
+              ["software", tr("Logiciels"), `/id/projects/${p.id}/software`],
             ]
           : []),
       ]
         .map(([id, label, href]) => `<a class="${id === tab ? "on" : ""}" href="${esc(href)}${q(req)}">${esc(label)}</a>`)
         .join("");
-      return `<nav class="tabs ptabs" data-swap>${settings}<a href="/id/export/${esc(p.id)}/zip" download title="Docs en Word, Sheets en Excel, Decks en PowerPoint, et Markdown">Exporter (.zip)</a></nav>`;
+      return tr`<nav class="tabs ptabs" data-swap>${settings}<a href="/id/export/${esc(p.id)}/zip" download title="Docs en Word, Sheets en Excel, Decks en PowerPoint, et Markdown">Exporter (.zip)</a></nav>`;
     }
     const tabs = [
-      ["tasks", "Tâches", `/id/projects/${p.id}`],
-      ["proposals", "Propositions", `/id/projects/${p.id}/proposals`],
+      ["tasks", tr("Tâches"), `/id/projects/${p.id}`],
+      ["proposals", tr("Propositions"), `/id/projects/${p.id}/proposals`],
       ["skills", "Skills", `/id/projects/${p.id}/skills`],
-      ["members", "Membres", `/id/projects/${p.id}/members`],
-      ["readiness", "Reprise", `/id/projects/${p.id}/readiness`],
-      ["rules", "Règles", `/id/projects/${p.id}/rules`],
+      ["members", tr("Membres"), `/id/projects/${p.id}/members`],
+      ["readiness", tr("Reprise"), `/id/projects/${p.id}/readiness`],
+      ["rules", tr("Règles"), `/id/projects/${p.id}/rules`],
       ...(deps.setup
         ? [
-            ["storage", "Stockage", `/id/projects/${p.id}/storage`],
-            ["software", "Logiciels", `/id/projects/${p.id}/software`],
+            ["storage", tr("Stockage"), `/id/projects/${p.id}/storage`],
+            ["software", tr("Logiciels"), `/id/projects/${p.id}/software`],
           ]
         : []),
     ]
@@ -949,8 +950,8 @@ ${list.length ? `<div class="cards">${cards}</div>` : `<p class="lead">Pas encor
       .join("");
     const c = projectContent(a, p);
     const files = `/id/projects/${esc(p.id)}/files${q(req)}`;
-    return `<p class="crumbs"><a href="/id/projects${q(req)}">Projets</a> /</p><h1>${esc(p.name)}</h1>
-<p class="lead"><a class="link" href="${files}" data-tab>${plural(c.folders.length, "dossier", "dossiers")} · ${plural(c.items.length, "page", "pages")}</a> · <a class="link" href="/id/export/${esc(p.id)}/zip" download title="Docs en Word, Sheets en Excel, Decks en PowerPoint, et Markdown">Exporter le projet (.zip)</a></p><nav class="tabs" data-swap>${tabs}</nav>`;
+    return tr`<p class="crumbs"><a href="/id/projects${q(req)}">Projets</a> /</p><h1>${esc(p.name)}</h1>
+<p class="lead"><a class="link" href="${files}" data-tab>${plural(c.folders.length, tr("dossier"), tr("dossiers"))} · ${plural(c.items.length, "page", "pages")}</a> · <a class="link" href="/id/export/${esc(p.id)}/zip" download title="Docs en Word, Sheets en Excel, Decks en PowerPoint, et Markdown">Exporter le projet (.zip)</a></p><nav class="tabs" data-swap>${tabs}</nav>`;
   };
 
   const KIND_ICON: Record<string, string> = { page: "◩", deck: "▭", write: "≡", sheet: "▦", board: "▧" };
@@ -961,11 +962,11 @@ ${list.length ? `<div class="cards">${cards}</div>` : `<p class="lead">Pas encor
 
   const taskCard = (t: Task, req: Request) => {
     const waits = work.waitingOn(t);
-    const lock = t.holder && t.status === "doing" ? `<span class="tag lock" title="Pris : personne d'autre ne peut le prendre">En cours par ${esc((t.holder_name ?? "").split(" · pour ")[0] ?? "")}</span>` : "";
-    const wait = waits.length ? `<span class="tag wait">Attend ${esc(waits.map((w) => w.title).join(", "))}</span>` : "";
+    const lock = t.holder && t.status === "doing" ? tr`<span class="tag lock" title="Pris : personne d'autre ne peut le prendre">En cours par ${esc((t.holder_name ?? "").split(" · pour ")[0] ?? "")}</span>` : "";
+    const wait = waits.length ? tr`<span class="tag wait">Attend ${esc(waits.map((w) => w.title).join(", "))}</span>` : "";
     const props = work.proposals(t.workspace_id, { status: ["open", "confirmed"] }).filter((p) => p.task_id === t.id).length;
-    const prop = props ? `<span class="tag red">${props} proposition${props > 1 ? "s" : ""}</span>` : "";
-    const assignee = t.assignee ? `<span class="end" title="Pour ${esc(t.assignee_name ?? "")}">${whoAvatar(t.assignee, t.assignee_name ?? "", 20)}</span>` : "";
+    const prop = props ? tr`<span class="tag red">${props} proposition${props > 1 ? "s" : ""}</span>` : "";
+    const assignee = t.assignee ? tr`<span class="end" title="Pour ${esc(t.assignee_name ?? "")}">${whoAvatar(t.assignee, t.assignee_name ?? "", 20)}</span>` : "";
     return `<a class="tcard" href="/id/tasks/${esc(t.id)}${q(req)}"><b>${esc(t.title)}</b><div class="meta">${lock}${wait}${prop}${assignee}</div></a>`;
   };
 
@@ -973,12 +974,12 @@ ${list.length ? `<div class="cards">${cards}</div>` : `<p class="lead">Pas encor
     const p = project(a, String(req.params.id));
     const tasks = work.tasks(p.id);
     const ready = await readinessOf(a, p);
-    const readyLink = `<a class="pready${ready.ready ? " ok" : ""}" href="/id/projects/${esc(p.id)}/readiness${q(req)}" title="Ce qu'il faut pour qu'une autre personne ou son agent reprenne le projet">${esc(ready.summary)}</a>`;
+    const readyLink = `<a class="pready${ready.ready ? " ok" : ""}" href="/id/projects/${esc(p.id)}/readiness${q(req)}" title="${tr("Ce qu'il faut pour qu'une autre personne ou son agent reprenne le projet")}">${esc(ready.summary)}</a>`;
     const deps = tasks.filter((t) => t.status !== "done");
-    const add = !has(a, p, "assign") ? "" : `<details class="addtask"${tasks.length ? "" : " open"}><summary>+ Nouvelle tâche</summary><form method="post" action="/id/projects/${esc(p.id)}/tasks${q(req)}" class="addform">
+    const add = !has(a, p, "assign") ? "" : tr`<details class="addtask"${tasks.length ? "" : " open"}><summary>+ Nouvelle tâche</summary><form method="post" action="/id/projects/${esc(p.id)}/tasks${q(req)}" class="addform">
 <input type="text" name="title" required maxlength="200" placeholder="Titre de la tâche" autofocus>
 <div class="row2"><select name="assignee" title="Pour qui">${assigneeOptions(a.workspaceId, null, p.id)}</select>${
-      deps.length ? `<select name="depends_on" title="Attend"><option value="">N'attend rien</option>${deps.map((t) => `<option value="${esc(t.id)}">Attend : ${esc(t.title)}</option>`).join("")}</select>` : ""
+      deps.length ? tr`<select name="depends_on" title="Attend"><option value="">N'attend rien</option>${deps.map((t) => tr`<option value="${esc(t.id)}">Attend : ${esc(t.title)}</option>`).join("")}</select>` : ""
     }<button class="btn primary sm">Ajouter</button></div></form></details>`;
     const color: Record<string, string> = { todo: "#a6a5a1", doing: "#2f6fdf", review: "#e67700", done: "#2b8a3e" };
     const lanes = TASK_STATUSES.map((st) => {
@@ -986,13 +987,13 @@ ${list.length ? `<div class="cards">${cards}</div>` : `<p class="lead">Pas encor
       return `<section class="lane"><h3><i style="--c:${color[st]}"></i><span>${esc(taskStatusLabel[st])}</span><span class="n">${inLane.length}</span></h3>${inLane.map((t) => taskCard(t, req)).join("")}${st === "todo" ? add : ""}</section>`;
     }).join("");
     return page({
-      title: `${p.name} · Tâches`,
+      title: tr`${p.name} · Tâches`,
       user: a.user,
       full: true,
       up: `/id/projects${q(req)}`,
       embed: embedded(req),
       body: `${projectHeader(a, p, "tasks", req, readyLink)}${embedded(req) ? "" : `<p class="hint" style="margin:-4px 0 12px">${readyLink}</p>`}<style>.pready{margin-left:auto;font-size:13px;color:var(--d-ink-2);text-decoration:none;border-bottom:1px solid var(--d-line)}.pready:hover{color:var(--d-ink)}.pready.ok{color:#2b8a3e}</style><div class="board">${lanes}</div>
-${embedded(req) ? "" : `<p class="hint">Une tâche n'a qu'un responsable à la fois : qui la prend la bloque pour les autres. Sans nouvelles pendant 30 minutes, elle redevient libre.</p>`}`,
+${embedded(req) ? "" : tr`<p class="hint">Une tâche n'a qu'un responsable à la fois : qui la prend la bloque pour les autres. Sans nouvelles pendant 30 minutes, elle redevient libre.</p>`}`,
     });
   }));
 
@@ -1016,15 +1017,15 @@ ${embedded(req) ? "" : `<p class="hint">Une tâche n'a qu'un responsable à la f
     const p = project(a, String(req.params.id));
     const list = work.proposals(a.workspaceId, { projectId: p.id }).filter(proposalReader(a));
     return page({
-      title: `${p.name} · Propositions`,
+      title: tr`${p.name} · Propositions`,
       user: a.user,
       up: `/id/projects/${p.id}${q(req)}`,
       full: true,
       embed: embedded(req),
       body: `${projectHeader(a, p, "proposals", req)}${
         list.length
-          ? `<table><tr><th>Proposition</th><th>Par</th><th>État</th><th>Date</th></tr>${list.map((x) => proposalRow(x, req)).join("")}</table>`
-          : `<p class="lead">Aucune proposition. Quand un agent modifie une page de ce projet, sa proposition arrive ici.</p>`
+          ? tr`<table><tr><th>Proposition</th><th>Par</th><th>État</th><th>Date</th></tr>${list.map((x) => proposalRow(x, req)).join("")}</table>`
+          : tr`<p class="lead">Aucune proposition. Quand un agent modifie une page de ce projet, sa proposition arrive ici.</p>`
       }`,
     });
   }));
@@ -1043,21 +1044,21 @@ ${embedded(req) ? "" : `<p class="hint">Une tâche n'a qu'un responsable à la f
           .map((f) => {
             const inner = level(f.id, depth + 1);
             const n = items.filter((i) => i.folder_id === f.id).length;
-            return `<details class="fdir" open><summary style="--d:${depth}"><span class="chev">›</span><span class="fic">▤</span><span class="ft">${esc(f.name)}</span><span class="fk">${n ? plural(n, "page", "pages") : "Vide"}</span><a class="fm link" href="${esc(folderHref(f.id))}">Ouvrir</a></summary>${inner}</details>`;
+            return tr`<details class="fdir" open><summary style="--d:${depth}"><span class="chev">›</span><span class="fic">▤</span><span class="ft">${esc(f.name)}</span><span class="fk">${n ? plural(n, "page", "pages") : tr("Vide")}</span><a class="fm link" href="${esc(folderHref(f.id))}">Ouvrir</a></summary>${inner}</details>`;
           })
           .join("") + here.map((i) => row(i, depth)).join("")
       );
     };
     const body = folders.length || items.length
       ? `<div class="ftree">${level(p.id, 0)}</div>`
-      : `<p class="lead">Rien dans ce projet pour l'instant. Demande à ton agent de publier dans « ${esc(p.name)} », ou range une page ici depuis la bibliothèque.</p>`;
+      : tr`<p class="lead">Rien dans ce projet pour l'instant. Demande à ton agent de publier dans « ${esc(p.name)} », ou range une page ici depuis la bibliothèque.</p>`;
     return page({
-      title: `${p.name} · Dossiers et pages`,
+      title: tr`${p.name} · Dossiers et pages`,
       user: a.user,
       up: `/id/projects/${p.id}${q(req)}`,
       full: true,
       embed: embedded(req),
-      body: `${projectHeader(a, p, "files", req)}${body}<p class="hint"><a class="link" href="${esc(folderHref(p.id))}">Ouvrir le projet dans la bibliothèque</a></p>`,
+      body: tr`${projectHeader(a, p, "files", req)}${body}<p class="hint"><a class="link" href="${esc(folderHref(p.id))}">Ouvrir le projet dans la bibliothèque</a></p>`,
     });
   }));
 
@@ -1167,27 +1168,27 @@ ${embedded(req) ? "" : `<p class="hint">Une tâche n'a qu'un responsable à la f
         const shown = c.things.slice(0, 5);
         const more = c.things.length - shown.length;
         const list = shown.length
-          ? `<ul>${shown.map((t) => `<li><a href="${esc(href(t.link))}">${esc(t.title)}</a>${t.note ? `<span>${esc(t.note)}</span>` : ""}</li>`).join("")}${more > 0 ? `<li><span>et ${more} autre${more > 1 ? "s" : ""}</span></li>` : ""}</ul>`
+          ? `<ul>${shown.map((t) => `<li><a href="${esc(href(t.link))}">${esc(t.title)}</a>${t.note ? `<span>${esc(t.note)}</span>` : ""}</li>`).join("")}${more > 0 ? tr`<li><span>et ${more} autre${more > 1 ? "s" : ""}</span></li>` : ""}</ul>`
           : "";
-        const by = c.state === "ok" ? "" : c.fix_by === "agent" ? "Un agent peut le faire" : "À décider par l'équipe";
+        const by = c.state === "ok" ? "" : c.fix_by === "agent" ? tr("Un agent peut le faire") : tr("À décider par l'équipe");
         return `<div class="rd-row rs-${c.state}"><span class="mk">${MARK[c.state]}</span><div><b>${esc(c.label)}</b><span class="d">${esc(c.detail)}</span>${list}</div><span class="rd-who">${by}</span></div>`;
       })
       .join("");
     const ask = readinessAsk(p.name);
     const copy = r.ready
       ? ""
-      : `<button type="button" class="btn sm" data-ask="${esc(ask)}" onclick="navigator.clipboard.writeText(this.dataset.ask).then(()=>{this.textContent='Copié';setTimeout(()=>this.textContent='Copier pour l\u2019agent',1600)})" title="Copie une demande à coller à ton agent : il fait ce qui se défait facilement et te pose une seule question pour le reste.">Copier pour l\u2019agent</button>`;
+      : `<button type="button" class="btn sm" data-ask="${esc(ask)}" onclick="navigator.clipboard.writeText(this.dataset.ask).then(()=>{this.textContent='${tr("Copié")}';setTimeout(()=>this.textContent='${tr("Copier pour l\u2019agent")}',1600)})" title="${tr("Copie une demande à coller à ton agent : il fait ce qui se défait facilement et te pose une seule question pour le reste.")}">${tr("Copier pour l\u2019agent")}</button>`;
     return page({
-      title: `${p.name} · Reprise`,
+      title: tr`${p.name} · Reprise`,
       user: a.user,
       up: `/id/projects/${p.id}${q(req)}`,
       full: true,
       embed: embedded(req),
-      body: `${projectHeader(a, p, "readiness", req)}${READY_CSS}<div class="rd">
-<div class="rd-head"><div class="t"><h2>${r.ready ? "Prêt à reprendre" : "Prêt à reprendre ?"}</h2><p>Ce qu'il faut pour qu'une autre personne de l'équipe, ou son agent, reprenne le projet sans rien demander.</p></div>${copy}</div>
+      body: tr`${projectHeader(a, p, "readiness", req)}${READY_CSS}<div class="rd">
+<div class="rd-head"><div class="t"><h2>${r.ready ? tr("Prêt à reprendre") : tr("Prêt à reprendre ?")}</h2><p>Ce qu'il faut pour qu'une autre personne de l'équipe, ou son agent, reprenne le projet sans rien demander.</p></div>${copy}</div>
 <div class="rd-score"><b>${r.ok} sur ${r.total}</b><span class="rd-bar"><i style="width:${Math.round((100 * r.ok) / r.total)}%"></i></span></div>
 ${rows}
-<p class="rd-foot">Les agents reçoivent ce contrôle au début de leur travail dans le projet. Vérifié à ${esc(new Date(r.checked_at).toLocaleTimeString("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit" }))}.</p></div>`,
+<p class="rd-foot">Les agents reçoivent ce contrôle au début de leur travail dans le projet. Vérifié à ${esc(new Date(r.checked_at).toLocaleTimeString(locale(), { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit" }))}.</p></div>`,
     });
   }));
 
@@ -1240,7 +1241,7 @@ ${rows}
       machine: `<rect x="2.5" y="3.5" width="11" height="7.5" rx="1"/><path d="M1.5 13h13"/>`,
       app: `<rect x="3" y="3" width="10" height="10" rx="2.5"/><path d="M6 8h4"/>`,
     };
-    const KIND: Record<string, string> = { disk: "Disque", folder: "Dossier", drive: "Drive", server: "Serveur", other: "Lieu" };
+    const KIND: Record<string, string> = { disk: tr("Disque"), folder: tr("Dossier"), drive: "Drive", server: tr("Serveur"), other: tr("Lieu") };
     const ic = (name: string, on: boolean | null) =>
       `<span class="sic"><svg viewBox="0 0 16 16">${ICON[name] ?? ICON.other}</svg>${on === null ? "" : `<i class="${on ? "on" : ""}"></i>`}</span>`;
     const SETUP_CSS = `<style>
@@ -1283,13 +1284,13 @@ details.sadd[open]>summary{color:var(--d-ink)}
 </style>`;
     const xIcon = `<svg viewBox="0 0 16 16"><path d="m4.5 4.5 7 7M11.5 4.5l-7 7"/></svg>`;
     const removeBtn = (p: Folder, req: Request, what: "storage" | "software", id: string, label: string) =>
-      `<form method="post" action="/id/projects/${esc(p.id)}/${what}/remove${q(req)}"><input type="hidden" name="id" value="${esc(id)}"><button class="sx" title="Retirer ${esc(label)}" aria-label="Retirer ${esc(label)}">${xIcon}</button></form>`;
-    const copyBtn = (text: string, label = "Copier la demande pour l\u2019agent", hint = "") =>
-      `<button type="button" class="btn sm quiet" data-ask="${esc(text)}" data-label="${esc(label)}"${hint ? ` title="${esc(hint)}"` : ""} onclick="navigator.clipboard.writeText(this.dataset.ask).then(()=>{this.textContent='Copié';setTimeout(()=>this.textContent=this.dataset.label,1600)})">${esc(label)}</button>`;
+      tr`<form method="post" action="/id/projects/${esc(p.id)}/${what}/remove${q(req)}"><input type="hidden" name="id" value="${esc(id)}"><button class="sx" title="Retirer ${esc(label)}" aria-label="Retirer ${esc(label)}">${xIcon}</button></form>`;
+    const copyBtn = (text: string, label = tr("Copier la demande pour l\u2019agent"), hint = "") =>
+      `<button type="button" class="btn sm quiet" data-ask="${esc(text)}" data-label="${esc(label)}"${hint ? ` title="${esc(hint)}"` : ""} onclick="navigator.clipboard.writeText(this.dataset.ask).then(()=>{this.textContent='${tr("Copié")}';setTimeout(()=>this.textContent=this.dataset.label,1600)})">${esc(label)}</button>`;
     const refreshJs = (id: string) =>
       `<script>(()=>{const u=new URL(location.href);u.searchParams.set("part","1");setInterval(async()=>{if(document.hidden||document.querySelector("details.sadd[open]"))return;const el=document.getElementById("${id}");if(!el)return;try{const r=await fetch(u,{credentials:"same-origin"});if(r.ok)el.outerHTML=await r.text();}catch{}},30000);})();</script>`;
-    const since = (iso: string, now: Date) => (now.getTime() - Date.parse(iso) < 60_000 ? "à l'instant" : `il y a ${ago(iso, now)}`);
-    const hhmm = (iso: string) => new Date(iso).toLocaleTimeString("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit" });
+    const since = (iso: string, now: Date) => (now.getTime() - Date.parse(iso) < 60_000 ? tr("à l'instant") : `il y a ${ago(iso, now)}`);
+    const hhmm = (iso: string) => new Date(iso).toLocaleTimeString(locale(), { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit" });
 
     const storageBody = (a: Actor, p: Folder, req: Request) => {
       const now = new Date();
@@ -1298,36 +1299,36 @@ details.sadd[open]>summary{color:var(--d-ink)}
       const single = places.filter((x) => !x.backup);
       const away = places.filter((x) => !x.online);
       const ask = setupAsk(p.name, deps.publicUrl ?? "");
-      const checkBtn = copyBtn(checkAsk(p.name), "Vérifier maintenant", "Copie une demande à coller à ton agent : il regarde tout de suite ce qui est branché et met la page à jour.");
+      const checkBtn = copyBtn(checkAsk(p.name), tr("Vérifier maintenant"), tr("Copie une demande à coller à ton agent : il regarde tout de suite ce qui est branché et met la page à jour."));
       const auto = setup.machines(a.workspaceId, now).some((m) => m.app === CHECK_APP && m.present);
       let alert = "";
       if (single.length || away.length) {
         const first = single.length
-          ? `${single.length > 1 ? `${single.length} lieux n'existent` : `${esc(single[0].name)} n'existe`} qu'à un seul endroit.`
-          : `${away.length > 1 ? `${away.length} lieux ne sont pas joignables` : `${esc(away[0].name)} n'est pas joignable`}.`;
+          ? tr`${single.length > 1 ? tr`${single.length} lieux n'existent` : tr`${esc(single[0].name)} n'existe`} qu'à un seul endroit.`
+          : `${away.length > 1 ? tr`${away.length} lieux ne sont pas joignables` : tr`${esc(away[0].name)} n'est pas joignable`}.`;
         const more = single.length
-          ? single.length > 1 ? `Sans copie : ${single.map((x) => esc(x.name)).join(", ")}.` : "Aucune copie n'est déclarée."
+          ? single.length > 1 ? `Sans copie : ${single.map((x) => esc(x.name)).join(", ")}.` : tr("Aucune copie n'est déclarée.")
           : esc(away[0].why ?? "");
         alert = `<div class="salert"><svg viewBox="0 0 16 16"><path d="M8 2.5 14 13H2z"/><path d="M8 6.5v3M8 11.3v.2"/></svg><div class="t"><b>${first}</b> <span>${more}</span></div></div>`;
       }
       const rows = places
         .map((x) => {
-          const where = [x.is_default ? "" : KIND[x.kind] ?? "Lieu", x.path, x.machine_name ? `sur ${x.machine_name}` : "", x.holds].filter(Boolean).map((v) => esc(String(v))).join(" · ");
+          const where = [x.is_default ? "" : KIND[x.kind] ?? tr("Lieu"), x.path, x.machine_name ? tr`sur ${x.machine_name}` : "", x.holds].filter(Boolean).map((v) => esc(String(v))).join(" · ");
           const state = x.online
-            ? `<span class="sst">Joignable${x.last_seen_at ? `<small>${esc(since(x.last_seen_at, now))}</small>` : ""}</span>`
+            ? tr`<span class="sst">Joignable${x.last_seen_at ? `<small>${esc(since(x.last_seen_at, now))}</small>` : ""}</span>`
             : !x.last_seen_at
-              ? `<span class="sst" title="${esc(x.why ?? "")}">Pas encore vérifié</span>`
+              ? tr`<span class="sst" title="${esc(x.why ?? "")}">Pas encore vérifié</span>`
               : x.stale
-                ? `<span class="sst" title="${esc(x.why ?? "")}">Pas vérifié récemment<small>joignable il y a ${esc(ago(x.last_seen_at, now))}</small></span>`
-              : `<span class="sst bad" title="${esc(x.why ?? "")}">${x.machine_name && x.why?.includes("ne répond plus") ? "Machine éteinte" : "Débranché"}${x.last_online_at ? `<small>vu il y a ${esc(ago(x.last_online_at, now))}</small>` : ""}</span>`;
+                ? tr`<span class="sst" title="${esc(x.why ?? "")}">Pas vérifié récemment<small>joignable il y a ${esc(ago(x.last_seen_at, now))}</small></span>`
+              : `<span class="sst bad" title="${esc(x.why ?? "")}">${x.machine_name && x.silent ? tr("Machine éteinte") : tr("Débranché")}${x.last_online_at ? tr`<small>vu il y a ${esc(ago(x.last_online_at, now))}</small>` : ""}</span>`;
           const copy = x.backup
-            ? `<span class="sst">${esc(x.backup)}${x.backup_at ? `<small>il y a ${esc(ago(x.backup_at, now))}</small>` : ""}</span>`
-            : `<span class="sst bad">Aucune copie</span>`;
-          return `<div class="srow"><div class="swho">${ic(x.kind, x.online)}<div class="t"><b>${esc(x.name)}</b>${x.is_default ? ` <span class="tag">principal</span>` : ""}<small>${where || "&nbsp;"}</small></div></div>${state}${copy}${edit ? removeBtn(p, req, "storage", x.id, x.name) : "<span></span>"}</div>`;
+            ? `<span class="sst">${esc(x.backup)}${x.backup_at ? tr`<small>il y a ${esc(ago(x.backup_at, now))}</small>` : ""}</span>`
+            : tr`<span class="sst bad">Aucune copie</span>`;
+          return `<div class="srow"><div class="swho">${ic(x.kind, x.online)}<div class="t"><b>${esc(x.name)}</b>${x.is_default ? tr` <span class="tag">principal</span>` : ""}<small>${where || "&nbsp;"}</small></div></div>${state}${copy}${edit ? removeBtn(p, req, "storage", x.id, x.name) : "<span></span>"}</div>`;
         })
         .join("");
       const add = edit
-        ? `<details class="sadd"><summary>+ Ajouter un lieu</summary><form class="sform" method="post" action="/id/projects/${esc(p.id)}/storage${q(req)}">
+        ? tr`<details class="sadd"><summary>+ Ajouter un lieu</summary><form class="sform" method="post" action="/id/projects/${esc(p.id)}/storage${q(req)}">
 <label>Nom<input type="text" name="name" required maxlength="120" placeholder="NAS de l'équipe"></label>
 <label>Type<select name="kind">${Object.entries(KIND).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></label>
 <label>Chemin<input type="text" name="path" maxlength="400" placeholder="Aube/"></label>
@@ -1337,10 +1338,10 @@ details.sadd[open]>summary{color:var(--d-ink)}
 <div class="actions"><button class="btn sm primary">Ajouter</button></div></form></details>`
         : "";
       const list = places.length
-        ? `<div class="scolh"><span>Lieu</span><span>État</span><span>Copie</span><span></span></div>${rows}`
-        : `<div class="sempty"><span>Aucun lieu pour l'instant. Demande à un agent de le remplir, ou ajoute-le à la main.</span>${copyBtn(ask)}</div>`;
-      return `<div id="storage">${deps.cloud?.(a, p, req) ?? ""}${alert}<div class="shead"><h2>Dossiers liés</h2><span class="c">${places.length || ""}</span><span class="sp"></span>${places.length ? `${checkBtn}${copyBtn(ask, "Mettre en place avec un agent", "Copie une demande à coller à ton agent : il déclare les lieux et installe une vérification automatique sur ta machine.")}` : ""}</div>${list}${add}
-<p class="sfoot">${auto ? "Une vérification automatique tourne sur une machine du projet" : "Aucune vérification automatique pour l'instant : l'état date du dernier passage d'un agent. « Mettre en place avec un agent » en installe une"}. Page vérifiée à ${esc(hhmm(now.toISOString()))}, elle se met à jour toute seule.</p></div>`;
+        ? tr`<div class="scolh"><span>Lieu</span><span>État</span><span>Copie</span><span></span></div>${rows}`
+        : tr`<div class="sempty"><span>Aucun lieu pour l'instant. Demande à un agent de le remplir, ou ajoute-le à la main.</span>${copyBtn(ask)}</div>`;
+      return tr`<div id="storage">${deps.cloud?.(a, p, req) ?? ""}${alert}<div class="shead"><h2>Dossiers liés</h2><span class="c">${places.length || ""}</span><span class="sp"></span>${places.length ? `${checkBtn}${copyBtn(ask, tr("Mettre en place avec un agent"), tr("Copie une demande à coller à ton agent : il déclare les lieux et installe une vérification automatique sur ta machine."))}` : ""}</div>${list}${add}
+<p class="sfoot">${auto ? tr("Une vérification automatique tourne sur une machine du projet") : tr("Aucune vérification automatique pour l'instant : l'état date du dernier passage d'un agent. « Mettre en place avec un agent » en installe une")}. Page vérifiée à ${esc(hhmm(now.toISOString()))}, elle se met à jour toute seule.</p></div>`;
     };
 
     const softwareBody = (a: Actor, p: Folder, req: Request) => {
@@ -1350,14 +1351,14 @@ details.sadd[open]>summary{color:var(--d-ink)}
       const places = setup.places(a.workspaceId, p.id, now);
       const used = new Set([...places, ...soft].map((x) => x.machine_id).filter(Boolean));
       const machines = setup.machines(a.workspaceId, now).filter((m) => used.has(m.id) || used.size === 0);
-      const ask = `Dans le projet « ${p.name} » sur Dada Page, déclare les logiciels qu'on y utilise avec l'outil report_setup (software : nom, version, à quoi il sert ici, qui s'en sert), et ta machine (machine).`;
+      const ask = tr`Dans le projet « ${p.name} » sur Dada Page, déclare les logiciels qu'on y utilise avec l'outil report_setup (software : nom, version, à quoi il sert ici, qui s'en sert), et ta machine (machine).`;
       const cards = soft
         .map(
-          (x) => `<div class="scard"><span class="sic mono">${esc(x.name.trim().charAt(0).toUpperCase())}</span><div class="t"><b>${esc(x.name)}</b>${x.version ? `<span class="v">${esc(x.version)}</span>` : ""}${x.use ? `<p>${esc(x.use)}</p>` : ""}<small>${[x.who, x.machine_name].filter(Boolean).map((v) => esc(String(v))).join(" · ") || `ajouté par ${esc(x.reported_by_name ?? "quelqu'un")}`}</small></div>${edit ? removeBtn(p, req, "software", x.id, x.name) : ""}</div>`,
+          (x) => `<div class="scard"><span class="sic mono">${esc(x.name.trim().charAt(0).toUpperCase())}</span><div class="t"><b>${esc(x.name)}</b>${x.version ? `<span class="v">${esc(x.version)}</span>` : ""}${x.use ? `<p>${esc(x.use)}</p>` : ""}<small>${[x.who, x.machine_name].filter(Boolean).map((v) => esc(String(v))).join(" · ") || tr`ajouté par ${esc(x.reported_by_name ?? tr("quelqu'un"))}`}</small></div>${edit ? removeBtn(p, req, "software", x.id, x.name) : ""}</div>`,
         )
         .join("");
       const add = edit
-        ? `<details class="sadd"><summary>+ Ajouter un logiciel</summary><form class="sform" method="post" action="/id/projects/${esc(p.id)}/software${q(req)}">
+        ? tr`<details class="sadd"><summary>+ Ajouter un logiciel</summary><form class="sform" method="post" action="/id/projects/${esc(p.id)}/software${q(req)}">
 <label>Nom<input type="text" name="name" required maxlength="80" placeholder="Photoshop"></label>
 <label>Version<input type="text" name="version" maxlength="40" placeholder="2026"></label>
 <label>À quoi il sert ici<input type="text" name="use" maxlength="200" placeholder="Retouche des plans"></label>
@@ -1368,16 +1369,16 @@ details.sadd[open]>summary{color:var(--d-ink)}
         .map((m) => {
           const on = places.filter((x) => x.machine_id === m.id);
           const sw = soft.filter((x) => x.machine_id === m.id).map((x) => x.name);
-          const here = [m.app, on.length ? (on.length > 1 ? `${on.length} lieux` : on[0]!.name) : "", sw.join(", ")].filter(Boolean).map((v) => esc(String(v))).join(" · ");
-          return `<div class="srow m"><div class="swho">${ic("machine", m.present)}<div class="t"><b>${esc(m.name)}</b><small>${here || (m.reported_by_name ? `signal de ${esc(m.reported_by_name)}` : "&nbsp;")}</small></div></div>${
-            m.present ? `<span class="sst">Répond</span>` : `<span class="sst bad">Hors ligne<small>depuis ${esc(ago(m.last_seen_at, now))}</small></span>`
+          const here = [m.app, on.length ? (on.length > 1 ? tr`${on.length} lieux` : on[0]!.name) : "", sw.join(", ")].filter(Boolean).map((v) => esc(String(v))).join(" · ");
+          return `<div class="srow m"><div class="swho">${ic("machine", m.present)}<div class="t"><b>${esc(m.name)}</b><small>${here || (m.reported_by_name ? tr`signal de ${esc(m.reported_by_name)}` : "&nbsp;")}</small></div></div>${
+            m.present ? tr`<span class="sst">Répond</span>` : tr`<span class="sst bad">Hors ligne<small>depuis ${esc(ago(m.last_seen_at, now))}</small></span>`
           }<span></span></div>`;
         })
         .join("");
-      return `<div id="software"><div class="shead" style="margin-top:0"><h2>Logiciels</h2><span class="c">${soft.length || ""}</span><span class="sp"></span>${soft.length ? copyBtn(ask) : ""}</div>
-${soft.length ? `<div class="sgrid">${cards}</div>` : `<div class="sempty"><span>Aucun logiciel pour l'instant. Demande à un agent de le remplir, ou ajoute-le à la main.</span>${copyBtn(ask)}</div>`}${add}
+      return tr`<div id="software"><div class="shead" style="margin-top:0"><h2>Logiciels</h2><span class="c">${soft.length || ""}</span><span class="sp"></span>${soft.length ? copyBtn(ask) : ""}</div>
+${soft.length ? `<div class="sgrid">${cards}</div>` : tr`<div class="sempty"><span>Aucun logiciel pour l'instant. Demande à un agent de le remplir, ou ajoute-le à la main.</span>${copyBtn(ask)}</div>`}${add}
 <div class="shead"><h2>Machines</h2><span class="c">${machines.length || ""}</span></div>
-${machines.length ? mrows : `<div class="sempty"><span>Aucune machine n'a encore donné de nouvelles. Un agent qui travaille sur un ordinateur la déclare avec report_setup.</span></div>`}
+${machines.length ? mrows : tr`<div class="sempty"><span>Aucune machine n'a encore donné de nouvelles. Un agent qui travaille sur un ordinateur la déclare avec report_setup.</span></div>`}
 <p class="sfoot">Les agents lisent cette fiche avant de travailler. Vérifié à ${esc(hhmm(now.toISOString()))}.</p></div>`;
     };
 
@@ -1385,9 +1386,9 @@ ${machines.length ? mrows : `<div class="sempty"><span>Aucune machine n'a encore
       setup.requestCheck(a.workspaceId);
       const body = tab === "storage" ? storageBody(a, p, req) : softwareBody(a, p, req);
       if (req.query.part === "1") return body;
-      const desc = tab === "storage" ? "Où sont les fichiers du projet, et s'ils ont une copie." : "Avec quoi on travaille, qui s'en sert, et sur quelle machine.";
+      const desc = tab === "storage" ? tr("Où sont les fichiers du projet, et s'ils ont une copie.") : tr("Avec quoi on travaille, qui s'en sert, et sur quelle machine.");
       return page({
-        title: `${p.name} · ${tab === "storage" ? "Stockage" : "Logiciels"}`,
+        title: `${p.name} · ${tab === "storage" ? tr("Stockage") : tr("Logiciels")}`,
         user: a.user,
         up: `/id/projects/${p.id}${q(req)}`,
         full: true,
@@ -1403,14 +1404,14 @@ ${machines.length ? mrows : `<div class="sempty"><span>Aucune machine n'a encore
     });
     const person = (a: Actor) => (a.agent ? { id: a.agent.id, name: `${a.agent.name} · pour ${a.user.name}` } : { id: a.user.id, name: a.user.name });
     const mayEdit = (a: Actor, p: Folder) => {
-      if (!has(a, p, "edit")) throw new WorkError(403, "Il faut pouvoir modifier le projet pour changer ses réglages.");
+      if (!has(a, p, "edit")) throw new WorkError(403, tr("Il faut pouvoir modifier le projet pour changer ses réglages."));
     };
     const field = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
     app.post("/id/projects/:id/storage", form, sameOrigin, html((a, req, res) => {
       const p = project(a, String(req.params.id));
       mayEdit(a, p);
       const name = field(req.body.name);
-      if (!name) throw new WorkError(400, "Donne un nom au lieu.");
+      if (!name) throw new WorkError(400, tr("Donne un nom au lieu."));
       setup.report(a.workspaceId, person(a), {
         places: [{ project: p.id, id: name.toLowerCase(), name, kind: field(req.body.kind), path: field(req.body.path), holds: field(req.body.holds), backup: field(req.body.backup) ?? "", ...(req.body.default ? { default: true } : {}) }],
       }, () => p);
@@ -1426,7 +1427,7 @@ ${machines.length ? mrows : `<div class="sempty"><span>Aucune machine n'a encore
       const p = project(a, String(req.params.id));
       mayEdit(a, p);
       const name = field(req.body.name);
-      if (!name) throw new WorkError(400, "Donne le nom du logiciel.");
+      if (!name) throw new WorkError(400, tr("Donne le nom du logiciel."));
       setup.saveSoftware(a.workspaceId, p.id, person(a), { name, version: field(req.body.version), use: field(req.body.use), who: field(req.body.who) });
       res.redirect(`/id/projects/${p.id}/software${q(req)}`);
     }));
@@ -1489,7 +1490,7 @@ ${machines.length ? mrows : `<div class="sempty"><span>Aucune machine n'a encore
         const role = library.access.roleOf({ userId: m.id, role: m.role }, p, listed.has(m.id));
         const fixed = m.role === "owner" || m.role === "admin" || p.created_by === m.id;
         const why =
-          m.role === "owner" ? "propriétaire de l'équipe" : m.role === "admin" ? "admin de l'équipe" : p.created_by === m.id ? "a créé le projet" : named.has(m.id) ? (m.role === "guest" ? "invité" : "") : open ? "toute l'équipe" : "";
+          m.role === "owner" ? tr("propriétaire de l'équipe") : m.role === "admin" ? tr("admin de l'équipe") : p.created_by === m.id ? tr("a créé le projet") : named.has(m.id) ? (m.role === "guest" ? tr("invité") : "") : open ? tr("toute l'équipe") : "";
         return { id: m.id, name: m.name || m.email, email: m.email, teamRole: m.role, role, fixed, named: named.has(m.id), why };
       })
       .filter((m) => m.role !== null)
@@ -1510,8 +1511,8 @@ ${machines.length ? mrows : `<div class="sempty"><span>Aucune machine n'a encore
     const open = library.access.isOpen(p);
     const list = membersOf(a, p);
     const { roles, teamRole } = rolesOf(a, p);
-    const label = (id: string | null) => roles.find((r) => r.id === id)?.label ?? (id === LEAD ? "Responsable" : (id ?? ""));
-    const team = store.workspace(a.workspaceId)?.name ?? "l'équipe";
+    const label = (id: string | null) => roles.find((r) => r.id === id)?.label ?? (id === LEAD ? tr("Responsable") : (id ?? ""));
+    const team = store.workspace(a.workspaceId)?.name ?? tr("l'équipe");
     const base = `/id/projects/${esc(p.id)}/members`;
     const post = (path: string, inner: string, cls = "") => `<form method="post" action="${base}/${path}${q(req)}"${cls ? ` class="${cls}"` : ""}>${inner}</form>`;
     const sub = (txt: string) => (txt ? `<small>${esc(txt)}</small>` : "");
@@ -1521,13 +1522,13 @@ ${machines.length ? mrows : `<div class="sempty"><span>Aucune machine n'a encore
         const subline = [m.email, why(m)].filter(Boolean).join(" · ");
         let right: string;
         if (lead && !m.fixed) {
-          const back = m.named ? (m.teamRole === "guest" || !open ? "Retirer du projet" : `Revenir au rôle de l'équipe (${label(teamRole)})`) : "";
+          const back = m.named ? (m.teamRole === "guest" || !open ? tr("Retirer du projet") : tr`Revenir au rôle de l'équipe (${label(teamRole)})`) : "";
           right = post(
             "role",
-            `<input type="hidden" name="user" value="${esc(m.id)}"><select name="role" class="sh-rsel" onchange="this.form.submit()" aria-label="Rôle de ${esc(m.name)}">${roleOptions(roles, m.role)}${back ? `<option disabled>──────────</option><option value="remove">${esc(back)}</option>` : ""}</select><noscript><button class="btn sm">OK</button></noscript>`,
+            tr`<input type="hidden" name="user" value="${esc(m.id)}"><select name="role" class="sh-rsel" onchange="this.form.submit()" aria-label="Rôle de ${esc(m.name)}">${roleOptions(roles, m.role)}${back ? `<option disabled>──────────</option><option value="remove">${esc(back)}</option>` : ""}</select><noscript><button class="btn sm">OK</button></noscript>`,
           );
         } else right = `<span class="sh-rtxt">${esc(label(m.role))}</span>`;
-        return `<li>${avatar({ key: m.email, name: m.name, owner: null }, 28)}<div class="sh-who"><b>${esc(m.name)}${m.id === a.user.id ? ` <span class="sh-you">(toi)</span>` : ""}</b>${sub(subline)}</div>${right}</li>`;
+        return `<li>${avatar({ key: m.email, name: m.name, owner: null }, 28)}<div class="sh-who"><b>${esc(m.name)}${m.id === a.user.id ? tr` <span class="sh-you">(toi)</span>` : ""}</b>${sub(subline)}</div>${right}</li>`;
       })
       .join("");
     // Only leads see who was invited (their addresses stay private until they join).
@@ -1535,17 +1536,17 @@ ${machines.length ? mrows : `<div class="sempty"><span>Aucune machine n'a encore
     const pendingRows = invites
       .map((i) => {
         const role = label(i.project_role ?? null);
-        const until = new Date(i.expires_at).toLocaleDateString("fr-FR", { day: "numeric", month: "long" });
-        return `<li class="sh-pending"><span class="sh-ghost" style="width:28px;height:28px">@</span><div class="sh-who"><b>${esc(i.email)}</b><small>Invitation envoyée · valable jusqu'au ${esc(until)}</small></div><span class="sh-rtxt">${esc(role)}</span>${post("revoke-invite", `<input type="hidden" name="id" value="${esc(i.id)}"><button class="sh-x" title="Annuler l'invitation" aria-label="Annuler l'invitation">×</button>`)}</li>`;
+        const until = new Date(i.expires_at).toLocaleDateString(locale(), { day: "numeric", month: "long" });
+        return tr`<li class="sh-pending"><span class="sh-ghost" style="width:28px;height:28px">@</span><div class="sh-who"><b>${esc(i.email)}</b><small>Invitation envoyée · valable jusqu'au ${esc(until)}</small></div><span class="sh-rtxt">${esc(role)}</span>${post("revoke-invite", tr`<input type="hidden" name="id" value="${esc(i.id)}"><button class="sh-x" title="Annuler l'invitation" aria-label="Annuler l'invitation">×</button>`)}</li>`;
       })
       .join("");
     const results = (notes.results ?? []).length
       ? `<div class="sh-sent">${(notes.results ?? [])
           .map((r) =>
             r.kind === "added"
-              ? `<div class="sh-ok">${esc(r.name)} est ajouté au projet.</div>`
+              ? tr`<div class="sh-ok">${esc(r.name)} est ajouté au projet.</div>`
               : r.kind === "invited"
-                ? `<div class="sh-ok"><span>${r.mailed ? "Invitation envoyée à" : "Invitation prête pour"} <b>${esc(r.email)}</b>${r.mailed ? "" : " : envoie-lui le lien"}</span><button type="button" class="btn sm" data-copy-text="${esc(r.link)}">Copier le lien</button></div>`
+                ? tr`<div class="sh-ok"><span>${r.mailed ? tr("Invitation envoyée à") : tr("Invitation prête pour")} <b>${esc(r.email)}</b>${r.mailed ? "" : tr(" : envoie-lui le lien")}</span><button type="button" class="btn sm" data-copy-text="${esc(r.link)}">Copier le lien</button></div>`
                 : `<div class="sh-bad">${esc(r.email)} : ${esc(r.error)}</div>`,
           )
           .join("")}</div>`
@@ -1553,18 +1554,18 @@ ${machines.length ? mrows : `<div class="sempty"><span>Aucune machine n'a encore
     const inviteForm = lead
       ? `${post(
           "invite",
-          `<div class="sh-field"><input type="text" name="email" required placeholder="Ajouter des personnes par e-mail" autocomplete="off" aria-label="E-mails"><select name="role" class="sh-rsel" aria-label="Rôle">${roleOptions(roles.filter((r) => r.id !== LEAD || settings), teamRole)}</select></div><button class="btn primary">Inviter</button>`,
+          tr`<div class="sh-field"><input type="text" name="email" required placeholder="Ajouter des personnes par e-mail" autocomplete="off" aria-label="E-mails"><select name="role" class="sh-rsel" aria-label="Rôle">${roleOptions(roles.filter((r) => r.id !== LEAD || settings), teamRole)}</select></div><button class="btn primary">Inviter</button>`,
           "sh-invite",
         )}${notes.error ? `<div class="sh-bad">${esc(notes.error)}</div>` : ""}${results}`
       : "";
     const general = settings
       ? post(
           "open",
-          `<span class="sh-gic">${open ? SH_TEAM : SH_LOCK}</span><div class="sh-who"><label class="sh-pick"><b>${open ? `Toute l'équipe ${esc(team)}` : "Seulement les personnes ajoutées"}</b><select name="open" onchange="this.form.submit()" aria-label="Accès général"><option value="1"${open ? " selected" : ""}>Toute l'équipe ${esc(team)}</option><option value="0"${open ? "" : " selected"}>Seulement les personnes ajoutées</option></select></label><small>${open ? "Chaque membre de l'équipe peut ouvrir et modifier le projet." : "Privé : les autres membres de l'équipe ne le voient pas (sauf propriétaire et admins)."}</small></div>${open ? `<span class="sh-rtxt">${esc(label(teamRole))}</span>` : ""}<noscript><button class="btn sm">OK</button></noscript>`,
+          tr`<span class="sh-gic">${open ? SH_TEAM : SH_LOCK}</span><div class="sh-who"><label class="sh-pick"><b>${open ? tr`Toute l'équipe ${esc(team)}` : tr("Seulement les personnes ajoutées")}</b><select name="open" onchange="this.form.submit()" aria-label="Accès général"><option value="1"${open ? " selected" : ""}>Toute l'équipe ${esc(team)}</option><option value="0"${open ? "" : " selected"}>Seulement les personnes ajoutées</option></select></label><small>${open ? tr("Chaque membre de l'équipe peut ouvrir et modifier le projet.") : tr("Privé : les autres membres de l'équipe ne le voient pas (sauf propriétaire et admins).")}</small></div>${open ? `<span class="sh-rtxt">${esc(label(teamRole))}</span>` : ""}<noscript><button class="btn sm">OK</button></noscript>`,
           "sh-row",
         )
-      : `<div class="sh-row"><span class="sh-gic">${open ? SH_TEAM : SH_LOCK}</span><div class="sh-who"><b>${open ? `Toute l'équipe ${esc(team)}` : "Seulement les personnes ajoutées"}</b><small>${open ? "Chaque membre de l'équipe peut ouvrir et modifier le projet." : "Privé."}</small></div>${open ? `<span class="sh-rtxt">${esc(label(teamRole))}</span>` : ""}</div>`;
-    const legend = `<details class="roles"><summary>Ce que chaque rôle peut faire</summary><dl>${roles.map((r) => `<dt>${esc(r.label)}</dt><dd>${esc(r.description || r.can.map((c) => capLabel[c]).join(", "))}</dd>`).join("")}</dl><p>Un agent a toujours le rôle de sa personne, jamais plus, et ne confirme jamais. <a class="link" href="/id/projects/${esc(p.id)}/roles${q(req)}">${settings ? "Modifier les rôles" : "Voir le détail des rôles"}</a></p></details>`;
+      : `<div class="sh-row"><span class="sh-gic">${open ? SH_TEAM : SH_LOCK}</span><div class="sh-who"><b>${open ? tr`Toute l'équipe ${esc(team)}` : tr("Seulement les personnes ajoutées")}</b><small>${open ? tr("Chaque membre de l'équipe peut ouvrir et modifier le projet.") : tr("Privé.")}</small></div>${open ? `<span class="sh-rtxt">${esc(label(teamRole))}</span>` : ""}</div>`;
+    const legend = tr`<details class="roles"><summary>Ce que chaque rôle peut faire</summary><dl>${roles.map((r) => `<dt>${esc(r.label)}</dt><dd>${esc(r.description || r.can.map((c) => capLabel[c]).join(", "))}</dd>`).join("")}</dl><p>Un agent a toujours le rôle de sa personne, jamais plus, et ne confirme jamais. <a class="link" href="/id/projects/${esc(p.id)}/roles${q(req)}">${settings ? tr("Modifier les rôles") : tr("Voir le détail des rôles")}</a></p></details>`;
     const style = `<style>
 /* Compact, like the share dialog of Google Docs (owner, 18 Dec): one column, roles aligned on the right. */
 .share{max-width:600px;padding-top:4px}
@@ -1615,22 +1616,22 @@ ${machines.length ? mrows : `<div class="sempty"><span>Aucune machine n'a encore
 .share details.roles dd{margin:0}
 .share details.roles p{margin:0 0 0 16px}
 @media (max-width:560px){.share .sh-invite{flex-wrap:wrap}.share .sh-field{flex-basis:100%}}
-</style><script>document.addEventListener("click",(e)=>{const b=e.target.closest("[data-copy-text]");if(!b)return;navigator.clipboard.writeText(b.dataset.copyText).then(()=>{b.textContent="Copié";setTimeout(()=>b.textContent="Copier le lien",1500)})});</script>`;
-    return `${projectHeader(a, p, "members", req)}${style}<div class="share">${inviteForm}
+</style><script>document.addEventListener("click",(e)=>{const b=e.target.closest("[data-copy-text]");if(!b)return;navigator.clipboard.writeText(b.dataset.copyText).then(()=>{b.textContent="${tr("Copié")}";setTimeout(()=>b.textContent="${tr("Copier le lien")}",1500)})});</script>`;
+    return tr`${projectHeader(a, p, "members", req)}${style}<div class="share">${inviteForm}
 <h3>Personnes avec accès · ${list.length}</h3><ul>${rows}${pendingRows}</ul>
 <h3>Accès général</h3>${general}${legend}</div>`;
   };
   const copyLink = (id: string, value: string) =>
-    `<div class="copy"><input id="${esc(id)}" class="in" readonly value="${esc(value)}"><button type="button" class="btn" data-copy="${esc(id)}">Copier</button></div>`;
+    tr`<div class="copy"><input id="${esc(id)}" class="in" readonly value="${esc(value)}"><button type="button" class="btn" data-copy="${esc(id)}">Copier</button></div>`;
 
   app.get("/id/projects/:id/members", html((a, req) => {
     const p = project(a, String(req.params.id));
-    return page({ title: `${p.name} · Membres`, user: a.user, up: `/id/projects/${p.id}${q(req)}`, full: true, embed: embedded(req), body: membersBody(a, p, req) });
+    return page({ title: `${p.name} · ${tr("Membres")}`, user: a.user, up: `/id/projects/${p.id}${q(req)}`, full: true, embed: embedded(req), body: membersBody(a, p, req) });
   }));
   /** People with the right do it; their agents too, except invitations (an e-mail goes out) which stay a person's act. */
   const mayManage = (a: Actor, p: Folder, cap: "members" | "settings", personOnly = false) => {
     if (personOnly && a.agent) throw new WorkError(403, "Only a person sends invitations.");
-    if (!has(a, p, cap)) throw new WorkError(403, cap === "members" ? "Ton rôle dans ce projet ne permet pas de gérer ses membres." : "Ton rôle dans ce projet ne permet pas de changer ses réglages.");
+    if (!has(a, p, cap)) throw new WorkError(403, cap === "members" ? tr("Ton rôle dans ce projet ne permet pas de gérer ses membres.") : tr("Ton rôle dans ce projet ne permet pas de changer ses réglages."));
   };
   const knownRole = (a: Actor, p: Folder, id: unknown): string => {
     const roles = rolesOf(a, p).roles;
@@ -1656,7 +1657,7 @@ ${machines.length ? mrows : `<div class="sempty"><span>Aucune machine n'a encore
     const p = project(a, String(req.params.id));
     mayManage(a, p, "members", true);
     const results = await inviteAll(a, p, req.body.email, req.body.role);
-    return page({ title: `${p.name} · Membres`, user: a.user, up: `/id/projects/${p.id}${q(req)}`, full: true, embed: embedded(req), body: membersBody(a, p, req, { results }) });
+    return page({ title: `${p.name} · ${tr("Membres")}`, user: a.user, up: `/id/projects/${p.id}${q(req)}`, full: true, embed: embedded(req), body: membersBody(a, p, req, { results }) });
   }));
   app.post("/id/projects/:id/members/open", form, sameOrigin, html((a, req, res) => {
     const p = project(a, String(req.params.id));
@@ -1773,7 +1774,7 @@ ${machines.length ? mrows : `<div class="sempty"><span>Aucune machine n'a encore
     if (gone.length)
       throw new WorkError(
         409,
-        gone.map((id) => `Le rôle « ${label(id)} » est donné à ${use.get(id)} personne${use.get(id)! > 1 ? "s" : ""} : change d'abord leur rôle dans Membres.`).join(" "),
+        gone.map((id) => tr`Le rôle « ${label(id)} » est donné à ${use.get(id)} personne${use.get(id)! > 1 ? "s" : ""} : change d'abord leur rôle dans Membres.`).join(" "),
       );
   };
   /** Saves a role set now, with a version (who changed what, when). */
@@ -1787,7 +1788,7 @@ ${machines.length ? mrows : `<div class="sempty"><span>Aucune machine n'a encore
       kind: ROLES_KIND,
       ref: scope,
       file: ITEM_FILE.roles!,
-      title: `Rôles · ${proj ? proj.name : "équipe"}`,
+      title: tr`Rôles · ${proj ? proj.name : tr("équipe")}`,
       content: `${JSON.stringify(set, null, 2)}\n`,
       person: a.user,
       agent: null,
@@ -1813,7 +1814,7 @@ ${machines.length ? mrows : `<div class="sempty"><span>Aucune machine n'a encore
     });
     await versions.dropBranch(p.workspace_id, p.branch);
     const done = work.markPushed(p.id, v?.sha ?? null);
-    notifier?.skillPublished(done, whoOf(a), "les rôles sont à jour");
+    notifier?.skillPublished(done, whoOf(a), tr("les rôles sont à jour"));
     return done;
   };
   /** Change roles: directly for a person who may, as a proposal for everyone else (agents always). */
@@ -1836,7 +1837,7 @@ ${machines.length ? mrows : `<div class="sempty"><span>Aucune machine n'a encore
     const existing = work.openProposalFor(a.workspaceId, ROLES_KIND, ref, { person: a.user.id, agent: a.agent?.id ?? null });
     const id = existing?.id ?? work.newProposalId();
     const branch = existing?.branch ?? `prop/${id}`;
-    const title = `Rôles · ${proj ? proj.name : "équipe"}`;
+    const title = tr`Rôles · ${proj ? proj.name : tr("équipe")}`;
     await versions.propose({
       workspaceId: a.workspaceId,
       kind: ROLES_KIND,
@@ -1910,17 +1911,17 @@ ${machines.length ? mrows : `<div class="sempty"><span>Aucune machine n'a encore
   }));
 
   const CAP_SHORT: Record<Cap, string> = {
-    view: "Voir",
-    comment: "Commenter",
-    propose: "Proposer",
-    edit: "Modifier",
-    tasks: "Tâches",
-    assign: "Confier",
-    confirm: "Confirmer",
-    members: "Membres",
-    settings: "Réglages",
+    view: tr("Voir"),
+    comment: tr("Commenter"),
+    propose: tr("Proposer"),
+    edit: tr("Modifier"),
+    tasks: tr("Tâches"),
+    assign: tr("Confier"),
+    confirm: tr("Confirmer"),
+    members: tr("Membres"),
+    settings: tr("Réglages"),
   };
-  const SOURCE_LABEL: Record<string, string> = { template: "Modèle", team: "Équipe", project: "Projet" };
+  const SOURCE_LABEL: Record<string, string> = { template: tr("Modèle|role"), team: tr("Équipe"), project: tr("Projet") };
   /** What a role set reads as once merged with the level below it. */
   const rolesAfter = (ws: string, scope: string, content: string): RoleDef[] => {
     // No version yet: what is saved now is the "before".
@@ -1943,8 +1944,8 @@ ${machines.length ? mrows : `<div class="sempty"><span>Aucune machine n'a encore
     };
     const gone = was.filter((r) => !now.some((x) => x.id === r.id));
     const row = (r: RoleDef, m: string) =>
-      `<tr class="${m}"><td class="n"><b>${esc(r.label)}</b>${m === "new" ? " <em>nouveau</em>" : m === "chg" ? " <em>modifié</em>" : m === "del" ? " <em>supprimé</em>" : ""}<small>${esc(r.description)}</small></td>${CAPS.map((c) => `<td>${r.can.includes(c) ? "●" : ""}</td>`).join("")}</tr>`;
-    return `<style>.rp{width:100%;border-collapse:collapse;font-size:13.5px}.rp th,.rp td{padding:8px 6px;text-align:center;border-bottom:1px solid var(--d-line,#e9e9e7)}.rp th{font-weight:500;font-size:12px;color:var(--d-ink-2,#73726e)}.rp .n{text-align:left}.rp .n small{display:block;color:var(--d-ink-2,#73726e);font-size:12px}.rp td{color:var(--d-accent,#d9634c)}.rp .n{color:var(--d-ink,#1f1e1c)}.rp em{font-style:normal;font-size:11px;padding:1px 6px;border-radius:9px;background:#e6f4ea;color:#1e6b34}.rp tr.chg em{background:#fff4d6;color:#8a5a00}.rp tr.del{opacity:.55}.rp tr.del em{background:#fde8ec;color:#c2255c}.rp tr.new,.rp tr.chg{background:var(--d-bg-soft,#f7f7f5)}</style><div style="overflow-x:auto"><table class="rp"><thead><tr><th class="n">Rôle</th>${CAPS.map((c) => `<th title="${esc(capLabel[c])}">${esc(CAP_SHORT[c])}</th>`).join("")}</tr></thead><tbody>${now.map((r) => row(r, mark(r))).join("")}${gone.map((r) => row(r, "del")).join("")}</tbody></table></div>`;
+      `<tr class="${m}"><td class="n"><b>${esc(r.label)}</b>${m === "new" ? tr(" <em>nouveau</em>") : m === "chg" ? tr(" <em>modifié</em>") : m === "del" ? tr(" <em>supprimé</em>") : ""}<small>${esc(r.description)}</small></td>${CAPS.map((c) => `<td>${r.can.includes(c) ? "●" : ""}</td>`).join("")}</tr>`;
+    return tr`<style>.rp{width:100%;border-collapse:collapse;font-size:13.5px}.rp th,.rp td{padding:8px 6px;text-align:center;border-bottom:1px solid var(--d-line,#e9e9e7)}.rp th{font-weight:500;font-size:12px;color:var(--d-ink-2,#73726e)}.rp .n{text-align:left}.rp .n small{display:block;color:var(--d-ink-2,#73726e);font-size:12px}.rp td{color:var(--d-accent,#d9634c)}.rp .n{color:var(--d-ink,#1f1e1c)}.rp em{font-style:normal;font-size:11px;padding:1px 6px;border-radius:9px;background:#e6f4ea;color:#1e6b34}.rp tr.chg em{background:#fff4d6;color:#8a5a00}.rp tr.del{opacity:.55}.rp tr.del em{background:#fde8ec;color:#c2255c}.rp tr.new,.rp tr.chg{background:var(--d-bg-soft,#f7f7f5)}</style><div style="overflow-x:auto"><table class="rp"><thead><tr><th class="n">Rôle</th>${CAPS.map((c) => `<th title="${esc(capLabel[c])}">${esc(CAP_SHORT[c])}</th>`).join("")}</tr></thead><tbody>${now.map((r) => row(r, mark(r))).join("")}${gone.map((r) => row(r, "del")).join("")}</tbody></table></div>`;
   };
   /** The same as a short list of plain lines, for the side panel. */
   const rolesChanges = (ws: string, scope: string, before: string, after: string): string => {
@@ -1954,20 +1955,20 @@ ${machines.length ? mrows : `<div class="sempty"><span>Aucune machine n'a encore
     const lines: string[] = [];
     for (const r of now) {
       const b = was.find((x) => x.id === r.id);
-      if (!b) lines.push(`<li class="add">Nouveau rôle <b>${esc(r.label)}</b> : ${esc(caps(r))}</li>`);
+      if (!b) lines.push(tr`<li class="add">Nouveau rôle <b>${esc(r.label)}</b> : ${esc(caps(r))}</li>`);
       else {
         const plus = r.can.filter((c) => !b.can.includes(c)).map((c) => CAP_SHORT[c]);
         const minus = b.can.filter((c) => !r.can.includes(c)).map((c) => CAP_SHORT[c]);
-        if (b.label !== r.label) lines.push(`<li>« ${esc(b.label)} » devient <b>${esc(r.label)}</b></li>`);
-        if (plus.length) lines.push(`<li class="add"><b>${esc(r.label)}</b> peut aussi : ${esc(plus.join(", "))}</li>`);
-        if (minus.length) lines.push(`<li class="del"><b>${esc(r.label)}</b> ne peut plus : ${esc(minus.join(", "))}</li>`);
-        if (b.description !== r.description && b.label === r.label && !plus.length && !minus.length) lines.push(`<li><b>${esc(r.label)}</b> : nouvelle description</li>`);
+        if (b.label !== r.label) lines.push(tr`<li>« ${esc(b.label)} » devient <b>${esc(r.label)}</b></li>`);
+        if (plus.length) lines.push(tr`<li class="add"><b>${esc(r.label)}</b> peut aussi : ${esc(plus.join(", "))}</li>`);
+        if (minus.length) lines.push(tr`<li class="del"><b>${esc(r.label)}</b> ne peut plus : ${esc(minus.join(", "))}</li>`);
+        if (b.description !== r.description && b.label === r.label && !plus.length && !minus.length) lines.push(tr`<li><b>${esc(r.label)}</b> : nouvelle description</li>`);
       }
     }
-    for (const r of was) if (!now.some((x) => x.id === r.id)) lines.push(`<li class="del">Rôle <b>${esc(r.label)}</b> supprimé</li>`);
+    for (const r of was) if (!now.some((x) => x.id === r.id)) lines.push(tr`<li class="del">Rôle <b>${esc(r.label)}</b> supprimé</li>`);
     return lines.length
       ? `<style>.rc{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:14px}.rc li{padding:7px 10px;border-radius:6px;background:var(--d-bg-soft,#f1f1ef)}.rc li.add{background:#e6f4ea}.rc li.del{background:#fde8ec}</style><ul class="rc">${lines.join("")}</ul>`
-      : `<p class="vw-muted">Aucun changement.</p>`;
+      : tr`<p class="vw-muted">Aucun changement.</p>`;
   };
   /** The roles as a grid of rights, like the permission tables of Notion or Figma. */
   const rolesBody = (a: Actor, proj: Folder | null, req: Request, notes: { ok?: string; error?: string; proposal?: Proposal } = {}) => {
@@ -1978,45 +1979,45 @@ ${machines.length ? mrows : `<div class="sempty"><span>Aucune machine n'a encore
     const edit = direct || canPropose;
     const action = proj ? `/id/projects/${esc(proj.id)}/roles${q(req)}` : `/id/roles${q(req)}`;
     const dis = edit ? "" : " disabled";
-    const head = `<tr><th class="rl-name">Rôle</th>${CAPS.map((c) => `<th title="${esc(capLabel[c])}"><span>${esc(CAP_SHORT[c])}</span></th>`).join("")}<th class="rl-n" title="Personnes qui ont ce rôle">Pers.</th>${edit ? "<th></th>" : ""}</tr>`;
+    const head = tr`<tr><th class="rl-name">Rôle</th>${CAPS.map((c) => `<th title="${esc(capLabel[c])}"><span>${esc(CAP_SHORT[c])}</span></th>`).join("")}<th class="rl-n" title="Personnes qui ont ce rôle">Pers.</th>${edit ? "<th></th>" : ""}</tr>`;
     const row = (r: (typeof data.roles)[number], i: number) => {
       const lead = r.id === LEAD;
       const boxes = CAPS.map(
         (c) =>
           `<td><input type="checkbox" name="can_${i}" value="${c}"${r.can.includes(c) ? " checked" : ""}${lead || c === "view" || !edit ? " disabled" : ""} aria-label="${esc(r.label)} : ${esc(capLabel[c])}"></td>`,
       ).join("");
-      const drop = edit ? `<td>${lead || r.people ? `<span class="rl-lock" title="${lead ? "Toujours là" : "Donné à des personnes : change d'abord leur rôle"}">—</span>` : `<button class="rl-x" name="drop" value="${esc(r.id)}" title="Supprimer ce rôle" aria-label="Supprimer ${esc(r.label)}">×</button>`}</td>` : "";
-      return `<tr><td class="rl-name"><input type="hidden" name="id_${i}" value="${esc(r.id)}"><input class="rl-label" name="label_${i}" value="${esc(r.label)}" maxlength="40" aria-label="Nom du rôle"${dis}><input class="rl-desc" name="desc_${i}" value="${esc(r.description)}" maxlength="200" placeholder="À quoi sert ce rôle" aria-label="Description"${dis}><small>${esc(SOURCE_LABEL[r.source ?? "template"] ?? "")}${lead ? " · a tous les droits" : ""}</small></td>${boxes}<td class="rl-n">${r.people || ""}</td>${drop}</tr>`;
+      const drop = edit ? `<td>${lead || r.people ? `<span class="rl-lock" title="${lead ? tr("Toujours là") : tr("Donné à des personnes : change d'abord leur rôle")}">—</span>` : tr`<button class="rl-x" name="drop" value="${esc(r.id)}" title="Supprimer ce rôle" aria-label="Supprimer ${esc(r.label)}">×</button>`}</td>` : "";
+      return tr`<tr><td class="rl-name"><input type="hidden" name="id_${i}" value="${esc(r.id)}"><input class="rl-label" name="label_${i}" value="${esc(r.label)}" maxlength="40" aria-label="Nom du rôle"${dis}><input class="rl-desc" name="desc_${i}" value="${esc(r.description)}" maxlength="200" placeholder="À quoi sert ce rôle" aria-label="Description"${dis}><small>${esc(SOURCE_LABEL[r.source ?? "template"] ?? "")}${lead ? tr(" · a tous les droits") : ""}</small></td>${boxes}<td class="rl-n">${r.people || ""}</td>${drop}</tr>`;
     };
     const n = data.roles.length;
     const addRow = edit
-      ? `<tr class="rl-new"><td class="rl-name"><input class="rl-label" name="label_new" maxlength="40" placeholder="Nouveau rôle, ex. Monteur" aria-label="Nom du nouveau rôle"><input class="rl-desc" name="desc_new" maxlength="200" placeholder="À quoi il sert" aria-label="Description du nouveau rôle"></td>${CAPS.map((c) => `<td><input type="checkbox" name="can_new" value="${c}"${c === "view" ? " checked disabled" : ""} aria-label="Nouveau rôle : ${esc(capLabel[c])}"></td>`).join("")}<td></td><td></td></tr>`
+      ? tr`<tr class="rl-new"><td class="rl-name"><input class="rl-label" name="label_new" maxlength="40" placeholder="Nouveau rôle, ex. Monteur" aria-label="Nom du nouveau rôle"><input class="rl-desc" name="desc_new" maxlength="200" placeholder="À quoi il sert" aria-label="Description du nouveau rôle"></td>${CAPS.map((c) => tr`<td><input type="checkbox" name="can_new" value="${c}"${c === "view" ? " checked disabled" : ""} aria-label="Nouveau rôle : ${esc(capLabel[c])}"></td>`).join("")}<td></td><td></td></tr>`
       : "";
-    const teamSel = `<label class="rl-team">${proj ? "Dans ce projet, quand il est ouvert à toute l'équipe, chaque membre est" : "Dans un projet ouvert à toute l'équipe, chaque membre est"} <select name="team_role"${dis}>${data.roles
+    const teamSel = `<label class="rl-team">${proj ? tr("Dans ce projet, quand il est ouvert à toute l'équipe, chaque membre est") : tr("Dans un projet ouvert à toute l'équipe, chaque membre est")} <select name="team_role"${dis}>${data.roles
       .filter((r) => r.id !== LEAD)
       .map((r) => `<option value="${esc(r.id)}"${r.id === data.team_role ? " selected" : ""}>${esc(r.label)}</option>`)
       .join("")}</select></label>`;
     const pending = data.open_proposals.length
-      ? `<h3>En attente de confirmation</h3><ul class="rl-props">${data.open_proposals.map((p) => `<li><a class="link" href="${esc(p.link)}${q(req)}">${esc(p.summary || "Changement des rôles")}</a> · ${esc(p.by)}</li>`).join("")}</ul>`
+      ? tr`<h3>En attente de confirmation</h3><ul class="rl-props">${data.open_proposals.map((p) => `<li><a class="link" href="${esc(p.link)}${q(req)}">${esc(p.summary || tr("Changement des rôles"))}</a> · ${esc(p.by)}</li>`).join("")}</ul>`
       : "";
     const say = notes.error
       ? `<div class="rl-bad">${esc(notes.error)}</div>`
       : notes.proposal
-        ? `<div class="rl-ok">Proposition envoyée. Un responsable la confirme : <a class="link" href="/id/proposals/${esc(notes.proposal.id)}${q(req)}">voir la proposition</a>.</div>`
+        ? tr`<div class="rl-ok">Proposition envoyée. Un responsable la confirme : <a class="link" href="/id/proposals/${esc(notes.proposal.id)}${q(req)}">voir la proposition</a>.</div>`
         : notes.ok
           ? `<div class="rl-ok">${esc(notes.ok)}</div>`
           : "";
     const intro = proj
-      ? `Les rôles de ce projet. Ils partent des rôles de l'équipe : tu peux en changer, en supprimer ou en ajouter, ici seulement.`
-      : `Les rôles de l'équipe, que chaque projet reprend et peut changer. Cinq modèles sont fournis : change-les, supprime-les ou ajoute les tiens.`;
+      ? tr`Les rôles de ce projet. Ils partent des rôles de l'équipe : tu peux en changer, en supprimer ou en ajouter, ici seulement.`
+      : tr`Les rôles de l'équipe, que chaque projet reprend et peut changer. Cinq modèles sont fournis : change-les, supprime-les ou ajoute les tiens.`;
     const who = direct
       ? ""
       : canPropose
-        ? `<p class="small rl-note">Tes changements partent en proposition : un responsable les confirme.</p>`
-        : `<p class="small rl-note">Seuls les responsables changent les rôles.</p>`;
+        ? tr`<p class="small rl-note">Tes changements partent en proposition : un responsable les confirme.</p>`
+        : tr`<p class="small rl-note">Seuls les responsables changent les rôles.</p>`;
     const foot = edit
-      ? `<div class="rl-actions"><button class="btn primary inline">${direct ? "Enregistrer" : "Proposer"}</button>${direct && proj && library.access.roleSet(a.workspaceId, proj.id) ? `<button class="btn inline" name="reset" value="1">Reprendre les rôles de l'équipe</button>` : ""}<a class="link" href="${esc(data.history_link)}${q(req)}">Historique</a></div>`
-      : `<p><a class="link" href="${esc(data.history_link)}${q(req)}">Historique</a></p>`;
+      ? tr`<div class="rl-actions"><button class="btn primary inline">${direct ? tr("Enregistrer") : tr("Proposer")}</button>${direct && proj && library.access.roleSet(a.workspaceId, proj.id) ? tr`<button class="btn inline" name="reset" value="1">Reprendre les rôles de l'équipe</button>` : ""}<a class="link" href="${esc(data.history_link)}${q(req)}">Historique</a></div>`
+      : tr`<p><a class="link" href="${esc(data.history_link)}${q(req)}">Historique</a></p>`;
     const style = `<style>
 .rl{max-width:980px}
 .rl .rl-wrap{overflow-x:auto;border:1px solid var(--d-line,#e9e9e7);border-radius:var(--d-radius,8px)}
@@ -2051,9 +2052,9 @@ ${machines.length ? mrows : `<div class="sempty"><span>Aucune machine n'a encore
 .rl .rl-legend{font-size:12.5px;color:var(--d-ink-2,#73726e);margin:14px 0 0;display:grid;grid-template-columns:auto 1fr;gap:2px 12px}
 .rl .rl-legend dt{color:var(--d-ink,#1f1e1c)}.rl .rl-legend dd{margin:0}
 </style>`;
-    const legend = `<details><summary class="small" style="cursor:pointer;margin-top:18px;text-align:left">Ce que veut dire chaque colonne</summary><dl class="rl-legend">${CAPS.map((c) => `<dt>${esc(CAP_SHORT[c])}</dt><dd>${esc(capLabel[c])}</dd>`).join("")}</dl><p class="small" style="text-align:left">Un agent a toujours le rôle de sa personne. Il peut proposer de nouveaux rôles ; un responsable confirme.</p></details>`;
-    const top = proj ? projectHeader(a, proj, "members", req) : `<p class="crumbs"><a href="/id/team${q(req)}">Équipe</a> /</p><h1>Rôles de l'équipe</h1>`;
-    const sub = proj ? `<h2 style="margin:0 0 4px">Rôles</h2>` : "";
+    const legend = tr`<details><summary class="small" style="cursor:pointer;margin-top:18px;text-align:left">Ce que veut dire chaque colonne</summary><dl class="rl-legend">${CAPS.map((c) => `<dt>${esc(CAP_SHORT[c])}</dt><dd>${esc(capLabel[c])}</dd>`).join("")}</dl><p class="small" style="text-align:left">Un agent a toujours le rôle de sa personne. Il peut proposer de nouveaux rôles ; un responsable confirme.</p></details>`;
+    const top = proj ? projectHeader(a, proj, "members", req) : tr`<p class="crumbs"><a href="/id/team${q(req)}">Équipe</a> /</p><h1>Rôles de l'équipe</h1>`;
+    const sub = proj ? tr`<h2 style="margin:0 0 4px">Rôles</h2>` : "";
     return `${top}${style}<form class="rl" method="post" action="${action}">${say}${sub}<p class="lead" style="margin-top:0">${esc(intro)}</p>
 <input type="hidden" name="n" value="${n}"><div class="rl-wrap"><table><thead>${head}</thead><tbody>${data.roles.map(row).join("")}${addRow}</tbody></table></div>
 ${teamSel}${who}${foot}${legend}${pending}</form>`;
@@ -2085,12 +2086,12 @@ ${teamSel}${who}${foot}${legend}${pending}</form>`;
     const body = (req.body ?? {}) as Record<string, unknown>;
     try {
       if (body.reset === "1" && proj) {
-        if (!mayChangeRoles(a, scope)) throw new WorkError(403, "Seuls les responsables changent les rôles.");
+        if (!mayChangeRoles(a, scope)) throw new WorkError(403, tr("Seuls les responsables changent les rôles."));
         await saveRoles(a, scope, { roles: [] }, proj);
-        return rolesBody(a, proj, req, { ok: "Le projet reprend les rôles de l'équipe." });
+        return rolesBody(a, proj, req, { ok: tr("Le projet reprend les rôles de l'équipe.") });
       }
-      const r = await changeRoles(a, scope, wantedFromForm(a, scope, body), body.drop ? `Supprimer le rôle « ${String(body.drop)} »` : "Changement des rôles");
-      return r.saved ? rolesBody(a, proj, req, { ok: "Rôles enregistrés." }) : rolesBody(a, proj, req, { proposal: r.proposal! });
+      const r = await changeRoles(a, scope, wantedFromForm(a, scope, body), body.drop ? tr`Supprimer le rôle « ${String(body.drop)} »` : tr("Changement des rôles"));
+      return r.saved ? rolesBody(a, proj, req, { ok: tr("Rôles enregistrés.") }) : rolesBody(a, proj, req, { proposal: r.proposal! });
     } catch (error) {
       if (error instanceof WorkError && error.status < 500 && error.status !== 404) return rolesBody(a, proj, req, { error: error.message });
       throw error;
@@ -2098,19 +2099,19 @@ ${teamSel}${who}${foot}${legend}${pending}</form>`;
   };
   app.get("/id/projects/:id/roles", html((a, req) => {
     const p = project(a, String(req.params.id));
-    return page({ title: `${p.name} · Rôles`, user: a.user, up: `/id/projects/${p.id}/members${q(req)}`, full: true, embed: embedded(req), body: rolesBody(a, p, req) });
+    return page({ title: tr`${p.name} · Rôles`, user: a.user, up: `/id/projects/${p.id}/members${q(req)}`, full: true, embed: embedded(req), body: rolesBody(a, p, req) });
   }));
   app.post("/id/projects/:id/roles", form, sameOrigin, html(async (a, req) => {
     const p = project(a, String(req.params.id));
-    return page({ title: `${p.name} · Rôles`, user: a.user, up: `/id/projects/${p.id}/members${q(req)}`, full: true, embed: embedded(req), body: await rolesPost(a, p, req) });
+    return page({ title: tr`${p.name} · Rôles`, user: a.user, up: `/id/projects/${p.id}/members${q(req)}`, full: true, embed: embedded(req), body: await rolesPost(a, p, req) });
   }));
   app.get("/id/roles", html((a, req) => {
     roleScope(a, TEAM_ROLES_SCOPE);
-    return page({ title: "Rôles de l'équipe", user: a.user, up: `/id/team${q(req)}`, full: true, embed: embedded(req), body: rolesBody(a, null, req) });
+    return page({ title: tr("Rôles de l'équipe"), user: a.user, up: `/id/team${q(req)}`, full: true, embed: embedded(req), body: rolesBody(a, null, req) });
   }));
   app.post("/id/roles", form, sameOrigin, html(async (a, req) => {
     roleScope(a, TEAM_ROLES_SCOPE);
-    return page({ title: "Rôles de l'équipe", user: a.user, up: `/id/team${q(req)}`, full: true, embed: embedded(req), body: await rolesPost(a, null, req) });
+    return page({ title: tr("Rôles de l'équipe"), user: a.user, up: `/id/team${q(req)}`, full: true, embed: embedded(req), body: await rolesPost(a, null, req) });
   }));
 
   app.get("/id/projects/:id/rules", html((a, req) => {
@@ -2120,25 +2121,25 @@ ${teamSel}${who}${foot}${legend}${pending}</form>`;
     const opt = (name: string, value: string, label: string, help: string, on: boolean) =>
       `<label class="row" style="margin:0;cursor:pointer"><input type="radio" name="${name}" value="${value}" ${on ? "checked" : ""} ${lead ? "" : "disabled"}><div>${esc(label)}<small>${esc(help)}</small></div></label>`;
     return page({
-      title: `${p.name} · Règles`,
+      title: tr`${p.name} · Règles`,
       user: a.user,
       up: `/id/projects/${p.id}${q(req)}`,
       full: true,
       embed: embedded(req),
-      body: `${projectHeader(a, p, "rules", req)}<form method="post" action="/id/projects/${esc(p.id)}/rules${q(req)}" style="max-width:620px">
+      body: tr`${projectHeader(a, p, "rules", req)}<form method="post" action="/id/projects/${esc(p.id)}/rules${q(req)}" style="max-width:620px">
 <h2 style="margin-top:0">Les personnes</h2>
-${opt("publish", "direct", "Publient directement", "Pour une petite équipe. Chaque changement reste dans l'historique.", r.publish === "direct")}
-${opt("publish", "proposal", "Passent aussi par une proposition", "Pour un projet client ou open source : rien ne change sans confirmation.", r.publish === "proposal")}
+${opt("publish", "direct", tr("Publient directement"), tr("Pour une petite équipe. Chaque changement reste dans l'historique."), r.publish === "direct")}
+${opt("publish", "proposal", tr("Passent aussi par une proposition"), tr("Pour un projet client ou open source : rien ne change sans confirmation."), r.publish === "proposal")}
 <p class="small" style="text-align:left;margin:10px 0 0">Les agents, eux, passent toujours par une proposition. Une fois confirmée, l'agent la publie lui-même.</p>
 <h2>Qui confirme</h2>
-${opt("confirm", "members", "Les éditeurs et les responsables", "Toute personne qui peut modifier le projet. Jamais l'agent lui-même.", r.confirm === "members")}
-${opt("confirm", "leads", "Les responsables seulement", "Propriétaire, admins, la personne qui a créé le projet et les responsables nommés dans Membres.", r.confirm === "leads")}
-${lead ? `<div class="actions"><button class="btn primary inline">Enregistrer</button></div>` : `<p class="lead">Seuls les responsables du projet peuvent changer ces règles.</p>`}</form>`,
+${opt("confirm", "members", tr("Les éditeurs et les responsables"), tr("Toute personne qui peut modifier le projet. Jamais l'agent lui-même."), r.confirm === "members")}
+${opt("confirm", "leads", tr("Les responsables seulement"), tr("Propriétaire, admins, la personne qui a créé le projet et les responsables nommés dans Membres."), r.confirm === "leads")}
+${lead ? tr`<div class="actions"><button class="btn primary inline">Enregistrer</button></div>` : tr`<p class="lead">Seuls les responsables du projet peuvent changer ces règles.</p>`}</form>`,
     });
   }));
   app.post("/id/projects/:id/rules", form, sameOrigin, html((a, req, res) => {
     const p = project(a, String(req.params.id));
-    if (!isLead(a, p)) throw new WorkError(403, "Seuls les responsables du projet peuvent changer ces règles.");
+    if (!isLead(a, p)) throw new WorkError(403, tr("Seuls les responsables du projet peuvent changer ces règles."));
     work.setRules(p.id, { publish: req.body.publish, confirm: req.body.confirm });
     res.redirect(`/id/projects/${p.id}/rules${q(req)}`);
   }));
@@ -2156,18 +2157,18 @@ ${lead ? `<div class="actions"><button class="btn primary inline">Enregistrer</b
       st === t.status ? `<span class="on">${esc(taskStatusLabel[st])}</span>` : !works ? `<span>${esc(taskStatusLabel[st])}</span>` : post("status", `<input type="hidden" name="status" value="${st}"><button>${esc(taskStatusLabel[st])}</button>`),
     ).join("")}</div>`;
     const assign = editor
-      ? post("assign", `<select name="assignee" onchange="this.form.submit()">${assigneeOptions(a.workspaceId, t.assignee, p.id)}</select><noscript><button class="btn sm">Changer</button></noscript>`)
-      : `<span>${esc(t.assignee_name ?? "Tout le projet")}</span>`;
+      ? post("assign", tr`<select name="assignee" onchange="this.form.submit()">${assigneeOptions(a.workspaceId, t.assignee, p.id)}</select><noscript><button class="btn sm">Changer</button></noscript>`)
+      : `<span>${esc(t.assignee_name ?? tr("Tout le projet"))}</span>`;
     const holder = t.holder
-      ? `${whoAvatar(t.holder, t.holder_name ?? "")}<span>${esc(t.holder_name ?? "")}</span>${mine || a.role === "owner" || a.role === "admin" ? post("release", `<button class="btn sm">Libérer</button>`) : ""}`
-      : `<span class="vw-muted" style="margin:0">Personne pour l'instant</span>${canTake ? post("claim", `<button class="btn sm">Prendre</button>`) : ""}`;
+      ? `${whoAvatar(t.holder, t.holder_name ?? "")}<span>${esc(t.holder_name ?? "")}</span>${mine || a.role === "owner" || a.role === "admin" ? post("release", tr`<button class="btn sm">Libérer</button>`) : ""}`
+      : tr`<span class="vw-muted" style="margin:0">Personne pour l'instant</span>${canTake ? post("claim", tr`<button class="btn sm">Prendre</button>`) : ""}`;
     const props = work.proposals(a.workspaceId, {}).filter((x) => x.task_id === t.id).filter(proposalReader(a));
     const events = work
       .events(t.id)
       .reverse()
       .map((e) => {
         const text =
-          e.kind === "created" ? "a créé la tâche" : e.kind === "claimed" ? "a pris la tâche" : e.kind === "released" ? "a libéré la tâche" : e.kind === "assigned" ? `a confié la tâche ${e.detail}` : e.kind === "freed" ? "" : e.kind === "status" ? `a passé la tâche à ${e.detail}` : "";
+          e.kind === "created" ? tr("a créé la tâche") : e.kind === "claimed" ? tr("a pris la tâche") : e.kind === "released" ? tr("a libéré la tâche") : e.kind === "assigned" ? tr`a confié la tâche ${e.detail}` : e.kind === "freed" ? "" : e.kind === "status" ? tr`a passé la tâche à ${e.detail}` : "";
         return `<li><div class="sub">${e.who === "system" ? `<span class="who-pill"><b>Dada</b></span>` : whoPill(e.who_name, e.who.startsWith("agt_"), e.who)}<span>${esc(when(e.at))}</span></div><div>${esc(text || e.detail)}</div></li>`;
       })
       .join("");
@@ -2177,13 +2178,13 @@ ${lead ? `<div class="actions"><button class="btn primary inline">Enregistrer</b
       user: a.user,
       up: board,
       embed: embedded(req),
-      body: `<p class="crumbs"><a href="/id/projects${q(req)}">Projets</a> / <a href="${board}">${esc(p.name)}</a> /</p>
+      body: tr`<p class="crumbs"><a href="/id/projects${q(req)}">Projets</a> / <a href="${board}">${esc(p.name)}</a> /</p>
 <h1>${esc(t.title)}</h1>${t.body ? `<p>${esc(t.body)}</p>` : ""}
 <dl class="props"><dt>Statut</dt><dd>${status}</dd><dt>Pour</dt><dd>${t.assignee ? whoAvatar(t.assignee, t.assignee_name ?? "") : ""}${assign}</dd><dt>En cours par</dt><dd>${holder}</dd>${
-        waits.length ? `<dt>Attend</dt><dd>${waits.map((w) => `<a class="link" href="/id/tasks/${esc(w.id)}${q(req)}">${esc(w.title)}</a>`).join(", ")}</dd>` : ""
+        waits.length ? tr`<dt>Attend</dt><dd>${waits.map((w) => `<a class="link" href="/id/tasks/${esc(w.id)}${q(req)}">${esc(w.title)}</a>`).join(", ")}</dd>` : ""
       }<dt>Créée par</dt><dd>${esc(t.created_by_name)} · ${esc(when(t.created_at))}</dd></dl>
-${props.length ? `<h2>Propositions</h2><table>${props.map((x) => proposalRow(x, req)).join("")}</table>` : ""}
-<h2>Fil</h2>${has(a, p, "comment") ? `<form method="post" action="/id/tasks/${esc(t.id)}/note${q(req)}" class="inline-form"><div><input type="text" name="text" placeholder="Écrire une note pour l'équipe et les agents" required></div><div class="shrink"><button class="btn inline">Envoyer</button></div></form>` : ""}
+${props.length ? tr`<h2>Propositions</h2><table>${props.map((x) => proposalRow(x, req)).join("")}</table>` : ""}
+<h2>Fil</h2>${has(a, p, "comment") ? tr`<form method="post" action="/id/tasks/${esc(t.id)}/note${q(req)}" class="inline-form"><div><input type="text" name="text" placeholder="Écrire une note pour l'équipe et les agents" required></div><div class="shrink"><button class="btn inline">Envoyer</button></div></form>` : ""}
 <ul class="tl" style="margin-top:18px">${events}</ul>`,
     });
   }));
@@ -2237,7 +2238,7 @@ ${props.length ? `<h2>Propositions</h2><table>${props.map((x) => proposalRow(x, 
           kind: p.kind,
           ref: p.ref,
           file: p.file,
-          title: `${p.title} · ${kept} changement${kept > 1 ? "s" : ""} sur ${rows.length} gardé${kept > 1 ? "s" : ""}`,
+          title: tr`${p.title} · ${kept} changement${kept > 1 ? "s" : ""} sur ${rows.length} gardé${kept > 1 ? "s" : ""}`,
           content: rv.merge(new Set(rows.filter((r) => r.pick === "ok").map((r) => r.key))),
           person: a.user,
           agent: null,
@@ -2279,8 +2280,8 @@ ${props.length ? `<h2>Propositions</h2><table>${props.map((x) => proposalRow(x, 
           ? rolesPreview(a.workspaceId, p.ref, left, gone ? left : proposed)
           : marked
             ? rv.body
-            : previewOf(p.kind, gone ? left : proposed, "Aperçu");
-      return peekPage(p.title, p.kind, inner, gone ? "Proposition refusée. Voici la version en place." : "");
+            : previewOf(p.kind, gone ? left : proposed, tr("Aperçu"));
+      return peekPage(p.title, p.kind, inner, gone ? tr("Proposition refusée. Voici la version en place.") : "");
     }
     const moved = p.status === "open" && (await versions.lastTouch(a.workspaceId, p.kind, p.ref)) !== p.base_sha;
     const why = canConfirm(a, p);
@@ -2307,24 +2308,24 @@ ${props.length ? `<h2>Propositions</h2><table>${props.map((x) => proposalRow(x, 
       p.kind === ROLES_KIND
         ? `<div class="pane" style="padding:28px">${view === "before" ? rolesPreview(a.workspaceId, p.ref, left, left) : rolesPreview(a.workspaceId, p.ref, left, view === "after" ? proposed : proposed)}</div>`
         : view === "both"
-          ? `<div class="pane${isPage ? " rv-wide" : ""}"><span>Avant</span>${previewOf(p.kind, left, "Avant")}</div><div class="pane${isPage ? " rv-wide" : ""}"><span>Proposition</span>${previewOf(p.kind, proposed, "Proposition")}</div>${isPage ? WIDE_SCRIPT : ""}`
+          ? tr`<div class="pane${isPage ? " rv-wide" : ""}"><span>Avant</span>${previewOf(p.kind, left, tr("Avant"))}</div><div class="pane${isPage ? " rv-wide" : ""}"><span>Proposition</span>${previewOf(p.kind, proposed, tr("Proposition"))}</div>${isPage ? WIDE_SCRIPT : ""}`
           : view === "before"
-            ? `<div class="pane">${previewOf(p.kind, left, "Avant")}</div>`
+            ? `<div class="pane">${previewOf(p.kind, left, tr("Avant"))}</div>`
             : view === "after"
-              ? `<div class="pane">${previewOf(p.kind, proposed, "Proposition")}</div>`
+              ? `<div class="pane">${previewOf(p.kind, proposed, tr("Proposition"))}</div>`
               : changes.length
                 ? `<div class="pane rv-pane${picking ? " picking" : ""}">${rv!.body}</div>`
-                : `<div class="pane">${previewOf(p.kind, proposed, "Proposition")}</div>`;
+                : `<div class="pane">${previewOf(p.kind, proposed, tr("Proposition"))}</div>`;
 
     // Top bar: who, where we are, how to look, and the decision.
-    const seg = `<nav class="seg">${views.map((v) => `<a class="${view === v ? "on" : ""}" href="${link(v)}">${{ changes: "Changements", before: "Avant", after: "Après", both: "Côte à côte" }[v]}</a>`).join("")}</nav>`;
-    const confirmLabel = picking ? `Confirmer ${changes.length} sur ${changes.length}` : "Confirmer";
+    const seg = `<nav class="seg">${views.map((v) => `<a class="${view === v ? "on" : ""}" href="${link(v)}">${{ changes: tr("Changements"), before: tr("Avant"), after: tr("Après"), both: tr("Côte à côte") }[v]}</a>`).join("")}</nav>`;
+    const confirmLabel = picking ? tr`Confirmer ${changes.length} sur ${changes.length}` : tr("Confirmer");
     const buttons = deciding
-      ? `<button class="btn" form="rvf" formaction="/id/proposals/${esc(p.id)}/refuse${q(req)}">Refuser</button><button class="btn primary" form="rvf" data-confirm>${icons.check}<span>${confirmLabel}</span></button>`
+      ? tr`<button class="btn" form="rvf" formaction="/id/proposals/${esc(p.id)}/refuse${q(req)}">Refuser</button><button class="btn primary" form="rvf" data-confirm>${icons.check}<span>${confirmLabel}</span></button>`
       : "";
 
     // Side panel: what the agent did, the changes one per line, the decision.
-    const statusChip = open ? "" : `<span class="status${p.status === "refused" ? "" : " good"}">${esc(record && p.status !== "refused" && record.kept < record.total ? `${proposalStatusLabel[p.status]} · ${record.kept} sur ${record.total} gardés` : proposalStatusLabel[p.status])}</span>`;
+    const statusChip = open ? "" : `<span class="status${p.status === "refused" ? "" : " good"}">${esc(record && p.status !== "refused" && record.kept < record.total ? tr`${proposalStatusLabel[p.status]} · ${record.kept} sur ${record.total} gardés` : proposalStatusLabel[p.status])}</span>`;
     // The picks live in hidden radios; the buttons on each change (or in the page) set them.
     const radios = picking
       ? `<div class="rv-picks" hidden>${changes
@@ -2341,14 +2342,14 @@ ${props.length ? `<h2>Propositions</h2><table>${props.map((x) => proposalRow(x, 
           const items = changes
             .map((c) => ({ c, r: recorded.get(c.key) }))
             .filter((x) => x.r && (x.r.pick !== "ok" || x.r.note))
-            .map(({ c, r }) => `<li><b>${r!.pick === "no" ? "Rejeté" : r!.pick === "fb" ? "Commentaire" : "Gardé"}</b> · ${c.html ? `<span>${c.html}</span>` : esc(c.label)}${r!.note ? ` <em class="rv-said">« ${esc(r!.note)} »</em>` : ""}</li>`);
+            .map(({ c, r }) => `<li><b>${r!.pick === "no" ? tr("Rejeté") : r!.pick === "fb" ? tr("Commentaire") : tr("Gardé")}</b> · ${c.html ? `<span>${c.html}</span>` : esc(c.label)}${r!.note ? ` <em class="rv-said">« ${esc(r!.note)} »</em>` : ""}</li>`);
           return items.length ? `<ul class="rv-dec">${items.join("")}</ul>` : "";
         })()
       : "";
     const send = deciding
-      ? `<div class="rv-send">${picking ? `<p class="rv-recap" data-total="${changes.length}"></p>` : ""}<textarea form="rvf" name="note" rows="1" placeholder="Note pour l'agent (facultatif)"></textarea></div>`
+      ? `<div class="rv-send">${picking ? `<p class="rv-recap" data-total="${changes.length}"></p>` : ""}<textarea form="rvf" name="note" rows="1" placeholder="${tr("Note pour l'agent (facultatif)")}"></textarea></div>`
       : record?.note
-        ? `<p class="rv-said">Note à l'agent : « ${esc(record.note)} »</p>`
+        ? tr`<p class="rv-said">Note à l'agent : « ${esc(record.note)} »</p>`
         : "";
     // Who can confirm: anyone in the team, or only the leads, as the project's rules say.
     const leadsOnly = isSkill || p.kind === ROLES_KIND || rules?.confirm === "leads";
@@ -2365,16 +2366,16 @@ ${props.length ? `<h2>Propositions</h2><table>${props.map((x) => proposalRow(x, 
           const me = confirmers.some((m) => m.id === a.user.id);
           const n = confirmers.length;
           const others = n - 1;
-          if (me) return n === 1 ? "Tu peux confirmer." : `Tu peux confirmer, comme ${others} autre${others > 1 ? "s" : ""} personne${others > 1 ? "s" : ""}. Une seule suffit.`;
-          return n === 1 ? `${esc(confirmers[0]!.name)} peut confirmer.` : `${n} personnes peuvent confirmer. Une seule suffit.`;
+          if (me) return n === 1 ? "Tu peux confirmer." : tr`Tu peux confirmer, comme ${others} autre${others > 1 ? "s" : ""} personne${others > 1 ? "s" : ""}. Une seule suffit.`;
+          return n === 1 ? tr`${esc(confirmers[0]!.name)} peut confirmer.` : tr`${n} personnes peuvent confirmer. Une seule suffit.`;
         })()}</span></div>`
       : decider
-        ? `<div class="rv-who">${avatar({ key: decider.email, name: decider.name, owner: null }, 20)}<span><b>${esc(decider.name)}</b> ${p.status === "refused" ? "a refusé" : "a confirmé"}${p.decided_at ? ` · ${esc(when(p.decided_at))}` : ""}</span></div>`
+        ? `<div class="rv-who">${avatar({ key: decider.email, name: decider.name, owner: null }, 20)}<span><b>${esc(decider.name)}</b> ${p.status === "refused" ? tr("a refusé") : tr("a confirmé")}${p.decided_at ? ` · ${esc(when(p.decided_at))}` : ""}</span></div>`
         : "";
     const events = [
-      `<li>${whoLine(author)} propose · ${esc(when(p.created_at))}</li>`,
-      p.updated_at !== p.created_at && open ? `<li>Mise à jour · ${esc(when(p.updated_at))}</li>` : "",
-      p.status === "pushed" ? `<li>Publiée par ${whoLine(author)}</li>` : "",
+      tr`<li>${whoLine(author)} propose · ${esc(when(p.created_at))}</li>`,
+      p.updated_at !== p.created_at && open ? tr`<li>Mise à jour · ${esc(when(p.updated_at))}</li>` : "",
+      p.status === "pushed" ? tr`<li>Publiée par ${whoLine(author)}</li>` : "",
     ].join("");
     const upUrl =
       p.kind === ROLES_KIND
@@ -2397,11 +2398,11 @@ ${props.length ? `<h2>Propositions</h2><table>${props.map((x) => proposalRow(x, 
       embed: embedded(req),
       // Inside the app, its top bar already has the back arrow and the title: no second one here.
       // The summary gets its own line, in full, so it can be read.
-      body: `<section class="vw-stage rv"><div class="vw-bar rv-bar">${embedded(req) ? "" : `<a class="rv-back" href="${upUrl}" title="Retour">←</a><span class="ttl">${esc(p.title)}</span>`}<span class="rv-by">${avatar(author, 22)}<span>${esc(author.name)}</span></span>${statusChip}<span class="sp"></span>${seg}${p.summary ? `<p class="rv-sumtop">${esc(p.summary)}</p>` : ""}</div>
-<div class="vw-canvas rv-canvas">${radios}${moved ? `<p class="warn rv-warn">La version publiée a changé depuis cette proposition. Compare bien avant de confirmer.</p>` : ""}
+      body: `<section class="vw-stage rv"><div class="vw-bar rv-bar">${embedded(req) ? "" : tr`<a class="rv-back" href="${upUrl}" title="Retour">←</a><span class="ttl">${esc(p.title)}</span>`}<span class="rv-by">${avatar(author, 22)}<span>${esc(author.name)}</span></span>${statusChip}<span class="sp"></span>${seg}${p.summary ? `<p class="rv-sumtop">${esc(p.summary)}</p>` : ""}</div>
+<div class="vw-canvas rv-canvas">${radios}${moved ? tr`<p class="warn rv-warn">La version publiée a changé depuis cette proposition. Compare bien avant de confirmer.</p>` : ""}
 <div class="rv-panes">${canvas}</div>
-${p.kind === ROLES_KIND || decidedList || (!open && record?.note) ? `<div class="rv-end">${p.kind === ROLES_KIND ? rolesChanges(a.workspaceId, p.ref, left, proposed) : ""}${decidedList}${!open && record?.note ? `<p class="rv-said">Note à l'agent : « ${esc(record.note)} »</p>` : ""}</div>` : ""}</div>
-${deciding ? `<div class="rv-float">${noteFields}<p class="rv-recap"${picking ? ` data-total="${changes.length}"` : ""}></p><div class="rv-fl-for" hidden><span></span><button type="button" class="rv-fl-done">Terminé</button></div><div class="rv-fl-row"><textarea class="rv-input" rows="2" placeholder="Note pour l'agent…"></textarea><div class="rv-fl-btns">${buttons}</div></div></div>` : open && why ? `<div class="rv-float rv-fl-why"><p>${esc(why === "Only the project's leads can confirm here." ? "Seuls les responsables du projet confirment ici." : why === "Only a person can confirm a proposal." ? "Seule une personne peut confirmer." : why)}</p></div>` : ""}</section>
+${p.kind === ROLES_KIND || decidedList || (!open && record?.note) ? `<div class="rv-end">${p.kind === ROLES_KIND ? rolesChanges(a.workspaceId, p.ref, left, proposed) : ""}${decidedList}${!open && record?.note ? tr`<p class="rv-said">Note à l'agent : « ${esc(record.note)} »</p>` : ""}</div>` : ""}</div>
+${deciding ? tr`<div class="rv-float">${noteFields}<p class="rv-recap"${picking ? ` data-total="${changes.length}"` : ""}></p><div class="rv-fl-for" hidden><span></span><button type="button" class="rv-fl-done">Terminé</button></div><div class="rv-fl-row"><textarea class="rv-input" rows="2" placeholder="Note pour l'agent…"></textarea><div class="rv-fl-btns">${buttons}</div></div></div>` : open && why ? `<div class="rv-float rv-fl-why"><p>${esc(why === "Only the project's leads can confirm here." ? tr("Seuls les responsables du projet confirment ici.") : why === "Only a person can confirm a proposal." ? tr("Seule une personne peut confirmer.") : why)}</p></div>` : ""}</section>
 <form id="rvf" method="post" action="/id/proposals/${esc(p.id)}/confirm${q(req)}" hidden></form>`,
     });
   }));
@@ -2411,10 +2412,10 @@ ${deciding ? `<div class="rv-float">${noteFields}<p class="rv-recap"${picking ? 
     if (asked !== "confirm" && asked !== "refuse") throw new WorkError(404, "Action inconnue.");
     const why = canConfirm(a, p);
     if (why) throw new WorkError(403, why);
-    if (p.status !== "open") throw new WorkError(409, `Cette proposition est déjà ${proposalStatusLabel[p.status].toLowerCase()}.`);
+    if (p.status !== "open") throw new WorkError(409, tr`Cette proposition est déjà ${proposalStatusLabel[p.status].toLowerCase()}.`);
     const action = await prepareDecision(a, p, asked, decisionInput((req.body ?? {}) as Record<string, unknown>));
     const d = work.decide(p.id, action === "confirm" ? "confirmed" : "refused", a.user.id);
-    if (d.task_id && action === "refuse") work.setStatus(d.task_id, "doing", who(a), "proposition refusée");
+    if (d.task_id && action === "refuse") work.setStatus(d.task_id, "doing", who(a), tr("proposition refusée"));
     if (action === "refuse") await versions.dropBranch(a.workspaceId, p.branch);
     if (d.kind === SKILL_KIND && action === "confirm") await skills.publish(a, d);
     else if (d.kind === ROLES_KIND && action === "confirm") await publishRoles(a, d);
@@ -2457,7 +2458,7 @@ ${deciding ? `<div class="rv-float">${noteFields}<p class="rv-recap"${picking ? 
     const selSha = typeof req.query.v === "string" && history.some((h) => h.sha === req.query.v) ? req.query.v : (history[0]?.sha ?? null);
     const sel = numbered.find((x) => x.v.sha === selSha) ?? null;
     const content = sel ? ((await versions.readAt(a.workspaceId, kind, ref, ITEM_FILE[kind]!, sel.v.sha)) ?? "") : "";
-    if (peeking(req)) return peekPage(item?.title ?? "Aperçu", kind, content ? previewOf(kind, content, "Aperçu") : `<p class="vw-muted" style="margin:40px auto">Pas d'aperçu pour cette page.</p>`);
+    if (peeking(req)) return peekPage(item?.title ?? tr("Aperçu"), kind, content ? previewOf(kind, content, tr("Aperçu")) : tr`<p class="vw-muted" style="margin:40px auto">Pas d'aperçu pour cette page.</p>`);
     const link = (o: { v?: string | null; who?: string | null }) => {
       const params = new URLSearchParams();
       if (embedded(req)) params.set("embed", "1");
@@ -2469,7 +2470,7 @@ ${deciding ? `<div class="rv-float">${noteFields}<p class="rv-recap"${picking ? 
       return `/id/versions/${esc(kind)}/${esc(ref)}${qs ? `?${esc(qs)}` : ""}`;
     };
     const row = (x: (typeof numbered)[number], extra = "") =>
-      `<a class="row${x.v.sha === selSha ? " sel" : ""}" href="${link({ v: x.n === history.length ? null : x.v.sha })}">${avatar(x.who)}<span class="bd"><span class="l1">Version ${x.n}${x.n === history.length ? ` <span class="now">Actuelle</span>` : ""}${extra}<span class="tm">${esc(timeOf(x.v.date))}</span></span><span class="l2">${whoLine(x.who)}</span></span></a>`;
+      tr`<a class="row${x.v.sha === selSha ? " sel" : ""}" href="${link({ v: x.n === history.length ? null : x.v.sha })}">${avatar(x.who)}<span class="bd"><span class="l1">Version ${x.n}${x.n === history.length ? tr` <span class="now">Actuelle</span>` : ""}${extra}<span class="tm">${esc(timeOf(x.v.date))}</span></span><span class="l2">${whoLine(x.who)}</span></span></a>`;
     // Group by day, then fold a run of versions by the same one within an hour into one session.
     let list = "";
     let day = "";
@@ -2496,25 +2497,25 @@ ${deciding ? `<div class="rv-float">${noteFields}<p class="rv-recap"${picking ? 
       })
       .join("");
     const chips = participants.length > 1
-      ? `<div class="chips"><a class="chip all${filter ? "" : " on"}" href="${link({ who: null, v: null })}">Tout le monde</a>${participants
+      ? tr`<div class="chips"><a class="chip all${filter ? "" : " on"}" href="${link({ who: null, v: null })}">Tout le monde</a>${participants
           .map((c) => `<a class="chip${filter === c.who.key ? " on" : ""}" href="${link({ who: c.who.key, v: null })}">${avatar(c.who, 18)}${esc(c.who.name)}${c.who.owner ? ` · ${esc(c.who.owner)}` : ""}</a>`)
           .join("")}</div>`
       : "";
-    const title = kind === SKILL_KIND ? `Skill · ${ref === TEAM_SCOPE ? "équipe" : (library.folder(ref)?.name ?? ref)}` : (item?.title ?? ref);
+    const title = kind === SKILL_KIND ? `Skill · ${ref === TEAM_SCOPE ? tr("équipe") : (library.folder(ref)?.name ?? ref)}` : (item?.title ?? ref);
     const stage = sel
-      ? `<div class="vw-bar"><span class="ttl">Version ${sel.n}</span>${sel.n === history.length ? `<span class="now">Actuelle</span>` : ""}<span class="meta">${sel.who.owner ? `${esc(sel.who.name)} pour ${esc(sel.who.owner)}` : esc(sel.who.name)} · ${esc(dayLabel(sel.v.date).toLowerCase())} à ${esc(timeOf(sel.v.date))}</span><span class="sp"></span>${sel.n !== history.length ? `<a class="btn sm" href="${link({ v: null })}">Voir l'actuelle</a>` : ""}${item?.url ? `<a class="btn sm" href="${esc(item.url)}" target="_top">Ouvrir</a>` : ""}</div><div class="vw-canvas"><div class="pane">${previewOf(kind, content, `Version ${sel.n}`)}</div></div>`
-      : `<div class="vw-bar"><span class="ttl">${esc(title)}</span></div><div class="vw-canvas"><p class="vw-muted">Pas encore de version enregistrée.</p></div>`;
+      ? tr`<div class="vw-bar"><span class="ttl">Version ${sel.n}</span>${sel.n === history.length ? tr`<span class="now">Actuelle</span>` : ""}<span class="meta">${sel.who.owner ? tr`${esc(sel.who.name)} pour ${esc(sel.who.owner)}` : esc(sel.who.name)} · ${esc(dayLabel(sel.v.date).toLowerCase())} à ${esc(timeOf(sel.v.date))}</span><span class="sp"></span>${sel.n !== history.length ? tr`<a class="btn sm" href="${link({ v: null })}">Voir l'actuelle</a>` : ""}${item?.url ? tr`<a class="btn sm" href="${esc(item.url)}" target="_top">Ouvrir</a>` : ""}</div><div class="vw-canvas"><div class="pane">${previewOf(kind, content, tr`Version ${sel.n}`)}</div></div>`
+      : tr`<div class="vw-bar"><span class="ttl">${esc(title)}</span></div><div class="vw-canvas"><p class="vw-muted">Pas encore de version enregistrée.</p></div>`;
     return page({
       title: `Versions · ${title}`,
       user: a.user,
       up: kind === SKILL_KIND ? (ref === TEAM_SCOPE ? `/id/settings/skills${q(req)}` : `/id/projects/${ref}/skills${q(req)}`) : (item?.url ?? undefined),
       viewer: true,
       embed: embedded(req),
-      body: `<section class="vw-stage">${stage}</section>
+      body: tr`<section class="vw-stage">${stage}</section>
 <aside class="vw-side">
 <div class="vw-sec"><h2>Historique</h2><div class="stack">${participants.slice(0, 8).map((c) => avatar(c.who, 26)).join("")}</div><p class="vw-muted">${history.length} version${history.length > 1 ? "s" : ""} par ${participants.length} participant${participants.length > 1 ? "s" : ""}. Rien ne s'efface.</p>${chips}</div>
-${pending ? `<div class="vw-sec"><h2>À confirmer</h2>${pending}</div>` : ""}
-<div class="vw-sec">${list || `<p class="vw-muted">Aucune version${filter ? " de cette personne" : ""}.</p>`}</div>
+${pending ? tr`<div class="vw-sec"><h2>À confirmer</h2>${pending}</div>` : ""}
+<div class="vw-sec">${list || tr`<p class="vw-muted">Aucune version${filter ? tr(" de cette personne") : ""}.</p>`}</div>
 </aside>`,
     });
   }));

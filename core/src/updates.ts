@@ -4,6 +4,7 @@ import express from "express";
 import type { PageContext } from "./app.ts";
 import type { User } from "./db.ts";
 import { errorBox, esc, page } from "./views.ts";
+import { locale, tr } from "./lang/index.ts";
 
 /**
  * Updates for self-hosted installs.
@@ -165,7 +166,7 @@ export class Updates {
   }
 
   private write(name: string, content: string): void {
-    if (!this.dir) throw new Error("Pas de dossier de mise à jour.");
+    if (!this.dir) throw new Error(tr("Pas de dossier de mise à jour."));
     const file = path.join(this.dir, name);
     fs.writeFileSync(`${file}.tmp`, content, { mode: 0o644 });
     fs.renameSync(`${file}.tmp`, file);
@@ -241,7 +242,7 @@ export function renderNotes(markdown: string): string {
 const when = (iso: string | undefined) => {
   if (!iso) return "";
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? "" : d.toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" });
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleString(locale(), { dateStyle: "long", timeStyle: "short" });
 };
 
 /** `hosted`: an organisation of the hosted offer, updated by its host. Its people have nothing to install. */
@@ -254,7 +255,7 @@ export function updateRoutes(ctx: PageContext & { currentUser: (req: express.Req
     if (!user) return null;
     const { role } = currentWorkspace(req, user)!;
     if (role !== "owner" && role !== "admin") {
-      res.status(403).send("Réservé aux propriétaires et admins.");
+      res.status(403).send(tr("Réservé aux propriétaires et admins."));
       return null;
     }
     return user;
@@ -268,49 +269,49 @@ export function updateRoutes(ctx: PageContext & { currentUser: (req: express.Req
     const auto = updates.auto();
 
     const version = isRelease(updates.current)
-      ? `<p class="lead">Version installée : <b>${esc(updates.current)}</b></p>`
-      : `<p class="lead">Version installée : <b>${esc(updates.current)}</b> (construite depuis le code source : pas de mise à jour automatique)</p>`;
+      ? tr`<p class="lead">Version installée : <b>${esc(updates.current)}</b></p>`
+      : tr`<p class="lead">Version installée : <b>${esc(updates.current)}</b> (construite depuis le code source : pas de mise à jour automatique)</p>`;
 
     let statusBox = "";
-    if (status?.state === "running") statusBox = `<div class="note">Mise à jour vers ${esc(status.version ?? "")} en cours… Une sauvegarde a été faite avant. Recharge la page dans une minute.</div>`;
+    if (status?.state === "running") statusBox = tr`<div class="note">Mise à jour vers ${esc(status.version ?? "")} en cours… Une sauvegarde a été faite avant. Recharge la page dans une minute.</div>`;
     else if (status?.state === "failed")
-      statusBox = `<div class="error">La dernière mise à jour${status.version ? ` vers ${esc(status.version)}` : ""} a échoué (${esc(when(status.at))}). L'ancienne version a été remise en route. ${esc(status.message ?? "")}</div>`;
+      statusBox = tr`<div class="error">La dernière mise à jour${status.version ? tr` vers ${esc(status.version)}` : ""} a échoué (${esc(when(status.at))}). L'ancienne version a été remise en route. ${esc(status.message ?? "")}</div>`;
     else if (status?.state === "done" && status.version === updates.current)
-      statusBox = `<div class="ok">Mise à jour vers ${esc(status.version)} terminée (${esc(when(status.at))}).</div>`;
+      statusBox = tr`<div class="ok">Mise à jour vers ${esc(status.version)} terminée (${esc(when(status.at))}).</div>`;
 
     let body: string;
     if (next) {
       const action = pending
-        ? `<div class="note">Mise à jour demandée. Elle démarre dans les prochaines minutes.</div>`
+        ? tr`<div class="note">Mise à jour demandée. Elle démarre dans les prochaines minutes.</div>`
         : online
-          ? `<form method="post" action="/id/updates/run"><input type="hidden" name="version" value="${esc(next.version)}"><button class="btn primary inline">Mettre à jour maintenant</button></form>
+          ? tr`<form method="post" action="/id/updates/run"><input type="hidden" name="version" value="${esc(next.version)}"><button class="btn primary inline">Mettre à jour maintenant</button></form>
 <p class="small" style="text-align:left">Une sauvegarde complète est faite avant. Le site est indisponible environ une minute. Si quelque chose ne démarre pas, l'ancienne version est remise en route toute seule.</p>`
-          : `<p>Pour mettre à jour, lance sur le serveur, dans le dossier <code>deploy/selfhost</code> :</p><p><code>./update.sh</code></p>
+          : tr`<p>Pour mettre à jour, lance sur le serveur, dans le dossier <code>deploy/selfhost</code> :</p><p><code>./update.sh</code></p>
 <p class="small" style="text-align:left">Pour avoir le bouton « Mettre à jour maintenant » ici et la mise à jour automatique, lance une fois <code>./update.sh --install-cron</code>.</p>`;
-      body = `<h2>${esc(next.name)}</h2><p class="small" style="text-align:left">Publiée le ${esc(when(next.publishedAt))}${next.url ? ` · <a href="${esc(next.url)}" rel="noopener" target="_blank">Voir sur GitHub</a>` : ""}</p>
-<div class="notes">${renderNotes(next.notes) || "<p>Pas de notes de version.</p>"}</div>
+      body = tr`<h2>${esc(next.name)}</h2><p class="small" style="text-align:left">Publiée le ${esc(when(next.publishedAt))}${next.url ? tr` · <a href="${esc(next.url)}" rel="noopener" target="_blank">Voir sur GitHub</a>` : ""}</p>
+<div class="notes">${renderNotes(next.notes) || tr("<p>Pas de notes de version.</p>")}</div>
 ${action}`;
     } else if (!updates.repo) {
-      body = `<p>La recherche de nouvelles versions est désactivée sur ce serveur (<code>DADA_UPDATE_CHECK=off</code>).</p>`;
+      body = tr`<p>La recherche de nouvelles versions est désactivée sur ce serveur (<code>DADA_UPDATE_CHECK=off</code>).</p>`;
     } else {
-      body = `<p>Tu as la dernière version.${updates.checkedAt ? ` Vérifié le ${esc(when(updates.checkedAt.toISOString()))}.` : ""}</p>${
-        updates.lastError ? `<p class="small" style="text-align:left">Dernière vérification impossible : ${esc(updates.lastError)}</p>` : ""
+      body = tr`<p>Tu as la dernière version.${updates.checkedAt ? tr` Vérifié le ${esc(when(updates.checkedAt.toISOString()))}.` : ""}</p>${
+        updates.lastError ? tr`<p class="small" style="text-align:left">Dernière vérification impossible : ${esc(updates.lastError)}</p>` : ""
       }`;
     }
 
-    const autoBox = `<h2>Mise à jour automatique</h2>
+    const autoBox = tr`<h2>Mise à jour automatique</h2>
 <p>Chaque nuit vers 4 h, le serveur installe la dernière version s'il y en a une, avec une sauvegarde avant.</p>
 ${
   online
-    ? `<form method="post" action="/id/updates/auto"><input type="hidden" name="auto" value="${auto ? "off" : "on"}"><button class="btn inline${auto ? "" : " primary"}">${auto ? "Désactiver" : "Activer"} la mise à jour automatique</button></form>
-<p class="small" style="text-align:left">État : ${auto ? "activée" : "désactivée"}.</p>`
-    : `<p class="small" style="text-align:left">Disponible une fois <code>./update.sh --install-cron</code> lancé sur le serveur.</p>`
+    ? tr`<form method="post" action="/id/updates/auto"><input type="hidden" name="auto" value="${auto ? "off" : "on"}"><button class="btn inline${auto ? "" : " primary"}">${auto ? tr("Désactiver") : tr("Activer")} la mise à jour automatique</button></form>
+<p class="small" style="text-align:left">État : ${auto ? tr("activée") : tr("désactivée")}.</p>`
+    : tr`<p class="small" style="text-align:left">Disponible une fois <code>./update.sh --install-cron</code> lancé sur le serveur.</p>`
 }`;
 
     return page({
-      title: "Mises à jour",
+      title: tr("Mises à jour"),
       user,
-      body: `<h1>Mises à jour</h1>${version}${msg.ok ? `<div class="ok">${esc(msg.ok)}</div>` : ""}${errorBox(msg.error)}${statusBox}${body}${autoBox}`,
+      body: tr`<h1>Mises à jour</h1>${version}${msg.ok ? `<div class="ok">${esc(msg.ok)}</div>` : ""}${errorBox(msg.error)}${statusBox}${body}${autoBox}`,
     });
   };
 
@@ -336,8 +337,8 @@ ${
     const user = admin(req, res);
     if (!user) return;
     const next = updates.available();
-    if (!next || String(req.body.version ?? "") !== next.version) return res.status(400).send(render(user, { error: "Cette version n'est plus la dernière. Recharge la page." }));
-    if (!updates.updaterOnline()) return res.status(409).send(render(user, { error: "Le script de mise à jour ne tourne pas sur le serveur. Lance ./update.sh à la main." }));
+    if (!next || String(req.body.version ?? "") !== next.version) return res.status(400).send(render(user, { error: tr("Cette version n'est plus la dernière. Recharge la page.") }));
+    if (!updates.updaterOnline()) return res.status(409).send(render(user, { error: tr("Le script de mise à jour ne tourne pas sur le serveur. Lance ./update.sh à la main.") }));
     updates.requestUpdate(next.version, user.email);
     res.redirect(303, "/id/updates");
   });

@@ -73,7 +73,7 @@ const deckSchema = z.object({
     .describe(
       "Omit it: the project's theme, else the team's, applies (list_themes). Built-in: clair (white, calm), dada (warm paper, vermilion, bold), nuit (dark, acid green), papier (white, serif titles). Or a team theme's id or name.",
     ),
-  lang: z.enum(LANGS).optional().describe("Language of the page's buttons. Default fr."),
+  lang: z.enum(LANGS).optional().describe("Language of the page's buttons: the deck's language. Default en."),
   author: z.string().optional().describe("Shown on the title slide."),
   slides: z.array(slideSchema).min(1).max(80),
 });

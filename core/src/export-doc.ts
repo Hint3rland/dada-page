@@ -18,6 +18,7 @@ import {
 } from "docx";
 import { Marked, type Token, type Tokens } from "marked";
 import { escapeHtml } from "./export-print.ts";
+import { tr } from "./lang/index.ts";
 
 /**
  * A Dada Doc (Markdown) as a Word file (.docx) and as clean HTML for printing to PDF.
@@ -225,7 +226,7 @@ export async function markdownToDocx(title: string, md: string, meta: { author?:
   const doc = new Document({
     title,
     creator: meta.author ?? "Dada Page",
-    description: "Exporté depuis Dada Page",
+    description: tr("Exporté depuis Dada Page"),
     styles: {
       default: {
         document: { run: { font: "Calibri", size: 22 }, paragraph: { spacing: { line: 300 } } },

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { SecretBox } from "./connections.ts";
+import { live, tr } from "./lang/index.ts";
 
 /**
  * Dadaland (Réglages > Outils reliés): images, video, voice, 3D and heavy jobs for the team's agents,
@@ -70,10 +71,10 @@ export class DadalandMcp {
     const headers: Record<string, string> = { authorization: `Bearer ${key}`, "content-type": "application/json", accept: "application/json, text/event-stream" };
     const post = async (body: unknown) => {
       const res = await this.fetchImpl(this.url, { method: "POST", headers, body: JSON.stringify(body), signal }).catch(() => {
-        throw new DadalandError(502, "Dadaland ne répond pas. Réessayez dans un moment.");
+        throw new DadalandError(502, tr("Dadaland ne répond pas. Réessayez dans un moment."));
       });
-      if (res.status === 401 || res.status === 403) throw new DadalandError(401, "Dadaland refuse cette clé. Vérifiez-la ou créez-en une autre.", "KEY_REFUSED");
-      if (!res.ok && res.status !== 202) throw new DadalandError(502, `Dadaland a répondu ${res.status}.`);
+      if (res.status === 401 || res.status === 403) throw new DadalandError(401, tr("Dadaland refuse cette clé. Vérifiez-la ou créez-en une autre."), "KEY_REFUSED");
+      if (!res.ok && res.status !== 202) throw new DadalandError(502, tr`Dadaland a répondu ${res.status}.`);
       return res;
     };
     const init = await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "dada-page", version: "1" } } });
@@ -83,7 +84,7 @@ export class DadalandMcp {
     await post({ jsonrpc: "2.0", method: "notifications/initialized" }).then((r) => r.body?.cancel());
     const res = await post({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: tool, arguments: args } });
     const msg = await readRpc(res);
-    if (msg.error) throw new DadalandError(502, String((msg.error as { message?: string }).message ?? "Erreur Dadaland."));
+    if (msg.error) throw new DadalandError(502, String((msg.error as { message?: string }).message ?? tr("Erreur Dadaland.")));
     const result = (msg.result ?? {}) as { isError?: boolean; content?: { type: string; text?: string }[]; structuredContent?: Record<string, unknown> };
     const text = (result.content ?? []).filter((c) => c.type === "text").map((c) => c.text ?? "").join("\n");
     let data: Record<string, unknown> = result.structuredContent ?? {};
@@ -96,7 +97,7 @@ export class DadalandMcp {
     }
     if (result.isError) {
       const code = typeof data.code === "string" ? data.code : undefined;
-      throw new DadalandError(400, String(data.error ?? data.message ?? text ?? "Dadaland a refusé."), code);
+      throw new DadalandError(400, String(data.error ?? data.message ?? text ?? tr("Dadaland a refusé.")), code);
     }
     return data;
   }
@@ -123,7 +124,7 @@ async function readRpc(res: Response): Promise<Record<string, unknown>> {
   try {
     return JSON.parse(body) as Record<string, unknown>;
   } catch {
-    throw new DadalandError(502, "Réponse de Dadaland illisible.");
+    throw new DadalandError(502, tr("Réponse de Dadaland illisible."));
   }
 }
 
@@ -227,14 +228,14 @@ export class Dadaland {
 
   private key(workspaceId: string): string {
     const r = this.db.prepare("SELECT key_sealed FROM dadaland_links WHERE workspace_id = ?").get(workspaceId) as { key_sealed: string } | undefined;
-    if (!r) throw new DadalandError(409, "Dadaland n'est pas relié à cette organisation. Une personne admin le relie dans Réglages > Outils reliés.", "NOT_LINKED");
+    if (!r) throw new DadalandError(409, tr("Dadaland n'est pas relié à cette organisation. Une personne admin le relie dans Réglages > Outils reliés."), "NOT_LINKED");
     return this.box.open(r.key_sealed);
   }
 
   /** Checks the key with Dadaland before keeping it. */
   async connect(workspaceId: string, userName: string, name: string, key: string): Promise<DadalandLink> {
     key = key.trim();
-    if (key.length < 8 || key.length > 500 || /\s/.test(key)) throw new DadalandError(400, "Cette clé n'a pas l'air complète. Copiez-la à nouveau depuis Dadaland.");
+    if (key.length < 8 || key.length > 500 || /\s/.test(key)) throw new DadalandError(400, tr("Cette clé n'a pas l'air complète. Copiez-la à nouveau depuis Dadaland."));
     const balance = toBalance(await this.mcp.call(key, "get_balance", {}, 20_000));
     const now = new Date().toISOString();
     const label = name.trim().slice(0, 80) || "Dadaland";
@@ -252,8 +253,8 @@ export class Dadaland {
   }
 
   setLimits(workspaceId: string, perTask: number, perMonth: number | null): void {
-    if (!PER_TASK_CHOICES.includes(perTask)) throw new DadalandError(400, "Limite par tâche inconnue.");
-    if (perMonth !== null && !PER_MONTH_CHOICES.includes(perMonth)) throw new DadalandError(400, "Limite par mois inconnue.");
+    if (!PER_TASK_CHOICES.includes(perTask)) throw new DadalandError(400, tr("Limite par tâche inconnue."));
+    if (perMonth !== null && !PER_MONTH_CHOICES.includes(perMonth)) throw new DadalandError(400, tr("Limite par mois inconnue."));
     this.db.prepare("UPDATE dadaland_links SET per_task = ?, per_month = ? WHERE workspace_id = ?").run(perTask, perMonth, workspaceId);
   }
 
@@ -287,7 +288,7 @@ export class Dadaland {
    */
   async use(workspaceId: string, who: Starter, tool: string, args: Record<string, unknown>, project: { id: string; name: string } | null): Promise<Record<string, unknown>> {
     const link = this.link(workspaceId);
-    if (!link) throw new DadalandError(409, "Dadaland n'est pas relié à cette organisation. Une personne admin le relie dans Réglages > Outils reliés.", "NOT_LINKED");
+    if (!link) throw new DadalandError(409, tr("Dadaland n'est pas relié à cette organisation. Une personne admin le relie dans Réglages > Outils reliés."), "NOT_LINKED");
     const key = this.key(workspaceId);
     if (tool === "get_balance") {
       const out = await this.mcp.call(key, tool, {});
@@ -302,11 +303,11 @@ export class Dadaland {
     if (who.kind === "agent" && estimate > link.per_task)
       throw new DadalandError(
         403,
-        `Ce travail est estimé à ${estimate} crédits, au-dessus des ${link.per_task} crédits qu'un agent peut dépenser par tâche ici. Demandez d'abord à la personne : elle peut monter la limite (Réglages > Outils reliés > Dadaland) ou le lancer elle-même.`,
+        tr`Ce travail est estimé à ${estimate} crédits, au-dessus des ${link.per_task} crédits qu'un agent peut dépenser par tâche ici. Demandez d'abord à la personne : elle peut monter la limite (Réglages > Outils reliés > Dadaland) ou le lancer elle-même.`,
         "ASK_PERSON",
       );
     if (link.per_month !== null && this.spentThisMonth(workspaceId) + estimate > link.per_month)
-      throw new DadalandError(403, `La limite de ${link.per_month} crédits par mois de l'équipe serait dépassée. Une personne admin peut la changer dans Réglages > Outils reliés > Dadaland.`, "MONTH_LIMIT");
+      throw new DadalandError(403, tr`La limite de ${link.per_month} crédits par mois de l'équipe serait dépassée. Une personne admin peut la changer dans Réglages > Outils reliés > Dadaland.`, "MONTH_LIMIT");
 
     const id = `dlr_${randomUUID()}`;
     const now = new Date().toISOString();
@@ -327,7 +328,7 @@ export class Dadaland {
   private async follow(workspaceId: string, key: string, tool: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
     const runId = String(args.run_id ?? "");
     const mine = this.db.prepare("SELECT id FROM dadaland_runs WHERE workspace_id = ? AND run_id = ?").get(workspaceId, runId) as { id: string } | undefined;
-    if (!mine) throw new DadalandError(404, "Tâche Dadaland inconnue ici. Seules les tâches lancées par Dada Page se suivent par ce lien.");
+    if (!mine) throw new DadalandError(404, tr("Tâche Dadaland inconnue ici. Seules les tâches lancées par Dada Page se suivent par ce lien."));
     const out = await this.mcp.call(key, tool, tool === "get_run" ? { include_images: false, ...args } : args);
     const status = typeof out.status === "string" ? out.status : tool === "cancel_run" ? "cancelled" : null;
     if (status) this.settle(mine.id, status, out.credits_charged);
@@ -351,7 +352,7 @@ export class Dadaland {
     const slug = String(args.slug ?? "");
     const out = await this.mcp.call(key, "list_techniques", {});
     const t = ((out.techniques ?? []) as { slug?: string; estimated_credits?: unknown }[]).find((x) => x.slug === slug);
-    if (!t) throw new DadalandError(400, `Technique Dadaland inconnue : ${slug}. Voir list_techniques.`);
+    if (!t) throw new DadalandError(400, tr`Technique Dadaland inconnue : ${slug}. Voir list_techniques.`);
     return Math.ceil(num(t.estimated_credits));
   }
 
@@ -384,21 +385,21 @@ export class Dadaland {
       const n = cost(r);
       total += n;
       add(kinds, KIND_LABEL[r.tool] ?? r.tool, n);
-      add(projects, r.project_name ?? "Hors projet", n);
+      add(projects, r.project_name ?? tr("Hors projet"), n);
     }
     const sort = (m: Map<string, number>) => [...m].sort((a, b) => b[1] - a[1]);
     return { total, byKind: sort(kinds), byProject: sort(projects) };
   }
 }
 
-export const KIND_LABEL: Record<string, string> = {
+export const KIND_LABEL: Record<string, string> = live({
   generate: "Modèle",
   run_technique: "Technique",
   run_workflow: "Workflow",
   edit_image: "Retouche",
   erase_objects: "Effacement",
   remove_background: "Détourage",
-};
+});
 
 function toBalance(b: Record<string, unknown>): DadalandBalance {
   const org = (b.organisation ?? {}) as Record<string, unknown>;

@@ -8,6 +8,7 @@ import { mentionsRouter, type MentionDeps } from "./mentions.ts";
 import { NAV_CSS, navScript } from "./nav-script.ts";
 import { embedAnnotateScript } from "./embed-annotate.ts";
 import { Covers, coversRouter } from "./covers.ts";
+import { SCRIPT_CACHE, live, tr, trScript } from "./lang/index.ts";
 
 /**
  * HTTP for the library tree.
@@ -398,14 +399,14 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
   // The floating tab bar of sets, the same in every brick: <script src="/id/nav.js" data-ref="…" data-kind="…" defer>.
   const navJs = navScript(deps.embedOrigins ?? []);
   app.get("/id/nav.js", (_req, res) => {
-    res.type("application/javascript").set("cache-control", "public, max-age=300").send(navJs);
+    res.type("application/javascript").set(SCRIPT_CACHE).send(trScript(navJs));
   });
 
   // « Annoter pour l'agent » inside another site: nav.js loads it when the page's parent is not Dada.
   // Without DADA_EMBED_ORIGINS the script does nothing.
   const embedScript = embedAnnotateScript(deps.embedOrigins ?? []);
   app.get("/id/embed-annotate.js", (_req, res) => {
-    res.type("application/javascript").set("cache-control", "public, max-age=300").send(embedScript);
+    res.type("application/javascript").set(SCRIPT_CACHE).send(trScript(embedScript));
   });
 
   // Pages that carry the tab bar ask the browser to cross-fade from one tab to the next instead of flashing a
@@ -422,7 +423,7 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
     return { user, viewer: { userId: user.id, workspaceId: ws.workspace.id, role: ws.role }, teamName: ws.workspace.name };
   };
   const missing = (res: Response, user: User) =>
-    res.status(404).send(page({ title: "Introuvable", user, body: `<h1>Introuvable</h1><p class="lead">Cet élément n'existe pas, ou vous n'y avez pas accès.</p>` }));
+    res.status(404).send(page({ title: tr("Introuvable"), user, body: tr`<h1>Introuvable</h1><p class="lead">Cet élément n'existe pas, ou vous n'y avez pas accès.</p>` }));
 
   // The library is the app's own. These older addresses (links kept in documents and by agents) lead to the same place there.
   app.get("/id/library", (req, res) => {
@@ -467,7 +468,7 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
   const folderPage = (req: Request, who: { user: User; viewer: Viewer }, f: Folder, opts: { error?: string; saved?: boolean } = {}) => {
     const edit = library.allowed(who.viewer, f.id, f.parent_id ? "edit" : "settings");
     const manage = f.created_by === who.viewer.userId || library.allowed(who.viewer, f.id, "members");
-    const what = f.parent_id ? "dossier" : "projet";
+    const what = f.parent_id ? tr("dossier") : tr("projet");
     const on = new Set(library.accessOf(f.id));
     const people = store
       .members(who.viewer.workspaceId)
@@ -475,23 +476,23 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
       .map((m) => `<label class="fp-check"><input type="checkbox" name="members" value="${esc(m.user_id)}"${on.has(m.user_id) || m.user_id === who.viewer.userId ? " checked" : ""}><span>${esc(m.name)} <small>${esc(m.email)}</small></span></label>`)
       .join("");
     const access = !f.parent_id && !f.restricted
-      ? `<h2>Qui voit ce projet</h2><p class="hint">Dans la page <a class="link" href="/id/projects/${esc(f.id)}/members">Membres</a> du projet.</p>`
+      ? tr`<h2>Qui voit ce projet</h2><p class="hint">Dans la page <a class="link" href="/id/projects/${esc(f.id)}/members">Membres</a> du projet.</p>`
       : manage
-        ? `<h2>Qui voit ce ${what}</h2>
-<label class="fp-check"><input type="radio" name="restricted" value="0"${f.restricted ? "" : " checked"}><span>${f.parent_id ? "Toutes les personnes du projet" : "Toute l'équipe"}</span></label>
+        ? tr`<h2>Qui voit ce ${what}</h2>
+<label class="fp-check"><input type="radio" name="restricted" value="0"${f.restricted ? "" : " checked"}><span>${f.parent_id ? tr("Toutes les personnes du projet") : tr("Toute l'équipe")}</span></label>
 <label class="fp-check"><input type="radio" name="restricted" value="1"${f.restricted ? " checked" : ""}><span>Seulement les personnes cochées <small>Les admins voient tout.</small></span></label>
 <div class="fp-people">${people}</div>`
-        : `<h2>Qui voit ce ${what}</h2><p class="hint">${f.restricted ? "Seulement certaines personnes." : "Toutes les personnes du projet."}</p>`;
+        : tr`<h2>Qui voit ce ${what}</h2><p class="hint">${f.restricted ? "Seulement certaines personnes." : tr("Toutes les personnes du projet.")}</p>`;
     const mayAccess = manage && (!!f.parent_id || !!f.restricted);
     return page({
-      title: "Description et accès",
+      title: tr("Description et accès"),
       user: who.user,
       embed: req.query.embed === "1",
       body: `<style>.fp-check{display:flex;gap:10px;align-items:flex-start;margin:8px 0;color:inherit;font-size:14px;font-weight:400;cursor:pointer}.fp-check input{width:16px;height:16px;margin:2px 0 0;flex:none}.fp-check small{color:var(--d-ink-2)}.fp-people{padding-left:26px}form:has([name=restricted][value="0"]:checked) .fp-people{display:none}</style>
-<h1>${esc(f.name)}</h1>${opts.saved ? `<div class="note">C'est enregistré.</div>` : ""}${errorBox(opts.error)}
+<h1>${esc(f.name)}</h1>${opts.saved ? tr`<div class="note">C'est enregistré.</div>` : ""}${errorBox(opts.error)}
 <form method="post" action="/id/folders/${esc(f.id)}${req.query.embed === "1" ? "?embed=1" : ""}">
 <label for="description">Description</label><input class="in" id="description" name="description" maxlength="500" value="${esc(f.description ?? "")}"${edit ? "" : " readonly"}>
-${access}${edit || mayAccess ? `<p style="margin-top:20px"><button class="btn primary inline">Enregistrer</button></p>` : ""}</form>`,
+${access}${edit || mayAccess ? tr`<p style="margin-top:20px"><button class="btn primary inline">Enregistrer</button></p>` : ""}</form>`,
     });
   };
   app.get("/id/folders/:id", (req, res) => {
@@ -526,9 +527,9 @@ function str(v: unknown): string | undefined {
   return typeof v === "string" && v ? v.slice(0, 300) : undefined;
 }
 
-const FRENCH: Record<string, string> = {
+const FRENCH: Record<string, string> = live({
   "Only its creator and the project's leads can change who sees this folder.": "Seuls son créateur et les responsables du projet peuvent changer qui voit ce dossier.",
   "Folder not found.": "Dossier introuvable.",
-};
+});
 
 export type { Entry, Folder, Item };

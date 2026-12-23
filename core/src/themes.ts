@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { Viewer } from "./library.ts";
+import { tr } from "./lang/index.ts";
 
 /**
  * Team themes: the colours, fonts, logos and images that pages, decks and documents are dressed in.
@@ -343,7 +344,7 @@ export class Themes {
       .prepare(
         "INSERT INTO themes (id, workspace_id, name, description, status, locked, based_on, version, created_by, created_via, created_at, updated_at) VALUES (?, ?, ?, ?, 'draft', 0, ?, 1, ?, ?, ?, ?)",
       )
-      .run(id, viewer.workspaceId, name, cleanDescription(input.description ?? (input.based_on ? `D'après ${from.name}.` : "")), from.id, viewer.userId, via, now, now);
+      .run(id, viewer.workspaceId, name, cleanDescription(input.description ?? (input.based_on ? tr`D'après ${from.name}.` : "")), from.id, viewer.userId, via, now, now);
     this.db.prepare("INSERT INTO theme_versions (theme_id, version, spec, created_by, created_at) VALUES (?, 1, ?, ?, ?)").run(id, JSON.stringify(spec), viewer.userId, now);
     return this.get(viewer, id);
   }
@@ -357,7 +358,7 @@ export class Themes {
       name = base;
       for (let n = 2; this.nameTaken(viewer, name); n++) name = `${from.name} (copie ${n})`;
     }
-    return this.create(viewer, { name, description: `Copie de ${from.name}.`, based_on: from.id }, via);
+    return this.create(viewer, { name, description: tr`Copie de ${from.name}.`, based_on: from.id }, via);
   }
 
   private nameTaken(viewer: Viewer, name: string): boolean {
@@ -532,7 +533,7 @@ export class Themes {
 
   private builtin(id: BuiltinTheme): Theme {
     const b = BUILTIN[id];
-    return { id, name: b.name, description: b.description, status: "builtin", locked: true, version: 1, based_on: null, spec: structuredClone(b.spec), created_by: null, created_by_name: null, created_via: null, updated_at: null };
+    return { id, name: b.name, description: tr(b.description), status: "builtin", locked: true, version: 1, based_on: null, spec: structuredClone(b.spec), created_by: null, created_by_name: null, created_via: null, updated_at: null };
   }
 
   private fromRow(r: Row, version?: number): Theme {

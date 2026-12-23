@@ -12,6 +12,7 @@
  * alone, never red and green.
  */
 import { esc } from "./views.ts";
+import { live, tr } from "./lang/index.ts";
 
 export type ChangeType = "add" | "del" | "mod";
 export type Pick = "ok" | "fb" | "no";
@@ -163,7 +164,7 @@ function changedWords(before: string, after: string): string {
   if (del && add) return `${quote(del)} → ${quote(add)}`;
   if (add) return `+ ${quote(add)}`;
   if (del) return `− ${quote(del)}`;
-  return "Mise en forme";
+  return tr("Mise en forme");
 }
 
 const cut = (s: string, n = 60) => (s.length > n ? `${s.slice(0, n - 1).trimEnd()}…` : s);
@@ -331,10 +332,10 @@ export function textReview(before: string, after: string, opts: { unit: string; 
     const many = Math.max(u.dels.length, u.adds.length);
     const label =
       u.type === "mod"
-        ? isHead ? "Titre modifié" : `${Unit1} modifié${e}`
+        ? isHead ? tr("Titre modifié") : tr`${Unit1} modifié${e}`
         : u.type === "add"
-          ? many > 1 ? `${many} ${opts.units} ajouté${e}s` : isHead ? "Titre ajouté" : `${Unit1} ajouté${e}`
-          : many > 1 ? `${many} ${opts.units} retiré${e}s` : isHead ? "Titre retiré" : `${Unit1} retiré${e}`;
+          ? many > 1 ? tr`${many} ${opts.units} ajouté${e}s` : isHead ? tr("Titre ajouté") : tr`${Unit1} ajouté${e}`
+          : many > 1 ? tr`${many} ${opts.units} retiré${e}s` : isHead ? tr("Titre retiré") : tr`${Unit1} retiré${e}`;
     const words = plain(lineShape(first).text);
     const detail = u.type === "mod" ? changedWords(plain(lineShape(ops[u.dels[0]!]!.v.text).text), words) : quote(words);
     const more = many > 1 ? ` <span class="rv-more">+${many - 1}</span>` : "";
@@ -382,7 +383,7 @@ export function textReview(before: string, after: string, opts: { unit: string; 
     }
     const mid = lines.slice(ctxBefore, lines.length - ctxAfter);
     const heads = mid.map((l) => lineShape(l)).filter((sh) => sh.tag === "h").map((sh) => plain(sh.text));
-    const what = `${heads.length ? `${cut(heads.join(", "), 60)} · ` : ""}${mid.length} ${mid.length > 1 ? opts.units : opts.unit} identique${mid.length > 1 ? "s" : ""}`;
+    const what = tr`${heads.length ? `${cut(heads.join(", "), 60)} · ` : ""}${mid.length} ${tr(mid.length > 1 ? opts.units : opts.unit)} identique${mid.length > 1 ? "s" : ""}`;
     parts.push(lines.slice(0, ctxBefore).map(shown).join(""), `<details class="rv-fold"><summary>${esc(what)}</summary>${mid.map(shown).join("")}</details>`, lines.slice(lines.length - ctxAfter).map(shown).join(""));
   };
   const byKey = new Map(changes.map((c) => [c.key, c]));
@@ -440,7 +441,7 @@ export function textReview(before: string, after: string, opts: { unit: string; 
 
 function changeBlock(c: Change, inner: string): string {
   const pick = (v: Pick, label: string, icon: string) => `<label for="pk-${c.n}-${v}" class="${v}" title="${label}">${icon}<span>${label}</span></label>`;
-  return `<div class="rv-ch t-${c.type}" id="c-${c.n}" data-n="${c.n}" data-pick="ok">${inner}<span class="rv-hc">${pick("ok", "Accepter", ICON.ok)}${pick("fb", "Commenter", ICON.fb)}${pick("no", "Rejeter", ICON.no)}</span></div>`;
+  return `<div class="rv-ch t-${c.type}" id="c-${c.n}" data-n="${c.n}" data-pick="ok">${inner}<span class="rv-hc">${pick("ok", "Accepter", ICON.ok)}${pick("fb", tr("Commenter"), ICON.fb)}${pick("no", tr("Rejeter"), ICON.no)}</span></div>`;
 }
 
 export const ICON = {
@@ -462,7 +463,7 @@ interface DeckLike {
   [k: string]: unknown;
 }
 
-const SLIDE_FIELDS: [string, string][] = [
+const SLIDE_FIELDS: [string, string][] = live([
   ["kicker", "Surtitre"],
   ["title", "Titre"],
   ["subtitle", "Sous-titre"],
@@ -478,7 +479,7 @@ const SLIDE_FIELDS: [string, string][] = [
   ["html", "Mise en page libre"],
   ["notes", "Notes de l'orateur"],
   ["layout", "Mise en page"],
-];
+]);
 const DECK_FIELDS = ["title", "theme", "theme_data", "lang", "author"];
 
 const same = (x: unknown, y: unknown) => JSON.stringify(x ?? null) === JSON.stringify(y ?? null);
@@ -526,10 +527,10 @@ function slideCard(before: SlideLike | null, after: SlideLike | null): string {
   const cols = list(columnsText(before?.columns), columnsText(after?.columns), whole);
   const img = str((after ?? before)!.image);
   const imgChanged = before && after && str(before.image) !== str(after.image);
-  const picture = /^(https:|data:image\/)/.test(img) ? `<div class="im${imgChanged ? " chg" : ""}"><img src="${esc(img)}" alt="" loading="lazy" referrerpolicy="no-referrer">${imgChanged ? `<span>Nouvelle image</span>` : ""}</div>` : "";
+  const picture = /^(https:|data:image\/)/.test(img) ? `<div class="im${imgChanged ? " chg" : ""}"><img src="${esc(img)}" alt="" loading="lazy" referrerpolicy="no-referrer">${imgChanged ? tr`<span>Nouvelle image</span>` : ""}</div>` : "";
   const notesA = before ? str(before.notes) : "";
   const notesB = after ? str(after.notes) : "";
-  const notes = notesA !== notesB ? `<div class="rv-notes"><b>Notes de l'orateur</b> ${!before ? `<ins>${esc(notesB)}</ins>` : !after ? `<del>${esc(notesA)}</del>` : wordDiff(notesA, notesB)}</div>` : "";
+  const notes = notesA !== notesB ? tr`<div class="rv-notes"><b>Notes de l'orateur</b> ${!before ? `<ins>${esc(notesB)}</ins>` : !after ? `<del>${esc(notesA)}</del>` : wordDiff(notesA, notesB)}</div>` : "";
   return `<div class="rv-slide">${show("kicker", "k")}${show("title", "t")}${show("value", "v")}${show("label", "s")}${show("subtitle", "s")}${show("quote", "q")}${show("author", "s")}${show("body", "b")}${bullets}${cols}${show("html", "b")}${picture}${show("caption", "s")}</div>${notes}`;
 }
 
@@ -554,19 +555,19 @@ export function deckReview(before: string, after: string): Review {
       n: 1,
       type: "mod",
       group: "",
-      label: deckChanged.includes("title") ? "Titre du deck" : "Thème du deck",
-      detail: deckChanged.includes("title") ? changedWords(str(A.title), str(B.title)) : "Couleurs et typos",
+      label: deckChanged.includes("title") ? tr("Titre du deck") : tr("Thème du deck"),
+      detail: deckChanged.includes("title") ? changedWords(str(A.title), str(B.title)) : tr("Couleurs et typos"),
       pos: 0,
     });
-    parts.push(changeBlock(changes[0]!, `<div class="rv-deckhead">${deckChanged.includes("title") ? `<b>${wordDiff(str(A.title), str(B.title))}</b>` : ""}${deckChanged.some((f) => f !== "title") ? `<span>Thème changé</span>` : ""}</div>`));
+    parts.push(changeBlock(changes[0]!, `<div class="rv-deckhead">${deckChanged.includes("title") ? `<b>${wordDiff(str(A.title), str(B.title))}</b>` : ""}${deckChanged.some((f) => f !== "title") ? tr`<span>Thème changé</span>` : ""}</div>`));
   }
   let sameRun: { a: SlideLike; b: SlideLike; n: number }[] = [];
   const flush = () => {
     if (!sameRun.length) return;
     const run = sameRun;
     sameRun = [];
-    const nums = run.length > 1 ? `${run[0]!.n} à ${run[run.length - 1]!.n}` : `${run[0]!.n}`;
-    parts.push(`<details class="rv-fold"><summary>${esc(run.length > 1 ? `${run.length} slides identiques (${nums})` : `Slide ${nums} identique`)}</summary>${run.map((r) => `<div class="rv-slidewrap"><span class="rv-sn">${r.n}</span>${slideCard(r.b, r.b)}</div>`).join("")}</details>`);
+    const nums = run.length > 1 ? tr`${run[0]!.n} à ${run[run.length - 1]!.n}` : `${run[0]!.n}`;
+    parts.push(`<details class="rv-fold"><summary>${esc(run.length > 1 ? tr`${run.length} slides identiques (${nums})` : tr`Slide ${nums} identique`)}</summary>${run.map((r) => `<div class="rv-slidewrap"><span class="rv-sn">${r.n}</span>${slideCard(r.b, r.b)}</div>`).join("")}</details>`);
   };
   let nb = 0;
   ops.forEach((o, k) => {
@@ -583,19 +584,19 @@ export function deckReview(before: string, after: string): Review {
       }
       flush();
       const fields = SLIDE_FIELDS.filter(([f]) => !same(a[f], b[f])).map(([, l]) => l);
-      const c: Change = { key: `s:${b.id}`, n: changes.length + 1, type: "mod", group: "", label: `Slide ${nb} · ${slideName(b, nb)}`, detail: [...new Set(fields)].join(", ") || "Modifiée", pos, find: undefined };
+      const c: Change = { key: `s:${b.id}`, n: changes.length + 1, type: "mod", group: "", label: `Slide ${nb} · ${slideName(b, nb)}`, detail: [...new Set(fields)].join(", ") || tr("Modifiée"), pos, find: undefined };
       changes.push(c);
-      parts.push(changeBlock(c, `<div class="rv-slidewrap"><span class="rv-sn">${nb}<em>Modifiée</em></span>${slideCard(a, b)}</div>`));
+      parts.push(changeBlock(c, tr`<div class="rv-slidewrap"><span class="rv-sn">${nb}<em>Modifiée</em></span>${slideCard(a, b)}</div>`));
       return;
     }
     flush();
     if (o.t === "add") nb++;
     const c: Change =
       o.t === "add"
-        ? { key: `s:${o.v.id}`, n: changes.length + 1, type: "add", group: "", label: `Slide ${nb} · ${slideName(o.v, nb)}`, detail: "Nouvelle slide", pos }
-        : { key: `s:${o.v.id}`, n: changes.length + 1, type: "del", group: "", label: slideName(o.v, 0), detail: "Slide retirée", pos };
+        ? { key: `s:${o.v.id}`, n: changes.length + 1, type: "add", group: "", label: `Slide ${nb} · ${slideName(o.v, nb)}`, detail: tr("Nouvelle slide"), pos }
+        : { key: `s:${o.v.id}`, n: changes.length + 1, type: "del", group: "", label: slideName(o.v, 0), detail: tr("Slide retirée"), pos };
     changes.push(c);
-    parts.push(changeBlock(c, `<div class="rv-slidewrap${o.t === "del" ? " gone" : ""}"><span class="rv-sn">${o.t === "add" ? nb : "–"}<em>${o.t === "add" ? "Ajoutée" : "Retirée"}</em></span>${o.t === "add" ? slideCard(null, o.v) : slideCard(o.v, null)}</div>`));
+    parts.push(changeBlock(c, `<div class="rv-slidewrap${o.t === "del" ? " gone" : ""}"><span class="rv-sn">${o.t === "add" ? nb : "–"}<em>${o.t === "add" ? tr("Ajoutée") : tr("Retirée")}</em></span>${o.t === "add" ? slideCard(null, o.v) : slideCard(o.v, null)}</div>`));
   });
   flush();
   const orig = new Map((Array.isArray(B.slides) ? B.slides : []).map((s, i) => [str(s.id) || `#${i}`, s]));
@@ -680,9 +681,9 @@ export function scriptText(html: string): string[] {
 function zoneDetail(items: Change[]): string {
   const n = (t: ChangeType) => items.filter((c) => c.type === t).reduce((k, c) => k + Math.max(1, c.lines ? Math.max(c.lines.was.length, c.lines.now.length) : 1), 0);
   const parts: string[] = [];
-  if (n("mod")) parts.push(n("mod") > 1 ? `${n("mod")} textes modifiés` : "1 texte modifié");
-  if (n("add")) parts.push(n("add") > 1 ? `${n("add")} textes ajoutés` : "1 texte ajouté");
-  if (n("del")) parts.push(n("del") > 1 ? `${n("del")} textes retirés` : "1 texte retiré");
+  if (n("mod")) parts.push(n("mod") > 1 ? tr`${n("mod")} textes modifiés` : tr("1 texte modifié"));
+  if (n("add")) parts.push(n("add") > 1 ? tr`${n("add")} textes ajoutés` : tr("1 texte ajouté"));
+  if (n("del")) parts.push(n("del") > 1 ? tr`${n("del")} textes retirés` : tr("1 texte retiré"));
   return parts.join(", ");
 }
 
@@ -806,15 +807,15 @@ export function mediaStrip(before: string, after: string): { html: string; added
   const row = (title: string, list: Media[], cls: string) =>
     list.length ? `<div class="rv-media-row"><h4>${title} <span>${list.length}</span></h4><div class="rv-media-grid">${list.map((m) => thumb(m, cls)).join("")}</div></div>` : "";
   return {
-    html: `<section class="rv-media">${row("Images et vidéos ajoutées", added, "add")}${row("Retirées", removed, "del")}</section>`,
+    html: `<section class="rv-media">${row(tr("Images et vidéos ajoutées"), added, "add")}${row(tr("Retirées"), removed, "del")}</section>`,
     added: added.length,
     removed: removed.length,
   };
 }
 
 function mediaChange(m: { added: number; removed: number }, n: number): Change {
-  const parts = [m.added ? `${m.added} ajoutée${m.added > 1 ? "s" : ""}` : "", m.removed ? `${m.removed} retirée${m.removed > 1 ? "s" : ""}` : ""].filter(Boolean);
-  return { key: "media", n, type: m.added && m.removed ? "mod" : m.added ? "add" : "del", group: "", label: "Images et vidéos", detail: parts.join(", "), pos: 0 };
+  const parts = [m.added ? tr`${m.added} ajoutée${m.added > 1 ? "s" : ""}` : "", m.removed ? tr`${m.removed} retirée${m.removed > 1 ? "s" : ""}` : ""].filter(Boolean);
+  return { key: "media", n, type: m.added && m.removed ? "mod" : m.added ? "add" : "del", group: "", label: tr("Images et vidéos"), detail: parts.join(", "), pos: 0 };
 }
 
 /**
@@ -841,9 +842,9 @@ export function pageReview(before: string, after: string, buttons = true): Revie
       n: i + 1,
       type: types.size === 1 ? first.type : "mod",
       group: "",
-      label: first.group || (first.type === "mod" ? "Texte modifié" : first.type === "add" ? "Texte ajouté" : "Texte retiré"),
+      label: first.group || (first.type === "mod" ? tr("Texte modifié") : first.type === "add" ? tr("Texte ajouté") : tr("Texte retiré")),
       detail: zoneDetail(items),
-      html: `${shown}${items.length > 3 ? `<span class="rv-line rv-more">et ${items.length - 3} autre${items.length > 4 ? "s" : ""}</span>` : ""}`,
+      html: `${shown}${items.length > 3 ? tr`<span class="rv-line rv-more">et ${items.length - 3} autre${items.length > 4 ? "s" : ""}</span>` : ""}`,
       pos: first.pos,
       find: first.find,
     };
@@ -886,10 +887,10 @@ function mark(el,z){el.setAttribute("data-dada","");if(!first[z])first[z]=el;(el
 function run(){if(!document.body)return;M.forEach(function(m){
 if(m.t==="mod"){var el=find(m.now[0]);if(!el)return;if(!el.children.length&&m.html)el.innerHTML=m.html;mark(el,m.z)}
 else if(m.t==="add"){m.now.forEach(function(x){var el=find(x);if(!el)return;if(!el.children.length)el.innerHTML='<ins class="dada-ins">'+el.innerHTML+'</ins>';mark(el,m.z)})}
-else{var at=find(m.anchor),box=document.createElement("div");box.className="dada-gone";box.innerHTML='<span class="dada-gone-k">Retiré</span>';var inner=document.createElement("div");if(m.wh)inner.innerHTML=m.wh;else{inner.className="dada-gone-t";inner.textContent=m.was.join(" · ")}box.appendChild(inner);
+else{var at=find(m.anchor),box=document.createElement("div");box.className="dada-gone";box.innerHTML='<span class="dada-gone-k">${tr("Retiré")}</span>';var inner=document.createElement("div");if(m.wh)inner.innerHTML=m.wh;else{inner.className="dada-gone-t";inner.textContent=m.was.join(" · ")}box.appendChild(inner);
 if(at&&at!==document.body&&at.parentNode)at.parentNode.insertBefore(box,at.nextSibling);else document.body.insertBefore(box,document.body.firstChild);mark(box,m.z)}});
 if(PICK)Object.keys(first).forEach(function(z){var p=document.createElement("span");p.className="dada-act";
-[["ok","\u2713 Accepter"],["fb","Commenter"],["no","\u2715 Rejeter"]].forEach(function(b){var x=document.createElement("button");x.className=b[0]+(b[0]==="ok"?" on":"");x.textContent=b[1];x.onclick=function(){parent.postMessage({type:"dada-set",n:+z,pick:b[0]},"*")};p.appendChild(x)});
+[["ok","\u2713 ${tr("Accepter")}"],["fb","${tr("Commenter")}"],["no","\u2715 ${tr("Rejeter")}"]].forEach(function(b){var x=document.createElement("button");x.className=b[0]+(b[0]==="ok"?" on":"");x.textContent=b[1];x.onclick=function(){parent.postMessage({type:"dada-set",n:+z,pick:b[0]},"*")};p.appendChild(x)});
 document.body.appendChild(p);pins[z]=p});place()}
 function place(){Object.keys(pins).forEach(function(z){var el=first[z],rg=document.createRange();rg.selectNodeContents(el);var rs=rg.getClientRects(),r=rs.length?rs[rs.length-1]:el.getBoundingClientRect(),w=pins[z].offsetWidth,h=pins[z].offsetHeight;
 var x=r.right+12,y=r.top+r.height/2-h/2;if(x+w>innerWidth-8){x=Math.max(4,r.left);y=r.bottom+4}pins[z].style.left=(x+scrollX)+"px";pins[z].style.top=(y+scrollY)+"px"})}
@@ -902,7 +903,7 @@ addEventListener("message",function(e){var d=e.data;if(d&&d.type==="dada-pick"){
     changes: media.html ? [...changes, mediaChange(media, changes.length + 1)] : changes,
     partial: revertible && !media.html,
     visual: Boolean(media.html),
-    body: `${media.html.replace("<section ", `<section id="c-${changes.length + 1}" `)}<div class="paper rv-page"><iframe sandbox="allow-scripts" title="Proposition" srcdoc="${esc(html)}"></iframe></div>`,
+    body: tr`${media.html.replace("<section ", `<section id="c-${changes.length + 1}" `)}<div class="paper rv-page"><iframe sandbox="allow-scripts" title="Proposition" srcdoc="${esc(html)}"></iframe></div>`,
     merge: (keep) => {
       if (!revertible || media.html) return after;
       let out = after;
@@ -935,15 +936,15 @@ function codeReview(before: string, after: string): Review {
       changes,
       partial: false,
       visual: true,
-      body: `<p class="rv-code">Cette page dessine son contenu avec ses scripts. Les images et vidéos changées sont montrées en vignettes, les textes ligne à ligne. Pour voir la page entière, choisissez Côte à côte.</p>${media.html.replace("<section ", `<section id="c-${t.changes.length + 1}" `)}${t.changes.length ? t.body : ""}`,
+      body: tr`<p class="rv-code">Cette page dessine son contenu avec ses scripts. Les images et vidéos changées sont montrées en vignettes, les textes ligne à ligne. Pour voir la page entière, choisissez Côte à côte.</p>${media.html.replace("<section ", `<section id="c-${t.changes.length + 1}" `)}${t.changes.length ? t.body : ""}`,
       merge: () => after,
     };
   }
   return {
-    changes: [{ key: "code", n: 1, type: "mod", group: "", label: "Code de la page", detail: "Le texte ne change pas : seuls le code ou la mise en forme changent.", pos: 0 }],
+    changes: [{ key: "code", n: 1, type: "mod", group: "", label: tr("Code de la page"), detail: tr("Le texte ne change pas : seuls le code ou la mise en forme changent."), pos: 0 }],
     partial: false,
     visual: true,
-    body: `<p class="rv-code">Le texte ne change pas : seuls le code ou la mise en forme de la page changent. Comparez avec Côte à côte.</p>${livePage(after, "Proposition")}`,
+    body: tr`<p class="rv-code">Le texte ne change pas : seuls le code ou la mise en forme de la page changent. Comparez avec Côte à côte.</p>${livePage(after, tr("Proposition"))}`,
     merge: () => after,
   };
 }
@@ -961,8 +962,8 @@ export function reviewOf(kind: string, before: string, after: string, buttons = 
 export function statsLine(changes: Change[], unit = "changement"): string {
   const n = (t: ChangeType) => changes.filter((c) => c.type === t).length;
   const parts = [`<b>${plural(changes.length, `1 ${unit}`, `${unit}s`)}</b>`];
-  if (n("add")) parts.push(`<ins>${n("add")} ajout${n("add") > 1 ? "s" : ""}</ins>`);
-  if (n("del")) parts.push(`<del>${n("del")} retrait${n("del") > 1 ? "s" : ""}</del>`);
-  if (n("mod")) parts.push(`<span>${n("mod")} modifié${n("mod") > 1 ? "s" : ""}</span>`);
+  if (n("add")) parts.push(tr`<ins>${n("add")} ajout${n("add") > 1 ? "s" : ""}</ins>`);
+  if (n("del")) parts.push(tr`<del>${n("del")} retrait${n("del") > 1 ? "s" : ""}</del>`);
+  if (n("mod")) parts.push(tr`<span>${n("mod")} modifié${n("mod") > 1 ? "s" : ""}</span>`);
   return parts.join("");
 }

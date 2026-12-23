@@ -4,6 +4,7 @@ import type { User } from "./db.ts";
 import type { Library, Viewer } from "./library.ts";
 import { FILE_KINDS, MAX_FILE_BYTES, ThemeError, type FileKind, type Theme, type ThemeOffer, type Themes, themeCss } from "./themes.ts";
 import { errorBox, esc, page } from "./views.ts";
+import { live, tr } from "./lang/index.ts";
 
 /**
  * HTTP for team themes.
@@ -275,7 +276,7 @@ export function mountThemes(app: Express, deps: ThemesDeps): void {
       }
       res.redirect(303, "/id/settings/themes");
     } catch (error) {
-      const message = error instanceof ThemeError ? error.message : "Un problème est survenu.";
+      const message = error instanceof ThemeError ? error.message : tr("Un problème est survenu.");
       res.status(error instanceof ThemeError ? error.status : 500).send(settingsPage(themes, library, who.user, viewer, { publicUrl: deps.publicUrl, error: message }));
     }
   });
@@ -300,7 +301,7 @@ export { isPrivateAddress };
 
 // ---------- the page ----------
 
-const STATUS: Record<string, string> = { builtin: "Livré avec l'outil", draft: "Brouillon", approved: "Validé" };
+const STATUS: Record<string, string> = live({ builtin: "Livré avec l'outil", draft: "Brouillon", approved: "Validé" });
 const SERIF = /serif|iowan|georgia|times|garamond|charter|caslon|didot|bodoni/i;
 
 const PAGE_CSS = `
@@ -382,16 +383,16 @@ function settingsPage(themes: Themes, library: Library, user: User, viewer: View
   const card = (t: Theme) => {
     const s = t.spec;
     const files = s.fonts.files ?? [];
-    const fontNote = (family: string) => (files.some((f) => f.family === family) ? `${family} <span style="color:var(--d-ink-3)">(fichier de l'équipe)</span>` : esc(family));
+    const fontNote = (family: string) => (files.some((f) => f.family === family) ? tr`${family} <span style="color:var(--d-ink-3)">(fichier de l'équipe)</span>` : esc(family));
     const logo = s.logo?.url;
     const place = s.logo?.place ?? "bottom-right";
     const dark = isDark(s.colors.background);
     const usedBy = a.folders.filter((f) => f.theme_id === t.id).map((f) => projects.find((p) => p.id === f.folder_id)?.name).filter(Boolean);
     const tags = [
       STATUS[t.status],
-      t.locked && t.status !== "builtin" ? "Verrouillé" : "",
-      t.created_via === "agent" ? "Proposé par un agent" : "",
-      a.team === t.id ? "Thème de l'équipe" : "",
+      t.locked && t.status !== "builtin" ? tr("Verrouillé") : "",
+      t.created_via === "agent" ? tr("Proposé par un agent") : "",
+      a.team === t.id ? tr("Thème de l'équipe") : "",
       ...usedBy.map((n) => `Projet ${n}`),
     ]
       .filter(Boolean)
@@ -401,13 +402,13 @@ function settingsPage(themes: Themes, library: Library, user: User, viewer: View
       !admin || t.status === "builtin"
         ? ""
         : [
-            t.status === "draft" ? btn(t.id, "approve", "Valider") : "",
-            t.status === "approved" ? btn(t.id, t.locked ? "unlock" : "lock", t.locked ? "Déverrouiller" : "Verrouiller") : "",
-            !t.locked ? btn(t.id, "delete", "Supprimer") : "",
+            t.status === "draft" ? btn(t.id, "approve", tr("Valider")) : "",
+            t.status === "approved" ? btn(t.id, t.locked ? "unlock" : "lock", t.locked ? tr("Déverrouiller") : tr("Verrouiller")) : "",
+            !t.locked ? btn(t.id, "delete", tr("Supprimer")) : "",
           ].join("");
     const copyId = `agent-${t.id}`;
-    const copy = `<textarea hidden id="${esc(copyId)}">${esc(agentText(t, { where, usedBy: [a.team === t.id ? "toute l'équipe" : "", ...usedBy.map((n) => `le projet ${n}`)].filter(Boolean) as string[] }))}</textarea><button class="btn" type="button" data-copy="${esc(copyId)}" title="Copie le contexte de ce thème pour le coller dans la conversation avec votre agent, puis écrivez votre demande.">Copier pour l'agent</button>`;
-    return `<article class="tcard${a.team === t.id ? " on" : ""}">
+    const copy = tr`<textarea hidden id="${esc(copyId)}">${esc(agentText(t, { where, usedBy: [a.team === t.id ? tr("toute l'équipe") : "", ...usedBy.map((n) => tr`le projet ${n}`)].filter(Boolean) as string[] }))}</textarea><button class="btn" type="button" data-copy="${esc(copyId)}" title="Copie le contexte de ce thème pour le coller dans la conversation avec votre agent, puis écrivez votre demande.">Copier pour l'agent</button>`;
+    return tr`<article class="tcard${a.team === t.id ? " on" : ""}">
 <div class="prev${s.images?.cover ? " has-cover" : ""}" style="${esc(vars(t))}">
 <div class="pk">${esc(t.name)}</div>
 <div class="pt">Une idée, une slide</div>
@@ -422,7 +423,7 @@ ${t.description ? `<p class="ds">${esc(t.description)}</p>` : ""}
 <dt>Titres</dt><dd>${fontNote(s.fonts.titles)}</dd>
 <dt>Texte</dt><dd>${fontNote(s.fonts.body)}</dd>
 <dt>Couleurs</dt><dd>${[s.colors.background, s.colors.text, s.colors.accent].map((c) => `<span class="csw" style="background:${esc(c)}"></span>`).join("")}</dd>
-<dt>Logo</dt><dd>${logo ? `<img class="lg" style="--lgbg:${esc(s.colors.background)}" src="${esc(logo)}" alt="Logo">` : `<span style="color:var(--d-ink-3)">Aucun</span>`}</dd>
+<dt>Logo</dt><dd>${logo ? `<img class="lg" style="--lgbg:${esc(s.colors.background)}" src="${esc(logo)}" alt="Logo">` : tr`<span style="color:var(--d-ink-3)">Aucun</span>`}</dd>
 </dl>
 ${tags ? `<div class="tags">${tags}</div>` : ""}
 <div class="acts">${copy}${actions}</div>
@@ -432,16 +433,16 @@ ${tags ? `<div class="tags">${tags}</div>` : ""}
 
   const teamTheme = full.get(a.team) ?? full.get("clair")!;
   const teamForm = admin
-    ? `<div class="prow"><span class="dot" style="background:${esc(teamTheme.spec.colors.background)};color:${esc(teamTheme.spec.colors.accent)};--tf:${esc(stack(teamTheme.spec.fonts.titles))}">Aa</span><div class="pn"><b>Toute l'équipe</b><span>S'applique partout où aucun projet n'a son propre thème.</span></div><form method="post"><input type="hidden" name="action" value="assign"><input type="hidden" name="folder_id" value=""><select class="in" name="theme_id" aria-label="Thème de l'équipe">${options(a.team, null)}</select><button class="btn" type="submit">Appliquer</button></form></div>`
+    ? tr`<div class="prow"><span class="dot" style="background:${esc(teamTheme.spec.colors.background)};color:${esc(teamTheme.spec.colors.accent)};--tf:${esc(stack(teamTheme.spec.fonts.titles))}">Aa</span><div class="pn"><b>Toute l'équipe</b><span>S'applique partout où aucun projet n'a son propre thème.</span></div><form method="post"><input type="hidden" name="action" value="assign"><input type="hidden" name="folder_id" value=""><select class="in" name="theme_id" aria-label="Thème de l'équipe">${options(a.team, null)}</select><button class="btn" type="submit">Appliquer</button></form></div>`
     : `<p>${esc(nameOf(a.team))}</p>`;
   const projectRows = projects
     .map((p) => {
       const current = a.folders.find((f) => f.folder_id === p.id)?.theme_id ?? null;
       const shown = full.get(current ?? a.team) ?? teamTheme;
-      const note = current ? `Son propre thème : ${esc(nameOf(current))}` : `Suit le thème de l'équipe (${esc(nameOf(a.team))})`;
+      const note = current ? tr`Son propre thème : ${esc(nameOf(current))}` : tr`Suit le thème de l'équipe (${esc(nameOf(a.team))})`;
       const dot = `<span class="dot" style="background:${esc(shown.spec.colors.background)};color:${esc(shown.spec.colors.accent)};--tf:${esc(stack(shown.spec.fonts.titles))}">Aa</span>`;
       return admin
-        ? `<div class="prow">${dot}<div class="pn"><b>${esc(p.name)}</b><span>${note}</span></div><form method="post"><input type="hidden" name="action" value="assign"><input type="hidden" name="folder_id" value="${esc(p.id)}"><select class="in" name="theme_id" aria-label="Thème de ${esc(p.name)}">${options(current, "Thème de l'équipe")}</select><button class="btn" type="submit">Appliquer</button></form></div>`
+        ? tr`<div class="prow">${dot}<div class="pn"><b>${esc(p.name)}</b><span>${note}</span></div><form method="post"><input type="hidden" name="action" value="assign"><input type="hidden" name="folder_id" value="${esc(p.id)}"><select class="in" name="theme_id" aria-label="Thème de ${esc(p.name)}">${options(current, tr("Thème de l'équipe"))}</select><button class="btn" type="submit">Appliquer</button></form></div>`
         : `<div class="prow">${dot}<div class="pn"><b>${esc(p.name)}</b><span>${note}</span></div></div>`;
     })
     .join("");
@@ -453,60 +454,60 @@ ${tags ? `<div class="tags">${tags}</div>` : ""}
     return { ...d, item, kind: deck ? "Deck" : "Page Web", open: deck ? `/id/deck/${d.artifact_id}` : `/review?artifact=${d.artifact_id}` };
   });
   const hiddenOffers = hidden.length
-    ? `<h2>Mises à jour masquées</h2><p class="lead">Les documents où vous avez choisi « Ne plus me le proposer ». Proposer à nouveau remet le bouton « Mettre à jour » sur le document.</p>${hidden
+    ? tr`<h2>Mises à jour masquées</h2><p class="lead">Les documents où vous avez choisi « Ne plus me le proposer ». Proposer à nouveau remet le bouton « Mettre à jour » sur le document.</p>${hidden
         .map(
           (d) =>
-            `<div class="prow"><div class="pn"><b>${esc(d.item?.title ?? d.artifact_id)}</b><span>${d.kind} · masqué le ${esc(d.dismissed_at.slice(0, 10))}</span></div><a class="btn" href="${esc(d.open)}">Ouvrir</a><form method="post"><input type="hidden" name="action" value="restore_offer"><input type="hidden" name="artifact_id" value="${esc(d.artifact_id)}"><button class="btn" type="submit">Proposer à nouveau</button></form></div>`,
+            tr`<div class="prow"><div class="pn"><b>${esc(d.item?.title ?? d.artifact_id)}</b><span>${d.kind} · masqué le ${esc(d.dismissed_at.slice(0, 10))}</span></div><a class="btn" href="${esc(d.open)}">Ouvrir</a><form method="post"><input type="hidden" name="action" value="restore_offer"><input type="hidden" name="artifact_id" value="${esc(d.artifact_id)}"><button class="btn" type="submit">Proposer à nouveau</button></form></div>`,
         )
         .join("")}`
     : "";
   const drafts = list.filter((t) => t.status === "draft").length;
   const overview = [
-    `Contexte : ${where}, Réglages > Thèmes.`,
-    `Thème de l'équipe : « ${nameOf(a.team)} » (id ${a.team}).`,
+    tr`Contexte : ${where}, Réglages > Thèmes.`,
+    tr`Thème de l'équipe : « ${nameOf(a.team)} » (id ${a.team}).`,
     ...projects.map((p) => {
       const own = a.folders.find((f) => f.folder_id === p.id)?.theme_id;
-      return `Projet « ${p.name} » : ${own ? `son propre thème, « ${nameOf(own)} » (id ${own})` : "suit le thème de l'équipe"}.`;
+      return tr`Projet « ${p.name} » : ${own ? tr`son propre thème, « ${nameOf(own)} » (id ${own})` : tr("suit le thème de l'équipe")}.`;
     }),
-    "Thèmes :",
-    ...list.map((t) => `- « ${t.name} » (id ${t.id}), ${STATUS[t.status].toLowerCase()}, version ${t.version}`),
+    tr("Thèmes :"),
+    ...list.map((t) => tr`- « ${t.name} » (id ${t.id}), ${STATUS[t.status].toLowerCase()}, version ${t.version}`),
     "",
-    AGENT_HOW,
+    AGENT_HOW(),
     "",
-    "Ma demande : ",
+    tr("Ma demande : "),
   ].join("\n");
-  const body = `<style>${faces}${PAGE_CSS}</style><div class="th"><div class="thead"><h1>Thèmes</h1><textarea hidden id="agent-all">${esc(overview)}</textarea><button class="btn" type="button" data-copy="agent-all" title="Copie l'état des thèmes pour le coller dans la conversation avec votre agent, puis écrivez votre demande.">Copier pour l'agent</button></div>
+  const body = tr`<style>${faces}${PAGE_CSS}</style><div class="th"><div class="thead"><h1>Thèmes</h1><textarea hidden id="agent-all">${esc(overview)}</textarea><button class="btn" type="button" data-copy="agent-all" title="Copie l'état des thèmes pour le coller dans la conversation avec votre agent, puis écrivez votre demande.">Copier pour l'agent</button></div>
 <p class="lead">Les couleurs, typos et logos des pages, decks et documents de l'équipe. Les agents peuvent proposer des thèmes ; un admin les valide avant qu'ils servent à toute l'équipe.</p>
 ${errorBox(opts.error)}
 <h2>Thème de l'équipe</h2>${teamForm}
-${projects.length ? `<h2>Par projet</h2><p class="lead">Ce qu'un agent publie dans un projet prend son thème.</p>${projectRows}` : ""}
-<h2>Tous les thèmes</h2>${drafts ? `<p class="lead">${drafts} brouillon${drafts > 1 ? "s" : ""} à valider.</p>` : ""}
+${projects.length ? tr`<h2>Par projet</h2><p class="lead">Ce qu'un agent publie dans un projet prend son thème.</p>${projectRows}` : ""}
+<h2>Tous les thèmes</h2>${drafts ? tr`<p class="lead">${drafts} brouillon${drafts > 1 ? "s" : ""} à valider.</p>` : ""}
 <div class="tgrid">${list.map((t) => card(full.get(t.id)!)).join("")}</div>
 ${hiddenOffers}
 <p class="lead" style="margin-top:24px;font-size:14px">Pour un nouveau thème, demandez à votre agent : « Fais un thème pour [client], voici son site et son logo. » Il apparaîtra ici en brouillon.</p></div>`;
-  return page({ title: "Thèmes", body, user });
+  return page({ title: tr("Thèmes"), body, user });
 }
 
-const AGENT_HOW =
-  "Utilise le connecteur Dada Page : read_theme pour lire un thème en entier, add_theme_file pour ajouter un fichier (logo, police, image), save_theme pour enregistrer une nouvelle version. Un thème livré, validé ou verrouillé ne change pas : fais-en une copie (save_theme avec based_on), elle sera en brouillon jusqu'à ce qu'un admin la valide.";
+const AGENT_HOW = () =>
+  tr("Utilise le connecteur Dada Page : read_theme pour lire un thème en entier, add_theme_file pour ajouter un fichier (logo, police, image), save_theme pour enregistrer une nouvelle version. Un thème livré, validé ou verrouillé ne change pas : fais-en une copie (save_theme avec based_on), elle sera en brouillon jusqu'à ce qu'un admin la valide.");
 
 /** The text "Copier pour l'agent" puts on the clipboard: enough for an agent to act without a screenshot. */
 export function agentText(t: Theme, ctx: { where: string; usedBy: string[] }): string {
   const s = t.spec;
-  const files = (s.fonts.files ?? []).map((f) => `${f.family} ${f.weight ?? "400"}${f.style === "italic" ? " italique" : ""}`);
+  const files = (s.fonts.files ?? []).map((f) => `${f.family} ${f.weight ?? "400"}${f.style === "italic" ? tr(" italique") : ""}`);
   return [
-    `Contexte : ${ctx.where}, Réglages > Thèmes.`,
-    `Thème : « ${t.name} » (id ${t.id}), version ${t.version}, ${STATUS[t.status].toLowerCase()}${t.locked && t.status !== "builtin" ? ", verrouillé" : ""}${t.created_by_name ? `, proposé par ${t.created_by_name}` : ""}.`,
-    ctx.usedBy.length ? `Utilisé par : ${ctx.usedBy.join(", ")}.` : "Utilisé par : personne pour l'instant.",
-    `Polices : titres ${s.fonts.titles}, texte ${s.fonts.body}${files.length ? ` (fichiers de l'équipe : ${files.join(", ")})` : ""}.`,
-    `Couleurs : fond ${s.colors.background}, texte ${s.colors.text}, secondaire ${s.colors.muted}, accent ${s.colors.accent}.`,
-    s.logo?.url ? `Logo : ${s.logo.url}${s.logo.url_dark ? `, sur fond sombre ${s.logo.url_dark}` : ""}${s.logo.mark_url ? `, symbole ${s.logo.mark_url}` : ""}, placé ${s.logo.place ?? "bottom-right"}.` : "Logo : aucun.",
-    s.images?.cover ? `Image de couverture : ${s.images.cover}.` : "",
-    s.guidance ? `Consignes du thème : ${s.guidance}` : "",
+    tr`Contexte : ${ctx.where}, Réglages > Thèmes.`,
+    tr`Thème : « ${t.name} » (id ${t.id}), version ${t.version}, ${STATUS[t.status].toLowerCase()}${t.locked && t.status !== "builtin" ? tr(", verrouillé") : ""}${t.created_by_name ? tr`, proposé par ${t.created_by_name}` : ""}.`,
+    ctx.usedBy.length ? tr`Utilisé par : ${ctx.usedBy.join(", ")}.` : tr("Utilisé par : personne pour l'instant."),
+    tr`Polices : titres ${s.fonts.titles}, texte ${s.fonts.body}${files.length ? tr` (fichiers de l'équipe : ${files.join(", ")})` : ""}.`,
+    tr`Couleurs : fond ${s.colors.background}, texte ${s.colors.text}, secondaire ${s.colors.muted}, accent ${s.colors.accent}.`,
+    s.logo?.url ? tr`Logo : ${s.logo.url}${s.logo.url_dark ? tr`, sur fond sombre ${s.logo.url_dark}` : ""}${s.logo.mark_url ? tr`, symbole ${s.logo.mark_url}` : ""}, placé ${s.logo.place ?? "bottom-right"}.` : tr("Logo : aucun."),
+    s.images?.cover ? tr`Image de couverture : ${s.images.cover}.` : "",
+    s.guidance ? tr`Consignes du thème : ${s.guidance}` : "",
     "",
-    AGENT_HOW,
+    AGENT_HOW(),
     "",
-    "Ma demande : ",
+    tr("Ma demande : "),
   ]
     .filter((line, i, all) => line !== "" || (all[i - 1] ?? "") !== "")
     .join("\n");
@@ -535,14 +536,14 @@ export function themePayload(t: Theme): { theme: string; theme_data?: { id: stri
 export function themeBanner(offer: ThemeOffer, fromId: string): string {
   const text =
     offer.kind === "newer"
-      ? `Le thème « ${esc(offer.to.name)} » a changé (version ${offer.from.version} → ${offer.to.version}).`
+      ? tr`Le thème « ${esc(offer.to.name)} » a changé (version ${offer.from.version} → ${offer.to.version}).`
       : offer.scope === "folder"
-        ? `Ce projet utilise maintenant le thème « ${esc(offer.to.name)} ».`
-        : `L'équipe utilise maintenant le thème « ${esc(offer.to.name)} ».`;
-  return `<div id="dada-theme-offer" role="status" style="display:flex;align-items:center;gap:8px;padding:6px 8px 6px 14px;font:13px/1.3 Inter,system-ui,sans-serif;color:#37352f;background:#fff;border-bottom:1px solid rgba(55,53,47,.09)">
+        ? tr`Ce projet utilise maintenant le thème « ${esc(offer.to.name)} ».`
+        : tr`L'équipe utilise maintenant le thème « ${esc(offer.to.name)} ».`;
+  return tr`<div id="dada-theme-offer" role="status" style="display:flex;align-items:center;gap:8px;padding:6px 8px 6px 14px;font:13px/1.3 Inter,system-ui,sans-serif;color:#37352f;background:#fff;border-bottom:1px solid rgba(55,53,47,.09)">
 <span style="flex:1;min-width:0">${text}</span>
 <button type="button" data-act="update" style="font:inherit;font-weight:500;padding:4px 10px;border-radius:6px;border:0;background:#37352f;color:#fff;cursor:pointer">Mettre à jour</button>
-<button type="button" data-act="dismiss" title="Vous pourrez toujours le faire depuis Réglages > Thèmes." style="font:inherit;padding:4px 10px;border-radius:6px;border:0;background:transparent;color:rgba(55,53,47,.65);cursor:pointer">Ne plus me le proposer</button>
+<button type="button" data-act="dismiss" title="${tr("Vous pourrez toujours le faire depuis Réglages > Thèmes.")}" style="font:inherit;padding:4px 10px;border-radius:6px;border:0;background:transparent;color:rgba(55,53,47,.65);cursor:pointer">Ne plus me le proposer</button>
 </div>
 <script>
 (function(){
@@ -551,7 +552,7 @@ export function themeBanner(offer: ThemeOffer, fromId: string): string {
   bar.addEventListener('click',function(e){
     var b=e.target.closest('button'); if(!b) return;
     b.disabled=true;
-    if(b.dataset.act==='update'){ b.textContent='Mise à jour…'; post(base,{from:${JSON.stringify(fromId)}}).then(function(){ location.reload(); },function(err){ b.disabled=false; b.textContent='Mettre à jour'; bar.firstElementChild.textContent=err.message; }); }
+    if(b.dataset.act==='update'){ b.textContent='${tr("Mise à jour…")}'; post(base,{from:${JSON.stringify(fromId)}}).then(function(){ location.reload(); },function(err){ b.disabled=false; b.textContent='${tr("Mettre à jour")}'; bar.firstElementChild.textContent=err.message; }); }
     else post(base+'/dismiss').then(function(){ bar.remove(); },function(){ b.disabled=false; });
   });
 })();

@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from "react";
 import type * as Y from "yjs";
 import type { SuggestionMeta } from "../shared/suggestions.js";
 import { Icon } from "./icons.js";
+import { LOCALE, tr } from "./lang.js";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Editor = BlockNoteEditor<any, any, any>;
@@ -126,10 +127,10 @@ export function useSuggestionCount(editor: Editor) {
 function ago(at?: string) {
   if (!at) return "";
   const s = (Date.now() - new Date(at).getTime()) / 1000;
-  if (s < 60) return "à l'instant";
-  if (s < 3600) return `il y a ${Math.round(s / 60)} min`;
-  if (s < 86400) return `il y a ${Math.round(s / 3600)} h`;
-  return new Date(at).toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+  if (s < 60) return tr("à l'instant");
+  if (s < 3600) return tr`il y a ${Math.round(s / 60)} min`;
+  if (s < 86400) return tr`il y a ${Math.round(s / 3600)} h`;
+  return new Date(at).toLocaleDateString(LOCALE, { day: "numeric", month: "short" });
 }
 
 const clip = (t: string, n = 60) => (t.length > n ? t.slice(0, n - 1) + "…" : t).replace(/\n/g, " ¶ ");
@@ -179,8 +180,8 @@ export function SuggestionCard({ editor, doc, wrapRef, avatar }: { editor: Edito
   const s = readSuggestions(editor).get(card.id);
   if (!s) return null;
   const m = doc.getMap<SuggestionMeta>("suggestions").get(card.id);
-  const who = m?.name ?? m?.by ?? "Quelqu'un";
-  const what = s.inserted && s.deleted ? "Remplacer" : s.inserted ? "Ajouter" : s.deleted ? "Supprimer" : "Mise en forme";
+  const who = m?.name ?? m?.by ?? tr("Quelqu'un");
+  const what = s.inserted && s.deleted ? tr("Remplacer") : s.inserted ? tr("Ajouter") : s.deleted ? tr("Supprimer") : tr("Mise en forme");
   const done = (accept: boolean) => { resolve(editor, doc, accept, card.id); setCard(null); over.current = false; };
   return (
     <div
@@ -203,10 +204,10 @@ export function SuggestionCard({ editor, doc, wrapRef, avatar }: { editor: Edito
       </div>
       <div className="dw-sugg-card__actions">
         <button type="button" className="dw-sugg-btn is-accept" onClick={() => done(true)}>
-          <Icon name="check" size={15} /> Accepter
+          <Icon name="check" size={15} />{tr(" Accepter")}
         </button>
         <button type="button" className="dw-sugg-btn" onClick={() => done(false)}>
-          <Icon name="x" size={15} /> Refuser
+          <Icon name="x" size={15} />{tr(" Refuser")}
         </button>
       </div>
     </div>

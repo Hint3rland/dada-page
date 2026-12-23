@@ -7,6 +7,7 @@ import { esc, page } from "./views.ts";
 import { avatar, dayLabel, timeOf } from "./viewer.ts";
 import { reviewOfProposal, type Proposal, type Task } from "./work.ts";
 import { momentLabel, type RuleQuestion } from "./rule-checks.ts";
+import { locale, tr } from "./lang/index.ts";
 
 /**
  * Who gets a line in whose inbox, and the inbox itself: JSON for the connector and the app, two pages
@@ -39,7 +40,7 @@ export class Notifier {
         return { title: it.title, link: it.url ?? "/", place: path.map((f) => f.name).join(" / "), projectId: path[0]?.id ?? null };
       }
     }
-    return { title: "Une page", link: "/", place: "", projectId: null };
+    return { title: tr("Une page"), link: "/", place: "", projectId: null };
   }
   /**
    * The project of an inbox line. New lines carry it; older ones find it from their task or proposal,
@@ -58,14 +59,14 @@ export class Notifier {
   /** One sentence after an action in the inbox: what just happened, and who gets it. Null when the line still waits. */
   noticeFor(n: Notification, archived: boolean): string | null {
     if (!n.done_at) return null;
-    if (archived) return "Archivé. Rien n'a été envoyé.";
-    if (n.subject_kind === "rule") return `Réponse envoyée à ${n.actor_name}.`;
-    if (n.subject_kind === "task") return "Tâche mise à jour.";
+    if (archived) return tr("Archivé. Rien n'a été envoyé.");
+    if (n.subject_kind === "rule") return tr`Réponse envoyée à ${n.actor_name}.`;
+    if (n.subject_kind === "task") return tr("Tâche mise à jour.");
     if (n.subject_kind !== "proposal") return null;
     const p = this.store.db.prepare("SELECT status, review FROM proposals WHERE id = ?").get(n.subject_id) as Pick<Proposal, "status" | "review"> | undefined;
     if (!p || p.status === "open") return null;
-    if (p.status === "refused") return reviewOfProposal(p)?.note ? `Retour envoyé à ${n.actor_name}.` : "Refusé. Rien n'est publié.";
-    return p.status === "pushed" ? "Confirmé et publié." : `Confirmé. ${n.actor_name} peut maintenant publier.`;
+    if (p.status === "refused") return reviewOfProposal(p)?.note ? tr`Retour envoyé à ${n.actor_name}.` : tr("Refusé. Rien n'est publié.");
+    return p.status === "pushed" ? tr("Confirmé et publié.") : tr`Confirmé. ${n.actor_name} peut maintenant publier.`;
   }
   /** What the right panel shows for a line: the proposal, the task, the question, or the page a comment is on. */
   previewOfLine(a: Actor, n: Notification): string | null {
@@ -112,7 +113,7 @@ export class Notifier {
           reason: "reply",
           subject,
           title: it.title,
-          summary: `${by.name} a répondu dans ton fil`,
+          summary: tr`${by.name} a répondu dans ton fil`,
           link: it.link,
           place: it.place,
           projectId: it.projectId,
@@ -133,7 +134,7 @@ export class Notifier {
   mentioned(workspaceId: string, by: Who, input: { people: string[]; excerpt: string; url: string; page_title: string; page_id?: string; thread_id?: string }): number {
     const it = input.page_id ? this.item(workspaceId, input.page_id) : null;
     const subject = { kind: "thread" as const, id: input.thread_id || input.url };
-    const title = it && it.title !== "Une page" ? it.title : input.page_title || "Une page";
+    const title = it && it.title !== "Une page" ? it.title : input.page_title || tr("Une page");
     const agents = agentsAsked(input.excerpt, this.activeAgents(workspaceId));
     let n = 0;
     for (const recipient of [...input.people, ...agents]) {
@@ -143,7 +144,7 @@ export class Notifier {
         reason: "mention",
         subject,
         title,
-        summary: `${by.name} ${recipient.startsWith("agt_") ? "te demande" : "t'a cité"}`,
+        summary: `${by.name} ${recipient.startsWith("agt_") ? "te demande" : tr("t'a cité")}`,
         excerpt: input.excerpt,
         link: input.url,
         place: it?.place ?? "",
@@ -166,7 +167,7 @@ export class Notifier {
       reason: "task",
       subject: { kind: "task", id: t.id },
       title: t.title,
-      summary: `${by.name} t'a confié la tâche`,
+      summary: tr`${by.name} t'a confié la tâche`,
       excerpt: t.body,
       link: `/id/tasks/${t.id}`,
       place: this.projectName(t.project_id),
@@ -188,7 +189,7 @@ export class Notifier {
         reason: "task",
         subject: { kind: "task", id: t.id },
         title: t.title,
-        summary: t.status === "done" ? `${by.name} a terminé la tâche que tu as créée` : `${by.name} attend ta validation`,
+        summary: t.status === "done" ? tr`${by.name} a terminé la tâche que tu as créée` : tr`${by.name} attend ta validation`,
         link: `/id/tasks/${t.id}`,
         place: this.projectName(t.project_id),
         projectId: t.project_id,
@@ -208,7 +209,7 @@ export class Notifier {
         reason: "confirm",
         subject: { kind: "proposal", id: p.id },
         title: p.title,
-        summary: `${by.name} propose un changement`,
+        summary: tr`${by.name} propose un changement`,
         excerpt: p.summary,
         link: `/id/proposals/${p.id}`,
         place: this.projectName(p.project_id),
@@ -238,18 +239,18 @@ export class Notifier {
       });
     // What the person kept and what they asked for, so the agent knows what to do next.
     const r = reviewOfProposal(p);
-    const partly = r && confirmed && r.kept < r.total ? ` (${r.kept} changement${r.kept > 1 ? "s" : ""} sur ${r.total})` : "";
+    const partly = r && confirmed && r.kept < r.total ? tr` (${r.kept} changement${r.kept > 1 ? "s" : ""} sur ${r.total})` : "";
     const notes = r ? [...r.changes.filter((c) => c.note).map((c) => `${c.n}. ${c.note}`), ...(r.note ? [r.note] : [])] : [];
     const said = notes.length ? `Retours : ${notes.join(" · ")}` : "";
-    if (p.agent_id) line(p.agent_id, (confirmed ? `${by.name} a confirmé ta proposition${partly} : tu peux la publier` : said ? `${by.name} te demande de revoir ta proposition` : `${by.name} a refusé ta proposition`), said);
-    line(p.person_id, confirmed ? `${by.name} a confirmé la proposition` : `${by.name} a refusé la proposition`);
+    if (p.agent_id) line(p.agent_id, (confirmed ? tr`${by.name} a confirmé ta proposition${partly} : tu peux la publier` : said ? tr`${by.name} te demande de revoir ta proposition` : tr`${by.name} a refusé ta proposition`), said);
+    line(p.person_id, confirmed ? tr`${by.name} a confirmé la proposition` : tr`${by.name} a refusé la proposition`);
     // The agent's own "publish it" line is open now; it closes when it pushes. A refusal with notes stays open too:
     // the agent has something to change. A plain refusal asks nothing more.
     if (!confirmed && !said && p.agent_id) this.inbox.doneFor(p.workspace_id, { kind: "proposal", id: p.id }, p.agent_id);
   }
 
   /** A skill proposal confirmed: the skill changed at once, so everyone's line closes and the proposer hears. */
-  skillPublished(p: Proposal, by: Who, what = "le skill est à jour"): void {
+  skillPublished(p: Proposal, by: Who, what = tr("le skill est à jour")): void {
     this.inbox.doneFor(p.workspace_id, { kind: "proposal", id: p.id });
     const line = (recipient: string) =>
       this.inbox.notify({
@@ -258,7 +259,7 @@ export class Notifier {
         reason: "decided",
         subject: { kind: "proposal", id: p.id },
         title: p.title,
-        summary: `${by.name} a confirmé : ${what}`,
+        summary: tr`${by.name} a confirmé : ${what}`,
         link: `/id/proposals/${p.id}`,
         place: this.projectName(p.project_id),
         projectId: p.project_id,
@@ -279,7 +280,7 @@ export class Notifier {
         reason: "decided",
         subject: { kind: "proposal", id: p.id },
         title: p.title,
-        summary: `${by.name} a publié le changement que tu as confirmé`,
+        summary: tr`${by.name} a publié le changement que tu as confirmé`,
         link: `/id/proposals/${p.id}`,
         place: this.projectName(p.project_id),
         projectId: p.project_id,
@@ -298,7 +299,7 @@ export class Notifier {
         reason: "confirm",
         subject: { kind: "rule", id: q.id },
         title: q.target_title,
-        summary: `${by.name} ne peut pas suivre une règle pour ${momentLabel[q.moment]}`,
+        summary: tr`${by.name} ne peut pas suivre une règle pour ${momentLabel[q.moment]}`,
         excerpt: (JSON.parse(q.blocked) as { text: string; note: string }[]).map((r) => `${r.text} : ${r.note}`).join(" · "),
         link: `/id/rules/questions/${q.id}`,
         place,
@@ -312,17 +313,17 @@ export class Notifier {
     this.inbox.doneFor(q.workspace_id, { kind: "rule", id: q.id });
     const what =
       q.status === "allowed"
-        ? `continue cette fois, hors règle : refais l'action avec question_id ${q.id}`
+        ? tr`continue cette fois, hors règle : refais l'action avec question_id ${q.id}`
         : q.status === "rule"
-          ? "mets la règle à jour : propose le changement avec propose_skill, puis refais l'action en la suivant"
-          : "ne continue pas";
+          ? tr("mets la règle à jour : propose le changement avec propose_skill, puis refais l'action en la suivant")
+          : tr("ne continue pas");
     this.inbox.notify({
       workspaceId: q.workspace_id,
       recipient: q.agent_id,
       reason: "decided",
       subject: { kind: "rule", id: q.id },
       title: q.target_title,
-      summary: `${by.name} a répondu : ${what}`,
+      summary: tr`${by.name} a répondu : ${what}`,
       excerpt: q.decided_note,
       link: `/id/rules/questions/${q.id}`,
       place,
@@ -430,7 +431,7 @@ export function mountInbox(app: Express, deps: InboxDeps): void {
       } catch (error) {
         const status = error instanceof InboxError ? error.status : 500;
         if (!(error instanceof InboxError)) console.error(error);
-        res.status(status).send(page({ title: "Oups", body: `<h1>Impossible</h1><p class="lead">${esc(error instanceof Error ? error.message : "")}</p>` }));
+        res.status(status).send(page({ title: tr("Oups"), body: tr`<h1>Impossible</h1><p class="lead">${esc(error instanceof Error ? error.message : "")}</p>` }));
       }
     };
 
@@ -467,14 +468,14 @@ export function mountInbox(app: Express, deps: InboxDeps): void {
         .prepare("SELECT 1 FROM notifications WHERE workspace_id = ? AND recipient = ? AND subject_kind = 'thread' AND subject_id = ? AND (done_at IS NULL OR updated_at >= ?) LIMIT 1")
         .get(a.workspaceId, a.agent.id, threadId, askedAt || "9999");
       if (known) continue;
-      const author = String(r.author ?? "Quelqu'un").slice(0, 80);
+      const author = String(r.author ?? tr("Quelqu'un")).slice(0, 80);
       const line = inbox.notify({
         workspaceId: a.workspaceId,
         recipient: a.agent.id,
         reason: "mention",
         subject: { kind: "thread", id: threadId },
-        title: String(r.page_name ?? "Une page").slice(0, 200),
-        summary: `${author} te demande`,
+        title: String(r.page_name ?? tr("Une page")).slice(0, 200),
+        summary: tr`${author} te demande`,
         excerpt: String(r.comment ?? ""),
         link: String(r.link ?? "/"),
         actor: { id: `name:${author}`, name: author, role: "human" },
@@ -520,7 +521,7 @@ export function mountInbox(app: Express, deps: InboxDeps): void {
     const acted = typeof req.query.after === "string" ? inbox.get(req.query.after) : null;
     const said = acted && acted.workspace_id === a.workspaceId && acted.recipient === me(a) ? notifier.noticeFor(acted, req.query.did === "archive") : null;
     const notice = said ? { id: acted!.id, title: acted!.title, text: said } : null;
-    return page({ title: "Boîte de réception", user: a.user, embed, full: true, body: inboxPage(store, a, view, items, sel, { ...counts, proposals: proposalsTodo }, embed, projectId, sel ? notifier.previewOfLine(a, sel) : null, notice) });
+    return page({ title: tr("Boîte de réception"), user: a.user, embed, full: true, body: inboxPage(store, a, view, items, sel, { ...counts, proposals: proposalsTodo }, embed, projectId, sel ? notifier.previewOfLine(a, sel) : null, notice) });
   }));
   app.post("/id/inbox/read-all", form, sameOrigin, html((a, req, res) => {
     inbox.readAll(a.workspaceId, me(a));
@@ -553,7 +554,7 @@ export function mountInbox(app: Express, deps: InboxDeps): void {
       // Name, keys and access are managed in Réglages > Agents; this page shows what the agent was asked.
       body: agentPage(store, agent, owner?.name ?? "?", items, inbox.counts(a.workspaceId, agent.id), tab, embed,
         agent.owner_user_id === a.user.id || a.role === "owner" || a.role === "admin"
-          ? `<p class="agp-hint" style="margin:0 0 14px">Nom, clé permanente et accès : <a class="link" href="/review/settings/agents" target="_top">Réglages &gt; Agents</a>.</p>`
+          ? tr`<p class="agp-hint" style="margin:0 0 14px">Nom, clé permanente et accès : <a class="link" href="/review/settings/agents" target="_top">Réglages &gt; Agents</a>.</p>`
           : ""),
     });
   }));
@@ -685,11 +686,11 @@ main.col.full.embed{padding:0}
 /** "5 min", "2 h", "18:40" (yesterday), "10 déc." */
 export function ago(iso: string, now = Date.now()): string {
   const min = Math.floor((now - new Date(iso).getTime()) / 60_000);
-  if (min < 1) return "à l'instant";
+  if (min < 1) return tr("à l'instant");
   if (min < 60) return `${min} min`;
-  if (min < 12 * 60 && dayLabel(iso) === "Aujourd'hui") return `${Math.floor(min / 60)} h`;
-  if (dayLabel(iso) === "Hier" || dayLabel(iso) === "Aujourd'hui") return timeOf(iso);
-  return new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+  if (min < 12 * 60 && dayLabel(iso) === tr("Aujourd'hui")) return `${Math.floor(min / 60)} h`;
+  if (dayLabel(iso) === tr("Hier") || dayLabel(iso) === tr("Aujourd'hui")) return timeOf(iso);
+  return new Date(iso).toLocaleDateString(locale(), { day: "numeric", month: "short" });
 }
 
 /** The actor's face: initials for a person, the robot for an agent. */
@@ -719,10 +720,10 @@ function inboxPage(store: Store, a: Actor, view: PageView, items: Notification[]
   };
   const tabs = (
     [
-      ["todo", "À traiter", counts.todo],
-      ["all", "Tout", 0],
-      ["done", "Archives", 0],
-      ["proposals", "Propositions", counts.proposals],
+      ["todo", tr("À traiter"), counts.todo],
+      ["all", tr("Tout"), 0],
+      ["done", tr("Archives"), 0],
+      ["proposals", tr("Propositions"), counts.proposals],
     ] as const
   )
     .map(([v, label, n]) => {
@@ -744,11 +745,11 @@ function inboxPage(store: Store, a: Actor, view: PageView, items: Notification[]
     const summary = n.summary.startsWith(n.actor_name) ? `<b>${esc(n.actor_name)}</b>${esc(rest.join(n.actor_name))}` : esc(first ?? n.summary);
     const extra =
       n.reason === "confirm"
-        ? `<span class="ibx-pill confirm">${n.subject_kind === "rule" ? "À répondre" : "À confirmer"}</span>`
+        ? `<span class="ibx-pill confirm">${n.subject_kind === "rule" ? tr("À répondre") : tr("À confirmer")}</span>`
         : n.reason === "mention" && n.excerpt
           ? ` · ${esc(n.excerpt.replace(/\s+/g, " ").slice(0, 90))}`
           : n.count > 1
-            ? ` · ${n.count} nouveautés`
+            ? tr` · ${n.count} nouveautés`
             : "";
     rows += `<a class="ibx-row${n.id === sel?.id ? " sel" : ""}${unread ? "" : " rd"}" href="${esc(qs({ n: n.id }))}" data-id="${esc(n.id)}">${unread ? `<span class="un"></span>` : ""}
 <span class="ibx-av">${face(store, n.actor_id, n.actor_name, 28)}<span class="rs ${n.reason}">${icon(n.reason)}</span></span>
@@ -756,25 +757,25 @@ function inboxPage(store: Store, a: Actor, view: PageView, items: Notification[]
 ${n.reason === "confirm" ? `<span class="ibx-l2 pl"><span>${summary}</span>${n.done_at ? "" : extra}</span>` : `<span class="ibx-l2" style="display:block">${summary}${extra}</span>`}</span></a>`;
   }
   // The full history of a project's proposals stays one click away (its old page).
-  const more = view !== "proposals" || !projectId ? "" : `<a class="ibx-more" href="/id/projects/${esc(encodeURIComponent(projectId))}/proposals${embed ? "?embed=1" : ""}">Historique des propositions du projet${icon("open")}</a>`;
+  const more = view !== "proposals" || !projectId ? "" : tr`<a class="ibx-more" href="/id/projects/${esc(encodeURIComponent(projectId))}/proposals${embed ? "?embed=1" : ""}">Historique des propositions du projet${icon("open")}</a>`;
   const empty =
     view === "proposals"
-      ? "Aucune proposition. Quand un agent propose un changement, il arrive ici pour que tu le confirmes."
+      ? tr("Aucune proposition. Quand un agent propose un changement, il arrive ici pour que tu le confirmes.")
       : view === "done"
-      ? "Rien dans les archives pour l'instant. Ce que tu as traité ou archivé se retrouve ici."
+      ? tr("Rien dans les archives pour l'instant. Ce que tu as traité ou archivé se retrouve ici.")
       : view === "all"
-        ? "Rien ici pour l'instant. Quand on te cite, te confie une tâche ou te demande de confirmer, ça arrive ici."
-        : "Tout est traité. Quand on te cite, te confie une tâche ou te demande de confirmer, ça arrive ici.";
+        ? tr("Rien ici pour l'instant. Quand on te cite, te confie une tâche ou te demande de confirmer, ça arrive ici.")
+        : tr("Tout est traité. Quand on te cite, te confie une tâche ou te demande de confirmer, ça arrive ici.");
 
   const back = qs(sel ? { n: sel.id } : {});
   const form = (action: string, inner: string, cls = "ibx-btn", extra = "") =>
     `<form method="post" action="/id/inbox/${esc(sel!.id)}"${extra}><input type="hidden" name="action" value="${action}"><input type="hidden" name="back" value="${esc(back)}"><button class="${cls}" type="submit">${inner}</button></form>`;
-  const openLabel = sel?.subject_kind === "thread" ? "Ouvrir le fil" : "Afficher en complet";
+  const openLabel = sel?.subject_kind === "thread" ? tr("Ouvrir le fil") : tr("Afficher en complet");
   const target = embed ? ` target="_top"` : "";
   // What the person can do comes right after the message: the answer first, then open or archive.
   const asks = sel !== null && sel.reason === "confirm" && !sel.done_at;
   const reply = asks && sel.subject_kind === "proposal"
-    ? `<form class="ibx-ans" method="post" action="/id/proposals/${esc(encodeURIComponent(sel.subject_id))}/confirm"><input type="hidden" name="back" value="${esc(qs({ after: sel.id }))}">
+    ? tr`<form class="ibx-ans" method="post" action="/id/proposals/${esc(encodeURIComponent(sel.subject_id))}/confirm"><input type="hidden" name="back" value="${esc(qs({ after: sel.id }))}">
 <div class="ibx-fb" hidden><textarea name="note" rows="2" maxlength="2000" placeholder="Que doit changer ${esc(sel.actor_name)} ?"></textarea><div class="ibx-fbb"><button class="ibx-btn" type="button" data-fb="0">Annuler</button><button class="ibx-btn dk" type="submit" formaction="/id/proposals/${esc(encodeURIComponent(sel.subject_id))}/refuse">Envoyer le retour</button></div></div>
 <div class="ibx-ch"><button class="ibx-btn dk" type="submit">${icon("check")}Confirmer</button><button class="ibx-btn" type="button" data-fb="1">${icon("reply")}Faire un retour</button><button class="ibx-btn" type="submit" formaction="/id/proposals/${esc(encodeURIComponent(sel.subject_id))}/refuse">Refuser</button></div></form>`
     : "";
@@ -782,16 +783,16 @@ ${n.reason === "confirm" ? `<span class="ibx-l2 pl"><span>${summary}</span>${n.d
   const archive = !sel
     ? ""
     : sel.done_at
-      ? form("undone", `${icon("undo")}Remettre à traiter`, "ibx-btn", ` data-key="e"`)
-      : `<form method="post" action="/id/inbox/${esc(sel.id)}"${asks ? "" : ` data-key="e"`} title="${asks ? "L'agent attend toujours une réponse." : "Archiver (E). Rien n'est envoyé, et tu la retrouves dans Archives."}"><input type="hidden" name="action" value="done">${archiveBack}<button class="${asks ? "" : "ibx-btn"}" type="submit">${icon("archive")}${asks ? "Archiver sans répondre" : "Archiver"}</button></form>`;
+      ? form("undone", tr`${icon("undo")}Remettre à traiter`, "ibx-btn", ` data-key="e"`)
+      : `<form method="post" action="/id/inbox/${esc(sel.id)}"${asks ? "" : ` data-key="e"`} title="${asks ? tr("L'agent attend toujours une réponse.") : tr("Archiver (E). Rien n'est envoyé, et tu la retrouves dans Archives.")}"><input type="hidden" name="action" value="done">${archiveBack}<button class="${asks ? "" : "ibx-btn"}" type="submit">${icon("archive")}${asks ? tr("Archiver sans répondre") : tr("Archiver")}</button></form>`;
   // The rare actions have words, in one small menu.
-  const unread = sel && !sel.done_at ? form("unread", `${icon("dot")}Marquer comme non lu`, "", ` data-key="u"`) : "";
-  const menu = unread ? `<details class="ibx-menu"><summary class="ibx-ib" aria-label="Autres actions" title="Autres actions">${icon("more")}</summary><div>${asks ? archive : ""}${unread}</div></details>` : "";
-  const open = sel ? `<a class="ibx-btn ibx-open" href="${esc(sel.link)}"${sel.link.startsWith("/id/") && embed ? "" : target} data-open title="${openLabel} (Entrée)">${icon("open")}${openLabel}</a>` : "";
+  const unread = sel && !sel.done_at ? form("unread", tr`${icon("dot")}Marquer comme non lu`, "", ` data-key="u"`) : "";
+  const menu = unread ? tr`<details class="ibx-menu"><summary class="ibx-ib" aria-label="Autres actions" title="Autres actions">${icon("more")}</summary><div>${asks ? archive : ""}${unread}</div></details>` : "";
+  const open = sel ? tr`<a class="ibx-btn ibx-open" href="${esc(sel.link)}"${sel.link.startsWith("/id/") && embed ? "" : target} data-open title="${openLabel} (Entrée)">${icon("open")}${openLabel}</a>` : "";
   const actions = !sel ? "" : `<div class="ibx-act">${reply}${asks ? "" : archive}${menu}${open}</div>`;
   // One header: who, on what, when. No second title bar above it.
   const why = sel
-    ? `<div class="ibx-top">${face(store, sel.actor_id, sel.actor_name, 32)}<div><h2>${esc(sel.title)}</h2><p>${esc(sel.summary)}${sel.place ? ` · ${esc(sel.place)}` : ""} · ${esc(ago(sel.updated_at))}${sel.count > 1 ? ` · ${sel.count} nouveautés` : ""}</p></div></div>`
+    ? `<div class="ibx-top">${face(store, sel.actor_id, sel.actor_name, 32)}<div><h2>${esc(sel.title)}</h2><p>${esc(sel.summary)}${sel.place ? ` · ${esc(sel.place)}` : ""} · ${esc(ago(sel.updated_at))}${sel.count > 1 ? tr` · ${sel.count} nouveautés` : ""}</p></div></div>`
     : "";
   const message = sel?.excerpt
     ? `<p class="ibx-ex">${withMentions(sel.excerpt)}</p>`
@@ -801,20 +802,20 @@ ${n.reason === "confirm" ? `<span class="ibx-l2 pl"><span>${summary}</span>${n.d
   const body = !sel
     ? ""
     : preview
-      ? `<div class="ibx-dc pv${sel.subject_kind === "rule" && asks ? " solo" : ""}">${why}${words}${actions}</div>
+      ? tr`<div class="ibx-dc pv${sel.subject_kind === "rule" && asks ? " solo" : ""}">${why}${words}${actions}</div>
 <iframe class="ibx-pv" src="${esc(preview)}" data-after="${esc(qs({ n: sel.id, after: sel.id }))}" title="Aperçu : ${esc(sel.title)}"></iframe>`
       : `<div class="ibx-dc">${why}${message}${actions}</div>`;
   const detail = sel
     ? body
-    : `<div class="ibx-empty" style="margin:auto">${icon("inbox")}<div>Sélectionne une ligne pour la voir ici.</div></div>`;
+    : tr`<div class="ibx-empty" style="margin:auto">${icon("inbox")}<div>Sélectionne une ligne pour la voir ici.</div></div>`;
 
   const readAll = counts.unread
-    ? `<form method="post" action="/id/inbox/read-all" style="margin:0"><input type="hidden" name="back" value="${esc(back)}"><button class="ibx-ib" title="Tout marquer comme lu">${icon("check")}</button></form>`
+    ? tr`<form method="post" action="/id/inbox/read-all" style="margin:0"><input type="hidden" name="back" value="${esc(back)}"><button class="ibx-ib" title="Tout marquer comme lu">${icon("check")}</button></form>`
     : "";
   return `${CSS}<div class="ibx">
-<section class="ibx-list"><div class="ibx-lh">${embed ? "" : "<h1>Boîte de réception</h1>"}<div class="ibx-seg">${tabs}</div>${readAll}</div>
+<section class="ibx-list"><div class="ibx-lh">${embed ? "" : tr("<h1>Boîte de réception</h1>")}<div class="ibx-seg">${tabs}</div>${readAll}</div>
 <div class="ibx-scroll">${rows || `<div class="ibx-empty">${icon("inbox")}<div>${esc(empty)}</div></div>`}${more}</div></section>
-<section class="ibx-det">${notice ? `<div class="ibx-note" role="status">${icon("check")}<span><b>${esc(notice.title)}</b> · ${esc(notice.text)}</span><a href="${esc(`/id/inbox?${new URLSearchParams({ view: "all", n: notice.id, ...keep })}`)}">Revoir</a></div>` : ""}${detail}</section></div>
+<section class="ibx-det">${notice ? tr`<div class="ibx-note" role="status">${icon("check")}<span><b>${esc(notice.title)}</b> · ${esc(notice.text)}</span><a href="${esc(`/id/inbox?${new URLSearchParams({ view: "all", n: notice.id, ...keep })}`)}">Revoir</a></div>` : ""}${detail}</section></div>
 <script>
 (() => {
   const rows = [...document.querySelectorAll(".ibx-row")];
@@ -875,30 +876,30 @@ ${n.reason === "confirm" ? `<span class="ibx-l2 pl"><span>${summary}</span>${n.d
 
 function agentPage(store: Store, agent: { id: string; name: string; last_seen_at: string | null; status: string }, ownerName: string, items: Notification[], counts: { unread: number; todo: number; done_week: number }, tab: "requests" | "history", embed: boolean, keys = ""): string {
   const q = (t: string) => `/id/agents/${encodeURIComponent(agent.id)}${new URLSearchParams({ ...(t === "history" ? { tab: t } : {}), ...(embed ? { embed: "1" } : {}) }).toString() ? `?${new URLSearchParams({ ...(t === "history" ? { tab: t } : {}), ...(embed ? { embed: "1" } : {}) })}` : ""}`;
-  const seen = agent.last_seen_at ? `Dernière visite ${since(agent.last_seen_at)}` : "Pas encore venu";
+  const seen = agent.last_seen_at ? tr`Dernière visite ${since(agent.last_seen_at)}` : tr("Pas encore venu");
   const recent = agent.last_seen_at && Date.now() - new Date(agent.last_seen_at).getTime() < 15 * 60_000;
   const rows = items
     .map((n) => {
       const status = n.done_at
-        ? `<span class="agp-s ok">${n.reason === "decided" ? "Publiée" : n.reason === "task" ? "Faite" : "Fait"}</span>`
+        ? `<span class="agp-s ok">${n.reason === "decided" ? tr("Publiée") : n.reason === "task" ? tr("Faite") : tr("Fait")}</span>`
         : n.read_at
-          ? `<span class="agp-s r">Vue</span>`
-          : `<span class="agp-s w">En attente</span>`;
+          ? tr`<span class="agp-s r">${tr("Vue|inbox")}</span>`
+          : tr`<span class="agp-s w">En attente</span>`;
       const what =
         n.reason === "mention" && n.excerpt
           ? `« ${withMentions(n.excerpt.replace(/\s+/g, " ").slice(0, 140))} »`
           : n.reason === "task"
-            ? `Tâche confiée : ${esc(n.title)}`
+            ? tr`Tâche confiée : ${esc(n.title)}`
             : n.reason === "decided"
-              ? `${n.summary.includes("refusé") ? "Proposition refusée" : "Proposition confirmée"} : ${esc(n.title)}`
+              ? `${/refus/i.test(n.summary) ? tr("Proposition refusée") : tr("Proposition confirmée")} : ${esc(n.title)}`
               : esc(n.summary);
       const where = n.reason === "task" || n.reason === "decided" ? n.place || n.title : n.title;
       return `<a class="agp-req" href="${esc(n.link)}"${embed ? ` target="_top"` : ""}>${face(store, n.actor_id, n.actor_name, 22)}<span class="rb"><span class="q" style="display:block">${what}</span><span class="w">${esc(n.actor_name)}${where ? ` · ${esc(where)}` : ""}</span></span>${status}<span class="tm">${esc(ago(n.done_at ?? n.updated_at))}</span></a>`;
     })
     .join("");
-  const empty = tab === "history" ? "Rien dans l'historique pour l'instant." : `Personne n'attend rien de ${esc(agent.name)} pour l'instant.`;
-  return `${CSS}<div class="agp-h">${avatar({ key: agent.id, name: agent.name, owner: ownerName }, 44)}<div><h1>${esc(agent.name)}</h1>
-<div class="agp-m"><span class="agp-on${recent ? "" : " off"}"></span>${esc(seen)} · agent de ${esc(ownerName)}${agent.status === "revoked" ? " · accès coupé" : ""}</div></div></div>
+  const empty = tab === "history" ? tr("Rien dans l'historique pour l'instant.") : tr`Personne n'attend rien de ${esc(agent.name)} pour l'instant.`;
+  return tr`${CSS}<div class="agp-h">${avatar({ key: agent.id, name: agent.name, owner: ownerName }, 44)}<div><h1>${esc(agent.name)}</h1>
+<div class="agp-m"><span class="agp-on${recent ? "" : " off"}"></span>${esc(seen)} · agent de ${esc(ownerName)}${agent.status === "revoked" ? tr(" · accès coupé") : ""}</div></div></div>
 ${keys}<div class="agp-stats"><div class="agp-st"><b>${counts.unread}</b><span>En attente</span></div><div class="agp-st"><b>${counts.todo - counts.unread}</b><span>Vues, pas encore faites</span></div><div class="agp-st"><b>${counts.done_week}</b><span>Faites cette semaine</span></div></div>
 <div class="agp-tabs"><a class="${tab === "requests" ? "on" : ""}" href="${esc(q("requests"))}">Demandes</a><a class="${tab === "history" ? "on" : ""}" href="${esc(q("history"))}">Historique</a></div>
 ${rows || `<p class="lead" style="padding:18px 4px">${empty}</p>`}
@@ -908,7 +909,7 @@ ${rows || `<p class="lead" style="padding:18px 4px">${empty}</p>`}
 /** "il y a 5 min", "à 18:40", "le 10 déc." */
 function since(iso: string): string {
   const a = ago(iso);
-  if (a === "à l'instant") return a;
-  if (/^\d+ (min|h)$/.test(a)) return `il y a ${a}`;
-  return a.includes(":") ? `${dayLabel(iso) === "Hier" ? "hier " : ""}à ${a}` : `le ${a}`;
+  if (a === tr("à l'instant")) return a;
+  if (/^\d+ (min|h)$/.test(a)) return tr`il y a ${a}`;
+  return a.includes(":") ? `${dayLabel(iso) === tr("Hier") ? tr("hier ") : ""}${tr("à |heure")}${a}` : tr`le ${a}`;
 }

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { Role } from "./db.ts";
 import { CAPS, LEAD, ProjectAccess, type Cap } from "./project-access.ts";
+import { tr } from "./lang/index.ts";
 
 /**
  * The library tree: projects, folders inside them, and the things people and agents make
@@ -694,7 +695,7 @@ export class Library {
     }
     if (!itemId) {
       if (!page.kind || !(ITEM_KINDS as readonly string[]).includes(page.kind) || !page.ref) throw new LibraryError(400, "Give item_id, or kind and ref of the page to add.");
-      itemId = this.upsertItem(viewer, { kind: page.kind, ref: String(page.ref), title: String(page.title ?? "") || "Sans titre", url: page.url ?? null, folderId }).id;
+      itemId = this.upsertItem(viewer, { kind: page.kind, ref: String(page.ref), title: String(page.title ?? "") || tr("Sans titre"), url: page.url ?? null, folderId }).id;
     }
     const entries = this.setRow(folderId) ?? [];
     return this.saveSet(viewer, folderId, [...entries.filter((e) => e.item_id !== itemId), { item_id: itemId, label: "" }]);

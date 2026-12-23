@@ -7,6 +7,7 @@ import type { InstallBackup } from "./install-backup.ts";
 import type { Folder, Library } from "./library.ts";
 import type { Mediatheque } from "./mediatheque.ts";
 import type { Actor } from "./work-routes.ts";
+import { tr } from "./lang/index.ts";
 
 /**
  * What runs in the background for linked Drives:
@@ -139,8 +140,8 @@ export class CloudJobs {
     const projectId = this.d.library.projectIdOf(m.folder_id);
     const project = projectId ? this.d.library.folder(projectId) : null;
     const cloud = projectId ? this.d.connections.cloudOf(m.workspace_id, projectId) : null;
-    if (!project || !cloud || cloud.connection_id !== m.ext_conn) return fail("Ce projet n'envoie plus ses originaux sur un Drive.", true);
-    if (!m.path) return fail("Le fichier n'est plus sur le serveur.", true);
+    if (!project || !cloud || cloud.connection_id !== m.ext_conn) return fail(tr("Ce projet n'envoie plus ses originaux sur un Drive."), true);
+    if (!m.path) return fail(tr("Le fichier n'est plus sur le serveur."), true);
     try {
       const f = await this.folders(cloud, project);
       const up = await this.d.drive.upload(cloud.connection_id, { name: m.name, mime: m.mime || "application/octet-stream", parentId: f.media, path: m.path });
@@ -163,7 +164,7 @@ export class CloudJobs {
     const user = cx ? this.d.store.userById(cx.user_id) : null;
     const member = user ? this.d.store.membership(c.workspace_id, user.id) : null;
     try {
-      if (!project || !cx || !user || !member || member.status !== "active") throw new Error("La personne qui a relié ce Drive n'est plus dans l'équipe.");
+      if (!project || !cx || !user || !member || member.status !== "active") throw new Error(tr("La personne qui a relié ce Drive n'est plus dans l'équipe."));
       const actor: Actor = { user, workspaceId: c.workspace_id, role: member.role, agent: null };
       const f = await this.folders(c, project);
       const zip = await this.d.exporter.exportFolder(actor, project);
@@ -194,7 +195,7 @@ export class CloudJobs {
         const f = await this.d.drive.meta(connectionId, id);
         if (f.mimeType === "application/vnd.google-apps.folder") {
           // Picking a folder gives no access to what is inside it (drive.file): say so plainly.
-          errors.push(`« ${f.name} » est un dossier : ouvrez-le et choisissez ses fichiers.`);
+          errors.push(tr`« ${f.name} » est un dossier : ouvrez-le et choisissez ses fichiers.`);
           continue;
         }
         await this.saveDriveFile(connectionId, f);

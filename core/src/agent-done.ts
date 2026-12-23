@@ -1,6 +1,7 @@
 import type Provider from "oidc-provider";
 import type { Store } from "./db.ts";
 import { authPage, esc, logoSvg } from "./views.ts";
+import { tr } from "./lang/index.ts";
 
 /**
  * The end of an agent's sign-in.
@@ -36,7 +37,7 @@ export function finishOnDadaPage(provider: Provider, store: Store): void {
     if (ctx.status !== 303 && ctx.status !== 302) return;
     const url = isLoopback(String(ctx.response.get("location") ?? ""));
     if (!url) return;
-    const clientName = (ctx.oidc?.client?.clientName as string | undefined) ?? "ton agent";
+    const clientName = (ctx.oidc?.client?.clientName as string | undefined) ?? tr("ton agent");
     const accountId = ctx.oidc?.session?.accountId;
     const team = accountId ? store.membershipsOf(accountId)[0] : undefined;
     const workspace = team ? store.workspace(team.workspace_id)?.name : undefined;
@@ -54,17 +55,17 @@ export function finishOnDadaPage(provider: Provider, store: Store): void {
 export function agentDonePage(opts: { callback: string; clientName: string; workspace?: string; refused?: boolean }): string {
   const agent = esc(opts.clientName);
   const ok = !opts.refused;
-  const title = ok ? "C'est fait" : "Connexion refusée";
+  const title = ok ? tr("C'est fait") : tr("Connexion refusée");
   const tick = `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>`;
   const cross = `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>`;
-  const where = opts.workspace ? ` à <b>${esc(opts.workspace)}</b>` : "";
-  const body = `<div class="done" data-state="wait">
+  const where = opts.workspace ? tr` à <b>${esc(opts.workspace)}</b>` : "";
+  const body = tr`<div class="done" data-state="wait">
 <div class="done-mark">${logoSvg("width:30px;height:30px")}<span class="done-badge ${ok ? "ok" : "no"}">${ok ? tick : cross}</span></div>
-<h1 class="done-title">${ok ? `<span class="w">Connexion en cours…</span><span class="d">C'est fait</span>` : "Connexion refusée"}</h1>
+<h1 class="done-title">${ok ? tr`<span class="w">Connexion en cours…</span><span class="d">C'est fait</span>` : tr("Connexion refusée")}</h1>
 <p class="lead done-lead">${
     ok
-      ? `<span class="w">On prévient ${agent}.</span><span class="ask">Ton navigateur va te demander, une seule fois, si Dada Page peut parler à ${agent} sur cet ordinateur. Accepte, et la connexion se terminera ici.</span><span class="d">${agent} est relié${where}. Tu peux fermer cet onglet et retourner dans ${agent}.</span>`
-      : `${agent} n'a pas accès à Dada Page. Tu peux fermer cet onglet.`
+      ? tr`<span class="w">On prévient ${agent}.</span><span class="ask">Ton navigateur va te demander, une seule fois, si Dada Page peut parler à ${agent} sur cet ordinateur. Accepte, et la connexion se terminera ici.</span><span class="d">${agent} est relié${where}. Tu peux fermer cet onglet et retourner dans ${agent}.</span>`
+      : tr`${agent} n'a pas accès à Dada Page. Tu peux fermer cet onglet.`
   }</p>
 <a class="btn done-lib d" href="/">Ouvrir la bibliothèque</a>
 <p class="legal d">Tu peux couper son accès à tout moment dans Agents.</p>

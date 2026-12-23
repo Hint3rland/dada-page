@@ -8,6 +8,7 @@
  *
  * The check only reads. It never changes the project.
  */
+import { tr } from "./lang/index.ts";
 
 export type CheckState = "ok" | "warn" | "todo";
 
@@ -76,13 +77,13 @@ const DAY = 86_400_000;
 /** "aujourd'hui", "depuis 1 jour", "depuis 3 jours". */
 function since(iso: string, now: Date): string {
   const days = Math.floor((now.getTime() - Date.parse(iso)) / DAY);
-  return days < 1 ? "aujourd'hui" : `depuis ${days} jour${days > 1 ? "s" : ""}`;
+  return days < 1 ? tr("aujourd'hui") : tr`depuis ${days} jour${days > 1 ? "s" : ""}`;
 }
 
 const plural = (n: number, one: string, many: string) => `${n} ${n > 1 ? many : one}`;
 const quote = (s: string) => `« ${s} »`;
 const listOf = (names: string[], max = 3) =>
-  names.length <= max ? names.map(quote).join(", ") : `${names.slice(0, max).map(quote).join(", ")} et ${names.length - max} autre${names.length - max > 1 ? "s" : ""}`;
+  names.length <= max ? names.map(quote).join(", ") : tr`${names.slice(0, max).map(quote).join(", ")} et ${names.length - max} autre${names.length - max > 1 ? "s" : ""}`;
 
 /**
  * A skill that still holds only the starter's empty bullets says nothing to the next agent.
@@ -107,9 +108,9 @@ export function assessReadiness(f: ReadinessFacts, now = new Date()): Readiness 
   if (!f.skill)
     checks.push({
       id: "skill",
-      label: "Méthode du projet",
+      label: tr("Méthode du projet"),
       state: "todo",
-      detail: "Pas de skill pour ce projet : le prochain agent ne saura pas comment on y travaille.",
+      detail: tr("Pas de skill pour ce projet : le prochain agent ne saura pas comment on y travaille."),
       things: [],
       fix_by: "agent",
       agent_hint: "The project has no skill. Write one from what you know (colours, presentation, tone, how files and versions are named, who decides what) and send it with propose_skill. A lead confirms it.",
@@ -117,14 +118,14 @@ export function assessReadiness(f: ReadinessFacts, now = new Date()): Readiness 
   else if (!skillIsFilled(f.skill.content))
     checks.push({
       id: "skill",
-      label: "Méthode du projet",
+      label: tr("Méthode du projet"),
       state: "warn",
-      detail: "Le skill du projet existe mais il est encore vide.",
+      detail: tr("Le skill du projet existe mais il est encore vide."),
       things: [],
       fix_by: "agent",
       agent_hint: "The project skill is still the empty starter. Fill it from what you know and send it with propose_skill.",
     });
-  else checks.push({ id: "skill", label: "Méthode du projet", state: "ok", detail: "Le skill du projet est écrit.", things: [], fix_by: "agent", agent_hint: "" });
+  else checks.push({ id: "skill", label: tr("Méthode du projet"), state: "ok", detail: tr("Le skill du projet est écrit."), things: [], fix_by: "agent", agent_hint: "" });
 
   // 2. Sources: where the files live, or a folder that holds them.
   const sourceFolders = f.folders.filter((x) => SOURCES_NAME.test(x.name));
@@ -133,9 +134,9 @@ export function assessReadiness(f: ReadinessFacts, now = new Date()): Readiness 
   if (places.length && noCopy.length)
     checks.push({
       id: "sources",
-      label: "Sources et fichiers",
+      label: tr("Sources et fichiers"),
       state: "warn",
-      detail: `${noCopy.length > 1 ? `${noCopy.length} lieux n'ont` : `${quote(noCopy[0]!.name)} n'a`} pas de copie déclarée.`,
+      detail: tr`${noCopy.length > 1 ? tr`${noCopy.length} lieux n'ont` : tr`${quote(noCopy[0]!.name)} n'a`} pas de copie déclarée.`,
       things: [],
       fix_by: "person",
       agent_hint: `Some places have no copy declared (${noCopy.map((p) => p.name).join(", ")}). Ask the person where their copy is, then say it with report_setup (backup).`,
@@ -143,9 +144,9 @@ export function assessReadiness(f: ReadinessFacts, now = new Date()): Readiness 
   else if (places.length || sourceFolders.length)
     checks.push({
       id: "sources",
-      label: "Sources et fichiers",
+      label: tr("Sources et fichiers"),
       state: "ok",
-      detail: places.length ? `On sait où sont les fichiers (${plural(places.length, "lieu", "lieux")}).` : `Les sources sont dans ${listOf(sourceFolders.map((x) => x.name))}.`,
+      detail: places.length ? tr`On sait où sont les fichiers (${plural(places.length, "lieu", "lieux")}).` : tr`Les sources sont dans ${listOf(sourceFolders.map((x) => x.name))}.`,
       things: [],
       fix_by: "agent",
       agent_hint: "",
@@ -153,22 +154,22 @@ export function assessReadiness(f: ReadinessFacts, now = new Date()): Readiness 
   else
     checks.push({
       id: "sources",
-      label: "Sources et fichiers",
+      label: tr("Sources et fichiers"),
       state: "todo",
-      detail: "On ne sait pas où sont les sources du projet (disques, Drive, références).",
+      detail: tr("On ne sait pas où sont les sources du projet (disques, Drive, références)."),
       things: [],
       fix_by: "agent",
       agent_hint: `Nobody said where the project's sources live. Declare each disk, folder or Drive with report_setup (with its copy), or file the references in a folder named "Sources".`,
     });
 
   // 3. The theme: the project's own, so every new page looks the same.
-  if (f.theme) checks.push({ id: "theme", label: "Thème", state: "ok", detail: `Le projet a son thème : ${f.theme.name}.`, things: [], fix_by: "person", agent_hint: "" });
+  if (f.theme) checks.push({ id: "theme", label: tr("Thème"), state: "ok", detail: tr`Le projet a son thème : ${f.theme.name}.`, things: [], fix_by: "person", agent_hint: "" });
   else
     checks.push({
       id: "theme",
-      label: "Thème",
+      label: tr("Thème"),
       state: "warn",
-      detail: "Pas de thème propre : les pages suivent celui de l'équipe.",
+      detail: tr("Pas de thème propre : les pages suivent celui de l'équipe."),
       things: [],
       fix_by: "person",
       agent_hint: "The project has no theme of its own. If its pages share colours and fonts, make a theme from them with save_theme and ask an admin to choose it for the project (Réglages > Thèmes). Ask once; if the person says the team theme is fine, say so in the project skill.",
@@ -187,9 +188,9 @@ export function assessReadiness(f: ReadinessFacts, now = new Date()): Readiness 
   if (!loose.length)
     checks.push({
       id: "tabs",
-      label: "Pages reliées en onglets",
+      label: tr("Pages reliées en onglets"),
       state: "ok",
-      detail: f.sets.length ? `${plural(f.sets.length, "ensemble a ses onglets", "ensembles ont leurs onglets")}.` : "Rien à relier pour l'instant.",
+      detail: f.sets.length ? `${plural(f.sets.length, "ensemble a ses onglets", "ensembles ont leurs onglets")}.` : tr("Rien à relier pour l'instant."),
       things: [],
       fix_by: "agent",
       agent_hint: "",
@@ -197,13 +198,13 @@ export function assessReadiness(f: ReadinessFacts, now = new Date()): Readiness 
   else
     checks.push({
       id: "tabs",
-      label: "Pages reliées en onglets",
+      label: tr("Pages reliées en onglets"),
       state: "todo",
-      detail: `${loose.length > 1 ? `${loose.length} dossiers ont` : "1 dossier a"} plusieurs pages sans onglets entre elles.`,
+      detail: tr`${loose.length > 1 ? tr`${loose.length} dossiers ont` : tr("1 dossier a")} plusieurs pages sans onglets entre elles.`,
       things: loose.map((x) => ({
         title: x.folder.name,
         link: folderLink(x.folder.id),
-        note: x.isSet ? `${plural(x.out.length, "page hors des onglets", "pages hors des onglets")}` : plural(x.here.length, "page", "pages"),
+        note: x.isSet ? `${plural(x.out.length, tr("page hors des onglets"), tr("pages hors des onglets"))}` : plural(x.here.length, "page", "pages"),
       })),
       fix_by: "agent",
       agent_hint: `These folders hold pages that belong together but are not linked as tabs: ${loose.map((x) => `"${x.folder.name}"`).join(", ")}. Make each one a set with make_set (or add_tab for a page missing from a set). It is easy to undo.`,
@@ -213,9 +214,9 @@ export function assessReadiness(f: ReadinessFacts, now = new Date()): Readiness 
   if (!f.tasks.length)
     checks.push({
       id: "owners",
-      label: "Tâches et responsables",
+      label: tr("Tâches et responsables"),
       state: "todo",
-      detail: "Le tableau des tâches est vide : rien ne dit ce qui reste à faire.",
+      detail: tr("Le tableau des tâches est vide : rien ne dit ce qui reste à faire."),
       things: [],
       fix_by: "agent",
       agent_hint: "The task board is empty. Put what is left to do on it with create_task, each one for someone (for).",
@@ -226,14 +227,14 @@ export function assessReadiness(f: ReadinessFacts, now = new Date()): Readiness 
       orphans.length
         ? {
             id: "owners",
-            label: "Tâches et responsables",
+            label: tr("Tâches et responsables"),
             state: "todo",
-            detail: `${orphans.length > 1 ? `${orphans.length} tâches n'ont` : "1 tâche n'a"} pas de responsable.`,
+            detail: tr`${orphans.length > 1 ? tr`${orphans.length} tâches n'ont` : tr("1 tâche n'a")} pas de responsable.`,
             things: orphans.map((t) => ({ title: t.title, link: taskLink(t.id) })),
             fix_by: "person",
             agent_hint: `These open tasks have no one in charge: ${orphans.map((t) => `"${t.title}" [task_id ${t.id}]`).join(", ")}. Ask the person once who takes each one (suggest names), then set it with update_task (for).`,
           }
-        : { id: "owners", label: "Tâches et responsables", state: "ok", detail: "Chaque tâche ouverte a un responsable.", things: [], fix_by: "person", agent_hint: "" },
+        : { id: "owners", label: tr("Tâches et responsables"), state: "ok", detail: tr("Chaque tâche ouverte a un responsable."), things: [], fix_by: "person", agent_hint: "" },
     );
   }
 
@@ -243,14 +244,14 @@ export function assessReadiness(f: ReadinessFacts, now = new Date()): Readiness 
     blocked.length
       ? {
           id: "blocked",
-          label: "Tâches bloquées",
+          label: tr("Tâches bloquées"),
           state: "warn",
-          detail: `${blocked.length > 1 ? `${blocked.length} tâches attendent` : "1 tâche attend"} une autre tâche.`,
+          detail: tr`${blocked.length > 1 ? tr`${blocked.length} tâches attendent` : "1 tâche attend"} une autre tâche.`,
           things: blocked.map((t) => ({ title: t.title, link: taskLink(t.id), note: `attend ${listOf(t.waits_for, 2)}` })),
           fix_by: "person",
           agent_hint: `These tasks wait for others: ${blocked.map((t) => `"${t.title}" waits for ${t.waits_for.map((w) => `"${w}"`).join(", ")}`).join("; ")}. Tell the person what unblocks them.`,
         }
-      : { id: "blocked", label: "Tâches bloquées", state: "ok", detail: "Aucune tâche bloquée.", things: [], fix_by: "person", agent_hint: "" },
+      : { id: "blocked", label: tr("Tâches bloquées"), state: "ok", detail: tr("Aucune tâche bloquée."), things: [], fix_by: "person", agent_hint: "" },
   );
 
   // 7. Tasks waiting for a person to validate them.
@@ -259,14 +260,14 @@ export function assessReadiness(f: ReadinessFacts, now = new Date()): Readiness 
     toReview.length
       ? {
           id: "review",
-          label: "Tâches à valider",
+          label: tr("Tâches à valider"),
           state: "warn",
-          detail: `${toReview.length > 1 ? `${toReview.length} tâches attendent` : "1 tâche attend"} une validation, la plus ancienne ${since(toReview[0]!.updated_at, now)}.`,
+          detail: tr`${toReview.length > 1 ? tr`${toReview.length} tâches attendent` : "1 tâche attend"} une validation, la plus ancienne ${since(toReview[0]!.updated_at, now)}.`,
           things: toReview.map((t) => ({ title: t.title, link: taskLink(t.id), note: since(t.updated_at, now) })),
           fix_by: "person",
           agent_hint: `${toReview.length} task(s) wait for a person to validate them. Do not redo them. Give the person the list with links, oldest first, in one message.`,
         }
-      : { id: "review", label: "Tâches à valider", state: "ok", detail: "Aucune tâche n'attend de validation.", things: [], fix_by: "person", agent_hint: "" },
+      : { id: "review", label: tr("Tâches à valider"), state: "ok", detail: tr("Aucune tâche n'attend de validation."), things: [], fix_by: "person", agent_hint: "" },
   );
 
   // 8. Proposals nobody decided yet.
@@ -275,14 +276,14 @@ export function assessReadiness(f: ReadinessFacts, now = new Date()): Readiness 
     waiting.length
       ? {
           id: "proposals",
-          label: "Propositions en attente",
+          label: tr("Propositions en attente"),
           state: "warn",
-          detail: `${waiting.length > 1 ? `${waiting.length} propositions attendent` : "1 proposition attend"} une décision, la plus ancienne ${since(waiting[0]!.created_at, now)}.`,
+          detail: tr`${waiting.length > 1 ? tr`${waiting.length} propositions attendent` : "1 proposition attend"} une décision, la plus ancienne ${since(waiting[0]!.created_at, now)}.`,
           things: waiting.map((p) => ({ title: p.title, link: `/id/proposals/${p.id}`, note: since(p.created_at, now) })),
           fix_by: "person",
           agent_hint: `${waiting.length} proposal(s) wait for a person's decision (check_proposals). Remind the person once, with links; never push one that is not confirmed.`,
         }
-      : { id: "proposals", label: "Propositions en attente", state: "ok", detail: "Aucune proposition en attente.", things: [], fix_by: "person", agent_hint: "" },
+      : { id: "proposals", label: tr("Propositions en attente"), state: "ok", detail: tr("Aucune proposition en attente."), things: [], fix_by: "person", agent_hint: "" },
   );
 
   const ok = checks.filter((c) => c.state === "ok").length;
@@ -291,7 +292,7 @@ export function assessReadiness(f: ReadinessFacts, now = new Date()): Readiness 
     ready: ok === checks.length,
     ok,
     total: checks.length,
-    summary: ok === checks.length ? "Prêt à reprendre." : `Prêt à reprendre : ${ok} sur ${checks.length}.`,
+    summary: ok === checks.length ? tr("Prêt à reprendre.") : tr`Prêt à reprendre : ${ok} sur ${checks.length}.`,
     checks,
     checked_at: now.toISOString(),
   };
@@ -309,5 +310,5 @@ Fix yourself what is easy to undo. Ask the person once, grouped, for the rest. P
 
 /** Copied by "Copier pour l'agent" in Réglages du projet > Reprise. */
 export function readinessAsk(projectName: string): string {
-  return `Dans le projet « ${projectName} » sur Dada Page, rends le projet prêt à reprendre par quelqu'un d'autre de l'équipe. Lis le contrôle avec l'outil check_project. Fais toi-même ce qui se défait facilement (onglets avec make_set, tâches, skill proposé avec propose_skill, lieux des fichiers avec report_setup). Pour le reste (thème, responsables des tâches, validations, propositions), pose-moi une seule question groupée, avec ta recommandation.`;
+  return tr`Dans le projet « ${projectName} » sur Dada Page, rends le projet prêt à reprendre par quelqu'un d'autre de l'équipe. Lis le contrôle avec l'outil check_project. Fais toi-même ce qui se défait facilement (onglets avec make_set, tâches, skill proposé avec propose_skill, lieux des fichiers avec report_setup). Pour le reste (thème, responsables des tâches, validations, propositions), pose-moi une seule question groupée, avec ta recommandation.`;
 }

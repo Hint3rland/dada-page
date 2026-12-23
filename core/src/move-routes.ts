@@ -12,6 +12,7 @@ import { askPlace, isEmptyInstall, MoveError, Moves, newMoveId, readCode, sha256
 import { fmt } from "./storage-quota.ts";
 import { copyField, errorBox, esc, page } from "./views.ts";
 import type { Actor } from "./work-routes.ts";
+import { locale, tr } from "./lang/index.ts";
 
 /**
  * HTTP for moving a whole Dada Page (see move.ts).
@@ -60,7 +61,7 @@ const STYLE = `<style>
 .mv dl{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;margin:12px 0 0}.mv dt{color:var(--d-ink-2)}.mv dd{margin:0;overflow-wrap:anywhere}
 </style>`;
 const REFRESH = `<script>setTimeout(()=>location.reload(),8000)</script>`;
-const size = (n = 0) => (n < 1e6 ? "Moins de 1 Mo" : fmt(n));
+const size = (n = 0) => (n < 1e6 ? tr("Moins de 1 Mo") : fmt(n));
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
 
 export function mountMove(app: Express, deps: MoveRouteDeps): Moves {
@@ -94,10 +95,10 @@ export function mountMove(app: Express, deps: MoveRouteDeps): Moves {
       bytes: deps.storage().used,
       empty: isEmptyInstall(db),
       stays_behind: [
-        "Chaque agent se reconnecte une fois, à la nouvelle adresse. Les clés permanentes suivent, l'adresse à leur donner change.",
-        "Ce qui est modifié ici après le départ ne suit pas.",
-        ...(drive ? ["Les outils reliés (Google Drive, Obsidian) sont à relier à nouveau."] : []),
-        ...(hub ? ["Sans envoi d'e-mails sur ton serveur, chaque personne reçoit de toi un lien pour choisir son mot de passe."] : []),
+        tr("Chaque agent se reconnecte une fois, à la nouvelle adresse. Les clés permanentes suivent, l'adresse à leur donner change."),
+        tr("Ce qui est modifié ici après le départ ne suit pas."),
+        ...(drive ? [tr("Les outils reliés (Google Drive, Obsidian) sont à relier à nouveau.")] : []),
+        ...(hub ? [tr("Sans envoi d'e-mails sur ton serveur, chaque personne reçoit de toi un lien pour choisir son mot de passe.")] : []),
       ],
     };
   };
@@ -106,7 +107,7 @@ export function mountMove(app: Express, deps: MoveRouteDeps): Moves {
     const user = deps.requireUser(req, res);
     if (!user) return null;
     if (deps.currentWorkspace(req, user)?.role !== "owner") {
-      res.status(403).send(page({ title: "Avancé", user, body: `${STYLE}<div class="mv"><h1>Avancé</h1><p class="sub">Seul un propriétaire peut déménager cette Dada Page.</p></div>` }));
+      res.status(403).send(page({ title: tr("Avancé"), user, body: tr`${STYLE}<div class="mv"><h1>Avancé</h1><p class="sub">Seul un propriétaire peut déménager cette Dada Page.</p></div>` }));
       return null;
     }
     return user;
@@ -119,41 +120,41 @@ export function mountMove(app: Express, deps: MoveRouteDeps): Moves {
       signal: AbortSignal.timeout(15_000),
     });
     const out = (await r.json().catch(() => ({}))) as { error?: string };
-    if (!r.ok) throw new MoveError(out.error ?? "L'hébergeur ne répond pas. Réessaie dans un moment.", r.status);
+    if (!r.ok) throw new MoveError(out.error ?? tr("L'hébergeur ne répond pas. Réessaie dans un moment."), r.status);
   };
 
   // ---------- the page ----------
   const sendingBox = (m: Sending): string => {
     const to = `<b>${esc(m.to.domain)}</b>`;
-    const cmd = (c: string) => `<p class="mv-hint">Sur le serveur, dans le dossier d'installation :</p>${copyField("mv-cmd", c)}`;
-    const cancel = `<form method="post" action="/id/move/cancel"><button class="btn">Annuler</button></form>`;
+    const cmd = (c: string) => tr`<p class="mv-hint">Sur le serveur, dans le dossier d'installation :</p>${copyField("mv-cmd", c)}`;
+    const cancel = tr`<form method="post" action="/id/move/cancel"><button class="btn">Annuler</button></form>`;
     if (m.status === "done")
-      return `<div class="mv-box"><b>Tout est arrivé dans ${esc(m.to.domain)}.</b><p>Vérifie là-bas, puis renvoie l'ancienne adresse vers la nouvelle. Rien n'a été effacé ici.</p>
-<div class="acts"><a class="btn" href="https://${esc(m.to.domain)}" target="_blank" rel="noopener">Ouvrir la nouvelle</a>${m.redirect ? "" : `<form method="post" action="/id/move/redirect"><button class="btn">Renvoyer l'ancienne adresse</button></form>`}</div>
-${m.redirect === "requested" && !deps.scriptOnline() ? cmd("./move.sh redirect") : ""}${m.redirect ? `<p class="mv-hint">L'ancienne adresse va renvoyer vers la nouvelle. Pour revenir en arrière, sur le serveur : <code>./move.sh redirect off</code></p>` : ""}</div>`;
-    if (m.status === "failed") return `<div class="mv-box"><b>Le déménagement s'est arrêté.</b><p>${esc(m.message ?? "")}</p><p>Rien n'a changé ici.</p><div class="acts">${cancel}</div></div>`;
+      return tr`<div class="mv-box"><b>Tout est arrivé dans ${esc(m.to.domain)}.</b><p>Vérifie là-bas, puis renvoie l'ancienne adresse vers la nouvelle. Rien n'a été effacé ici.</p>
+<div class="acts"><a class="btn" href="https://${esc(m.to.domain)}" target="_blank" rel="noopener">Ouvrir la nouvelle</a>${m.redirect ? "" : tr`<form method="post" action="/id/move/redirect"><button class="btn">Renvoyer l'ancienne adresse</button></form>`}</div>
+${m.redirect === "requested" && !deps.scriptOnline() ? cmd("./move.sh redirect") : ""}${m.redirect ? tr`<p class="mv-hint">L'ancienne adresse va renvoyer vers la nouvelle. Pour revenir en arrière, sur le serveur : <code>./move.sh redirect off</code></p>` : ""}</div>`;
+    if (m.status === "failed") return tr`<div class="mv-box"><b>Le déménagement s'est arrêté.</b><p>${esc(m.message ?? "")}</p><p>Rien n'a changé ici.</p><div class="acts">${cancel}</div></div>`;
     const text = {
-      requested: deps.scriptOnline() ? "Le serveur commence dans quelques minutes." : "Il reste à lancer l'envoi.",
-      backup: "Le serveur prépare l'archive.",
-      sending: `Envoi : ${fmt(m.sent ?? 0)} sur ${fmt(m.size ?? 0)}.`,
-      restoring: "Tout est envoyé. La nouvelle organisation se met en place.",
+      requested: deps.scriptOnline() ? tr("Le serveur commence dans quelques minutes.") : tr("Il reste à lancer l'envoi."),
+      backup: tr("Le serveur prépare l'archive."),
+      sending: tr`Envoi : ${fmt(m.sent ?? 0)} sur ${fmt(m.size ?? 0)}.`,
+      restoring: tr("Tout est envoyé. La nouvelle organisation se met en place."),
     }[m.status];
     const bar = m.status === "sending" && m.size ? `<div class="bar"><i style="width:${Math.round(((m.sent ?? 0) / m.size) * 100)}%"></i></div>` : "";
-    return `<div class="mv-box">Vers ${to}<p>${esc(text)}</p>${bar}${m.status === "requested" ? `${deps.scriptOnline() ? "" : cmd("./move.sh send")}<div class="acts">${cancel}</div>` : ""}</div>${REFRESH}`;
+    return tr`<div class="mv-box">Vers ${to}<p>${esc(text)}</p>${bar}${m.status === "requested" ? `${deps.scriptOnline() ? "" : cmd("./move.sh send")}<div class="acts">${cancel}</div>` : ""}</div>${REFRESH}`;
   };
   const incomingBox = (m: Incoming): string => {
     if (m.status === "waiting")
-      return `<div class="mv-box"><b>Prête à recevoir</b><p>Copie ce code dans l'autre Dada Page, Réglages &gt; Avancé, ou donne-le à ton agent. Il marche deux jours et une seule fois.</p>${copyField("mv-in", m.code)}<div class="acts"><form method="post" action="/id/move/cancel"><button class="btn">Annuler</button></form></div></div>`;
-    if (m.status === "failed") return `<div class="mv-box"><b>La réception s'est arrêtée.</b><p>${esc(m.message ?? "")}</p></div>`;
-    if (m.status === "done") return `<div class="mv-box"><b>Le déménagement est terminé.</b><p>Tout ce qui était dans l'autre Dada Page est ici.</p></div>`;
-    return `<div class="mv-box"><b>${m.status === "receiving" ? "L'archive arrive." : "Mise en place."}</b><p>${m.status === "receiving" ? `${fmt(moves.received())} sur ${fmt(m.size ?? 0)}.` : "Cette Dada Page va s'arrêter quelques minutes, puis revenir avec tout son contenu."}</p></div>${REFRESH}`;
+      return tr`<div class="mv-box"><b>Prête à recevoir</b><p>Copie ce code dans l'autre Dada Page, Réglages &gt; Avancé, ou donne-le à ton agent. Il marche deux jours et une seule fois.</p>${copyField("mv-in", m.code)}<div class="acts"><form method="post" action="/id/move/cancel"><button class="btn">Annuler</button></form></div></div>`;
+    if (m.status === "failed") return tr`<div class="mv-box"><b>La réception s'est arrêtée.</b><p>${esc(m.message ?? "")}</p></div>`;
+    if (m.status === "done") return tr`<div class="mv-box"><b>Le déménagement est terminé.</b><p>Tout ce qui était dans l'autre Dada Page est ici.</p></div>`;
+    return `<div class="mv-box"><b>${m.status === "receiving" ? tr("L'archive arrive.") : tr("Mise en place.")}</b><p>${m.status === "receiving" ? tr`${fmt(moves.received())} sur ${fmt(m.size ?? 0)}.` : tr("Cette Dada Page va s'arrêter quelques minutes, puis revenir avec tout son contenu.")}</p></div>${REFRESH}`;
   };
   const outgoingBox = (m: Outgoing): string => {
-    const again = `<form method="post" action="/id/move/cancel"><button class="btn">Effacer l'archive</button></form>`;
-    if (m.status === "preparing") return `<div class="mv-box"><b>L'archive se prépare.</b><p>Cela prend quelques minutes. Tu peux fermer cette page.</p></div>${REFRESH}`;
-    if (m.status === "failed") return `<div class="mv-box"><b>L'archive n'a pas pu être préparée.</b><p>${esc(m.message ?? "")}</p><div class="acts">${again}</div></div>`;
-    const until = new Date(m.expires_at).toLocaleDateString("fr-FR", { timeZone: "Europe/Paris", day: "numeric", month: "long" });
-    return `<div class="mv-box"><b>L'archive est prête</b><p>${size(m.size)}, gardée jusqu'au ${esc(until)}. Installe Dada Page sur ton serveur, puis lance cette commande dans le dossier d'installation :</p>${copyField("mv-out", `./move.sh receive '${m.code}'`)}
+    const again = tr`<form method="post" action="/id/move/cancel"><button class="btn">Effacer l'archive</button></form>`;
+    if (m.status === "preparing") return tr`<div class="mv-box"><b>L'archive se prépare.</b><p>Cela prend quelques minutes. Tu peux fermer cette page.</p></div>${REFRESH}`;
+    if (m.status === "failed") return tr`<div class="mv-box"><b>L'archive n'a pas pu être préparée.</b><p>${esc(m.message ?? "")}</p><div class="acts">${again}</div></div>`;
+    const until = new Date(m.expires_at).toLocaleDateString(locale(), { timeZone: "Europe/Paris", day: "numeric", month: "long" });
+    return tr`<div class="mv-box"><b>L'archive est prête</b><p>${size(m.size)}, gardée jusqu'au ${esc(until)}. Installe Dada Page sur ton serveur, puis lance cette commande dans le dossier d'installation :</p>${copyField("mv-out", `./move.sh receive '${m.code}'`)}
 <p class="mv-hint">Cette commande donne accès à tout le contenu. Ne la partage qu'avec la personne qui gère le serveur.</p><div class="acts">${again}</div></div>`;
   };
 
@@ -163,42 +164,42 @@ ${m.redirect === "requested" && !deps.scriptOnline() ? cmd("./move.sh redirect")
     const sending = hub ? null : moves.read<Sending>("send.json");
     const incoming = hub ? moves.incoming() : null;
     const outgoing = hub ? moves.outgoing() : null;
-    const banner = asked && !opts.place ? `<div class="mv-box"><b>${esc(asked.agent)} propose ${{ send: "de déménager vers l'offre hébergée", receive: "de recevoir une Dada Page ici", export: "de préparer l'archive pour ton serveur" }[asked.action]}.</b><p>Rien ne commence sans toi.</p></div>` : "";
+    const banner = asked && !opts.place ? tr`<div class="mv-box"><b>${esc(asked.agent)} propose ${{ send: tr("de déménager vers l'offre hébergée"), receive: tr("de recevoir une Dada Page ici"), export: tr("de préparer l'archive pour ton serveur") }[asked.action]}.</b><p>Rien ne commence sans toi.</p></div>` : "";
     const leaves = `<ul>${s.stays_behind.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
     let body: string;
     if (opts.place && opts.code) {
       const p = opts.place;
-      body = `<h1>Vérifier avant de partir</h1><p class="sub">Tout est copié. Cette Dada Page reste telle quelle tant que tu ne la fermes pas.</p>
-<dl><dt>De</dt><dd>${esc(domain)}</dd><dt>Vers</dt><dd>${esc(p.domain)}</dd><dt>Contenu</dt><dd>${plural(s.projects, "projet")}, ${plural(s.pages, "page")}, ${plural(s.media, "média")}, ${plural(s.people, "personne")}</dd><dt>Taille</dt><dd>${size(s.bytes)}${p.limit ? ` sur ${fmt(p.limit)} disponibles` : ""}</dd></dl>
+      body = tr`<h1>Vérifier avant de partir</h1><p class="sub">Tout est copié. Cette Dada Page reste telle quelle tant que tu ne la fermes pas.</p>
+<dl><dt>De</dt><dd>${esc(domain)}</dd><dt>Vers</dt><dd>${esc(p.domain)}</dd><dt>Contenu</dt><dd>${plural(s.projects, tr("projet"), tr("projets"))}, ${plural(s.pages, "page")}, ${plural(s.media, tr("média"), tr("médias"))}, ${plural(s.people, tr("personne"), tr("personnes"))}</dd><dt>Taille</dt><dd>${size(s.bytes)}${p.limit ? tr` sur ${fmt(p.limit)} disponibles` : ""}</dd></dl>
 <h2>À savoir</h2>${leaves}
 <form method="post" action="/id/move/send"><input type="hidden" name="code" value="${esc(opts.code)}"><input type="hidden" name="go" value="1">
 <div class="acts"><button class="btn primary">Déménager</button><a class="btn" href="/id/move">Retour</a></div></form>`;
     } else if (hub) {
       const busy = incoming && incoming.status !== "failed" && incoming.status !== "done";
-      body = `<h1>Avancé</h1><p class="sub">Déménager toute cette Dada Page : projets, pages, versions, commentaires, médias et équipe.</p>${banner}${errorBox(opts.error)}
+      body = tr`<h1>Avancé</h1><p class="sub">Déménager toute cette Dada Page : projets, pages, versions, commentaires, médias et équipe.</p>${banner}${errorBox(opts.error)}
 <h2>Vers ton propre serveur</h2><p>Nous préparons une archive. Une commande l'installe chez toi. Ton organisation reste ouverte ici.</p>
-${outgoing ? outgoingBox(outgoing) : `<form method="post" action="/id/move/export"><div class="acts"><button class="btn">Préparer l'archive</button></div></form>`}
-${outgoing?.status === "ready" ? `<h2>Quand tout marche chez toi</h2><p>Les anciens liens peuvent mener à ta nouvelle adresse, tant que ton abonnement est actif.</p>
+${outgoing ? outgoingBox(outgoing) : tr`<form method="post" action="/id/move/export"><div class="acts"><button class="btn">Préparer l'archive</button></div></form>`}
+${outgoing?.status === "ready" ? tr`<h2>Quand tout marche chez toi</h2><p>Les anciens liens peuvent mener à ta nouvelle adresse, tant que ton abonnement est actif.</p>
 <form method="post" action="/id/move/redirect"><label for="mv-d">Nouvelle adresse</label><input class="in" id="mv-d" name="domain" placeholder="pages.exemple.com" required><label for="mv-c">Domaine des pages</label><input class="in" id="mv-c" name="content" placeholder="exemple-pages.com" required><div class="acts"><button class="btn">Renvoyer l'ancienne adresse</button></div></form>` : ""}
-<h2>Depuis ton propre serveur</h2><p>${s.empty || incoming ? "Amène ici une Dada Page que tu héberges." : "Seule une organisation vide peut recevoir une Dada Page. Celle-ci a déjà du contenu : crées-en une autre dans ton compte."}</p>
-${incoming ? incomingBox(incoming) : ""}${s.empty && !busy ? `<form method="post" action="/id/move/receive"><div class="acts"><button class="btn">Préparer la réception</button></div></form>` : ""}`;
+<h2>Depuis ton propre serveur</h2><p>${s.empty || incoming ? tr("Amène ici une Dada Page que tu héberges.") : tr("Seule une organisation vide peut recevoir une Dada Page. Celle-ci a déjà du contenu : crées-en une autre dans ton compte.")}</p>
+${incoming ? incomingBox(incoming) : ""}${s.empty && !busy ? tr`<form method="post" action="/id/move/receive"><div class="acts"><button class="btn">Préparer la réception</button></div></form>` : ""}`;
     } else {
-      body = `<h1>Avancé</h1><p class="sub">Déménager toute cette Dada Page : projets, pages, versions, commentaires, médias et équipe.</p>${banner}${errorBox(opts.error)}
+      body = tr`<h1>Avancé</h1><p class="sub">Déménager toute cette Dada Page : projets, pages, versions, commentaires, médias et équipe.</p>${banner}${errorBox(opts.error)}
 <h2>Vers l'offre hébergée</h2>${
         sending
           ? sendingBox(sending)
-          : `<p>Nous gérons le serveur, les mises à jour et les sauvegardes. Dans ta nouvelle organisation, ouvre Réglages &gt; Avancé, prépare la réception, puis colle le code ici.</p>
+          : tr`<p>Nous gérons le serveur, les mises à jour et les sauvegardes. Dans ta nouvelle organisation, ouvre Réglages &gt; Avancé, prépare la réception, puis colle le code ici.</p>
 <form method="post" action="/id/move/send"><label for="mv-code">Code de réception</label><input class="in" id="mv-code" name="code" autocomplete="off" required value="${esc(opts.code ?? asked?.code ?? "")}"><div class="acts"><button class="btn">Vérifier</button></div></form>`
       }
 <h2>Depuis l'offre hébergée</h2><p>Dans ton organisation hébergée, Réglages &gt; Avancé prépare l'archive et donne la commande à lancer sur ce serveur.</p>`;
     }
-    return page({ title: "Avancé", user, body: `${STYLE}<div class="mv${opts.place ? "" : " home"}">${body}</div>` });
+    return page({ title: tr("Avancé"), user, body: `${STYLE}<div class="mv${opts.place ? "" : " home"}">${body}</div>` });
   };
 
   const back = (res: Response) => res.redirect(303, "/id/move");
   const fail = (res: Response, user: User, error: unknown, code?: string) => {
     if (!(error instanceof MoveError)) console.error("move:", error);
-    const message = error instanceof MoveError ? error.message : "Ce code ne marche pas, ou l'autre Dada Page ne répond pas. Vérifie le code, puis réessaie.";
+    const message = error instanceof MoveError ? error.message : tr("Ce code ne marche pas, ou l'autre Dada Page ne répond pas. Vérifie le code, puis réessaie.");
     res.status(400).send(render(user, { error: message, code }));
   };
 
@@ -214,13 +215,13 @@ ${incoming ? incomingBox(incoming) : ""}${s.empty && !busy ? `<form method="post
     const raw = String(req.body?.code ?? "").trim();
     try {
       const now = moves.read<Sending>("send.json");
-      if (now && !["requested", "failed", "done"].includes(now.status)) throw new MoveError("Un déménagement est déjà en cours.");
+      if (now && !["requested", "failed", "done"].includes(now.status)) throw new MoveError(tr("Un déménagement est déjà en cours."));
       const code = readCode(raw, "in");
       const place = await askPlace(code, process.env.DADA_THEMES_ALLOW_PRIVATE_FETCH === "1");
-      if (place.status !== "waiting" && place.status !== "receiving") throw new MoveError("Ce code a déjà servi. Prépares-en un autre.");
+      if (place.status !== "waiting" && place.status !== "receiving") throw new MoveError(tr("Ce code a déjà servi. Prépares-en un autre."));
       const old = versionProblem(deps.version, place.version);
       if (old) throw new MoveError(old);
-      if (place.limit !== null && deps.storage().used > place.limit) throw new MoveError(`Il faut ${fmt(deps.storage().used)}, et la nouvelle organisation a ${fmt(place.limit)}. Ajoute l'option Stockage dans son abonnement, puis réessaie.`);
+      if (place.limit !== null && deps.storage().used > place.limit) throw new MoveError(tr`Il faut ${fmt(deps.storage().used)}, et la nouvelle organisation a ${fmt(place.limit)}. Ajoute l'option Stockage dans son abonnement, puis réessaie.`);
       if (req.body?.go !== "1") return res.set("cache-control", "no-store").send(render(user, { code: raw, place }));
       moves.write("send.json", { id: newMoveId(), code: raw, by: user.email, created_at: new Date().toISOString(), status: "requested", to: { org: place.org, domain: place.domain, content: place.content } } satisfies Sending);
       moves.remove("ask.json");
@@ -236,7 +237,7 @@ ${incoming ? incomingBox(incoming) : ""}${s.empty && !busy ? `<form method="post
     try {
       const now = moves.incoming();
       if (!hub || now?.status === "restoring") return back(res);
-      if (!isEmptyInstall(db)) throw new MoveError("Cette organisation a déjà du contenu.");
+      if (!isEmptyInstall(db)) throw new MoveError(tr("Cette organisation a déjà du contenu."));
       moves.prepareIncoming(config.publicUrl);
       moves.remove("ask.json");
       back(res);
@@ -270,7 +271,7 @@ ${incoming ? incomingBox(incoming) : ""}${s.empty && !busy ? `<form method="post
     }
     try {
       await askHost(newMoveId(), "redirect", { domain: String(req.body?.domain ?? "").trim(), content: String(req.body?.content ?? "").trim() });
-      res.send(page({ title: "Avancé", user, body: `${STYLE}<div class="mv"><h1>C'est noté</h1><p class="sub">Dans une minute, cette adresse mènera à la nouvelle. Pour l'arrêter : ton compte Dada Page, page de cette organisation.</p></div>` }));
+      res.send(page({ title: tr("Avancé"), user, body: tr`${STYLE}<div class="mv"><h1>C'est noté</h1><p class="sub">Dans une minute, cette adresse mènera à la nouvelle. Pour l'arrêter : ton compte Dada Page, page de cette organisation.</p></div>` }));
     } catch (error) {
       fail(res, user, error);
     }
@@ -318,7 +319,7 @@ ${incoming ? incomingBox(incoming) : ""}${s.empty && !busy ? `<form method="post
       if (action === "receive" && !isEmptyInstall(db)) throw new MoveError("This organisation already has content. Only an empty one can receive a whole Dada Page.");
       const code = action === "send" && req.body?.code ? String(req.body.code).trim() : undefined;
       if (code) readCode(code, "in");
-      moves.write("ask.json", { action, code, agent: a.agent?.name ?? "Ton agent", at: new Date().toISOString() } satisfies Asked);
+      moves.write("ask.json", { action, code, agent: a.agent?.name ?? tr("Ton agent"), at: new Date().toISOString() } satisfies Asked);
       res.json({ status: "waiting_for_person", confirm_url: `${config.publicUrl}/review/settings/advanced` });
     } catch (error) {
       res.status(400).json({ error: error instanceof Error ? error.message : String(error) });
@@ -342,45 +343,45 @@ ${incoming ? incomingBox(incoming) : ""}${s.empty && !busy ? `<form method="post
   let writing = false;
   const arriving = (h: (m: Incoming, req: Request, res: Response) => Promise<unknown> | unknown) => async (req: Request, res: Response) => {
     const m = hub ? moves.incomingFor(String(req.params.id), bearer(req)) : null;
-    if (!m) return res.status(404).json({ error: "Ce code ne marche pas ou plus." });
+    if (!m) return res.status(404).json({ error: tr("Ce code ne marche pas ou plus.") });
     try {
       await h(m, req, res);
     } catch (error) {
       if (!(error instanceof MoveError)) console.error("move in:", error);
-      if (!res.headersSent) res.status(error instanceof MoveError ? error.status : 500).json({ error: error instanceof MoveError ? error.message : "Erreur du serveur." });
+      if (!res.headersSent) res.status(error instanceof MoveError ? error.status : 500).json({ error: error instanceof MoveError ? error.message : tr("Erreur du serveur.") });
     }
   };
   app.get("/id/move/in/:id", arriving((m, _req, res) => res.json(welcome(m))));
   app.post("/id/move/in/:id", express.json({ limit: "64kb" }), arriving((m, req, res) => {
     const b = req.body as { size?: number; sha256?: string; version?: string; owners?: unknown };
-    if (m.status !== "waiting" && m.status !== "receiving") throw new MoveError("Ce code a déjà servi. Prépares-en un autre.");
-    if (!isEmptyInstall(db)) throw new MoveError("Cette organisation a maintenant du contenu : elle ne peut plus recevoir une Dada Page.");
+    if (m.status !== "waiting" && m.status !== "receiving") throw new MoveError(tr("Ce code a déjà servi. Prépares-en un autre."));
+    if (!isEmptyInstall(db)) throw new MoveError(tr("Cette organisation a maintenant du contenu : elle ne peut plus recevoir une Dada Page."));
     if (!Number.isSafeInteger(b.size) || b.size! <= 0 || !/^[a-f0-9]{64}$/.test(String(b.sha256))) throw new MoveError("Archive inconnue.");
     const old = versionProblem(String(b.version ?? ""), deps.version);
     if (old) throw new MoveError(old);
     const { limit } = deps.storage();
-    if (limit !== null && b.size! > limit) throw new MoveError(`L'archive fait ${fmt(b.size!)}, et cette organisation a ${fmt(limit)}. Ajoute l'option Stockage dans son abonnement, puis recommence.`, 413);
+    if (limit !== null && b.size! > limit) throw new MoveError(tr`L'archive fait ${fmt(b.size!)}, et cette organisation a ${fmt(limit)}. Ajoute l'option Stockage dans son abonnement, puis recommence.`, 413);
     const mine = config.ownerEmail ?? null;
-    if (mine && !(Array.isArray(b.owners) && b.owners.includes(emailHash(mine)))) throw new MoveError(`${mine} doit être propriétaire de l'ancienne Dada Page. Ajoute cette personne là-bas, puis recommence.`);
+    if (mine && !(Array.isArray(b.owners) && b.owners.includes(emailHash(mine)))) throw new MoveError(tr`${mine} doit être propriétaire de l'ancienne Dada Page. Ajoute cette personne là-bas, puis recommence.`);
     // Another archive than the one begun: start from zero.
     if (m.sha256 !== b.sha256) moves.remove(moves.part);
     // The archive, then what it holds, side by side for a while. Other organisations share this disk.
     const disk = statfsSync(moves.dir);
-    if (disk.bavail * disk.bsize < b.size! * 2 - moves.received() + 2e9) throw new MoveError("Il n'y a pas assez de place sur le serveur pour l'instant. Rien n'a changé. Écris au support, puis réessaie.", 507);
+    if (disk.bavail * disk.bsize < b.size! * 2 - moves.received() + 2e9) throw new MoveError(tr("Il n'y a pas assez de place sur le serveur pour l'instant. Rien n'a changé. Écris au support, puis réessaie."), 507);
     moves.write("in.json", { ...m, status: "receiving", size: b.size, sha256: b.sha256 });
     res.json({ received: moves.received() });
   }));
   app.put("/id/move/in/:id", arriving(async (m, req, res) => {
-    if (m.status !== "receiving") throw new MoveError("Rien n'est attendu.");
+    if (m.status !== "receiving") throw new MoveError(tr("Rien n'est attendu."));
     const have = moves.received();
-    if (writing || Number(req.query.offset) !== have) throw new MoveError("Pas à cet endroit.", 409);
+    if (writing || Number(req.query.offset) !== have) throw new MoveError(tr("Pas à cet endroit."), 409);
     writing = true;
     let room = m.size! - have;
     try {
       const guard = new Transform({
         transform(chunk: Buffer, _enc, cb) {
           room -= chunk.length;
-          cb(room < 0 ? new MoveError("L'archive est plus grande que prévu.", 413) : null, chunk);
+          cb(room < 0 ? new MoveError(tr("L'archive est plus grande que prévu."), 413) : null, chunk);
         },
       });
       await pipeline(req, guard, createWriteStream(join(moves.dir, moves.part), { flags: "a", mode: 0o600 }));
@@ -394,12 +395,12 @@ ${incoming ? incomingBox(incoming) : ""}${s.empty && !busy ? `<form method="post
   }));
   app.post("/id/move/in/:id/done", arriving(async (m, _req, res) => {
     if (m.status === "restoring" || m.status === "done") return res.json({ status: m.status });
-    if (m.status !== "receiving" || moves.received() !== m.size || writing) throw new MoveError("L'archive n'est pas complète.", 409);
+    if (m.status !== "receiving" || moves.received() !== m.size || writing) throw new MoveError(tr("L'archive n'est pas complète."), 409);
     writing = true;
     try {
       if ((await sha256File(join(moves.dir, moves.part))) !== m.sha256) {
         moves.remove(moves.part);
-        throw new MoveError("L'archive est arrivée abîmée. Recommence l'envoi.");
+        throw new MoveError(tr("L'archive est arrivée abîmée. Recommence l'envoi."));
       }
       renameSync(join(moves.dir, moves.part), join(moves.dir, moves.archive));
       try {

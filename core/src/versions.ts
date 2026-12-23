@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import express, { type Express, type Request, type Response } from "express";
 import type { Agent, Role, User } from "./db.ts";
 import type { Library } from "./library.ts";
+import { tr } from "./lang/index.ts";
 
 const run = promisify(execFile);
 
@@ -329,7 +330,7 @@ export function mountVersions(app: Express, deps: VersionDeps): void {
       if (!rightsOn(a, String(req.params.ref)).rights.has("view")) return res.status(404).json({ error: "No such item." });
       const list = await deps.versions.history(a.workspaceId, String(req.params.kind), String(req.params.ref), Number(req.query.limit ?? 50));
       res.json({
-        versions: list.map((v) => ({ ...v, label: v.agent ? `${v.agent.name} · pour ${v.person.name}` : v.person.name })),
+        versions: list.map((v) => ({ ...v, label: v.agent ? tr`${v.agent.name} · pour ${v.person.name}` : v.person.name })),
       });
     } catch (error) {
       if (error instanceof Error && /bad (path|team)/.test(error.message)) return res.status(400).json({ error: error.message });

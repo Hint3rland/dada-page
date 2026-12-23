@@ -6,6 +6,7 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { Connections, SecretBox } from "./connections.ts";
 import type { Drive, DriveFile, UploadSource } from "./drive.ts";
+import { tr } from "./lang/index.ts";
 
 /**
  * The whole install's nightly backup, sent to a Google Drive an admin linked (Réglages > Outils reliés).
@@ -123,7 +124,7 @@ export async function encryptedSource(path: string, recovery: Buffer): Promise<U
     hmac.update(part);
     md5.update(part);
   }
-  if (seen !== size) throw new Error("La sauvegarde a changé pendant sa lecture.");
+  if (seen !== size) throw new Error(tr("La sauvegarde a changé pendant sa lecture."));
   const tag = hmac.digest();
   md5.update(tag);
   const head = Buffer.concat([MAGIC, iv]);
@@ -146,7 +147,7 @@ export async function encryptedSource(path: string, recovery: Buffer): Promise<U
         const fh = await open(path, "r");
         try {
           const { bytesRead } = await fh.read(buf, 0, len, from);
-          if (bytesRead !== len) throw new Error("Lecture de la sauvegarde interrompue.");
+          if (bytesRead !== len) throw new Error(tr("Lecture de la sauvegarde interrompue."));
         } finally {
           await fh.close();
         }
@@ -162,10 +163,10 @@ export async function encryptedSource(path: string, recovery: Buffer): Promise<U
 /** Opens a file made by encryptedSource (tests, and the same steps as decrypt-backup.sh). */
 export function decryptBackup(data: Buffer, recovery: Buffer): Buffer {
   const { enc, mac } = backupKeys(recovery);
-  if (data.length < HEAD + TAG || !data.subarray(0, MAGIC.length).equals(MAGIC)) throw new Error("Ce n'est pas une sauvegarde chiffrée Dada Page.");
+  if (data.length < HEAD + TAG || !data.subarray(0, MAGIC.length).equals(MAGIC)) throw new Error(tr("Ce n'est pas une sauvegarde chiffrée Dada Page."));
   const body = data.subarray(0, data.length - TAG);
   const want = createHmac("sha256", mac).update(body).digest();
-  if (!timingSafeEqual(want, data.subarray(data.length - TAG))) throw new Error("Clé de secours incorrecte, ou fichier abîmé.");
+  if (!timingSafeEqual(want, data.subarray(data.length - TAG))) throw new Error(tr("Clé de secours incorrecte, ou fichier abîmé."));
   const d = createCipheriv("aes-256-ctr", enc, data.subarray(MAGIC.length, HEAD));
   return Buffer.concat([d.update(data.subarray(HEAD, data.length - TAG)), d.final()]);
 }
@@ -334,7 +335,7 @@ export class InstallBackup {
     if (!s.enabled || !s.connection_id || !this.drive) return "off";
     const cx = this.connections.get(s.connection_id);
     if (!cx || cx.status !== "active") {
-      this.failed(cx ? (cx.error ?? "L'accès à ce Drive est perdu : reliez-le à nouveau.") : "Le Drive choisi n'est plus relié.");
+      this.failed(cx ? (cx.error ?? tr("L'accès à ce Drive est perdu : reliez-le à nouveau.")) : tr("Le Drive choisi n'est plus relié."));
       return "off";
     }
     const file = await this.newest(now);
@@ -382,7 +383,7 @@ export class InstallBackup {
     const there = up.md5Checksum ? up : await drive.meta(cid, up.id);
     if (there.md5Checksum !== source.md5 || Number(there.size) !== source.size) {
       await drive.remove(cid, up.id).catch(() => undefined);
-      throw new Error("La copie arrivée sur le Drive n'est pas identique à la sauvegarde. Nouvel essai dans une heure.");
+      throw new Error(tr("La copie arrivée sur le Drive n'est pas identique à la sauvegarde. Nouvel essai dans une heure."));
     }
     const old = toRemove((await drive.children(cid, folder)).filter((x) => x.name.endsWith(".dadaenc")), s.keep);
     for (const id of old) await drive.remove(cid, id).catch(() => undefined);

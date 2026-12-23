@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { Store } from "./db.ts";
 import { MediaError } from "./media.ts";
 import { CELL_BILLING } from "./usage.ts";
+import { decimal, tr } from "./lang/index.ts";
 
 /**
  * How much room a hosted organisation has for its files. The plan gives a base (DADA_BASE_STORAGE_GB,
@@ -51,7 +52,7 @@ export class StorageQuota {
     if (used + Math.max(0, extra) > limit) {
       throw new MediaError(
         413,
-        `Le stockage de l'organisation est plein (${fmt(used)} sur ${fmt(limit)}). Un propriétaire peut ajouter de la place dans Abonnement.`,
+        tr`Le stockage de l'organisation est plein (${fmt(used)} sur ${fmt(limit)}). Un propriétaire peut ajouter de la place dans Abonnement.`,
       );
     }
     // Counted again soon: the new file is on its way.
@@ -64,9 +65,9 @@ export class StorageQuota {
 }
 
 export function fmt(bytes: number): string {
-  if (bytes >= 1000 * GB) return `${(bytes / (1000 * GB)).toFixed(1).replace(".0", "").replace(".", ",")} To`;
-  if (bytes >= GB) return `${(bytes / GB).toFixed(1).replace(".0", "").replace(".", ",")} Go`;
-  return `${Math.max(0, Math.round(bytes / 1e6))} Mo`;
+  if (bytes >= 1000 * GB) return tr`${decimal((bytes / (1000 * GB)).toFixed(1).replace(".0", ""))} To`;
+  if (bytes >= GB) return tr`${decimal((bytes / GB).toFixed(1).replace(".0", ""))} Go`;
+  return tr`${Math.max(0, Math.round(bytes / 1e6))} Mo`;
 }
 
 function dirBytes(dir: string, depth = 0): number {

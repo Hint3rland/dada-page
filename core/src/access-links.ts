@@ -2,6 +2,7 @@ import express from "express";
 import { rateLimit } from "express-rate-limit";
 import { hashToken, newToken, type Store, type User } from "./db.ts";
 import { authPage, errorBox, esc } from "./views.ts";
+import { tr } from "./lang/index.ts";
 
 /**
  * A one-time link to choose a password, for an install without e-mail.
@@ -34,13 +35,13 @@ export function accessRoutes(deps: { store: Store; form: express.RequestHandler;
   };
   const show = (token: string, user: User, error?: string) =>
     authPage({
-      title: "Choisir un mot de passe",
-      body: `<h1>Choisis ton mot de passe</h1><p class="lead">Pour le compte ${esc(user.email)}.</p>${errorBox(error)}
+      title: tr("Choisir un mot de passe"),
+      body: tr`<h1>Choisis ton mot de passe</h1><p class="lead">Pour le compte ${esc(user.email)}.</p>${errorBox(error)}
 <form method="post" action="/id/access/${encodeURIComponent(token)}">
 <label for="password">Mot de passe (10 caractères minimum)</label><input class="in" id="password" name="password" type="password" autocomplete="new-password" minlength="10" required>
 <button class="btn primary">Continuer</button></form>`,
     });
-  const gone = authPage({ title: "Lien expiré", body: `<h1>Ce lien ne marche plus</h1><p class="lead">Il sert une seule fois, pendant ${DAYS} jours. Demande un nouveau lien à la personne qui gère le serveur.</p>` });
+  const gone = authPage({ title: tr("Lien expiré"), body: tr`<h1>Ce lien ne marche plus</h1><p class="lead">Il sert une seule fois, pendant ${DAYS} jours. Demande un nouveau lien à la personne qui gère le serveur.</p>` });
 
   router.get("/id/access/:token", limit, (req, res) => {
     const hit = read(String(req.params.token));
@@ -51,7 +52,7 @@ export function accessRoutes(deps: { store: Store; form: express.RequestHandler;
     const hit = read(token);
     if (!hit) return res.status(410).send(gone);
     const password = String(req.body?.password ?? "");
-    if (password.length < 10) return res.status(400).send(show(token, hit.user, "Le mot de passe doit faire au moins 10 caractères."));
+    if (password.length < 10) return res.status(400).send(show(token, hit.user, tr("Le mot de passe doit faire au moins 10 caractères.")));
     store.setPassword(hit.user.id, password);
     store.db.prepare("DELETE FROM settings WHERE key = ?").run(hit.key);
     deps.signIn(res, hit.user);

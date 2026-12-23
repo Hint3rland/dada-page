@@ -5,6 +5,7 @@ import {
   applyHostStyleVariables,
   type McpUiHostContext,
 } from "@modelcontextprotocol/ext-apps";
+import { say, setLang } from "./lang.js";
 import "./page-card.css";
 
 /** A page or deck just published. */
@@ -51,7 +52,18 @@ let title = "";
 
 const app = new App({ name: "Dada Page page card", version: "0.1.0" });
 
+/** The texts of page-card.html. */
+const TEXTS: Parameters<typeof setLang>[1] = {
+  title: ["Publishing…", "Publication…"],
+  open: ["Open", "Ouvrir"],
+  copy: ["Copy link", "Copier le lien"],
+  keep: ["Publish", "Publier"],
+  refuse: ["Refuse", "Refuser"],
+  look: ["See in Dada Page", "Voir dans Dada Page"],
+};
+
 const applyHost = (ctx: McpUiHostContext) => {
+  setLang(ctx, TEXTS);
   if (ctx.theme) applyDocumentTheme(ctx.theme);
   if (ctx.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
   if (ctx.styles?.css?.fonts) applyHostFonts(ctx.styles.css.fonts);
@@ -122,7 +134,7 @@ app.ontoolinputpartial = (params) => {
   const args = (params.arguments ?? {}) as { title?: string; html?: string; page_id?: string };
   if (args.title) titleEl.textContent = args.title;
   if (typeof args.html !== "string" || args.html.length < 20) return;
-  metaEl.textContent = "Writing…";
+  metaEl.textContent = say("Writing…", "Écriture…");
   showPartial(args.html);
   if (args.page_id) passOn(args.page_id, args.html, false);
 };
@@ -142,7 +154,7 @@ app.ontoolinput = (params) => {
 
 app.ontoolresult = (result) => {
   if (result.isError) {
-    titleEl.textContent = "Pas publié";
+    titleEl.textContent = say("Not published", "Pas publié");
     metaEl.textContent = result.content?.map((c: any) => c.text).join(" ") ?? "";
     return;
   }
@@ -158,16 +170,16 @@ app.ontoolresult = (result) => {
   const org = result._meta?.["dada/organisation"];
   organisation = typeof org === "string" ? org : null;
   if (r.proposal_id && r.status === "open") return showProposal(r, meta);
-  if (r.status === "published") return showDone(`Publié · version ${r.version_number}`);
-  if (r.status === "refused") return showDone("Refusé");
-  metaEl.textContent = `Version ${r.version_number} · ${r.access === "public_link" ? "Toute personne avec le lien" : "Membres seulement"}`;
+  if (r.status === "published") return showDone(`${say("Published", "Publié")} · version ${r.version_number}`);
+  if (r.status === "refused") return showDone(say("Refused", "Refusé"));
+  metaEl.textContent = `Version ${r.version_number} · ${r.access === "public_link" ? say("Anyone with the link", "Toute personne avec le lien") : say("Members only", "Membres seulement")}`;
 };
 
 /** A proposal: the draft, what it changes, and two buttons for the person. */
 function showProposal(r: Proposed, meta: ChatMeta | null) {
   card.classList.add("proposal");
-  eyebrowEl.textContent = r.kind === "deck" ? "Changement proposé · Deck" : "Changement proposé";
-  metaEl.textContent = "Pas encore publié. Les personnes qui ont la page ouverte voient le brouillon.";
+  eyebrowEl.textContent = r.kind === "deck" ? say("Change suggested · Deck", "Changement proposé · Deck") : say("Change suggested", "Changement proposé");
+  metaEl.textContent = say("Not published yet. People who have the page open see the draft.", "Pas encore publié. Les personnes qui ont la page ouverte voient le brouillon.");
   if (r.summary) {
     summaryEl.textContent = r.summary;
     summaryEl.hidden = false;
@@ -181,13 +193,13 @@ function showProposal(r: Proposed, meta: ChatMeta | null) {
     keepBtn.hidden = true;
     refuseBtn.hidden = true;
     lookBtn.className = "";
-    statusEl.textContent = "À confirmer dans Dada Page.";
+    statusEl.textContent = say("To confirm in Dada Page.", "À confirmer dans Dada Page.");
   }
 }
 
 function showDone(text: string) {
   eyebrowEl.textContent = "Dada Page";
-  lookBtn.textContent = "Ouvrir";
+  lookBtn.textContent = say("Open", "Ouvrir");
   decideEl.hidden = false;
   keepBtn.hidden = true;
   refuseBtn.hidden = true;
@@ -202,17 +214,17 @@ async function answer(decision: "keep" | "refuse") {
   if (!chat) return;
   keepBtn.disabled = refuseBtn.disabled = true;
   statusEl.className = "status";
-  statusEl.textContent = decision === "keep" ? "Publication…" : "Refus…";
+  statusEl.textContent = decision === "keep" ? say("Publishing…", "Publication…") : say("Refusing…", "Refus…");
   try {
     const res = await app.callServerTool({ name: "answer_proposal_card", arguments: { proposal_id: chat.proposal_id, ticket: chat.ticket, decision, ...(organisation ? { organisation } : {}) } });
-    if (res.isError) throw new Error(res.content?.map((c: any) => c.text).join(" ") || "Erreur");
+    if (res.isError) throw new Error(res.content?.map((c: any) => c.text).join(" ") || say("Error", "Erreur"));
     const done = res.structuredContent as { status: string; version_number?: number; review_link?: string };
     if (done.review_link) {
       reviewLink = done.review_link;
       linkEl.textContent = reviewLink;
     }
-    showDone(done.status === "published" ? `Publié · version ${done.version_number}` : "Refusé. Rien n'a été publié.");
-    metaEl.textContent = done.status === "published" ? "Nouvelle version derrière le même lien." : "";
+    showDone(done.status === "published" ? `${say("Published", "Publié")} · version ${done.version_number}` : say("Refused. Nothing was published.", "Refusé. Rien n'a été publié."));
+    metaEl.textContent = done.status === "published" ? say("New version behind the same link.", "Nouvelle version derrière le même lien.") : "";
     chat = null;
     // The agent learns it at its next turn, without a new message from the person.
     const said = res.content?.map((c: any) => c.text).join(" ") ?? "";
@@ -237,7 +249,7 @@ openBtn.addEventListener("click", () => {
 copyBtn.addEventListener("click", async () => {
   try {
     await navigator.clipboard.writeText(reviewLink);
-    copyBtn.textContent = "Copié";
+    copyBtn.textContent = say("Copied", "Copié");
   } catch {
     // Some hosts block the clipboard in a sandbox: select the link so people can copy it by hand.
     const range = document.createRange();
@@ -245,7 +257,7 @@ copyBtn.addEventListener("click", async () => {
     const sel = window.getSelection();
     sel?.removeAllRanges();
     sel?.addRange(range);
-    copyBtn.textContent = "Sélectionner et copier";
+    copyBtn.textContent = say("Select and copy", "Sélectionner et copier");
   }
 });
 

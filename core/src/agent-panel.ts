@@ -3,6 +3,7 @@ import { Readable } from "node:stream";
 import express from "express";
 import type { Request, Response } from "express";
 import type { User } from "./db.ts";
+import { tr } from "./lang/index.ts";
 
 /**
  * The agent panel: a chat with your own agent, shown next to the pages (split screen), with no frame.
@@ -30,7 +31,7 @@ export function agentPanelConfig(env: NodeJS.ProcessEnv = process.env): AgentPan
   const secret = (env["DADA_AGENT_PANEL_SECRET"] ?? "").trim();
   if (!url || !secret) return null;
   if (!/^https?:\/\//.test(url)) throw new Error("DADA_AGENT_PANEL_URL must start with https://");
-  return { url, secret, name: (env["DADA_AGENT_PANEL_NAME"] ?? "").trim() || "Agent" };
+  return { url, secret, name: (env["DADA_AGENT_PANEL_NAME"] ?? "").trim() || tr("Agent") };
 }
 
 export function agentPanelSignature(secret: string, ts: string, email: string, method: string, path: string): string {

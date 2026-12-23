@@ -92,7 +92,7 @@ describe("keeping a proposal from the agent's chat", () => {
     expect(ask).not.toBeNull();
     const req = ask.inputRequests!.dada_publish!;
     expect(req.method).toBe("elicitation/create");
-    expect(req.params.message).toContain("Publier maintenant ?");
+    expect(req.params.message).toContain("Publish now?");
 
     // Apps with cards: no question (the card has the buttons). Apps that can do neither: the link only.
     expect(await askInChat({ mcpReq: { envelope: { "io.modelcontextprotocol/clientCapabilities": { elicitation: {}, extensions: { "io.modelcontextprotocol/ui": {} } } } } }, core.lib, core.artifacts, undefined, proposed)).toBeNull();
