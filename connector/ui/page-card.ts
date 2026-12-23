@@ -199,7 +199,12 @@ function showDone(text: string) {
 let organisation: string | null = null;
 
 async function answer(decision: "keep" | "refuse") {
-  if (!chat) return;
+  // Nothing to decide: say so, never stay silent on a click.
+  if (!chat) {
+    statusEl.className = "status";
+    statusEl.textContent = "Rien à confirmer ici : ouvrez la page dans Dada Page.";
+    return;
+  }
   keepBtn.disabled = refuseBtn.disabled = true;
   statusEl.className = "status";
   statusEl.textContent = decision === "keep" ? "Publication…" : "Refus…";

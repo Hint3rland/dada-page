@@ -1,5 +1,6 @@
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { ArtifactServerClient } from "../src/artifact-server.js";
 import { askInChat, CHAT_META } from "../src/chat-confirm.js";
@@ -144,5 +145,11 @@ describe("keeping a proposal from the agent's chat", () => {
     expect(text(r)).toContain("refused");
     expect(core.status()).toBe("refused");
     expect(core.published).toHaveLength(0);
+  });
+});
+
+describe("the chat cards", () => {
+  it("really hide what is marked hidden, whatever display a class sets", () => {
+    for (const card of ["page-card", "work-card"]) expect(readFileSync(new URL(`../ui/${card}.css`, import.meta.url), "utf8")).toMatch(/\[hidden\]\s*\{\s*display:\s*none\s*!important/);
   });
 });

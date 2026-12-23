@@ -361,7 +361,8 @@ export function createServer(options: ConnectorOptions): McpServer {
           text: await fs.readFile(UI_FILE, "utf-8"),
           _meta: {
             ui: {
-              csp: { frameDomains: options.frameDomains ?? [] },
+              // Media too: without it the agent app blocks the page's own images and videos in the preview.
+              csp: { frameDomains: options.frameDomains ?? [], resourceDomains: options.frameDomains ?? [] },
               prefersBorder: true,
             },
           },
