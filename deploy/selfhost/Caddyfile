@@ -105,5 +105,16 @@
 {$DADA_SITE_PREFIX}*.{$DADA_CONTENT_DOMAIN} {
 	import content-tls-{$DADA_CONTENT_TLS:ondemand}
 	import moved-pages-{$DADA_MOVED:off}
-	reverse_proxy artifact-server:8787
+	# Pictures and films written with a short address (/id/media/…): the browser looks for them here.
+	# These files are open to whoever has their address, on both domains. Nothing else of core is.
+	@media {
+		method GET HEAD
+		path /id/media/*
+	}
+	handle @media {
+		reverse_proxy core:4000
+	}
+	handle {
+		reverse_proxy artifact-server:8787
+	}
 }
