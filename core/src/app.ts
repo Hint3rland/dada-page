@@ -8,7 +8,7 @@ import { ArtifactServerBridge } from "./artifact-server.ts";
 import type { Config } from "./config.ts";
 import { normalizeEmail, type Agent, type Role, type Store, type User, type Workspace } from "./db.ts";
 import type { CoreExtension } from "./extensions.ts";
-import { agentPanelConfig, agentPanelRoutes, type AgentPanelConfig } from "./agent-panel.ts";
+import { agentPanelConfig, agentPanelRoutes, usesTeamAgent, type AgentPanelConfig } from "./agent-panel.ts";
 import { memberLimitMessage } from "./plans.ts";
 import { ARTIFACT_SERVER_CLIENT_ID, createProvider, MCP_SCOPE } from "./oidc.ts";
 import { inviteMail, mailerFromEnv, projectInviteMail, type Mailer } from "./mail.ts";
@@ -289,7 +289,7 @@ export async function createApp(
   }
   for (const h of hooks) if (h.routes) app.use(h.routes);
   // The chat with the team's own agent, next to the pages (agent-panel.ts). Off without its settings.
-  app.use(agentPanelRoutes({ config: opts.agentPanel !== undefined ? opts.agentPanel : agentPanelConfig(process.env), currentUser, sameOrigin }));
+  app.use(agentPanelRoutes({ config: opts.agentPanel !== undefined ? opts.agentPanel : agentPanelConfig(process.env), currentUser, allowed: (user) => usesTeamAgent(store, user), sameOrigin }));
   // New versions for self-hosted installs (banner, notes, one-click update through deploy/selfhost/update.sh).
   const updates = opts.updates ?? Updates.fromEnv(process.env, config.dataDir);
   if (config.mode === "selfhost") app.use(updateRoutes({ ...ctx, currentUser }, updates, Boolean(hub)));
@@ -1245,6 +1245,7 @@ export async function createApp(
     };
   }
   usage.start();
+  store.onMembersChanged = () => usage.pushSoon();
   app.use(usageRoutes({ store, requireUser, currentWorkspace, internalOk }, usage));
   app.use(
     supportRoutes(

@@ -111,6 +111,7 @@ export class Usage {
   private readonly cellToken: string | null;
   lastPush: { at: string; ok: boolean; error?: string } | null = null;
   private timer: NodeJS.Timeout | null = null;
+  private soon: NodeJS.Timeout | null = null;
   /**
    * A self-host its owner linked to a hub (hub-link.ts). Used only when no upstream is set by the server.
    * `share`: « Aider à améliorer Dada Page ». `revoked` is called when the hub no longer knows this install.
@@ -242,6 +243,19 @@ export class Usage {
     const credits = Math.max(0, Math.floor(Number((p as { credits_cents?: unknown }).credits_cents) || 0));
     this.store.setSetting(CELL_BILLING, JSON.stringify({ options, credits_cents: credits }));
     return true;
+  }
+
+  /**
+   * Someone joined or left: the hub hears it in a moment, not at the next 15-minute round. Until it knows
+   * them, the organisation is missing from their list. Several changes in a row make one call.
+   */
+  pushSoon(delay = 1000): void {
+    if (this.soon || !this.target()) return;
+    this.soon = setTimeout(() => {
+      this.soon = null;
+      void this.push();
+    }, delay);
+    this.soon.unref();
   }
 
   /** Sends every 15 minutes, first a minute after start. */
