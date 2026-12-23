@@ -114,12 +114,13 @@ export class ArtifactServerClient {
    * Without pageId it creates a new page; with pageId it adds a version to that page.
    */
   async publishHtml(input: {
-    html: string;
+    /** Bytes are sent as they are: a big page received whole is not copied into text and back. */
+    html: string | Buffer;
     title: string;
     pageId?: string;
     shareByLink?: boolean;
   }): Promise<PublishResult> {
-    const bytes = Buffer.from(input.html, "utf8");
+    const bytes = typeof input.html === "string" ? Buffer.from(input.html, "utf8") : input.html;
     const sha256 = createHash("sha256").update(bytes).digest("hex");
 
     const plan = await this.callTool("artifact_create_upload", {
@@ -134,7 +135,7 @@ export class ArtifactServerClient {
           Authorization: `Bearer ${plan.uploadGrant.token}`,
           "Content-Type": "text/html",
         },
-        body: bytes,
+        body: bytes as Uint8Array<ArrayBuffer>,
       });
       if (!put.ok) {
         throw new ArtifactServerError(`upload of ${file.path} failed with ${put.status}`);
