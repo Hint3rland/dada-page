@@ -30,6 +30,7 @@ import { registerSheetTools, SHEET_INSTRUCTIONS } from "./sheet-tools.js";
 import { MEDIATHEQUE_INSTRUCTIONS, registerMediathequeTools } from "./mediatheque-tools.js";
 import { MEDIA_INSTRUCTIONS, registerMediaTools, type MediaClient } from "./media-tools.js";
 import { registerSetupTools, SETUP_INSTRUCTIONS, type SetupClient } from "./setup-tools.js";
+import { DADALAND_INSTRUCTIONS, registerDadalandTools, type DadalandClient } from "./dadaland-tools.js";
 import { registerSourceTools, SOURCE_INSTRUCTIONS, type SourceClient } from "./source-tools.js";
 import { withToolHints } from "./tool-hints.js";
 import { icons, withToolIcons } from "./icons.js";
@@ -63,6 +64,8 @@ export interface ConnectorOptions {
   media?: MediaClient;
   /** Projects' setup: AIs, places, machines, what is blocked (core). */
   setup?: SetupClient;
+  /** Dadaland on the team's credits, through core (Réglages > Outils reliés). */
+  dadaland?: DadalandClient;
   /** The person's linked Drive files and Obsidian notes (core, Réglages > Outils reliés). */
   sources?: SourceClient;
   /** Who is calling: the assistant and, when sign-in is on, the person. */
@@ -116,6 +119,7 @@ export function createServer(options: ConnectorOptions): McpServer {
         options.themes ? THEME_INSTRUCTIONS : "",
         options.media ? MEDIA_INSTRUCTIONS : "",
         options.setup ? SETUP_INSTRUCTIONS : "",
+        options.dadaland ? DADALAND_INSTRUCTIONS : "",
         options.sources ? SOURCE_INSTRUCTIONS : "",
         options.library ? LIVE_INSTRUCTIONS : "",
         options.library ? CANVAS_INSTRUCTIONS : "",
@@ -325,6 +329,7 @@ export function createServer(options: ConnectorOptions): McpServer {
   if (options.themes) registerThemeTools(server, options.themes);
   if (options.media) registerMediaTools(server, options.media);
   if (options.setup) registerSetupTools(server, options.setup);
+  if (options.dadaland) registerDadalandTools(server, options.dadaland);
   if (options.sources) registerSourceTools(server, options.sources);
   if (options.write?.tools.length) {
     const { bridge } = options.write;
