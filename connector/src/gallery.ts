@@ -12,14 +12,14 @@ import { mediaFolderId } from "./mediatheque-tools.js";
  *   <dada-gallery media="mit_a, mit_b"></dada-gallery>       these media, in this order
  *
  * When the page is published, the connector fills the tag from the media library: thumbnails first,
- * each box with its proportions, the light film on a click, a link to the original, a download button. The tag keeps its
+ * each box with its proportions, the light film on a click, the download of one, several or all (light version or full resolution). The tag keeps its
  * attributes, so the same page can be filled again in its next version.
  *
  * A media added later (add_to_gallery) goes in the page's shared data, one key per media. The gallery
  * reads these keys when it opens: the page is not published again.
  */
 
-export const GALLERY_INSTRUCTIONS = `To show images or films of the media library in a Web page, never build the grid yourself: write <dada-gallery folder="Project/Folder"></dada-gallery> or <dada-gallery media="mit_a, mit_b"></dada-gallery> in the HTML given to publish_page. It is filled when you publish: thumbnails, places kept, light film on a click, link to the original, download button (light version or full resolution). To add or take out media later without publishing the page again, use add_to_gallery.`;
+export const GALLERY_INSTRUCTIONS = `To show images or films of the media library in a Web page, never build the grid yourself: write <dada-gallery folder="Project/Folder"></dada-gallery> or <dada-gallery media="mit_a, mit_b"></dada-gallery> in the HTML given to publish_page. It is filled when you publish: thumbnails, places kept, image and film large on a click, download of one, several or all (light version or full resolution). To add or take out media later without publishing the page again, use add_to_gallery.`;
 
 /** One media, as the gallery shows it. Also the value kept in the page's data for a media added later. */
 export interface GalleryMedia {
@@ -28,6 +28,8 @@ export interface GalleryMedia {
   kind: string;
   /** Width divided by height, null when unknown. */
   ratio: number | null;
+  width: number | null;
+  height: number | null;
   seconds: number | null;
   /** A light picture, or null: the box then shows the name. */
   thumb: string | null;
@@ -76,6 +78,8 @@ export function toGalleryMedia(m: LibraryMedia, full: (url: string | null) => st
     name: m.name.replace(/\.[a-z0-9]{2,5}$/i, "") || m.name,
     kind: m.kind,
     ratio: m.width && m.height ? Math.round((m.width / m.height) * 1000) / 1000 : null,
+    width: m.width,
+    height: m.height,
     seconds: m.duration ? Math.round(m.duration) : null,
     thumb: full(thumb),
     light: full(m.preview_url),
@@ -88,8 +92,8 @@ export function toGalleryMedia(m: LibraryMedia, full: (url: string | null) => st
 
 type Lang = "fr" | "en";
 const WORDS = {
-  fr: { original: "Original", on: "Original sur", play: "Lire le film", see: "Agrandir", open: "Ouvrir", film: "Film", download: "Télécharger", lighter: "Version légère", full: "Pleine résolution", units: ["Ko", "Mo", "Go"] },
-  en: { original: "Original", on: "Original on", play: "Play the film", see: "Enlarge", open: "Open", film: "Film", download: "Download", lighter: "Light version", full: "Full resolution", units: ["KB", "MB", "GB"] },
+  fr: { play: "Lire le film", see: "Agrandir", open: "Ouvrir", film: "Film", images: ["image", "images"], films: ["film", "films"], download: "Télécharger", light: "Version légère", full: "Pleine résolution", source: "Ouvrir l’original", on: "Sur", units: ["Ko", "Mo", "Go"] },
+  en: { play: "Play the film", see: "Enlarge", open: "Open", film: "Film", images: ["image", "images"], films: ["film", "films"], download: "Download", light: "Light version", full: "Full resolution", source: "Open the original", on: "On", units: ["KB", "MB", "GB"] },
 } as const;
 
 export function weight(bytes: number, lang: Lang): string {
@@ -104,19 +108,38 @@ const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2,
 const saving = (url: string | null): string | null =>
   !url ? null : url.includes("/id/media/") ? `${url}?download=1` : url.includes("/id/api/mediatheque/items/") ? url : null;
 
-/** The download button: a menu to choose the light version or the full one, or a plain link when there is only one. */
+/** The size people know: "720p" for a light film, "2048 px" for a light picture (see PREVIEW in core), else width × height. */
+function lightSize(m: GalleryMedia): string {
+  if (!m.width || !m.height) return "";
+  if (m.kind === "video" && m.height > 720) return "720p";
+  if (m.kind === "image" && Math.max(m.width, m.height) > 2048) return "2048 px";
+  return `${m.width} × ${m.height}`;
+}
+
+/**
+ * The download button: a menu with the light version and the full one, or a plain link when there is only
+ * one file. data-v and data-bytes let the page's script gather several media (see bulk() in gallery-page.ts).
+ */
 function download(m: GalleryMedia, lang: Lang): string {
   const w = WORDS[lang];
-  const choices = [
-    { href: m.light === m.original ? null : saving(m.light), label: w.lighter, bytes: m.light_bytes },
-    { href: saving(m.original), label: w.full, bytes: m.bytes },
-  ].filter((c) => c.href);
+  const light = m.light === m.original ? null : saving(m.light);
+  const full = saving(m.original);
   const icon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${DOWNLOAD_ICON}"></path></svg>`;
   const names = `title="${w.download}" aria-label="${esc(`${w.download} : ${m.name}`)}"`;
-  const link = (href: string) => `href="${esc(href)}" target="_blank" rel="noopener"`;
-  if (!choices.length) return "";
-  if (choices.length === 1) return `<a class="dg-dl" ${link(choices[0]!.href!)} ${names}>${icon}</a>`;
-  const rows = choices.map((c) => `<a ${link(c.href!)}>${c.label}<small>${c.bytes ? weight(c.bytes, lang) : ""}</small></a>`);
+  const link = (v: string, href: string, bytes: number | null) => `data-v="${v}" data-bytes="${bytes ?? 0}" href="${esc(href)}" target="_blank" rel="noopener"`;
+  const said = (size: string, bytes: number | null) => [size, bytes ? weight(bytes, lang) : ""].filter(Boolean).join(" · ");
+  if (!light && !m.original && !m.place) return "";
+  if (!light && full) return `<a class="dg-dl" ${link("full", full, m.bytes)} ${names}>${icon}</a>`;
+  const rows = [
+    light ? `<a ${link("light", light, m.light_bytes)}>${w.light}<small>${esc(said(lightSize(m), m.light_bytes))}</small></a>` : "",
+    full
+      ? `<a ${link("full", full, m.bytes)}>${w.full}<small>${esc(said(m.width && m.height ? `${m.width} × ${m.height}` : "", m.bytes))}</small></a>`
+      : m.original
+        ? `<a href="${esc(m.original)}" target="_blank" rel="noopener">${w.source}<small>${esc(new URL(m.original).hostname)}</small></a>`
+        : m.place
+          ? `<span>${w.full}<small>${w.on} ${esc(m.place)}</small></span>`
+          : "",
+  ];
   return `<details class="dg-dl"><summary ${names}>${icon}</summary><span class="dg-menu">${rows.join("")}</span></details>`;
 }
 
@@ -132,12 +155,17 @@ function figure(m: GalleryMedia, lang: Lang): string {
   const box = href
     ? `<a class="dg-box" href="${esc(href)}" target="_blank" rel="noopener" aria-label="${esc(`${does} : ${m.name}`)}">${inside}</a>`
     : `<span class="dg-box">${inside}</span>`;
-  const source = m.original
-    ? `<a class="dg-original" href="${esc(m.original)}" target="_blank" rel="noopener">${w.original} · ${weight(m.bytes, lang)}</a>`
-    : m.place
-      ? `<span class="dg-original">${w.on} ${esc(m.place)}</span>`
-      : "";
-  return `<figure class="dg-item" data-id="${esc(m.id)}" data-kind="${esc(m.kind)}"${film && m.light ? " data-plays" : ""} style="--a:${m.ratio ?? 1.5}">${box}<figcaption><span class="dg-name" title="${esc(m.name)}">${esc(m.name)}</span>${source}${download(m, lang)}</figcaption></figure>`;
+  return `<figure class="dg-item" data-id="${esc(m.id)}" data-kind="${esc(m.kind)}"${film && m.light ? " data-plays" : ""} style="--a:${m.ratio ?? 1.5}">${box}${download(m, lang)}<figcaption class="dg-name" title="${esc(m.name)}">${esc(m.name)}</figcaption></figure>`;
+}
+
+/** The line above the grid. The script adds its buttons: they need it. */
+function head(list: GalleryMedia[], lang: Lang): string {
+  const w = WORDS[lang];
+  const count = (kind: string, [one, many]: readonly [string, string]) => {
+    const n = list.filter((m) => m.kind === kind).length;
+    return n ? `${n} ${n > 1 ? many : one}` : "";
+  };
+  return `<div class="dg-head"><span class="dg-count">${[count("image", w.images), count("video", w.films)].filter(Boolean).join(" · ")}</span></div>`;
 }
 
 /** Comments and scripts are matched first, so that a tag written inside them is left alone. */
@@ -253,7 +281,7 @@ export async function fillGalleries(html: string, library: LibraryClient | undef
       html.slice(from, s.start) +
       `<dada-gallery ${source} name="${s.name}" data-at="${at}" data-lang="${lang}"${s.rest ? ` ${s.rest}` : ""}>` +
       (i === 0 ? `<style>${GALLERY_CSS}</style><script>${GALLERY_SCRIPT}</script>` : "") +
-      `\n${shown.map((m) => figure(m, lang)).join("\n")}\n</dada-gallery>`;
+      `\n${head(shown, lang)}\n${shown.map((m) => figure(m, lang)).join("\n")}\n</dada-gallery>`;
     from = s.end;
     notes.push(`Gallery "${s.name}": ${shown.length} media.`, ...remarks(media, shown));
   }

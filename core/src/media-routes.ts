@@ -1,9 +1,12 @@
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import express, { type Express, type Request, type Response } from "express";
 import type { User } from "./db.ts";
 import type { Viewer } from "./library.ts";
 import { Media, MediaError, PART_BYTES, attachment, cleanName, mediaType } from "./media.ts";
 import { createReadStream } from "node:fs";
 import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
+import { distinctNames, zipSize, zipStream } from "./zip-stream.ts";
 import { DOWNLOAD_FAILED, DownloadError, publicFetch, saveTo, TooBig } from "./public-fetch.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,7 +24,12 @@ import { join } from "node:path";
  * Without signing in:
  *   PUT  /id/media-upload/<id>?t=<token>&offset=<n>  one part of the bytes (raw body), parts in order
  *   GET  /id/media/<id>/<name>                       the file, with Range support for video
+ *                                                    (?download=1 saves it)
+ *   GET  /id/media/zip/<name>?f=<id>,<id>            several files in one .zip
  */
+
+/** The most files in one .zip. */
+const ZIP_FILES = 500;
 
 export interface MediaDeps {
   media: Media;
@@ -38,6 +46,23 @@ export function mountMedia(app: Express, deps: MediaDeps): void {
   const { media } = deps;
 
   // ---------- serving ----------
+  // Several files in one .zip: ?f=<id>,<id>… Whoever knows a file's id can already read it.
+  // Ids go without their "med_", to keep the address short: a gallery can hold 300 files.
+  app.get("/id/media/zip/:name", async (req, res) => {
+    const ids = [...new Set(String(req.query.f ?? "").split(","))].slice(0, ZIP_FILES);
+    const files = distinctNames(ids.flatMap((id) => media.fileById(`med_${id}`) ?? []));
+    if (!files.length) return res.status(404).send("Not found");
+    res.set({
+      "Content-Type": "application/zip",
+      "Content-Length": String(zipSize(files)),
+      "Content-Disposition": attachment(String(req.params.name)),
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+    });
+    // The person may stop the download: pipeline then closes the file being read.
+    await pipeline(Readable.from(zipStream(files), { objectMode: false }), res).catch(() => res.destroy());
+  });
+
   // ?download=1 saves the file instead of showing it. Pages live on another domain, where the browser ignores a link's "download".
   app.get("/id/media/:id/:name", (req, res) => {
     const id = String(req.params.id);

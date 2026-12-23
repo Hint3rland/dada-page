@@ -31,7 +31,7 @@ The files must be in the media library (`add_media`, or already in the project).
 <dada-gallery media="mit_a, mit_b, mit_c"></dada-gallery>     <!-- these ones, in this order (ids from list_media) -->
 ```
 
-- `publish_page` fills it: thumbnails first, each with its place and proportions, the light film on a click, the image large on a click, a link to the original, a download button (light version or full resolution). It follows the theme, the phone and the keyboard. Do not write this HTML yourself, and do not copy it into your next version: send the short tag again.
+- `publish_page` fills it: thumbnails first, each with its place and proportions. A click opens the image or the light film large, with arrows to go from one to the next. People can download one media, several they pick, or all of them, in light version or full resolution. Do not add your own download buttons or viewer. It follows the theme, the phone and the keyboard. Do not write this HTML yourself, and do not copy it into your next version: send the short tag again.
 - Always close the tag. `style="--row: 320px"` changes the height of the rows (250px). At most 300 media in one gallery.
 - Several galleries on a page: give each a `name`, and a title above it.
 - **Add or remove a media later**: `add_to_gallery` with the `page_id`. The page is not published again, people see it within seconds. People without an account see it at the next version.

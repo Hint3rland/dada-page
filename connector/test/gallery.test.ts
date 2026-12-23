@@ -36,9 +36,11 @@ describe("the gallery tag", () => {
     expect(html.indexOf('data-id="mit_b"')).toBeLessThan(html.indexOf('data-id="mit_a"'));
     expect(html).toContain('<img src="https://pages.example.com/id/media/t_mit_a/t.jpg" alt="" loading="lazy"');
     expect(html).toContain('href="https://pages.example.com/id/media/p_mit_b/p.jpg"');
-    expect(html).toContain('href="https://pages.example.com/id/media/o_mit_a/o.jpg" target="_blank" rel="noopener">Original · 4,2 Mo</a>');
+    expect(html).toContain('href="https://pages.example.com/id/media/o_mit_a/o.jpg?download=1" target="_blank" rel="noopener">Pleine résolution<small>1600 × 900 · 4,2 Mo</small></a>');
     expect(html).toContain('style="--a:0.563"');
     expect(html).toContain(">1:05</span>");
+    expect(html).toContain('<span class="dg-count">1 image · 1 film</span>');
+    expect(html).toContain("Version légère<small>720p · 310 Ko</small>");
     expect(html).toMatch(/name="gallery" data-at="[^"]+" data-lang="fr" class="wide">/);
     expect(html).not.toContain("<video");
     expect(html).toMatch(/<h1>Essais<\/h1>[\s\S]*<p>Fin<\/p>$/);
@@ -56,13 +58,14 @@ describe("the gallery tag", () => {
     ]);
     const { html } = await fillGalleries('<dada-gallery folder="Le Lac"></dada-gallery>', lib, 0);
     const box = (id: string) => new RegExp(`<figure class="dg-item" data-id="${id}"[\\s\\S]*?</figure>`).exec(html)![0];
-    expect(box("mit_a")).toContain('href="https://pages.example.com/id/media/p_mit_a/p.jpg?download=1" target="_blank" rel="noopener">Version légère<small>310 Ko</small></a>');
-    expect(box("mit_a")).toContain('href="https://pages.example.com/id/media/o_mit_a/o.jpg?download=1" target="_blank" rel="noopener">Pleine résolution<small>4,2 Mo</small></a>');
-    expect(box("mit_same")).toContain('<a class="dg-dl" href="https://pages.example.com/id/media/o_x/o.jpg?download=1"');
+    expect(box("mit_a")).toContain('href="https://pages.example.com/id/media/p_mit_a/p.jpg?download=1" target="_blank" rel="noopener">Version légère<small>1600 × 900 · 310 Ko</small></a>');
+    expect(box("mit_a")).toContain('href="https://pages.example.com/id/media/o_mit_a/o.jpg?download=1" target="_blank" rel="noopener">Pleine résolution<small>1600 × 900 · 4,2 Mo</small></a>');
+    expect(box("mit_same")).toContain('<a class="dg-dl" data-v="full" data-bytes="4200000" href="https://pages.example.com/id/media/o_x/o.jpg?download=1"');
     expect(box("mit_same")).not.toContain("<details");
     expect(box("mit_drive")).toContain('href="https://pages.example.com/id/api/mediatheque/items/mit_drive/original" target="_blank" rel="noopener">Pleine résolution');
-    expect(box("mit_link")).toContain('<a class="dg-dl" href="https://pages.example.com/id/media/p_mit_link/p.jpg?download=1"');
-    expect(box("mit_none")).not.toContain("dg-dl");
+    expect(box("mit_link")).toContain('<a href="https://files.example.org/o.jpg" target="_blank" rel="noopener">Ouvrir l’original<small>files.example.org</small></a>');
+    expect(box("mit_none")).toContain("<span>Pleine résolution<small>Sur Disque 4 To</small></span>");
+    expect(box("mit_none")).not.toContain("data-v");
   });
 
   it("can be filled again, keeps the names of several galleries, and speaks the page's language", async () => {
@@ -74,7 +77,7 @@ describe("the gallery tag", () => {
     expect(still(twice)).toBe(still(once));
     expect(galleryNames(once)).toEqual(["ete-1", "gallery", "gallery-2"]);
     expect(once.split("<style>").length).toBe(2);
-    expect(once).toContain("Original · 4.2 MB");
+    expect(once).toContain("Full resolution<small>1600 × 900 · 4.2 MB");
   });
 
   it("leaves alone a tag shown in a comment or a script, and says what is wrong otherwise", async () => {
@@ -102,7 +105,7 @@ describe("the gallery tag", () => {
     expect(box("mit_small")).toContain("<img");
     expect(box("mit_film")).toContain("&lt;b&gt;A&amp;B&lt;/b&gt;");
     expect(box("mit_film")).not.toContain("data-plays");
-    expect(box("mit_disk")).toContain("Original sur Disque 4 To");
+    expect(box("mit_disk")).toContain("Sur Disque 4 To");
     expect(html).not.toContain("javascript:");
     expect(note).toMatch(/1 still have no thumbnail.*mit_film/);
     expect(note).toMatch(/1 have no thumbnail; .*mit_big/);

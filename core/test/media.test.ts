@@ -212,6 +212,13 @@ describe("media http", () => {
     expect(saved.headers.get("content-disposition")).toBe(`attachment; filename="rush.mp4"; filename*=UTF-8''rush.mp4`);
     expect(attachment('Été "1" (l\'eau).mov')).toBe(`attachment; filename="Ete _1_ (l'eau).mov"; filename*=UTF-8''%C3%89t%C3%A9%20%221%22%20%28l%27eau%29.mov`);
 
+    const zip = await fetch(`${base}/id/media/zip/Essais.zip?f=${up.body.id.slice(4)},${"0".repeat(32)}`);
+    expect(zip.headers.get("content-disposition")).toContain('filename="Essais.zip"');
+    const packed = Buffer.from(await zip.arrayBuffer());
+    expect(packed.length).toBe(Number(zip.headers.get("content-length")));
+    expect(packed.includes(video)).toBe(true);
+    expect((await fetch(`${base}/id/media/zip/x.zip?f=${"0".repeat(32)}`)).status).toBe(404);
+
     expect((await api("GET", `/${up.body.id}`)).body.state).toBe("complete");
     expect((await api("GET", "/")).body.files[0].id).toBe(up.body.id);
   });
