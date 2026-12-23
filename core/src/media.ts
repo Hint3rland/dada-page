@@ -354,6 +354,13 @@ export class Media {
   }
 }
 
+/** The header that makes a browser save a file under its name, accents included. */
+export function attachment(name: string): string {
+  const ascii = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
+  const utf8 = encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${utf8}`;
+}
+
 /** A file name safe in an address: no folders, no control characters, an extension. */
 export function cleanName(raw: string): string {
   const base = String(raw ?? "").split(/[\\/]/).pop()!.normalize("NFC").replace(/[\u0000-\u001f\u007f"<>|?*#%]+/g, "").trim();

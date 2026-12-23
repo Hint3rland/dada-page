@@ -1,7 +1,7 @@
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { ArtifactServerClient } from "./artifact-server.js";
-import { GALLERY_CSS, GALLERY_SCRIPT } from "./gallery-page.js";
+import { DOWNLOAD_ICON, GALLERY_CSS, GALLERY_SCRIPT } from "./gallery-page.js";
 import type { LibraryClient } from "./library.js";
 import { mediaFolderId } from "./mediatheque-tools.js";
 
@@ -12,14 +12,14 @@ import { mediaFolderId } from "./mediatheque-tools.js";
  *   <dada-gallery media="mit_a, mit_b"></dada-gallery>       these media, in this order
  *
  * When the page is published, the connector fills the tag from the media library: thumbnails first,
- * each box with its proportions, the light film on a click, a link to the original. The tag keeps its
+ * each box with its proportions, the light film on a click, a link to the original, a download button. The tag keeps its
  * attributes, so the same page can be filled again in its next version.
  *
  * A media added later (add_to_gallery) goes in the page's shared data, one key per media. The gallery
  * reads these keys when it opens: the page is not published again.
  */
 
-export const GALLERY_INSTRUCTIONS = `To show images or films of the media library in a Web page, never build the grid yourself: write <dada-gallery folder="Project/Folder"></dada-gallery> or <dada-gallery media="mit_a, mit_b"></dada-gallery> in the HTML given to publish_page. It is filled when you publish: thumbnails, places kept, light film on a click, link to the original. To add or take out media later without publishing the page again, use add_to_gallery.`;
+export const GALLERY_INSTRUCTIONS = `To show images or films of the media library in a Web page, never build the grid yourself: write <dada-gallery folder="Project/Folder"></dada-gallery> or <dada-gallery media="mit_a, mit_b"></dada-gallery> in the HTML given to publish_page. It is filled when you publish: thumbnails, places kept, light film on a click, link to the original, download button (light version or full resolution). To add or take out media later without publishing the page again, use add_to_gallery.`;
 
 /** One media, as the gallery shows it. Also the value kept in the page's data for a media added later. */
 export interface GalleryMedia {
@@ -33,6 +33,7 @@ export interface GalleryMedia {
   thumb: string | null;
   /** The light film, or the 2048 px picture. */
   light: string | null;
+  light_bytes: number | null;
   /** Where the original opens, if it can be opened from a page. */
   original: string | null;
   /** The disk or storage that holds the original, when it cannot be opened from here. */
@@ -50,6 +51,7 @@ interface LibraryMedia {
   duration: number | null;
   thumb_url: string | null;
   preview_url: string | null;
+  preview_bytes?: number | null;
   preview_state: string;
   original: { where: string; label: string | null; url: string | null; download_url: string | null };
 }
@@ -77,6 +79,7 @@ export function toGalleryMedia(m: LibraryMedia, full: (url: string | null) => st
     seconds: m.duration ? Math.round(m.duration) : null,
     thumb: full(thumb),
     light: full(m.preview_url),
+    light_bytes: m.preview_bytes ?? null,
     original: full(m.original.download_url) ?? link,
     place: m.original.where === "disk" || m.original.where === "place" ? m.original.label : null,
     bytes: m.bytes,
@@ -85,8 +88,8 @@ export function toGalleryMedia(m: LibraryMedia, full: (url: string | null) => st
 
 type Lang = "fr" | "en";
 const WORDS = {
-  fr: { original: "Original", on: "Original sur", play: "Lire le film", see: "Agrandir", open: "Ouvrir", film: "Film", units: ["Ko", "Mo", "Go"] },
-  en: { original: "Original", on: "Original on", play: "Play the film", see: "Enlarge", open: "Open", film: "Film", units: ["KB", "MB", "GB"] },
+  fr: { original: "Original", on: "Original sur", play: "Lire le film", see: "Agrandir", open: "Ouvrir", film: "Film", download: "Télécharger", lighter: "Version légère", full: "Pleine résolution", units: ["Ko", "Mo", "Go"] },
+  en: { original: "Original", on: "Original on", play: "Play the film", see: "Enlarge", open: "Open", film: "Film", download: "Download", lighter: "Light version", full: "Full resolution", units: ["KB", "MB", "GB"] },
 } as const;
 
 export function weight(bytes: number, lang: Lang): string {
@@ -96,6 +99,26 @@ export function weight(bytes: number, lang: Lang): string {
   return `${lang === "fr" ? text.replace(".", ",") : text} ${unit}`;
 }
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+
+/** An address of this Dada Page that saves the file, or null: an original kept on another site is only opened. */
+const saving = (url: string | null): string | null =>
+  !url ? null : url.includes("/id/media/") ? `${url}?download=1` : url.includes("/id/api/mediatheque/items/") ? url : null;
+
+/** The download button: a menu to choose the light version or the full one, or a plain link when there is only one. */
+function download(m: GalleryMedia, lang: Lang): string {
+  const w = WORDS[lang];
+  const choices = [
+    { href: m.light === m.original ? null : saving(m.light), label: w.lighter, bytes: m.light_bytes },
+    { href: saving(m.original), label: w.full, bytes: m.bytes },
+  ].filter((c) => c.href);
+  const icon = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${DOWNLOAD_ICON}"></path></svg>`;
+  const names = `title="${w.download}" aria-label="${esc(`${w.download} : ${m.name}`)}"`;
+  const link = (href: string) => `href="${esc(href)}" target="_blank" rel="noopener"`;
+  if (!choices.length) return "";
+  if (choices.length === 1) return `<a class="dg-dl" ${link(choices[0]!.href!)} ${names}>${icon}</a>`;
+  const rows = choices.map((c) => `<a ${link(c.href!)}>${c.label}<small>${c.bytes ? weight(c.bytes, lang) : ""}</small></a>`);
+  return `<details class="dg-dl"><summary ${names}>${icon}</summary><span class="dg-menu">${rows.join("")}</span></details>`;
+}
 
 /** One box. The page's script draws the same one for a media added later (draw() in gallery-page.ts). */
 function figure(m: GalleryMedia, lang: Lang): string {
@@ -114,7 +137,7 @@ function figure(m: GalleryMedia, lang: Lang): string {
     : m.place
       ? `<span class="dg-original">${w.on} ${esc(m.place)}</span>`
       : "";
-  return `<figure class="dg-item" data-id="${esc(m.id)}" data-kind="${esc(m.kind)}"${film && m.light ? " data-plays" : ""} style="--a:${m.ratio ?? 1.5}">${box}<figcaption><span class="dg-name" title="${esc(m.name)}">${esc(m.name)}</span>${source}</figcaption></figure>`;
+  return `<figure class="dg-item" data-id="${esc(m.id)}" data-kind="${esc(m.kind)}"${film && m.light ? " data-plays" : ""} style="--a:${m.ratio ?? 1.5}">${box}<figcaption><span class="dg-name" title="${esc(m.name)}">${esc(m.name)}</span>${source}${download(m, lang)}</figcaption></figure>`;
 }
 
 /** Comments and scripts are matched first, so that a tag written inside them is left alone. */

@@ -106,6 +106,7 @@ describe.skipIf(!hasFfmpeg)("media of the pages", () => {
     await mtq.idle();
     const m = mtq.get(v, item.id);
     const idIn = (url: string | null) => /med_[a-f0-9]{32}/.exec(url!)![0];
+    expect(m.preview_bytes).toBe(media.file(idIn(m.preview_url), decodeURIComponent(m.preview_url!.split("/").pop()!))!.bytes);
     const files = mtq.filesOf(v, [film.id, idIn(m.preview_url), idIn(m.thumb_url), loose.id, `med_${"0".repeat(32)}`]);
     expect(files.map((f) => [f.role, f.media_id])).toEqual([["original", item.id], ["preview", item.id], ["thumb", item.id], ["original", null]]);
     expect(files[0]).toMatchObject({ kind: "video", preview_url: m.preview_url, bytes: film.bytes });

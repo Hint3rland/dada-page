@@ -1,7 +1,7 @@
 import express, { type Express, type Request, type Response } from "express";
 import type { User } from "./db.ts";
 import type { Viewer } from "./library.ts";
-import { Media, MediaError, PART_BYTES, cleanName, mediaType } from "./media.ts";
+import { Media, MediaError, PART_BYTES, attachment, cleanName, mediaType } from "./media.ts";
 import { createReadStream } from "node:fs";
 import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
 import { DOWNLOAD_FAILED, DownloadError, publicFetch, saveTo, TooBig } from "./public-fetch.ts";
@@ -38,6 +38,7 @@ export function mountMedia(app: Express, deps: MediaDeps): void {
   const { media } = deps;
 
   // ---------- serving ----------
+  // ?download=1 saves the file instead of showing it. Pages live on another domain, where the browser ignores a link's "download".
   app.get("/id/media/:id/:name", (req, res) => {
     const id = String(req.params.id);
     const file = media.file(id, String(req.params.name));
@@ -52,6 +53,7 @@ export function mountMedia(app: Express, deps: MediaDeps): void {
       "X-Content-Type-Options": "nosniff",
       "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
       "Content-Type": file.mime,
+      ...(req.query.download === "1" ? { "Content-Disposition": attachment(file.name) } : {}),
     });
     // sendFile answers Range requests (video seeking) and conditional requests itself.
     res.sendFile(file.path, { headers: { "Content-Type": file.mime }, etag: true, lastModified: true, dotfiles: "allow" }, (error) => {

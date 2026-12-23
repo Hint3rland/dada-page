@@ -82,6 +82,7 @@ export interface MediaItem {
   tags: MediaTag[];
   thumb_url: string | null;
   preview_url: string | null;
+  preview_bytes: number | null;
   /** pending, working, ready, failed, or none (no preview can be made here). */
   preview_state: string;
   preview_error: string | null;
@@ -934,13 +935,12 @@ export class Mediatheque {
   /** What each file of the server is, for a page that shows it. Files the person may not find are left out. */
   filesOf(viewer: Viewer, fileIds: string[]): FileUse[] {
     const out: FileUse[] = [];
-    const bytesOf = (id: string | null) => (id ? ((this.db.prepare("SELECT bytes FROM media_files WHERE id = ?").get(id) as { bytes: number } | undefined)?.bytes ?? null) : null);
     for (const id of [...new Set(fileIds)].slice(0, 2000)) {
       const row = this.rowByFile(viewer.workspaceId, id);
       if (row) {
         if (!this.canSee(viewer, row.folder_id)) continue;
         const role = id === row.preview_file ? "preview" : id === row.thumb_file ? "thumb" : "original";
-        out.push({ file_id: id, media_id: row.id, name: row.name, kind: row.kind, bytes: bytesOf(id) ?? row.bytes, role, preview_url: this.fileUrl(row.preview_file), preview_bytes: bytesOf(row.preview_file) });
+        out.push({ file_id: id, media_id: row.id, name: row.name, kind: row.kind, bytes: this.fileBytes(id) ?? row.bytes, role, preview_url: this.fileUrl(row.preview_file), preview_bytes: this.fileBytes(row.preview_file) });
         continue;
       }
       try {
@@ -1149,6 +1149,9 @@ export class Mediatheque {
     const f = this.db.prepare("SELECT id, name FROM media_files WHERE id = ? AND state = 'complete'").get(fileId) as { id: string; name: string } | undefined;
     return f ? `/id/media/${f.id}/${encodeURIComponent(f.name)}` : null;
   }
+  private fileBytes(fileId: string | null): number | null {
+    return fileId ? ((this.db.prepare("SELECT bytes FROM media_files WHERE id = ?").get(fileId) as { bytes: number } | undefined)?.bytes ?? null) : null;
+  }
   private tagNamesOf(ids: string[]): Map<string, string[]> {
     const out = new Map<string, string[]>();
     if (!ids.length) return out;
@@ -1235,6 +1238,7 @@ export class Mediatheque {
         tags: tagsOf.get(r.id) ?? [],
         thumb_url: this.fileUrl(r.thumb_file) ?? (r.kind === "image" ? this.fileUrl(r.preview_file) : null),
         preview_url: this.fileUrl(r.preview_file),
+        preview_bytes: this.fileBytes(r.preview_file),
         preview_state: r.preview_state,
         preview_error: r.preview_error,
         original: {

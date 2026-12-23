@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.ts";
 import { loadConfig } from "../src/config.ts";
 import { Store } from "../src/db.ts";
-import { cleanName, Media, mediaType } from "../src/media.ts";
+import { attachment, cleanName, Media, mediaType } from "../src/media.ts";
 import { nameFrom, openDownload } from "../src/media-routes.ts";
 import { createServer, type Server } from "node:http";
 
@@ -205,6 +205,12 @@ describe("media http", () => {
     const range = await fetch(local(up.body.url), { headers: { range: "bytes=4-7" } });
     expect(range.status).toBe(206);
     expect(Buffer.from(await range.arrayBuffer()).toString()).toBe("ftyp");
+
+    // Shown by default; saved under its name when asked.
+    expect(whole.headers.get("content-disposition")).toBeNull();
+    const saved = await fetch(`${local(up.body.url)}?download=1`);
+    expect(saved.headers.get("content-disposition")).toBe(`attachment; filename="rush.mp4"; filename*=UTF-8''rush.mp4`);
+    expect(attachment('Été "1" (l\'eau).mov')).toBe(`attachment; filename="Ete _1_ (l'eau).mov"; filename*=UTF-8''%C3%89t%C3%A9%20%221%22%20%28l%27eau%29.mov`);
 
     expect((await api("GET", `/${up.body.id}`)).body.state).toBe("complete");
     expect((await api("GET", "/")).body.files[0].id).toBe(up.body.id);

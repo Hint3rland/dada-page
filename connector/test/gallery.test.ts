@@ -14,7 +14,7 @@ import { createServer } from "../src/server.js";
 
 const media = (id: string, more: Record<string, unknown> = {}) => ({
   id, name: `${id}.jpg`, kind: "image", bytes: 4_200_000, width: 1600, height: 900, duration: null,
-  thumb_url: `/id/media/t_${id}/t.jpg`, preview_url: `/id/media/p_${id}/p.jpg`, preview_state: "ready",
+  thumb_url: `/id/media/t_${id}/t.jpg`, preview_url: `/id/media/p_${id}/p.jpg`, preview_bytes: 310_000, preview_state: "ready",
   original: { where: "here", label: null, url: null, download_url: `/id/media/o_${id}/o.jpg` }, ...more,
 });
 /** A library that answers from a list, without core. */
@@ -43,6 +43,26 @@ describe("the gallery tag", () => {
     expect(html).not.toContain("<video");
     expect(html).toMatch(/<h1>Essais<\/h1>[\s\S]*<p>Fin<\/p>$/);
     expect(note).toContain('Gallery "gallery": 2 media.');
+  });
+
+  it("has a download button: light version or full resolution, or the only file there is", async () => {
+    const same = "/id/media/o_x/o.jpg";
+    const lib = fake([
+      media("mit_a"),
+      media("mit_same", { preview_url: same, original: { where: "here", label: null, url: null, download_url: same } }),
+      media("mit_drive", { original: { where: "drive", label: "Drive", url: null, download_url: "/id/api/mediatheque/items/mit_drive/original" } }),
+      media("mit_link", { original: { where: "link", label: null, url: "https://files.example.org/o.jpg", download_url: null } }),
+      media("mit_none", { preview_url: null, original: { where: "disk", label: "Disque 4 To", url: null, download_url: null } }),
+    ]);
+    const { html } = await fillGalleries('<dada-gallery folder="Le Lac"></dada-gallery>', lib, 0);
+    const box = (id: string) => new RegExp(`<figure class="dg-item" data-id="${id}"[\\s\\S]*?</figure>`).exec(html)![0];
+    expect(box("mit_a")).toContain('href="https://pages.example.com/id/media/p_mit_a/p.jpg?download=1" target="_blank" rel="noopener">Version légère<small>310 Ko</small></a>');
+    expect(box("mit_a")).toContain('href="https://pages.example.com/id/media/o_mit_a/o.jpg?download=1" target="_blank" rel="noopener">Pleine résolution<small>4,2 Mo</small></a>');
+    expect(box("mit_same")).toContain('<a class="dg-dl" href="https://pages.example.com/id/media/o_x/o.jpg?download=1"');
+    expect(box("mit_same")).not.toContain("<details");
+    expect(box("mit_drive")).toContain('href="https://pages.example.com/id/api/mediatheque/items/mit_drive/original" target="_blank" rel="noopener">Pleine résolution');
+    expect(box("mit_link")).toContain('<a class="dg-dl" href="https://pages.example.com/id/media/p_mit_link/p.jpg?download=1"');
+    expect(box("mit_none")).not.toContain("dg-dl");
   });
 
   it("can be filled again, keeps the names of several galleries, and speaks the page's language", async () => {
