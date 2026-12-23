@@ -18,8 +18,13 @@ const P = {
   plus: '<path d="M 9 4.375 V 13.625 M 4.375 9 H 13.625"/>',
   x: '<path d="M 4.75 4.75 L 13.25 13.25 M 13.25 4.75 L 4.75 13.25"/>',
   moon: '<path d="M 9 2.125 A 6.875 6.875 0 1 0 15.875 9 A 5.25 5.25 0 0 1 9 2.125 Z"/>',
+  go: '<path d="M 6.5 11.5 L 12 6 M 7.25 5.75 H 12.25 V 10.75"/>',
+  download: '<path d="M 9 3 V 11 M 5.75 7.75 L 9 11 L 12.25 7.75 M 3.5 14.5 H 14.5"/>',
+  info: '<rect x="2.5" y="3.5" width="13" height="11" rx="2"/><path d="M 10.5 3.5 V 14.5"/>',
   search: '<circle cx="8" cy="8" r="4.75"/><path d="M 11.5 11.5 L 15 15"/>',
   filter: '<path d="M 3 5 H 15"/><path d="M 5.5 9 H 12.5"/><path d="M 7.5 13 H 10.5"/>',
+  expand: '<path d="M 10.5 3.5 H 14.5 V 7.5 M 14.5 3.5 L 10 8 M 7.5 14.5 H 3.5 V 10.5 M 3.5 14.5 L 8 10"/>',
+  sliders: '<path d="M 3 6 H 9.5 M 13.5 6 H 15 M 3 12 H 4.5 M 8.5 12 H 15"/><circle cx="11.5" cy="6" r="2"/><circle cx="6.5" cy="12" r="2"/>',
   sort: '<path d="M 5.5 3.5 V 14.5"/><path d="M 3 12 L 5.5 14.5 L 8 12"/><path d="M 12.5 14.5 V 3.5"/><path d="M 10 6 L 12.5 3.5 L 15 6"/>',
   group: '<rect x="2.75" y="3" width="12.5" height="4.5" rx="1.25"/><rect x="2.75" y="10.5" width="12.5" height="4.5" rx="1.25"/>',
   tag: '<path d="M 2.75 6.25 L 6.25 2.75 H 14.25 A 1 1 0 0 1 15.25 3.75 V 11.75 L 11.75 15.25 A 1 1 0 0 1 10.35 15.25 L 2.75 7.65 A 1 1 0 0 1 2.75 6.25 Z" transform="translate(18 0) scale(-1 1)"/><circle cx="6.5" cy="6.5" r="1.1" fill="currentColor" stroke="none"/>',
@@ -73,20 +78,21 @@ $("themeBtn").onclick = () => {
 
 /* ---------- state, kept in the address ---------- */
 const url = new URL(location.href);
-const S = {
-  folder: BOOT.folder,
-  view: url.searchParams.get("view") || (BOOT.folder ? "cards" : "all"),
-  q: url.searchParams.get("q") || "",
-  kind: url.searchParams.get("kind") || "",
+const S = { folder: BOOT.folder, size: Number(localStorage.getItem("dada-mtq-size")) || 170 };
+function readUrl() {
+  const p = new URL(location.href).searchParams;
+  S.view = p.get("view") === "cards" ? "cards" : "all";
+  S.q = p.get("q") || "";
+  S.kind = p.get("kind") || "";
   // "upload" = sent to the library, "page" = found in the project's pages.
-  source: ["upload", "page"].includes(url.searchParams.get("source")) ? url.searchParams.get("source") : "",
-  status: url.searchParams.get("status") || "",
-  tags: (url.searchParams.get("tags") || "").split(",").filter(Boolean),
-  untagged: url.searchParams.get("untagged") === "1",
-  by: url.searchParams.get("by") || "",
-  sort: url.searchParams.get("sort") || "new",
-  size: Number(localStorage.getItem("dada-mtq-size")) || 170,
-};
+  S.source = ["upload", "page"].includes(p.get("source")) ? p.get("source") : "";
+  S.status = p.get("status") || "";
+  S.tags = (p.get("tags") || "").split(",").filter(Boolean);
+  S.untagged = p.get("untagged") === "1";
+  S.by = p.get("by") || "";
+  S.sort = p.get("sort") || "new";
+}
+readUrl();
 let LISTS = { lists: [], tags: [], status_list: "" };
 const tagById = (id) => LISTS.tags.find((t) => t.id === id);
 const listName = (id) => LISTS.lists.find((l) => l.id === id)?.name || (id === "status" ? "Statut" : id === "folder" ? "Dossier" : "");
@@ -94,10 +100,11 @@ const statusTags = () => LISTS.tags.filter((t) => t.list_id === LISTS.status_lis
 const tagLists = () => LISTS.lists.filter((l) => l.kind === "tag" && l.id !== LISTS.status_list);
 
 function syncUrl(push = false) {
-  const open = typeof cur !== "undefined" && cur && !$("viewer").hidden;
-  const u = new URL(open ? `/id/mediatheque/m/${encodeURIComponent(cur.id)}` : "/id/mediatheque", location.origin);
+  const open = cur && !$("viewer").hidden;
+  const u = new URL(open && FULL ? `/id/mediatheque/m/${encodeURIComponent(cur.id)}` : "/id/mediatheque", location.origin);
+  if (open && !FULL) u.searchParams.set("peek", cur.id);
   if (S.folder) u.searchParams.set("folder", S.folder);
-  if (S.view !== (S.folder ? "cards" : "all")) u.searchParams.set("view", S.view);
+  if (S.view !== "all") u.searchParams.set("view", S.view);
   if (S.q) u.searchParams.set("q", S.q);
   if (S.kind) u.searchParams.set("kind", S.kind);
   if (S.source) u.searchParams.set("source", S.source);
@@ -135,53 +142,118 @@ function tellFrame() {
 /* ---------- header ---------- */
 const here = BOOT.path.length ? BOOT.path[BOOT.path.length - 1] : null;
 $("back").href = BOOT.back;
-$("crumb").innerHTML = [
-  ...BOOT.path.map((f, i) => (i === BOOT.path.length - 1 ? "" : `<a href="/id/mediatheque?folder=${encodeURIComponent(f.id)}${EMB}">${esc(f.name)}</a><span class="sl">/</span>`)),
-  here ? `<a href="${EMBED ? `/id/mediatheque?folder=${encodeURIComponent(here.id)}${EMB}` : `/review?folder=${encodeURIComponent(here.id)}`}">${esc(here.name)}</a><span class="sl">/</span><b>Médias</b>` : `<b>Médiathèque</b>`,
-].join("");
-$("title").textContent = here ? here.name : "Médiathèque";
-// In the frame the app already names the project: show the title only inside a sub-folder.
-if (EMBED) { $("back").hidden = $("themeBtn").hidden = true; if (BOOT.path.length < 2) { $("title").hidden = true; $("crumb").hidden = true; } }
+$("crumb").innerHTML = "<b>Médias</b>";
+// In the frame the app already names the page. The project is a filter; a sub-folder shows as a chip (see drawChips).
+if (EMBED) $("back").hidden = $("themeBtn").hidden = $("crumb").hidden = true;
+$("projLbl").textContent = BOOT.path[0]?.name || "Tous les projets";
+$("projBtn").classList.toggle("active", !!here);
 $("q").value = S.q;
+// The search is a magnifying glass that opens on click, and stays open while it holds words.
+const drawSearch = () => $("search").classList.toggle("open", !!$("q").value || document.activeElement === $("q"));
+$("q").onfocus = $("q").onblur = drawSearch;
+drawSearch();
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "/" || e.metaKey || e.ctrlKey || !$("viewer").hidden || !$("up").hidden || e.target.matches("input,textarea,select,[contenteditable]")) return;
+  e.preventDefault();
+  $("q").focus();
+});
 let qT;
 $("q").oninput = () => { clearTimeout(qT); qT = setTimeout(() => { S.q = $("q").value.trim(); if (S.q && S.view === "cards") S.view = "all"; render(); }, 250); };
 if (!BOOT.can_edit) $("addBtn").hidden = true;
-document.querySelectorAll(".tab").forEach((b) => (b.onclick = () => { S.view = b.dataset.view; if (S.view === "cards") { S.q = ""; $("q").value = ""; S.kind = ""; S.status = ""; S.tags = []; S.untagged = false; S.by = ""; } render(true); }));
-$("size").value = S.size;
+document.querySelectorAll(".tab").forEach((b) => (b.onclick = () => { S.view = b.dataset.view; if (S.view === "cards") { clearFilters(); S.by = ""; } render(true); }));
+function clearFilters() { Object.assign(S, { q: "", kind: "", source: "", status: "", tags: [], untagged: false }); $("q").value = ""; drawSearch(); }
 document.documentElement.style.setProperty("--tile", `${S.size}px`);
-$("size").oninput = () => { S.size = Number($("size").value); document.documentElement.style.setProperty("--tile", `${S.size}px`); localStorage.setItem("dada-mtq-size", String(S.size)); };
+function setSize(px) { S.size = px; document.documentElement.style.setProperty("--tile", `${px}px`); localStorage.setItem("dada-mtq-size", String(px)); }
 
 /* ---------- popover menus ---------- */
 const pop = $("pop");
 let popFor = null;
 function openPop(anchor, html, bind) {
   if (popFor === anchor && pop.classList.contains("on")) return closePop();
+  closePop();
   pop.innerHTML = html;
   paintIcons(pop);
   pop.classList.add("on");
   const r = anchor.getBoundingClientRect();
   const w = pop.offsetWidth;
   const h = pop.offsetHeight;
-  pop.style.left = `${Math.max(8, Math.min(r.left, innerWidth - w - 8))}px`;
+  // A button on the right half opens its menu along its right edge.
+  const left = r.left > innerWidth / 2 ? r.right - w : r.left;
+  pop.style.left = `${Math.max(8, Math.min(left, innerWidth - w - 8))}px`;
   pop.style.top = `${r.bottom + h + 8 > innerHeight ? Math.max(8, r.top - h - 4) : r.bottom + 4}px`;
   popFor = anchor;
+  anchor.classList.add("open");
   bind?.(pop);
   pop.querySelector("input")?.focus();
 }
-function closePop() { pop.classList.remove("on"); popFor = null; }
+function closePop() { pop.classList.remove("on"); popFor?.classList.remove("open"); popFor = null; }
 document.addEventListener("mousedown", (e) => { if (pop.classList.contains("on") && !pop.contains(e.target) && e.target !== popFor && !popFor?.contains(e.target)) closePop(); });
+// A click in the app around the frame closes the menu too.
+window.addEventListener("blur", () => { if (EMBED) closePop(); });
 
 const mi = (attrs, label, { icon, on, k } = {}) => `<button class="mi" ${attrs}>${on !== undefined ? `<span class="tick">${on ? ic("check") : ""}</span>` : icon ? ic(icon) : ""}<span>${label}</span>${k !== undefined ? `<span class="k">${esc(k)}</span>` : ""}</button>`;
 
-$("kindBtn").onclick = (e) => openPop(e.currentTarget, [mi('data-k=""', "Tout", { on: !S.kind }), ...Object.entries(KIND).map(([k, v]) => mi(`data-k="${k}"`, v, { on: S.kind === k }))].join(""), (p) =>
-  p.querySelectorAll("[data-k]").forEach((b) => (b.onclick = () => { S.kind = b.dataset.k; if (S.view === "cards") S.view = "all"; closePop(); render(); })));
-$("sortBtn").onclick = (e) => openPop(e.currentTarget, Object.entries(SORTS).map(([k, v]) => mi(`data-s="${k}"`, v, { on: S.sort === k })).join(""), (p) =>
-  p.querySelectorAll("[data-s]").forEach((b) => (b.onclick = () => { S.sort = b.dataset.s; closePop(); render(); })));
-$("groupBtn").onclick = (e) => {
-  const opts = [["", "Rien"], ...tagLists().map((l) => [l.id, l.name]), ["status", "Statut"], ["folder", "Dossier"]];
-  openPop(e.currentTarget, `<div class="mh">Regrouper par</div>${opts.map(([id, n]) => mi(`data-g="${esc(id)}"`, esc(n), { on: S.by === id })).join("")}`, (p) =>
-    p.querySelectorAll("[data-g]").forEach((b) => (b.onclick = () => { S.by = b.dataset.g; if (S.view === "cards") S.view = "all"; closePop(); render(); })));
-};
+/* Every filter in one menu. It stays open, so several can be picked in a row. */
+const opt = (attrs, html, on) => `<button class="opt-b${on ? " on" : ""}" ${attrs} aria-pressed="${!!on}">${html}</button>`;
+const hasFolders = () => BOOT.path.length > 1 || (here && BOOT.folders.some((f) => f.parent_id === here.id));
+function filterHtml() {
+  const sec = (name, body) => (body ? `<div class="mh">${esc(name)}</div><div class="opts">${body}</div>` : "");
+  return `<div class="ph2"><b>Filtrer</b>${filtered() ? '<button class="lnk" data-clear="1">Tout effacer</button>' : ""}</div>`
+    + (hasFolders() ? sec("Dossier", opt('data-folder="1"', `${ic("folder")}${esc(BOOT.path.length > 1 ? here.name : "Tout le projet")}${ic("down")}`, BOOT.path.length > 1)) : "")
+    + sec("Type", Object.entries(KIND).map(([k, v]) => opt(`data-k="${k}"`, v, S.kind === k)).join(""))
+    + sec("Provenance", Object.entries(SOURCE).map(([k, v]) => opt(`data-src="${k}"`, v, S.source === k)).join(""))
+    + sec("Statut", statusTags().map((t) => opt(`data-st="${esc(t.id)}"`, esc(t.name), S.status === t.id)).join(""))
+    + tagLists().map((l) => sec(l.name, LISTS.tags.filter((t) => t.list_id === l.id).slice(0, 60).map((t) => opt(`data-t="${esc(t.id)}"`, esc(t.name), S.tags.includes(t.id))).join(""))).join("")
+    + sec("Rangement", opt('data-un="1"', "À trier, sans étiquette", S.untagged));
+}
+function bindFilter(p) {
+  const on = (sel, fn) => p.querySelectorAll(sel).forEach((b) => (b.onclick = () => {
+    fn(b.dataset);
+    if (S.view === "cards" && filtered()) S.view = "all";
+    render(false, true);
+    const top = p.scrollTop;
+    p.innerHTML = filterHtml();
+    p.scrollTop = top;
+    bindFilter(p);
+  }));
+  const flip = (key, v) => { S[key] = S[key] === v ? "" : v; };
+  on("[data-clear]", clearFilters);
+  on("[data-k]", (d) => flip("kind", d.k));
+  on("[data-src]", (d) => flip("source", d.src));
+  on("[data-st]", (d) => flip("status", d.st));
+  on("[data-t]", (d) => { S.tags = S.tags.includes(d.t) ? S.tags.filter((x) => x !== d.t) : [...S.tags, d.t]; });
+  on("[data-un]", () => { S.untagged = !S.untagged; });
+  p.querySelectorAll("[data-folder]").forEach((b) => (b.onclick = () => { closePop(); folderPicker($("filterBtn"), goFolder, "Voir le dossier"); }));
+}
+const projMenu = () => mi('data-p=""', "Tous les projets", { on: !here }) + '<div class="sep"></div>'
+  + [...BOOT.projects].sort((a, b) => a.name.localeCompare(b.name, "fr")).map((p) => mi(`data-p="${esc(p.id)}"`, esc(p.name), { on: BOOT.path[0]?.id === p.id })).join("");
+$("projBtn").onclick = (e) => openPop(e.currentTarget, projMenu(), (p) => p.querySelectorAll("[data-p]").forEach((b) => (b.onclick = () => { closePop(); goFolder(b.dataset.p); })));
+$("filterBtn").onclick = (e) => openPop(e.currentTarget, filterHtml(), bindFilter);
+/** Another project or folder ("" = all projects). The other filters stay, but tags belong to one project. */
+function goFolder(id) {
+  const u = new URL(location.href);
+  if (id) u.searchParams.set("folder", id);
+  else u.searchParams.delete("folder");
+  for (const k of ["view", "tags", "by", "peek"]) u.searchParams.delete(k);
+  location.href = u.pathname + u.search;
+}
+
+/* How the media are shown: in rows or not, in which order, how big. */
+function showHtml() {
+  const by = [["", "Rien"], ...tagLists().map((l) => [l.id, l.name]), ["status", "Statut"], ["folder", "Dossier"]];
+  return `<div class="mh">Regrouper par</div><div class="opts">${by.map(([id, n]) => opt(`data-g="${esc(id)}"`, esc(n), S.by === id)).join("")}</div>
+    <div class="mh">Trier par</div><div class="opts">${Object.entries(SORTS).map(([k, v]) => opt(`data-s="${k}"`, v, S.sort === k)).join("")}</div>
+    <div class="mh">Taille des vignettes</div><div class="size"><input type="range" id="size" min="110" max="320" step="10" aria-label="Taille des vignettes"></div>`;
+}
+function bindShow(p) {
+  const on = (sel, fn) => p.querySelectorAll(sel).forEach((b) => (b.onclick = () => { fn(b.dataset); if (S.view === "cards") S.view = "all"; render(false, true); p.innerHTML = showHtml(); bindShow(p); }));
+  on("[data-g]", (d) => { S.by = d.g; });
+  on("[data-s]", (d) => { S.sort = d.s; });
+  const size = p.querySelector("#size");
+  size.value = String(S.size);
+  size.oninput = () => setSize(Number(size.value));
+}
+$("showBtn").onclick = (e) => openPop(e.currentTarget, showHtml(), bindShow);
 
 /* Tag picker: search, pick an existing tag, or create one in a list. */
 function tagPicker(anchor, { title = "Étiqueter", chosen = [], onPick }) {
@@ -218,42 +290,44 @@ function statusPicker(anchor, current, onPick) {
   openPop(anchor, `<div class="mh">Statut</div>${statusTags().map((t) => mi(`data-s="${esc(t.id)}"`, pill(t), { on: current === t.id })).join("")}<div class="sep"></div>${mi('data-s=""', "Sans statut", { on: !current })}`, (p) =>
     p.querySelectorAll("[data-s]").forEach((b) => (b.onclick = () => { closePop(); onPick(b.dataset.s || null); })));
 }
-function folderPicker(anchor, onPick) {
+function folderPicker(anchor, onPick, title = "Déplacer vers") {
   const byParent = new Map();
   for (const f of BOOT.folders) byParent.set(f.parent_id || "", [...(byParent.get(f.parent_id || "") || []), f]);
   const root = here ? BOOT.path[0].id : "";
   const out = [];
   const walk = (pid, depth) => { for (const f of (byParent.get(pid) || []).sort((a, b) => a.name.localeCompare(b.name, "fr"))) { out.push(mi(`data-f="${esc(f.id)}" style="padding-left:${8 + depth * 14}px"`, esc(f.name), { icon: "folder" })); walk(f.id, depth + 1); } };
   if (root) { const r = BOOT.folders.find((f) => f.id === root); if (r) out.push(mi(`data-f="${esc(r.id)}"`, esc(r.name), { icon: "folder" })); walk(root, 1); } else walk("", 0);
-  openPop(anchor, `<div class="mh">Déplacer vers</div>${out.join("")}`, (p) => p.querySelectorAll("[data-f]").forEach((b) => (b.onclick = () => { closePop(); onPick(b.dataset.f); })));
+  openPop(anchor, `<div class="mh">${title}</div>${out.join("")}`, (p) => p.querySelectorAll("[data-f]").forEach((b) => (b.onclick = () => { closePop(); onPick(b.dataset.f); })));
 }
 
 /* ---------- filter chips ---------- */
 function drawChips() {
   const c = [];
+  if (BOOT.path.length > 1) c.push(`<span class="chip">Dossier : ${esc(here.name)}<button data-x="folder" aria-label="Revenir à tout le projet">${ic("x")}</button></span>`);
   if (S.kind) c.push(`<span class="chip">${KIND[S.kind]}<button data-x="kind">${ic("x")}</button></span>`);
   if (S.source) c.push(`<span class="chip">${SOURCE[S.source]}<button data-x="source">${ic("x")}</button></span>`);
   if (S.status) { const t = tagById(S.status); c.push(`<span class="chip">Statut : ${esc(t?.name || "?")}<button data-x="status">${ic("x")}</button></span>`); }
   for (const id of S.tags) { const t = tagById(id); c.push(`<span class="chip">${t ? `${esc(listName(t.list_id))} : ${esc(t.name)}` : "Étiquette"}<button data-x="tag" data-id="${esc(id)}">${ic("x")}</button></span>`); }
   if (S.untagged) c.push(`<span class="chip">À trier<button data-x="untagged">${ic("x")}</button></span>`);
   if (S.q) c.push(`<span class="chip">« ${esc(S.q)} »<button data-x="q">${ic("x")}</button></span>`);
-  if (S.view === "all" && tagLists().length) c.push(`<button class="chip add" id="addFilter">+ Étiquette</button>`);
-  if (S.view === "all" && statusTags().length && !S.status) c.push(`<button class="chip add" id="addStatus">+ Statut</button>`);
+  const n = (S.kind ? 1 : 0) + (S.source ? 1 : 0) + (S.status ? 1 : 0) + S.tags.length + (S.untagged ? 1 : 0);
+  $("filterN").textContent = n || "";
+  $("filterN").hidden = !n;
+  $("filterBtn").classList.toggle("active", n > 0);
+  if (filtered()) c.push('<button class="lnk" data-x="all">Tout effacer</button><span class="found" id="found"></span>');
   $("chips").innerHTML = c.join("");
   $("chips").querySelectorAll("[data-x]").forEach((b) => (b.onclick = () => {
     const x = b.dataset.x;
+    if (x === "folder") return goFolder(BOOT.path[0].id);
+    if (x === "all") clearFilters();
     if (x === "kind") S.kind = "";
     if (x === "source") S.source = "";
     if (x === "status") S.status = "";
     if (x === "untagged") S.untagged = false;
-    if (x === "q") { S.q = ""; $("q").value = ""; }
+    if (x === "q") { S.q = ""; $("q").value = ""; drawSearch(); }
     if (x === "tag") S.tags = S.tags.filter((t) => t !== b.dataset.id);
     render();
   }));
-  const af = $("addFilter");
-  if (af) af.onclick = () => tagPicker(af, { title: "Filtrer par étiquette", chosen: S.tags, onPick: (t) => { if (typeof t === "string" && !S.tags.includes(t)) { S.tags.push(t); render(); } } });
-  const as = $("addStatus");
-  if (as) as.onclick = () => statusPicker(as, S.status, (s) => { S.status = s || ""; render(); });
 }
 
 /* ---------- tiles ---------- */
@@ -264,7 +338,7 @@ function tile(m) {
     ? `<img loading="lazy" decoding="async" src="${esc(t)}" alt="">`
     : `<div class="ph">${m.preview_state === "pending" || m.preview_state === "working" ? "Aperçu en cours…" : ic(m.kind === "audio" ? "sound" : m.kind === "image" ? "image" : "file")}</div>`;
   const badge = m.kind === "video" ? `<span class="badge">${ic("play")}${m.duration ? dur(m.duration) : ""}</span>` : m.kind === "audio" ? `<span class="badge">${ic("sound")}${m.duration ? dur(m.duration) : ""}</span>` : "";
-  return `<div class="tile${SEL.has(m.id) ? " sel" : ""}" tabindex="0" data-id="${esc(m.id)}" title="${esc(m.name)}">${inner}<span class="ck" role="checkbox" aria-label="Sélectionner">${ic("check")}</span><span class="nm">${esc(m.name)}</span>${m.status ? `<span class="st">${pill(m.status)}</span>` : ""}${badge}${m.dup_of ? '<span class="dup">Doublon</span>' : ""}</div>`;
+  return `<div class="tile${SEL.has(m.id) ? " sel" : ""}" tabindex="0" data-id="${esc(m.id)}" title="${esc(m.name)}">${inner}<span class="ck" role="checkbox" aria-label="Sélectionner">${ic("check")}</span><span class="nm">${esc(m.name)}</span>${m.status ? `<span class="st">${esc(m.status.name)}</span>` : ""}${badge}${m.dup_of ? '<span class="dup">Doublon</span>' : ""}</div>`;
 }
 
 /* ---------- views ---------- */
@@ -273,15 +347,11 @@ let TOTAL = 0;
 let loading = false;
 let renderSeq = 0;
 
-async function render(push = false) {
+async function render(push = false, keepMenu = false) {
   syncUrl(push);
-  closePop();
+  if (!keepMenu) closePop();
   const seq = ++renderSeq;
   document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("on", b.dataset.view === S.view));
-  $("kindLbl").textContent = S.kind ? KIND[S.kind] : "Tout";
-  $("sortLbl").textContent = SORTS[S.sort];
-  $("groupLbl").textContent = S.by ? listName(S.by) || "?" : "Rien";
-  $("sortBtn").hidden = $("size").hidden = S.view === "cards";
   drawChips();
   $("more").textContent = "";
   if (S.view === "cards" && !filtered()) return renderCards(seq);
@@ -298,18 +368,19 @@ async function renderCards(seq) {
   const o = await call(`${API}/overview?${S.folder ? `folder=${encodeURIComponent(S.folder)}` : ""}`).catch((e) => ({ error: e.message }));
   if (seq !== renderSeq) return;
   if (o.error) { $("view").innerHTML = `<div class="empty"><p>${esc(o.error)}</p></div>`; return; }
-  $("total").textContent = o.total ? `· ${o.total.toLocaleString("fr-FR")}` : "";
   if (!o.total) { $("view").innerHTML = emptyBox(); bindEmpty(); return; }
-  const card = (t, listId) => {
+  const card = (t, listId, attrs = `data-tag="${esc(t.id)}" data-list="${esc(listId)}"`) => {
     const th = t.thumbs || [];
     const mosaic = th.length ? `<div class="mosaic${th.length < 3 ? " one" : ""}">${(th.length < 3 ? th.slice(0, 1) : th).map((u) => `<img loading="lazy" src="${esc(u)}" alt="">`).join("")}</div>` : `<div class="mosaic one"><div></div></div>`;
-    return `<button class="card" data-tag="${esc(t.id)}" data-list="${esc(listId)}">${mosaic}<div class="cl"><span>${esc(t.name)}</span><span class="n">${t.count}</span></div></button>`;
+    return `<button class="card" ${attrs}>${mosaic}<div class="cl"><span>${esc(t.name)}</span><span class="n">${t.count}</span></div></button>`;
   };
   const secs = o.lists.map((l) => `<section class="sec"><div class="sh"><h2>${esc(l.name)}</h2><span class="n">${l.tags.length}</span><button class="lnk" data-by="${esc(l.id)}">Regrouper par ${esc(l.name.toLowerCase())}</button></div><div class="cards">${l.tags.map((t) => card(t, l.id)).join("")}</div></section>`);
+  // The whole library: one album per project. Opening it only sets the project filter.
+  if (o.projects?.length) secs.unshift(`<section class="sec"><div class="sh"><h2>Projets</h2><span class="n">${o.projects.length}</span></div><div class="cards">${o.projects.map((p) => card(p, "", `data-proj="${esc(p.id)}"`)).join("")}</div></section>`);
   // Where the media come from: sent by hand, or found in the pages, decks, docs and canvases.
-  if (o.sources && o.sources.page) secs.unshift(`<section class="sec"><div class="sh"><h2>Provenance</h2></div><div class="statuses">${["upload", "page"].filter((k) => o.sources[k]).map((k) => `<button class="stat" data-source="${k}">${SOURCE[k]}<span>${o.sources[k]}</span></button>`).join("")}</div></section>`);
+  if (o.sources && o.sources.page) secs.push(`<section class="sec"><div class="sh"><h2>Provenance</h2></div><div class="statuses">${["upload", "page"].filter((k) => o.sources[k]).map((k) => `<button class="stat" data-source="${k}">${SOURCE[k]}<span>${o.sources[k]}</span></button>`).join("")}</div></section>`);
   const st = o.statuses.filter((s) => s.count);
-  secs.push(`<section class="sec"><div class="sh"><h2>Statut</h2></div><div class="statuses">${st.map((s) => `<button class="stat" data-status="${esc(s.id)}">${pill(s)}<span>${s.count}</span></button>`).join("")}${o.untagged ? `<button class="stat dashed" data-untagged="1">À trier, sans étiquette<span>${o.untagged}</span></button>` : ""}</div></section>`);
+  secs.push(`<section class="sec"><div class="sh"><h2>Statut</h2></div><div class="statuses">${st.map((s) => `<button class="stat" data-status="${esc(s.id)}">${esc(s.name)}<span>${s.count}</span></button>`).join("")}${o.untagged ? `<button class="stat" data-untagged="1">À trier, sans étiquette<span>${o.untagged}</span></button>` : ""}</div></section>`);
   const kinds = Object.entries(o.kinds).filter(([, n]) => n);
   if (kinds.length > 1) secs.push(`<section class="sec"><div class="sh"><h2>Type</h2></div><div class="statuses">${kinds.map(([k, n]) => `<button class="stat" data-kind="${k}">${KIND[k] || k}<span>${n}</span></button>`).join("")}</div></section>`);
   ITEMS = o.recent;
@@ -323,6 +394,7 @@ async function renderCards(seq) {
   paintIcons($("view"));
   const v = $("view");
   v.querySelectorAll("[data-tag]").forEach((b) => b.classList.contains("card") && (b.onclick = () => { S.tags = [b.dataset.tag]; S.view = "all"; render(true); }));
+  v.querySelectorAll("[data-proj]").forEach((b) => (b.onclick = () => goFolder(b.dataset.proj)));
   v.querySelectorAll("[data-by]").forEach((b) => (b.onclick = () => { S.by = b.dataset.by; S.view = "all"; render(true); }));
   v.querySelectorAll("[data-status]").forEach((b) => (b.onclick = () => { S.status = b.dataset.status; S.view = "all"; render(true); }));
   v.querySelectorAll("[data-untagged]").forEach((b) => (b.onclick = () => { S.untagged = true; S.view = "all"; render(true); }));
@@ -340,9 +412,9 @@ async function renderGrid(seq) {
   if (out.error) { $("view").innerHTML = `<div class="empty"><p>${esc(out.error)}</p></div>`; return; }
   ITEMS = out.items;
   TOTAL = out.total;
-  $("total").textContent = filtered() ? "" : out.total ? `· ${out.total.toLocaleString("fr-FR")}` : "";
+  if ($("found")) $("found").textContent = `${out.total.toLocaleString("fr-FR")} média${out.total > 1 ? "s" : ""}`;
   if (!out.items.length) { $("view").innerHTML = emptyBox(); bindEmpty(); return; }
-  $("view").innerHTML = `<div class="sh"><span class="n">${out.total.toLocaleString("fr-FR")} média${out.total > 1 ? "s" : ""}</span></div><div class="grid" id="grid">${out.items.map(tile).join("")}</div>`;
+  $("view").innerHTML = `<div class="grid" id="grid">${out.items.map(tile).join("")}</div>`;
   paintIcons($("view"));
   bindTiles($("view"));
   moreHint();
@@ -445,13 +517,42 @@ document.addEventListener("keydown", (e) => {
 });
 
 /* ---------- viewer ---------- */
+// A click on a media shows it over the library (a quick look, ?peek=<id>). « Ouvrir la page » gives it
+// the whole page, with its own address (/id/mediatheque/m/<id>).
 let cur = null;
-function openViewer(id, push = true) {
+let FULL = false;
+// Without its panel, the picture takes all the room. The choice is kept for the next ones.
+let BARE = localStorage.getItem("dada-mtq-bare") === "1";
+// The technical sheet: folded until someone opens it, then open for every media.
+let SHEET = localStorage.getItem("dada-mtq-sheet") === "1";
+function mediaUrl(id, full = FULL) {
+  const u = new URL(full ? `/id/mediatheque/m/${encodeURIComponent(id)}` : "/id/mediatheque", location.origin);
+  u.search = location.search;
+  u.searchParams.delete("peek");
+  if (!full && id) u.searchParams.set("peek", id);
+  return u.pathname + u.search;
+}
+function drawMode() {
+  const open = !$("viewer").hidden;
+  $("viewer").classList.toggle("peek", !FULL);
+  $("vScrim").hidden = !open || FULL;
+  $("vPage").hidden = FULL;
+  $("vCloseLbl").textContent = FULL ? "Médias" : "";
+  $("vCloseLbl").hidden = !FULL;
+  $("vClose").setAttribute("aria-label", FULL ? "Retour à Médias" : "Fermer");
+  $("viewer").classList.toggle("bare", BARE);
+  $("vInfo").classList.toggle("on", !BARE);
+  $("vClose").querySelector("i").innerHTML = svg(FULL ? "back" : "x");
+}
+function openViewer(id, push = true, full = FULL) {
+  FULL = full;
   const i = ITEMS.findIndex((m) => m.id === id);
   cur = i >= 0 ? ITEMS[i] : null;
   $("viewer").hidden = false;
+  drawMode();
   document.body.style.overflow = "hidden";
-  if (push) history.pushState({ media: id }, "", `/id/mediatheque/m/${encodeURIComponent(id)}${location.search}`);
+  if (push) history.pushState({ media: id }, "", mediaUrl(id));
+  tellFrame();
   if (cur) drawViewer();
   call(`${API}/items/${encodeURIComponent(id)}`).then((m) => { if (cur && cur.id !== m.id) return; cur = m; const k = ITEMS.findIndex((x) => x.id === m.id); if (k >= 0) ITEMS[k] = m; else ITEMS = [m]; drawViewer(); }).catch((e) => toast(e.message));
 }
@@ -460,17 +561,32 @@ function closeViewer(push = true) {
   $("vMedia").innerHTML = "";
   cur = null;
   document.body.style.overflow = "";
-  if (push) history.pushState({}, "", `/id/mediatheque${location.search}`);
+  if (push) history.pushState({}, "", mediaUrl("", false));
+  FULL = false;
+  drawMode();
+  tellFrame();
 }
 window.addEventListener("popstate", () => {
   const m = location.pathname.match(/\/id\/mediatheque\/m\/([^/]+)/);
-  if (m) openViewer(decodeURIComponent(m[1]), false);
+  const peek = new URL(location.href).searchParams.get("peek");
+  if (m) openViewer(decodeURIComponent(m[1]), false, true);
+  else if (peek) openViewer(peek, false, false);
   else if (!$("viewer").hidden) closeViewer(false);
+  // Back or forward to another view: show what the address says.
+  if (!m && !peek) { readUrl(); $("q").value = S.q; drawSearch(); render(); }
 });
-const step = (d) => { const i = ITEMS.findIndex((m) => m.id === cur?.id); const n = ITEMS[i + d]; if (n) { history.replaceState({ media: n.id }, "", `/id/mediatheque/m/${encodeURIComponent(n.id)}${location.search}`); openViewer(n.id, false); } };
+const step = (d) => { const i = ITEMS.findIndex((m) => m.id === cur?.id); const n = ITEMS[i + d]; if (n) { history.replaceState({ media: n.id }, "", mediaUrl(n.id)); openViewer(n.id, false); } };
 $("vPrev").onclick = () => step(-1);
 $("vNext").onclick = () => step(1);
-$("vClose").onclick = () => closeViewer();
+$("vClose").onclick = $("vScrim").onclick = () => closeViewer();
+$("vInfo").onclick = () => { BARE = !BARE; localStorage.setItem("dada-mtq-bare", BARE ? "1" : "0"); drawMode(); };
+$("vPage").onclick = (e) => {
+  // Cmd or Ctrl + click: the browser opens the link in a new tab. The frame must not catch it.
+  e.stopPropagation();
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.button) return;
+  e.preventDefault();
+  openViewer(cur.id, true, true);
+};
 document.addEventListener("keydown", (e) => {
   if ($("viewer").hidden || e.target.matches("input,textarea,[contenteditable]")) return;
   if (e.key === "Escape") { if (pop.classList.contains("on")) closePop(); else closeViewer(); }
@@ -481,12 +597,22 @@ document.addEventListener("keydown", (e) => {
 function drawViewer() {
   const m = cur;
   const i = ITEMS.findIndex((x) => x.id === m.id);
+  const own = `/id/mediatheque/m/${encodeURIComponent(m.id)}`;
+  $("vPage").href = EMBED ? `/review/projets?p=${encodeURIComponent(own)}` : own;
+  $("vName").textContent = m.name;
   $("vPos").textContent = ITEMS.length > 1 && i >= 0 ? `${i + 1} / ${ITEMS.length}` : "";
   $("vPrev").disabled = i <= 0;
   $("vNext").disabled = i < 0 || i >= ITEMS.length - 1;
   const o = $("vOriginal");
   const origHref = m.original.download_url || (m.original.where === "link" ? m.original.url : null);
   o.hidden = !origHref;
+  // Kept here: a download. Kept elsewhere: its link, in a new tab.
+  const link = m.original.where === "link" && !m.original.download_url;
+  o.toggleAttribute("download", !link);
+  o.target = link ? "_blank" : "";
+  o.rel = "noopener";
+  o.dataset.tip = link ? "Ouvrir l'original" : "Télécharger l'original";
+  o.setAttribute("aria-label", o.dataset.tip);
   if (origHref) o.href = origHref;
   const media = $("vMedia");
   const src = m.preview_url;
@@ -504,7 +630,7 @@ function drawViewer() {
     strip.dataset.n = String(ITEMS.length);
     strip.dataset.first = ITEMS[0]?.id || "";
     strip.innerHTML = ITEMS.slice(0, 400).map((x) => `<button data-id="${esc(x.id)}" title="${esc(x.name)}">${thumbOf(x) ? `<img loading="lazy" src="${esc(thumbOf(x))}" alt="">` : ""}</button>`).join("");
-    strip.querySelectorAll("button").forEach((b) => (b.onclick = () => { history.replaceState({}, "", `/id/mediatheque/m/${encodeURIComponent(b.dataset.id)}${location.search}`); openViewer(b.dataset.id, false); }));
+    strip.querySelectorAll("button").forEach((b) => (b.onclick = () => { history.replaceState({}, "", mediaUrl(b.dataset.id)); openViewer(b.dataset.id, false); }));
   }
   strip.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.id === m.id));
   strip.querySelector("button.on")?.scrollIntoView({ block: "nearest", inline: "center" });
@@ -512,56 +638,130 @@ function drawViewer() {
   if (m.preview_state === "pending" || m.preview_state === "working") setTimeout(() => { if (cur?.id === m.id) openViewer(m.id, false); }, 3000);
 }
 
+/* The technical sheet: how it was made (anyone who can edit fills it, agents too), then what the file says. */
+const MADE = [["technique", "Technique", "Photo, image générée, rendu 3D…"], ["model", "Modèle", "Ajouter"], ["prompt", "Consigne", "Ajouter"], ["by", "Fait par", "Personne, studio ou agent"]];
+// Core says "Agent" when it does not know which one.
+const withAgent = (m) => (m.created_by_agent === "Agent" ? "avec un agent" : `avec ${esc(m.created_by_agent)}`);
+const FILE = [["camera", "Appareil"], ["lens", "Objectif"], ["exposure", "Réglages"], ["video", "Vidéo"], ["audio", "Son"], ["color", "Couleur"], ["software", "Logiciel"]];
+function sheetHtml(m, row, at, prev) {
+  const made = m.made_with || {};
+  const info = m.file_info || {};
+  const ed = BOOT.can_edit;
+  // Text you type in place, like the name above.
+  const line = (attrs, label, value, hint) => ed
+    ? row(label, `<span class="val edit" contenteditable="plaintext-only" spellcheck="false" role="textbox" aria-label="${esc(label)}" data-hint="${esc(hint)}" ${attrs}>${esc(value || "")}</span>`)
+    : value ? row(label, `<span class="val pre">${esc(value)}</span>`) : "";
+  return MADE.map(([k, label, hint]) => line(`data-made="${k}"`, label, made[k], hint)).join("")
+    + (made.context || []).map((c) => line(`data-ctx="${esc(c.name)}"`, esc(c.name), c.value, "Vide : la ligne s'en va")).join("")
+    + (ed ? row("", '<button class="val add" id="sCtx">Ajouter une ligne</button>') : "")
+    + '<span class="rule"></span>'
+    + (m.created_by_name ? row("Ajouté par", at(esc(m.created_by_name) + (m.created_by_agent ? ` ${withAgent(m)}` : ""))) : "")
+    + FILE.filter(([k]) => info[k]).map(([k, label]) => row(label, at(esc(info[k])))).join("")
+    + row("Aperçu", prev);
+}
+function bindSheet(m, patch) {
+  const side = $("vSide");
+  side.querySelectorAll(".edit").forEach((el) => {
+    const before = el.textContent;
+    el.onkeydown = (e) => {
+      if (e.key === "Enter" && !(e.shiftKey && el.dataset.made === "prompt")) { e.preventDefault(); el.blur(); }
+      if (e.key === "Escape") { el.textContent = before; el.blur(); }
+    };
+    el.onblur = () => {
+      const v = el.innerText.trim();
+      if (!v) el.textContent = "";
+      if (v === before.trim()) return;
+      patch({ made_with: el.dataset.made ? { [el.dataset.made]: v } : { context: [{ name: el.dataset.ctx, value: v }] } });
+    };
+  });
+  const more = $("sCtx");
+  if (more) more.onclick = (e) => openPop(e.currentTarget, '<div class="mh">Une ligne de contexte</div><input class="txt" data-n placeholder="Nom, par exemple « Référence »" maxlength="80"><input class="txt" data-v placeholder="Valeur"><button class="b primary" data-ok>Ajouter</button>', (p) => {
+    const n = p.querySelector("[data-n]");
+    const v = p.querySelector("[data-v]");
+    const ok = () => { if (!n.value.trim()) return n.focus(); if (!v.value.trim()) return v.focus(); closePop(); patch({ made_with: { context: [{ name: n.value, value: v.value }] } }); };
+    p.querySelector("[data-ok]").onclick = ok;
+    n.onkeydown = v.onkeydown = (ev) => { if (ev.key === "Enter") ok(); if (ev.key === "Escape") closePop(); };
+  });
+}
+
 function drawSide() {
   const m = cur;
+  // Someone is typing here: the picture's news can wait.
+  const typing = $("vSide").contains(document.activeElement) && document.activeElement.isContentEditable;
+  if (typing && $("vSide").dataset.id === m.id) return;
+  $("vSide").dataset.id = m.id;
   const ed = BOOT.can_edit;
   const fmt = [m.width && m.height ? `${m.width} × ${m.height}` : "", m.duration ? dur(m.duration) : "", bytes(m.bytes), (m.mime.split("/")[1] || "").toUpperCase()].filter(Boolean).join(" · ");
   const byList = new Map();
   for (const t of m.tags) byList.set(t.list, [...(byList.get(t.list) || []), t]);
-  const tagRows = [...byList.entries()].map(([l, ts]) => `<span class="k">${esc(l)}</span><span class="v">${ts.map((t) => pill(t, ed ? "x" : "")).join("")}</span>`).join("");
+  // A value: a button when the person can change it, plain words when not.
+  const val = (html, attrs = "") => (ed && attrs ? `<button class="val" ${attrs}>${html}</button>` : `<span class="val">${html}</span>`);
+  const add = (id, label) => (ed ? `<button class="val add" id="${id}">${label}</button>` : '<span class="val add">Aucun</span>');
+  const row = (k, v) => `<span class="k">${k}</span><span class="v">${v}</span>`;
+  const tagRows = [...byList.entries()].map(([l, ts]) => row(esc(l), ts.map((t) => val(esc(t.name), `data-tag="${esc(t.id)}"`)).join(""))).join("");
   const o = m.original;
   // Just where each file is: no explanations (owner, 18 Dec). The path stays, it is the address.
-  const row = (dot, label, path = "", action = "") => `<div class="where"><span class="dot ${dot}"></span><span class="w">${label}${path ? `<small>${esc(path)}</small>` : ""}</span>${action}</div>`;
-  const prev = m.preview_url ? row("", "Aperçu · sur Dada")
-    : m.preview_state === "failed" ? `<div title="${esc(m.preview_error || "")}">${row("none", "Aperçu · échec")}</div>`
-    : m.preview_state === "none" ? row("none", "Aperçu · aucun")
-    : row("none", "Aperçu · en cours");
+  const at = (label, path = "") => `<span class="val">${label}${path ? `<small>${esc(path)}</small>` : ""}</span>`;
+  const prev = m.preview_url ? at("Sur Dada")
+    : m.preview_state === "failed" ? `<span class="val" title="${esc(m.preview_error || "")}">Échec</span>`
+    : m.preview_state === "none" ? at("Aucun")
+    : at("En cours");
   const orig =
-    o.where === "here" && o.download_url ? row("", "Original · sur Dada", "", `<a href="${esc(o.download_url)}" download>Télécharger</a>`)
-    : o.where === "disk" ? row("disk", `Original · ${esc(o.label || "disque local")}`, o.path || "")
-    : o.where === "link" ? row("link", `Original · ${esc(o.label || "lien")}`, o.path || "", o.url && /^https:\/\//.test(o.url) ? `<a href="${esc(o.url)}" target="_blank" rel="noopener">Ouvrir</a>` : "")
-    : o.where === "place" ? row("link", `Original · ${esc(o.label || "stockage du projet")}`, o.path || "")
-    : o.where === "page" ? row("link", `Original · dans la page${o.label ? ` « ${esc(o.label)} »` : ""}`)
-    : row("none", "Original · pas gardé");
+    o.where === "here" && o.download_url ? at("Sur Dada")
+    : o.where === "disk" ? at(esc(o.label || "Disque local"), o.path || "")
+    : o.where === "link" ? (o.url && /^https:\/\//.test(o.url) ? `<a class="val" href="${esc(o.url)}" target="_blank" rel="noopener">${esc(o.label || "Lien")}${o.path ? `<small>${esc(o.path)}</small>` : ""}</a>` : at(esc(o.label || "Lien"), o.path || ""))
+    : o.where === "place" ? at(esc(o.label || "Stockage du projet"), o.path || "")
+    : o.where === "page" ? at(`Dans la page${o.label ? ` « ${esc(o.label)} »` : ""}`)
+    : at("Pas gardé");
   const KIND_USE = { page: "Web", deck: "Deck", write: "Doc", board: "Canvas", sheet: "Sheet" };
-  const uses = (m.used_in || []).map((u) => `<a class="use" href="${esc(u.link)}" target="_top"><span class="w">${esc(u.title)}</span><small>${KIND_USE[u.kind] || ""}</small></a>`).join("");
+  // A place to open: a real link, so a new tab works too. The small arrow says it leads somewhere else.
+  const go = (href, label, small = "") => (href ? `<a class="val go" href="${esc(href)}" target="_top"><span>${esc(label)}${small ? `<small>${small}</small>` : ""}</span>${ic("go")}</a>` : `<span class="val">${esc(label)}</span>`);
+  const uses = (m.used_in || []).map((u) => go(u.link, u.title, KIND_USE[u.kind] || "")).join("");
+  // Its project, then its folder inside the project.
+  const way = [];
+  for (let f = BOOT.folders.find((x) => x.id === m.folder_id); f && way.length < 40; f = BOOT.folders.find((x) => x.id === f.parent_id)) way.unshift(f);
+  const folderHref = (id) => `/review?folder=${encodeURIComponent(id)}`;
+  const places = !m.folder_path.length ? row("Projet", '<span class="val">À ranger</span>')
+    : row("Projet", go(way[0] ? folderHref(way[0].id) : "", m.folder_path[0]))
+      + (m.folder_path.length > 1 ? row("Dossier", go(folderHref(m.folder_id), m.folder_path.slice(1).join(" / "))) : "");
   const found = m.source === "page";
+  // The camera's own date wins: the other one is often the day the file was copied.
+  const taken = m.file_info?.shot || m.taken_at;
   $("vSide").innerHTML = `
     <h2 id="sName" ${ed ? 'contenteditable="plaintext-only" spellcheck="false"' : ""}>${esc(m.name)}</h2>
-    <div class="meta">${[found ? "Trouvé dans les pages" : m.created_by_name ? `Ajouté par ${esc(m.created_by_name)}` : "", day(m.created_at), KIND1[m.kind]].filter(Boolean).join(" · ")}${m.dup_of ? ' · <span class="pill c-orange">Doublon</span>' : ""}</div>
+    <div class="meta">${[found ? "Trouvé dans les pages" : m.created_by_name ? `Ajouté par ${esc(m.created_by_name)}${m.created_by_agent ? ` ${withAgent(m)}` : ""}` : "", day(m.created_at), m.dup_of ? "doublon" : ""].filter(Boolean).join(" · ")}</div>
     <div class="props">
-      <span class="k">Statut</span><span class="v">${m.status ? pill(m.status, ed ? "x" : "") : ""}${ed ? `<button class="add" id="sStatus">${m.status ? "Changer" : "+ Statut"}</button>` : m.status ? "" : '<span class="muted">Aucun</span>'}</span>
+      ${row("Statut", m.status ? val(esc(m.status.name), 'id="sStatus"') : add("sStatus", "Choisir"))}
       ${tagRows}
-      <span class="k">${m.tags.length ? "" : "Étiquettes"}</span><span class="v">${ed ? '<button class="add" id="sTag">+ Étiquette</button>' : m.tags.length ? "" : '<span class="muted">Aucune</span>'}</span>
-      <span class="k">Dossier</span><span class="v">${m.folder_path.length ? esc(m.folder_path.join(" / ")) : '<span class="muted">À ranger</span>'}${ed ? '<button class="add" id="sMove">Déplacer</button>' : ""}</span>
-      ${m.taken_at ? `<span class="k">Pris le</span><span class="v">${esc(new Date(m.taken_at).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" }))}</span>` : ""}
-      <span class="k">Format</span><span class="v">${esc(fmt)}</span>
-    </div>
-    ${uses ? `<div class="box"><div class="bh">Utilisé dans</div>${uses}</div>` : ""}
-    <div class="box"><div class="bh">Où est le fichier</div>${prev}${orig}</div>
-    ${ed ? `<button class="b danger" id="sDel">${ic(found ? "x" : "trash")}<span>${found ? "Retirer de la médiathèque" : "Supprimer ce média"}</span></button>` : ""}`;
+      ${row("Étiquettes", add("sTag", "Ajouter"))}
+      <span class="rule"></span>
+      ${places}
+      ${uses ? row("Utilisé dans", uses) : ""}
+      <span class="rule"></span>
+      ${taken ? row("Pris le", at(esc(new Date(taken).toLocaleString("fr-FR", { dateStyle: "medium", timeStyle: "short" })))) : ""}
+      ${row("Format", at(esc(fmt)))}
+      ${m.preview_url || SHEET ? "" : row("Aperçu", prev)}
+      ${row("Original", orig)}
+      <span class="rule"></span>
+      <button class="fold" id="sSheet" aria-expanded="${SHEET}">Fiche technique${ic("down")}</button>
+      ${SHEET ? sheetHtml(m, row, at, prev) : ""}
+      ${ed ? `<span class="rule"></span>${row("Actions", `<button class="val" id="sMove">Déplacer</button><button class="val" id="sDel">${found ? "Retirer de la médiathèque" : "Supprimer"}</button>`)}` : ""}
+    </div>`;
   paintIcons($("vSide"));
-  const patch = async (body) => { try { cur = await call(`${API}/items/${encodeURIComponent(m.id)}`, { method: "PATCH", body }); const k = ITEMS.findIndex((x) => x.id === cur.id); if (k >= 0) ITEMS[k] = cur; await loadLists(); drawSide(); } catch (e) { toast(e.message); } };
+  // The app around the frame catches clicks on links; these ones are the browser's (same tab, or Cmd + click).
+  $("vSide").querySelectorAll("a[href]").forEach((a) => a.addEventListener("click", (e) => e.stopPropagation()));
+  const patch = async (body) => { try { const now = await call(`${API}/items/${encodeURIComponent(m.id)}`, { method: "PATCH", body }); const k = ITEMS.findIndex((x) => x.id === now.id); if (k >= 0) ITEMS[k] = now; await loadLists(); if (cur?.id === now.id) { cur = now; drawSide(); } } catch (e) { toast(e.message); } };
+  $("sSheet").onclick = () => { SHEET = !SHEET; localStorage.setItem("dada-mtq-sheet", SHEET ? "1" : "0"); drawSide(); };
   if (!ed) return;
+  bindSheet(m, patch);
   const name = $("sName");
   name.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); name.blur(); } if (e.key === "Escape") { name.textContent = m.name; name.blur(); } };
   name.onblur = () => { const n = name.textContent.trim(); if (n && n !== m.name) patch({ name: n }); else name.textContent = m.name; };
   $("sStatus").onclick = (e) => statusPicker(e.currentTarget, m.status?.id, (s) => patch({ status: s }));
   $("sTag").onclick = (e) => tagPicker(e.currentTarget, { chosen: m.tags.map((t) => t.id), onPick: (t) => (typeof t === "string" && m.tags.some((x) => x.id === t) ? patch({ remove_tags: [t] }) : patch({ add_tags: [t] })) });
   $("sMove").onclick = (e) => folderPicker(e.currentTarget, (f) => patch({ folder_id: f }));
-  $("vSide").querySelectorAll(".props .pill.x").forEach((p) => (p.onclick = (e) => {
+  $("vSide").querySelectorAll(".props [data-tag]").forEach((p) => (p.onclick = (e) => {
     const id = p.dataset.tag;
-    if (m.status?.id === id) return statusPicker(e.currentTarget, id, (s) => patch({ status: s }));
     openPop(e.currentTarget, mi('data-rm="1"', "Retirer cette étiquette", { icon: "x" }) + mi('data-only="1"', "Voir tous les médias avec", { icon: "filter" }), (pp) => {
       pp.querySelector("[data-rm]").onclick = () => { closePop(); patch({ remove_tags: [id] }); };
       pp.querySelector("[data-only]").onclick = () => { closePop(); closeViewer(); S.view = "all"; S.tags = [id]; S.by = ""; render(true); };
@@ -576,7 +776,7 @@ function drawSide() {
       const k = ITEMS.findIndex((x) => x.id === m.id);
       ITEMS.splice(k, 1);
       toast(found ? "Retiré de la médiathèque" : "Média supprimé");
-      if (ITEMS[k] || ITEMS[k - 1]) { const n = ITEMS[k] || ITEMS[k - 1]; history.replaceState({}, "", `/id/mediatheque/m/${encodeURIComponent(n.id)}${location.search}`); openViewer(n.id, false); }
+      if (ITEMS[k] || ITEMS[k - 1]) { const n = ITEMS[k] || ITEMS[k - 1]; history.replaceState({}, "", mediaUrl(n.id)); openViewer(n.id, false); }
       else closeViewer();
       render();
     } catch (err) { toast(err.message); }
@@ -914,8 +1114,12 @@ async function loadLists() {
 }
 paintIcons();
 drawSel();
+const START = { id: BOOT.open || new URL(location.href).searchParams.get("peek"), full: !!BOOT.open };
 loadLists().then(async () => {
-  await render();
-  if (BOOT.open) openViewer(BOOT.open, false);
+  await render(); // writes the address of the list
+  if (!START.id) return;
+  openViewer(START.id, false, START.full);
+  history.replaceState({ media: START.id }, "", mediaUrl(START.id));
+  tellFrame();
 });
 })();

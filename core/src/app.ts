@@ -1103,7 +1103,7 @@ export async function createApp(
   // The media in pages, decks, documents and canvases join the media library by themselves (see media-index.ts).
   const mediaIndex = process.env.DADA_MEDIA_INDEX === "off" ? null : new MediaIndexer({ db: store.db, media, mediatheque, library, versions, canvases, publicUrl: config.publicUrl });
   if (mediaIndex) {
-    versions.onRecord((v) => mediaIndex.schedule(v.workspaceId, v.kind, v.ref, v.person.id ?? null, 2000));
+    versions.onRecord((v) => mediaIndex.schedule(v.workspaceId, v.kind, v.ref, v.person.id ?? null, 2000, v.agent?.name ?? null));
     canvases.onChanged((ws, id, userId) => mediaIndex.schedule(ws, "board", id, userId, 15_000));
     // Once per team: the pages made before this existed.
     const t = setTimeout(() => mediaIndex.sweepAll(), 20_000);

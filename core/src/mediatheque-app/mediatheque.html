@@ -10,33 +10,27 @@
 <script type="application/json" id="boot">{{BOOT}}</script>
 </head>
 <body>
-<header class="top">
+<!-- One bar for everything: where we are, the two views, then search, filters, display and add.
+     In the app's frame, the app draws the menu button and « Médias » over the left of it. The project is
+     a filter like the others: choosing one never leaves the library (owner, 22 Dec). -->
+<header class="top" id="top">
   <a class="b icon" id="back" aria-label="Retour" title="Retour"><i data-i="back"></i></a>
   <nav class="crumb" id="crumb"></nav>
+  <button class="b proj" id="projBtn" aria-haspopup="menu"><span id="projLbl"></span><i data-i="down"></i></button>
+  <div class="tabs" id="tabs">
+    <button class="tab" data-view="all">Grille</button>
+    <button class="tab" data-view="cards">Albums</button>
+  </div>
   <span class="sp"></span>
-  <label class="search"><i data-i="search"></i><input id="q" type="search" placeholder="Chercher dans les médias" autocomplete="off"></label>
-  <button class="b icon" id="themeBtn" aria-label="Clair ou sombre" title="Clair ou sombre"><i data-i="moon"></i></button>
-  <button class="b primary" id="addBtn"><i data-i="plus"></i><span>Ajouter</span></button>
+  <label class="search" id="search" data-tip="Chercher"><i data-i="search"></i><input id="q" type="search" placeholder="Chercher" aria-label="Chercher dans les médias" autocomplete="off"></label>
+  <button class="b icon" id="filterBtn" aria-haspopup="dialog" aria-label="Filtrer" data-tip="Filtrer"><i data-i="filter"></i><span class="cnt" id="filterN" hidden></span></button>
+  <button class="b icon" id="showBtn" aria-haspopup="dialog" aria-label="Affichage" data-tip="Affichage"><i data-i="sliders"></i></button>
+  <button class="b icon" id="themeBtn" aria-label="Clair ou sombre" data-tip="Clair ou sombre"><i data-i="moon"></i></button>
+  <button class="b primary" id="addBtn" aria-label="Ajouter des médias"><i data-i="plus"></i><span class="lbl">Ajouter</span></button>
 </header>
 
 <main id="main">
-  <div class="head">
-    <h1 class="title" id="title"></h1>
-    <div class="bar">
-      <div class="tabs" id="tabs">
-        <button class="tab" data-view="cards">Vue d'ensemble</button>
-        <button class="tab" data-view="all">Tous les médias <span class="n" id="total"></span></button>
-      </div>
-      <span class="sp"></span>
-      <div class="tools" id="tools">
-        <button class="b" id="kindBtn"><i data-i="filter"></i><span id="kindLbl">Tout</span></button>
-        <button class="b" id="groupBtn"><i data-i="group"></i><span class="hide-s">Regrouper par</span><span class="val" id="groupLbl">Rien</span></button>
-        <button class="b" id="sortBtn"><i data-i="sort"></i><span id="sortLbl">Récents</span></button>
-        <input type="range" id="size" min="110" max="320" step="10" aria-label="Taille des vignettes" title="Taille des vignettes">
-      </div>
-    </div>
-    <div class="chips" id="chips"></div>
-  </div>
+  <div class="chips" id="chips"></div>
   <div id="view"></div>
   <div class="more" id="more"></div>
 </main>
@@ -52,20 +46,26 @@
   <button class="b icon" id="selClear" aria-label="Tout désélectionner" title="Tout désélectionner"><i data-i="x"></i></button>
 </div>
 
+<div class="vscrim" id="vScrim" hidden></div>
 <div class="viewer" id="viewer" hidden>
-  <div class="stage">
-    <div class="vtop">
-      <button class="vb" id="vClose"><i data-i="back"></i><span>Retour</span></button>
-      <span class="vpos" id="vPos"></span>
-      <span class="sp"></span>
-      <a class="vb" id="vOriginal" target="_blank" rel="noopener"><span>Ouvrir l'original</span></a>
-    </div>
-    <button class="nav prev" id="vPrev" aria-label="Précédent"><i data-i="left"></i></button>
-    <div class="media" id="vMedia"></div>
-    <button class="nav next" id="vNext" aria-label="Suivant"><i data-i="right"></i></button>
-    <div class="strip" id="vStrip"></div>
+  <div class="vtop">
+    <button class="vb" id="vClose"><i data-i="back"></i><span id="vCloseLbl">Médias</span></button>
+    <span class="vname" id="vName"></span>
+    <span class="vpos" id="vPos"></span>
+    <span class="sp"></span>
+    <a class="vb" id="vOriginal" aria-label="Télécharger l'original" data-tip="Télécharger l'original"><i data-i="download"></i></a>
+    <a class="vb" id="vPage" aria-label="Ouvrir dans sa page" data-tip="Ouvrir dans sa page"><i data-i="expand"></i></a>
+    <button class="vb" id="vInfo" aria-label="Infos" data-tip="Infos"><i data-i="info"></i></button>
   </div>
-  <aside class="side" id="vSide"></aside>
+  <div class="vbody">
+    <div class="stage">
+      <button class="nav prev" id="vPrev" aria-label="Précédent"><i data-i="left"></i></button>
+      <div class="media" id="vMedia"></div>
+      <button class="nav next" id="vNext" aria-label="Suivant"><i data-i="right"></i></button>
+      <div class="strip" id="vStrip"></div>
+    </div>
+    <aside class="side" id="vSide"></aside>
+  </div>
 </div>
 
 <div class="modal" id="up" hidden>

@@ -113,6 +113,9 @@ a viewer with where each file lives. The bytes go up through `/id/api/media/uplo
 `POST /id/api/mediatheque/items` files them. The connector has `add_media`, `list_media`,
 `read_media` and `tag_media`.
 
+- Each media has a technical sheet (`src/media-sheet.ts`): `made_with`, how it was made (technique, model,
+  prompt, who, free lines of context), written by agents or in the panel; and `file_info`, what the file
+  says (camera, exposure, codec, colours), read with ffprobe. GPS positions are never kept.
 - Previews are made on the server, one file at a time, with ffmpeg (in the Docker image): a 480 px
   thumbnail, a 2048 px photo, a 720p H.264 video, an MP3. `DADA_FFMPEG`, `DADA_FFPROBE` point at other
   binaries; `off`, or `DADA_MEDIATHEQUE_PREVIEWS=off`, turns previews off (web images then show as they are).

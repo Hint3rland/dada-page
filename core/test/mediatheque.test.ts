@@ -178,6 +178,9 @@ describe.skipIf(!hasFfmpeg)("mediatheque", () => {
     const ov = mtq.overview(v, aube.id);
     expect(ov.total).toBe(3);
     expect(ov.untagged).toBe(1);
+    // One album per project in the whole library only.
+    expect(ov.projects).toEqual([]);
+    expect(mtq.overview(v, null).projects.find((p) => p.id === aube.id)).toMatchObject({ name: aube.name, count: 3 });
     const scenesList = ov.lists.find((l) => l.name === "Scènes")!;
     expect(scenesList.tags.map((t) => [t.name, t.count])).toEqual([
       ["Scène 3", 1],
@@ -209,5 +212,25 @@ describe.skipIf(!hasFfmpeg)("mediatheque", () => {
     expect(out.items.every((i) => i.tags.some((t) => t.name === "Cabane") && i.status?.name === "Référence")).toBe(true);
     mtq.remove(v, a.id);
     expect(() => mtq.get(v, a.id)).toThrow(/No media/);
+  });
+
+  it("keeps how a media was made and which agent added it, and reads old files once", async () => {
+    const { store, mtq, v, vMax, actor, aube, library, send } = setup();
+    const agent = { ...actor, agent: "Claude" };
+    const it1 = mtq.add(v, agent, { file_id: (await send("a.png", fx("small.png"))).id, folder_id: aube.id, made_with: { technique: "Image générée", model: "Modèle 2", prompt: "Un lac" } });
+    expect(it1).toMatchObject({ created_by_name: "Léa", created_by_agent: "Claude", made_with: { model: "Modèle 2" }, file_info: null });
+    await mtq.idle();
+    expect(mtq.get(v, it1.id).file_info).toMatchObject({ color: "8 bits" });
+    expect(mtq.list(v, {}).items[0]).not.toHaveProperty("made_with");
+    expect(mtq.update(v, actor, it1.id, { made_with: { model: "", by: "Nora" } }).made_with).toEqual({ technique: "Image générée", prompt: "Un lac", by: "Nora" });
+    // Sent before sheets existed: read when someone opens it.
+    store.db.prepare("UPDATE mediatheque_items SET file_info = NULL WHERE id = ?").run(it1.id);
+    expect((await mtq.sheet(v, it1.id)).file_info).toMatchObject({ color: "8 bits" });
+    expect((await mtq.sheet(v, it1.id)).made_with?.by).toBe("Nora");
+    const secret = library.createFolder(v, { name: "Casting privé" });
+    library.setAccess(v, secret.id, { restricted: true, userIds: [] });
+    mtq.update(v, actor, it1.id, { folder_id: secret.id });
+    await expect(mtq.sheet(vMax, it1.id)).rejects.toThrow(/No media/);
+    expect(() => mtq.update(vMax, actor, it1.id, { made_with: { by: "Sam" } })).toThrow(/No media/);
   });
 });

@@ -49,6 +49,7 @@ Each project has its media: photos, videos and sounds in its folders, with light
 5. Give the link from the tool's answer (`/id/mediatheque?folder=…`).
 6. **Results of other services** (a render farm, a transcription, a video tool): do not download them yourself. Give their download link as `url` to `add_media` (images, videos, sounds) or `add_file` (also subtitles, GLB, BLEND, EXR, ZIP). The server fetches them straight from the service, signed links and redirects included. Set `origin` to `link` with the service's name as label.
 7. Images and videos used in the project's pages, decks, docs and canvases join the library by themselves (source `page`, with "Used in"). Do not add them again with `add_media`.
+8. **Say how it was made.** When you generated an image, a video or a sound, or know how it was made, give `made_with` to `add_media`: the technique, the model with its version, the prompt word for word, who made it, and any context that helps to redo it (seed, reference, version of the brief). For a media already there, use `tag_media`. Write only what you know. People read it in the media's technical sheet; `read_media` gives it back.
 
 ## The team's skills
 

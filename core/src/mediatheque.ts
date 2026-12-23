@@ -4,7 +4,8 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { Folder, Library, Viewer } from "./library.ts";
 import type { Media } from "./media.ts";
-import { cleanWork, ffmpegAvailable, kindOf, makePreviews, WEB_IMAGES, type MediaKind } from "./previews.ts";
+import { mergeMadeWith, parseJson, type FileInfo, type MadeWith } from "./media-sheet.ts";
+import { cleanWork, ffmpegAvailable, kindOf, makePreviews, sheetOf, WEB_IMAGES, type MediaKind } from "./previews.ts";
 import { norm, type SheetActor, type Sheets, type Tag, type TagList } from "./sheet.ts";
 
 /**
@@ -77,6 +78,12 @@ export interface MediaItem {
   /** The pages, decks, docs and canvases that show it (only those the viewer can see). */
   used_in: { kind: string; ref: string; title: string; link: string }[];
   created_by_name: string | null;
+  /** The agent that added it for that person, when there was one. */
+  created_by_agent: string | null;
+  /** How it was made (technique, model, prompt…). Only when one media is read, not in lists. */
+  made_with?: MadeWith | null;
+  /** What the file says (camera, exposure, codec…). null: not read yet, see sheet(). Not in lists. */
+  file_info?: FileInfo | null;
   created_at: string;
   updated_at: string;
   link: string;
@@ -203,6 +210,9 @@ interface Row {
   ext_file_id: string | null;
   offload_state: "pending" | "done" | "failed" | null;
   offload_error: string | null;
+  agent: string | null;
+  made_with: string | null;
+  file_info: string | null;
   created_by: string;
   created_at: string;
   updated_at: string;
@@ -219,6 +229,7 @@ export interface AddInput {
   keep_original?: boolean;
   origin?: { kind?: string; label?: string | null; path?: string | null; url?: string | null; place_id?: string | null };
   taken_at?: string | null;
+  made_with?: MadeWith | null;
 }
 
 export interface PatchInput {
@@ -228,6 +239,8 @@ export interface PatchInput {
   tags?: (string | { list?: string; name: string })[];
   add_tags?: (string | { list?: string; name: string })[];
   remove_tags?: string[];
+  /** Lines to change in how it was made; an empty line goes, null clears all. */
+  made_with?: MadeWith | null;
   origin?: AddInput["origin"];
 }
 
@@ -253,7 +266,7 @@ export class Mediatheque {
     db.exec(SCHEMA);
     // Columns added after the first release (18 Dec 2026): media found in pages.
     // 20 Dec 2026: originals sent to the project's Google Drive (see cloud-jobs.ts).
-    for (const col of ["source_kind TEXT NOT NULL DEFAULT 'upload'", "owns_source INTEGER NOT NULL DEFAULT 1", "ref_key TEXT", "ignored INTEGER NOT NULL DEFAULT 0", "ext_conn TEXT", "ext_file_id TEXT", "offload_state TEXT", "offload_error TEXT"]) {
+    for (const col of ["source_kind TEXT NOT NULL DEFAULT 'upload'", "owns_source INTEGER NOT NULL DEFAULT 1", "ref_key TEXT", "ignored INTEGER NOT NULL DEFAULT 0", "ext_conn TEXT", "ext_file_id TEXT", "offload_state TEXT", "offload_error TEXT", "agent TEXT", "made_with TEXT", "file_info TEXT"]) {
       try {
         db.exec(`ALTER TABLE mediatheque_items ADD COLUMN ${col}`);
       } catch {
@@ -346,6 +359,8 @@ export class Mediatheque {
         .prepare("UPDATE mediatheque_items SET original_file = source_file, keep_original = 1, origin_kind = 'here', ext_conn = ?, offload_state = 'pending' WHERE id = ?")
         .run(ext, id);
     }
+    const made = mergeMadeWith(null, input.made_with);
+    this.db.prepare("UPDATE mediatheque_items SET agent = ?, made_with = ? WHERE id = ?").run(actor.agent ? clean(actor.agent, 120) : null, made ? JSON.stringify(made) : null, id);
     this.markDuplicate(viewer.workspaceId, id, file.sha256);
     if (input.status) this.setStatus(actor, id, input.status, folderId);
     if (input.tags?.length) this.addTags(actor, id, input.tags, folderId);
@@ -424,6 +439,7 @@ export class Mediatheque {
         duration = made.probe.duration ?? duration;
         taken = made.probe.taken_at ?? taken;
         originalIsPreview = made.original_is_preview;
+        this.saveSheet(row.id, made.sheet);
         if (made.thumb) thumb = (await this.media.adopt(viewer, made.thumb, { name: `${base}-thumb.jpg`, mime: "image/jpeg" })).id;
         if (made.preview) {
           const ext = made.preview.split(".").pop()!;
@@ -456,12 +472,37 @@ export class Mediatheque {
     if (still?.deleted) this.dropFiles(this.row(row.id)!);
   }
 
+  /** Keeps what the file says. What a person or an agent wrote about how it was made always wins. */
+  private saveSheet(id: string, sheet: { info: FileInfo; made: MadeWith | null }): void {
+    this.db
+      .prepare("UPDATE mediatheque_items SET file_info = ?, made_with = COALESCE(made_with, ?) WHERE id = ?")
+      .run(JSON.stringify(sheet.info), sheet.made ? JSON.stringify(sheet.made) : null, id);
+  }
+
   // ---------- reading ----------
+
+  /** One media with its whole sheet. A file sent before sheets existed is read now, once. */
+  async sheet(viewer: Viewer, id: string): Promise<MediaItem> {
+    const item = this.get(viewer, id);
+    const row = this.row(id)!;
+    if (row.file_info !== null || row.preview_state === "pending" || row.preview_state === "working") return item;
+    const file = row.original_file ?? row.source_file;
+    const path = file ? this.media.localPath(row.workspace_id, file) : null;
+    if (!path || !(await ffmpegAvailable())) return item;
+    const work = join(this.media.scratchDir(), `sheet_${randomBytes(6).toString("hex")}`);
+    mkdirSync(work, { recursive: true });
+    try {
+      this.saveSheet(id, await sheetOf(path, row.mime, work));
+    } finally {
+      cleanWork(work);
+    }
+    return this.get(viewer, id);
+  }
 
   get(viewer: Viewer, id: string): MediaItem {
     const row = this.row(id);
     if (!row || row.workspace_id !== viewer.workspaceId || row.deleted || !this.canSee(viewer, row.folder_id)) throw new MediathequeError(404, `No media ${id}.`);
-    return this.view(viewer, [row])[0]!;
+    return this.view(viewer, [row], true)[0]!;
   }
 
   list(viewer: Viewer, q: ListQuery = {}): { items: MediaItem[]; total: number; offset: number; limit: number } {
@@ -538,6 +579,8 @@ export class Mediatheque {
     statuses: { id: string; name: string; color: string; count: number }[];
     untagged: number;
     recent: MediaItem[];
+    /** One album per project, for the whole library; empty when a folder is asked. */
+    projects: { id: string; name: string; count: number; thumbs: string[] }[];
     kinds: Record<string, number>;
     sources: { upload: number; page: number };
     storage: { previews_bytes: number; originals_here_bytes: number; originals_elsewhere: number };
@@ -583,12 +626,25 @@ export class Mediatheque {
     const kinds: Record<string, number> = {};
     for (const r of rows) kinds[r.kind] = (kinds[r.kind] ?? 0) + 1;
     const sizes = this.sizes(rows);
+    const byProject = new Map<string, Row[]>();
+    if (!folderId) {
+      for (const r of rows) {
+        const id = this.library.projectIdOf(r.folder_id);
+        if (id) byProject.set(id, [...(byProject.get(id) ?? []), r]);
+      }
+    }
+    const folders = this.library.visibleFolders(viewer);
+    const projects = [...byProject]
+      .map(([id, items]) => ({ id, name: folders.get(id)?.name ?? "", count: items.length, thumbs: items.map(thumbOf).filter((u): u is string => !!u).slice(0, 3) }))
+      .filter((p) => p.name)
+      .sort((a, b) => a.name.localeCompare(b.name, "fr"));
     return {
       total: rows.length,
       lists: out,
       statuses,
       untagged: rows.filter((r) => !tagged.has(r.id)).length,
       recent: this.view(viewer, rows.slice(0, 16)),
+      projects,
       kinds,
       sources: { upload: rows.filter((r) => r.source_kind !== "page").length, page: rows.filter((r) => r.source_kind === "page").length },
       storage: sizes,
@@ -696,6 +752,11 @@ export class Mediatheque {
       }
     }
     if (sets.length) this.db.prepare(`UPDATE mediatheque_items SET ${sets.join(", ")}, updated_at = ? WHERE id = ?`).run(...args, now(), id);
+    if (patch.made_with !== undefined) {
+      const made = mergeMadeWith(parseJson<MadeWith>(row.made_with), patch.made_with);
+      // Emptied by hand stays empty: "{}" is not "never written".
+      this.db.prepare("UPDATE mediatheque_items SET made_with = ? WHERE id = ?").run(JSON.stringify(made ?? {}), id);
+    }
     if (patch.status !== undefined) this.setStatus(actor, id, patch.status, folderId);
     if (patch.tags) {
       this.db.prepare("DELETE FROM mediatheque_tags WHERE item_id = ?").run(id);
@@ -845,6 +906,7 @@ export class Mediatheque {
     ownsSource: boolean;
     keepOriginal: boolean;
     origin: { kind: OriginKind; label?: string | null; url?: string | null };
+    agent?: string | null;
   }): string {
     const file = this.media.file(input.fileId, this.fileName(input.fileId) ?? "");
     if (!file) throw new MediathequeError(404, `No file ${input.fileId}.`);
@@ -877,6 +939,7 @@ export class Mediatheque {
         t,
         t,
       );
+    if (input.agent) this.db.prepare("UPDATE mediatheque_items SET agent = ? WHERE id = ?").run(clean(input.agent, 120), id);
     this.markDuplicate(input.workspaceId, id, file.sha256 || null);
     if (this.opts.autoProcess !== false) void this.pump();
     return id;
@@ -1046,7 +1109,7 @@ export class Mediatheque {
     return out;
   }
 
-  private view(viewer: Viewer, rows: Row[]): MediaItem[] {
+  private view(viewer: Viewer, rows: Row[], full = false): MediaItem[] {
     if (!rows.length) return [];
     const ids = rows.map((r) => r.id);
     const tagRows = this.db
@@ -1124,6 +1187,8 @@ export class Mediatheque {
         source: r.source_kind === "page" ? "page" : "upload",
         used_in: usesOf.get(r.id) ?? [],
         created_by_name: nameOf(r.created_by),
+        created_by_agent: r.agent,
+        ...(full ? { made_with: parseJson<MadeWith>(r.made_with), file_info: parseJson<FileInfo>(r.file_info) } : {}),
         created_at: r.created_at,
         updated_at: r.updated_at,
         link: `/id/mediatheque/m/${r.id}`,
