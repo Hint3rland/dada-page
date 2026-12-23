@@ -2,6 +2,9 @@ import { escapeHtml } from "./markup.js";
 import { renderDeck } from "./render.js";
 import type { Deck, Lang } from "./types.js";
 
+/** A text inside a script: "<" is written so that it cannot close the script. */
+const inScript = (text: string) => JSON.stringify(text).replace(/</g, "\\u003c");
+
 /**
  * The editable deck page, served on the app's own address with the person's session.
  *
@@ -44,8 +47,8 @@ export function renderEditorPage(input: {
 <script>
 (function(){
   var frame=document.getElementById('deck');
-  var saveUrl=${JSON.stringify(input.saveUrl)};
-  var commentUrl=${JSON.stringify(input.commentUrl ?? "")};
+  var saveUrl=${inScript(input.saveUrl)};
+  var commentUrl=${inScript(input.commentUrl ?? "")};
   var inApp=false; try{ inApp=window.self!==window.top; }catch(err){ inApp=true; }
   function post(url,body){
     return fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})})
