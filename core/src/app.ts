@@ -1245,6 +1245,7 @@ export async function createApp(
     };
   }
   usage.start();
+  store.onMembersChanged = () => usage.pushSoon();
   app.use(usageRoutes({ store, requireUser, currentWorkspace, internalOk }, usage));
   app.use(
     supportRoutes(
