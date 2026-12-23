@@ -2,7 +2,7 @@ import { createHmac } from "node:crypto";
 import { Readable } from "node:stream";
 import express from "express";
 import type { Request, Response } from "express";
-import type { User } from "./db.ts";
+import type { Store, User } from "./db.ts";
 import { tr } from "./lang/index.ts";
 
 /**
@@ -46,20 +46,35 @@ const ALLOWED = /^\/(dada-panel\.js|api\/(chat|conversation|images|dada\/session
 const UP = ["content-type", "accept", "accept-language"];
 const DOWN = ["content-type", "cache-control", "content-length", "x-vercel-ai-ui-message-stream", "x-accel-buffering"];
 
+/** The team's own people: active, not a guest, not a support account. */
+export function usesTeamAgent(store: Store, user: User): boolean {
+  const ws = store.firstWorkspace();
+  const member = ws ? store.membership(ws.id, user.id) : null;
+  if (!member || member.status !== "active" || member.role === "guest") return false;
+  const support = store.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'support_grants'").get();
+  return !support || !store.db.prepare("SELECT 1 FROM support_grants WHERE user_id = ?").get(user.id);
+}
+
 export function agentPanelRoutes(deps: {
   config: AgentPanelConfig | null;
   currentUser: (req: Request) => User | null;
+  /**
+   * May this person use the agent? The agent works with the whole team's pages, so someone invited into a
+   * few projects only (a guest) must not reach them through it. Everyone signed in when left out.
+   */
+  allowed?: (user: User) => boolean;
   sameOrigin: express.RequestHandler;
   fetchImpl?: typeof fetch;
 }): express.Router {
   const router = express.Router();
   const doFetch = deps.fetchImpl ?? fetch;
+  const allowed = deps.allowed ?? (() => true);
 
   // What the page needs to know before it draws the split screen.
   router.get("/id/agent/config", (req, res) => {
     const user = deps.currentUser(req);
     res.set("cache-control", "no-store");
-    res.json(deps.config && user ? { enabled: true, name: deps.config.name } : { enabled: false });
+    res.json(deps.config && user && allowed(user) ? { enabled: true, name: deps.config.name } : { enabled: false });
   });
 
   const pass = async (req: Request, res: Response) => {
@@ -67,6 +82,7 @@ export function agentPanelRoutes(deps: {
     if (!cfg) return res.status(404).json({ error: "NO_AGENT_PANEL" });
     const user = deps.currentUser(req);
     if (!user) return res.status(401).json({ error: "SIGNED_OUT" });
+    if (!allowed(user)) return res.status(403).json({ error: "NO_ACCESS", email: user.email.toLowerCase() });
     const path = req.originalUrl.slice("/id/agent".length) || "/";
     if (!ALLOWED.test(path)) return res.status(404).json({ error: "NOT_FOUND" });
     const ts = String(Math.floor(Date.now() / 1000));

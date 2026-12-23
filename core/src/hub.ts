@@ -211,6 +211,7 @@ export function hubCellRoutes(
     const user = deps.currentUser(req);
     if (!user) return res.status(401).json({ error: "sign in" });
     const all = { name: tr("Toutes les organisations"), url: `${hub.url}/id/orgs` };
+    const here: OrgLink = { name: deps.store.firstWorkspace()?.name ?? "", url: deps.config.publicUrl, current: true };
     try {
       const r = await fetcher(`${hub.url}/id/cells/orgs?email_hash=${emailHash(user.email)}`, {
         headers: { authorization: `Bearer ${hub.cellToken}` },
@@ -218,10 +219,11 @@ export function hubCellRoutes(
       });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const { orgs } = (await r.json()) as { orgs: OrgLink[] };
-      res.json({ orgs, all });
+      // Someone who just joined: the hub may not know it yet. They are here, so this organisation is in the list.
+      res.json({ orgs: orgs.some((o) => o.current) ? orgs : [here, ...orgs], all });
     } catch {
       // The hub cannot be reached: at least this organisation, and the way to the others.
-      res.json({ orgs: [{ name: deps.store.firstWorkspace()?.name ?? "", url: deps.config.publicUrl, current: true }], all });
+      res.json({ orgs: [here], all });
     }
   });
 
