@@ -32,6 +32,20 @@ export const MEDIA_STATUSES: [string, string][] = [
   ["Livré", "orange"],
 ];
 
+/** What a file of the server is for the library: used to tell a page that it shows heavy originals. */
+export interface FileUse {
+  file_id: string;
+  /** The media it belongs to, null for a file that is not in the library. */
+  media_id: string | null;
+  name: string;
+  kind: MediaKind;
+  bytes: number;
+  role: "original" | "preview" | "thumb";
+  /** The light version, when there is one. */
+  preview_url: string | null;
+  preview_bytes: number | null;
+}
+
 /** Originals up to this size stay on the server unless told otherwise. */
 export const KEEP_ORIGINAL_BYTES = (Number(process.env.DADA_MEDIATHEQUE_KEEP_MB) || 200) * 1024 * 1024;
 
@@ -68,6 +82,7 @@ export interface MediaItem {
   tags: MediaTag[];
   thumb_url: string | null;
   preview_url: string | null;
+  preview_bytes: number | null;
   /** pending, working, ready, failed, or none (no preview can be made here). */
   preview_state: string;
   preview_error: string | null;
@@ -90,6 +105,8 @@ export interface MediaItem {
 }
 
 export interface ListQuery {
+  /** Only these media, in this order (a gallery made of chosen media). */
+  ids?: string[];
   folder?: string | null;
   /** Include sub-folders (default true). */
   deep?: boolean;
@@ -275,8 +292,12 @@ export class Mediatheque {
     }
     media.places = (viewer) => this.places(viewer);
     db.exec("CREATE INDEX IF NOT EXISTS mediatheque_items_key ON mediatheque_items (workspace_id, ref_key)");
-    // Work cut short by a restart starts again.
-    db.prepare("UPDATE mediatheque_items SET preview_state = 'pending' WHERE preview_state = 'working'").run();
+    // Work cut short by a restart starts again. So does work the disk stopped (full, or not answering):
+    // the file itself was fine.
+    db.prepare(
+      `UPDATE mediatheque_items SET preview_state = 'pending' WHERE preview_state = 'working'
+         OR (preview_state = 'failed' AND source_file IS NOT NULL AND (preview_error LIKE '%Input/output error%' OR preview_error LIKE '%No space left%'))`,
+    ).run();
     if (opts.autoProcess !== false) setTimeout(() => void this.pump(), 1000).unref?.();
   }
 
@@ -516,6 +537,10 @@ export class Mediatheque {
   private query(viewer: Viewer, q: ListQuery): Row[] {
     const where = ["workspace_id = ?", "deleted = 0"];
     const args: (string | number)[] = [viewer.workspaceId];
+    if (q.ids) {
+      where.push(`id IN (${q.ids.map(() => "?").join(",")})`);
+      args.push(...q.ids);
+    }
     if (q.kind && ["image", "video", "audio", "pdf", "other"].includes(q.kind)) {
       where.push("kind = ?");
       args.push(q.kind);
@@ -553,6 +578,10 @@ export class Mediatheque {
         const hay = norm(`${r.name} ${r.origin_label ?? ""} ${r.origin_path ?? ""} ${(tagNames.get(r.id) ?? []).join(" ")}`);
         return words.every((w) => hay.includes(w));
       });
+    }
+    if (q.ids) {
+      const at = new Map(q.ids.map((id, i) => [id, i]));
+      rows.sort((a, b) => at.get(a.id)! - at.get(b.id)!);
     }
     return rows;
   }
@@ -887,9 +916,41 @@ export class Mediatheque {
     );
   }
 
-  /** A media sent to the library that holds this very file (an agent's add_file then add_media, then used in a page). */
-  bySourceFile(workspaceId: string, fileId: string): string | null {
-    return (this.db.prepare("SELECT id FROM mediatheque_items WHERE workspace_id = ? AND source_file = ? AND deleted = 0 LIMIT 1").get(workspaceId, fileId) as { id: string } | undefined)?.id ?? null;
+  /**
+   * The media this file belongs to: its original, its light version or its thumbnail. A page that shows
+   * the thumbnail of a media uses that media: the thumbnail is not one more media.
+   */
+  byFile(workspaceId: string, fileId: string): string | null {
+    return this.rowByFile(workspaceId, fileId)?.id ?? null;
+  }
+  private rowByFile(workspaceId: string, fileId: string): Row | undefined {
+    return this.db
+      .prepare(
+        `SELECT * FROM mediatheque_items WHERE workspace_id = ? AND deleted = 0 AND ? IN (source_file, original_file, preview_file, thumb_file)
+         ORDER BY COALESCE(source_file, '') = ?, created_at LIMIT 1`,
+      )
+      .get(workspaceId, fileId, fileId) as Row | undefined;
+  }
+
+  /** What each file of the server is, for a page that shows it. Files the person may not find are left out. */
+  filesOf(viewer: Viewer, fileIds: string[]): FileUse[] {
+    const out: FileUse[] = [];
+    for (const id of [...new Set(fileIds)].slice(0, 2000)) {
+      const row = this.rowByFile(viewer.workspaceId, id);
+      if (row) {
+        if (!this.canSee(viewer, row.folder_id)) continue;
+        const role = id === row.preview_file ? "preview" : id === row.thumb_file ? "thumb" : "original";
+        out.push({ file_id: id, media_id: row.id, name: row.name, kind: row.kind, bytes: this.fileBytes(id) ?? row.bytes, role, preview_url: this.fileUrl(row.preview_file), preview_bytes: this.fileBytes(row.preview_file) });
+        continue;
+      }
+      try {
+        const f = this.media.get(viewer, id);
+        out.push({ file_id: id, media_id: null, name: f.name, kind: kindOf(f.mime), bytes: f.bytes, role: "original", preview_url: null, preview_bytes: null });
+      } catch {
+        /* not theirs to know */
+      }
+    }
+    return out;
   }
 
   /**
@@ -1088,6 +1149,9 @@ export class Mediatheque {
     const f = this.db.prepare("SELECT id, name FROM media_files WHERE id = ? AND state = 'complete'").get(fileId) as { id: string; name: string } | undefined;
     return f ? `/id/media/${f.id}/${encodeURIComponent(f.name)}` : null;
   }
+  private fileBytes(fileId: string | null): number | null {
+    return fileId ? ((this.db.prepare("SELECT bytes FROM media_files WHERE id = ?").get(fileId) as { bytes: number } | undefined)?.bytes ?? null) : null;
+  }
   private tagNamesOf(ids: string[]): Map<string, string[]> {
     const out = new Map<string, string[]>();
     if (!ids.length) return out;
@@ -1174,6 +1238,7 @@ export class Mediatheque {
         tags: tagsOf.get(r.id) ?? [],
         thumb_url: this.fileUrl(r.thumb_file) ?? (r.kind === "image" ? this.fileUrl(r.preview_file) : null),
         preview_url: this.fileUrl(r.preview_file),
+        preview_bytes: this.fileBytes(r.preview_file),
         preview_state: r.preview_state,
         preview_error: r.preview_error,
         original: {

@@ -115,6 +115,7 @@ export const OUTPUT_SCHEMAS: Record<string, z.ZodType> = {
   read_media: shape({ id: str("The media's id."), url: str("Where to show it.") }),
   add_media: shape({ items: list("Media added."), errors: list("What could not be added, and why.") }),
   tag_media: shape({}),
+  add_to_gallery: shape({ gallery: str("The gallery changed."), added: list("Ids of the media added or refreshed."), removed: list("Ids of the media taken out.") }),
   add_file: shape({ id: str("The file's id."), url: str("Its stable address, once complete."), state: str('"uploading" or "complete".'), upload_url: str("Where to send the bytes."), command: str("A command that sends them.") }),
   file_status: shape({ id: str("The file's id."), state: str('"uploading" or "complete".'), files: list("Recent files.") }),
   // Themes

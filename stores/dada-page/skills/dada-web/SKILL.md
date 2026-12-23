@@ -15,11 +15,28 @@ The published page **cannot load anything from another website**: no CDN scripts
 - Write plain JavaScript. No build step, no imports from URLs.
 - Images: `https://` image URLs work. Small drawings: inline `<svg>`. Small generated images: `data:image/...` URLs (keep the page under a few MB).
 - Bigger images, videos and sounds: call `add_file`. You get the file's address at once (`https://<the team's site>/id/media/...`): copy it whole, never cut to `/id/media/...`, because the page is shown from another domain. Same rule for addresses in a script or in `dada.data`. Put it in `<img src>`, `<video src controls>` or `<audio src controls>`. The file comes from a public https address, from base64 (small files), or from your shell with the upload command `add_file` gives (it sends the bytes in parts, so a 2 GB file is fine). `file_status` tells when it is ready. Prefer light previews (a 540p video, a 1600 px image) to original camera files.
+- **Several images or films to look at: write `<dada-gallery>`, never your own grid** (see "A gallery" below).
 - Fonts: use system stacks. Sans: `Inter, system-ui, -apple-system, "Segoe UI", Helvetica, Arial, sans-serif`. Serif: `"Source Serif 4", Georgia, "Times New Roman", serif`.
 - A font of their own: `@font-face` with a `data:` address works (if its licence allows it).
 - Charts: draw them with inline SVG or `<canvas>`, not a library.
 
 Start from a full document: `<!DOCTYPE html>`, `<meta charset="utf-8">`, `<meta name="viewport" content="width=device-width, initial-scale=1">`, and a `<title>`.
+
+## A gallery: images and films that open fast
+
+The files must be in the media library (`add_media`, or already in the project). Write one tag where the gallery goes:
+
+```html
+<dada-gallery folder="Le Lac/Scènes"></dada-gallery>          <!-- every image and film of the folder, oldest first -->
+<dada-gallery media="mit_a, mit_b, mit_c"></dada-gallery>     <!-- these ones, in this order (ids from list_media) -->
+```
+
+- `publish_page` fills it: thumbnails first, each with its place and proportions. A click opens the image or the light film large, with arrows to go from one to the next. People can download one media, several they pick, or all of them, in light version or full resolution. Do not add your own download buttons or viewer. It follows the theme, the phone and the keyboard. Do not write this HTML yourself, and do not copy it into your next version: send the short tag again.
+- Always close the tag. `style="--row: 320px"` changes the height of the rows (250px). At most 300 media in one gallery.
+- Several galleries on a page: give each a `name`, and a title above it.
+- **Add or remove a media later**: `add_to_gallery` with the `page_id`. The page is not published again, people see it within seconds. People without an account see it at the next version.
+- The result says which media have no thumbnail yet. Call `add_to_gallery` with their ids a few minutes later to refresh them.
+- **Heavy films**: when a page plays several original films by itself, `publish_page` stops once, before publishing, and gives the light version of each. Change the addresses or use the gallery. `keep_heavy_films: true` publishes the page as it is, when the person needs the originals to play.
 
 ## Use the team's theme
 

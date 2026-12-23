@@ -112,26 +112,28 @@ const madeWith = z
   })
   .describe("How it was made: shown in the media's technical sheet. Only what you know for sure; leave out the rest. Your own name is recorded by itself.");
 
+/** A folder id from a path or id; create only when asked (filing), never when reading. */
+export async function mediaFolderId(library: LibraryClient, ref: string, create = false): Promise<string> {
+  const tree = await library.tree();
+  const byId = tree.folders.find((f) => f.id === ref);
+  if (byId) return byId.id;
+  const parts = ref.split("/").map((s) => s.trim()).filter(Boolean);
+  let parent: string | null = null;
+  let found: (typeof tree.folders)[number] | undefined;
+  for (const p of parts) {
+    found = tree.folders.find((f) => (f.parent_id ?? null) === parent && norm(f.title) === norm(p));
+    if (!found) break;
+    parent = found.id;
+  }
+  if (found && parent === found.id && parts.length) return found.id;
+  if (!create) throw new Error(`No folder "${ref}". Call list_folders to see the projects.`);
+  return (await library.createFolder(parts.join("/"))).id;
+}
+
 export function registerMediathequeTools(server: McpServer, library: LibraryClient): void {
   const api = <T>(method: string, path: string, body?: unknown) => library.core<T>(method, path, body);
 
-  /** A folder id from a path or id; create only when asked (filing), never when reading. */
-  async function folderId(ref: string, create: boolean): Promise<string> {
-    const tree = await library.tree();
-    const byId = tree.folders.find((f) => f.id === ref);
-    if (byId) return byId.id;
-    const parts = ref.split("/").map((s) => s.trim()).filter(Boolean);
-    let parent: string | null = null;
-    let found: (typeof tree.folders)[number] | undefined;
-    for (const p of parts) {
-      found = tree.folders.find((f) => (f.parent_id ?? null) === parent && norm(f.title) === norm(p));
-      if (!found) break;
-      parent = found.id;
-    }
-    if (found && parent === found.id && parts.length) return found.id;
-    if (!create) throw new Error(`No folder "${ref}". Call list_folders to see the projects.`);
-    return (await library.createFolder(parts.join("/"))).id;
-  }
+  const folderId = (ref: string, create: boolean) => mediaFolderId(library, ref, create);
 
   /** Tag names ("Lieux/Cabane", "Cabane", or an id) to tag ids, for filters. */
   async function tagIds(names: string[], folder: string | null): Promise<string[]> {
