@@ -41,7 +41,7 @@ function leftIn(raw: string, dict: Record<string, string>): string[] {
     return s.trim().replace(/\u0001\d+\u0002/g, () => `{${n++}}`);
   };
   if (Object.hasOwn(dict, numbered(raw))) return [];
-  const html = raw.replace(/<!--[\s\S]*?-->/g, "").replace(/<(script|style|svg)\b[\s\S]*?(<\/\1>|$)/gi, "<x>");
+  const html = raw.split(/<!--[\s\S]*?-->/).join("").replace(/<(script|style|svg)\b[\s\S]*?(<\/\1>|$)/gi, "<x>");
   const parts = html.split(/(<[^<>]*>)/).flatMap((p) => (/^<[^<>]*>$/.test(p) ? [...p.matchAll(/\s(?:title|aria-label|placeholder|alt|data-tip|data-label)="([^"]*)"/g)].map((m) => m[1]!) : [p]));
   return parts.map(numbered).filter((p) => FRENCH.test(p.replace(/\{\d+\}/g, "")) && !Object.hasOwn(dict, p));
 }

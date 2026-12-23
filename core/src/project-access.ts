@@ -137,8 +137,8 @@ export function roleSetFrom(base: { roles: RoleDef[]; teamRole: string }, wanted
 
 /** A short id from a label: "Monteur vidéo" -> "monteur-video". */
 export function roleIdFrom(label: string, taken: Set<string>): string {
-  let id = label.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 34);
-  if (!/^[a-z]/.test(id)) id = `role-${id}`.replace(/-+$/, "");
+  let id = label.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).join("-").slice(0, 34);
+  if (!/^[a-z]/.test(id)) id = `role-${id}`.replace(/-$/, "");
   if (id.length < 2) id = "role";
   let out = id;
   for (let n = 2; taken.has(out); n++) out = `${id}-${n}`;
