@@ -24,17 +24,28 @@ export function replaceAll(s: string, map: Map<string, string>): string {
  */
 export function rehost(s: string, from: string, to: string, ids: Set<string>): string {
   if (!s || !from || from === to || ids.size === 0 || !s.includes(from)) return s;
-  const re = new RegExp(`${from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(/[^\\s"'<>()\\\\]*)?`, "g");
-  return s.replace(re, (whole: string, path: string | undefined) => {
-    if (!path) return whole;
-    let plain = path.replace(/&amp;/g, "&");
-    try {
-      plain = decodeURIComponent(plain);
-    } catch {
-      /* keep it */
+  // A plain scan, no regular expression built from the address.
+  let out = "";
+  let at = 0;
+  for (let i = s.indexOf(from); i !== -1; i = s.indexOf(from, at)) {
+    let j = i + from.length;
+    while (j < s.length && !/[\s"'<>()\\]/.test(s[j]!)) j++;
+    const path = s.slice(i + from.length, j);
+    out += s.slice(at, i);
+    let moved = false;
+    if (path.startsWith("/")) {
+      let plain = path.replace(/&amp;/g, "&");
+      try {
+        plain = decodeURIComponent(plain);
+      } catch {
+        /* keep it */
+      }
+      moved = plain.split(/[^A-Za-z0-9_-]+/).some((t) => t.length >= 8 && ids.has(t));
     }
-    return plain.split(/[^A-Za-z0-9_-]+/).some((t) => t.length >= 8 && ids.has(t)) ? `${to}${path}` : whole;
-  });
+    out += (moved ? to : from) + path;
+    at = j;
+  }
+  return out + s.slice(at);
 }
 
 /** The rewriting of one string: ids and addresses from the map, then the first organisation's host. */
