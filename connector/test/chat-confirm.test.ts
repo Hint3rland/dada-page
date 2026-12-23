@@ -30,7 +30,7 @@ function fakeCore() {
         return { proposal: { id: "prp_1", kind: "page", ref: "art_1", title: "Note", summary: "Intro plus claire", status, status_label: "À confirmer", decided_by: null, link: "/id/proposals/prp_1" }, revised: n > 1, chat_ticket: `ticket-${n}` };
       }
       if (path === "/proposals/prp_1/chat-confirm" || path === "/proposals/prp_1/chat-refuse") {
-        if (body?.ticket !== `ticket-${n}`) throw new Error("This button is no longer valid.");
+        if (!body?.said && body?.ticket !== `ticket-${n}`) throw new Error("This button is no longer valid.");
         status = path.endsWith("confirm") ? "confirmed" : "refused";
         return { proposal: { id: "prp_1", status } };
       }
@@ -106,6 +106,34 @@ describe("keeping a proposal from the agent's chat", () => {
     const done = await askInChat({ mcpReq: { inputResponses: { dada_publish: { action: "accept", content: { choice: "keep" } } } } }, core.lib, core.artifacts, undefined, retried);
     expect(text(done)).toContain("published it from the chat");
     expect(core.published).toHaveLength(1);
+  });
+
+  it("publishes on a plain yes written in the chat, with the person's words", async () => {
+    const core = fakeCore();
+    const c = await connect(createServer({ client: core.artifacts, library: core.lib }));
+    const send = (extra: object) => c.callTool({ name: "publish_page", arguments: { title: "Note", html: "<h1>v2</h1>", page_id: "art_1", summary: "Plus rapide", checks: [], ...extra } });
+    const plain = await send({});
+    expect(text(plain)).toContain("A simple \"yes\" is enough");
+    expect(text(plain)).not.toContain("https://dada.example/id/proposals");
+    // Something to look at: the link goes with the question.
+    expect(text(await send({ to_look_at: true }))).toContain("https://dada.example/id/proposals/prp_1");
+    // No words, no answer.
+    expect((await c.callTool({ name: "answer_proposal", arguments: { proposal_ids: ["prp_1"], answer: "yes", their_words: " " } })).isError).toBe(true);
+    expect(core.published).toHaveLength(0);
+    const done = (await c.callTool({ name: "answer_proposal", arguments: { proposal_ids: ["prp_1", "prp_1"], answer: "yes", their_words: "oui" } })) as CallToolResult;
+    expect(text(done)).toContain("version 2");
+    expect(core.calls.find((x) => x.path.endsWith("chat-confirm"))?.body).toMatchObject({ said: "oui" });
+    expect(core.published).toHaveLength(1);
+  });
+
+  it("drops the change on a no, and says which answers failed", async () => {
+    const core = fakeCore();
+    const c = await connect(createServer({ client: core.artifacts, library: core.lib }));
+    await core.lib.core("POST", "/proposals", {});
+    const r = (await c.callTool({ name: "answer_proposal", arguments: { proposal_ids: ["prp_1", "prp_9"], answer: "no", their_words: "non, pas encore" } })) as CallToolResult;
+    expect(r.isError).toBeFalsy();
+    expect(r.structuredContent).toMatchObject({ results: [{ proposal_id: "prp_1", status: "refused" }, { proposal_id: "prp_9", status: "failed" }] });
+    expect(core.published).toHaveLength(0);
   });
 
   it("refuses from the chat without publishing", async () => {

@@ -67,6 +67,7 @@ export const OUTPUT_SCHEMAS: Record<string, z.ZodType> = {
   update_task: shape({ task: task.nullish() }),
   check_proposals: shape({ proposals: list("Your proposals: proposal_id, kind, ref, title, summary, status, decided_by, link.") }),
   push_proposal: shape(published),
+  answer_proposal: shape({ results: list("One line per proposal: proposal_id, status (published, refused or failed), name, version_number, review_link, error.") }),
   answer_proposal_card: shape({ proposal_id: str("The proposal."), status: str('"published" or "refused".'), name: str("The page's name."), version_number: num("The new version."), review_link: reviewLink, decided_by: str("Who decided.") }),
   read_skills: shape({ team: any("The team's skill."), project: any("The project's skill."), open_proposals: list("Skill changes waiting for a lead."), refused: list("Skill changes refused, with why.") }),
   propose_skill: shape({ proposal_id: str("The proposal."), review_link: str("Where a lead confirms it.") }),

@@ -18,6 +18,8 @@ import { agentFaceUrl, avatar, changeList, dayLabel, previewOf, timeOf, whoLine,
 import { assessReadiness, readinessAsk, readinessForAgent, type Readiness, type ReadinessFacts } from "./readiness.ts";
 import type { Themes } from "./themes.ts";
 import type { Here } from "./here.ts";
+import type { Live } from "./live.ts";
+import { withPageData } from "./preview-data.ts";
 
 /**
  * Side by side, each page is drawn at a desktop width and scaled down to its half of the screen, so a rich
@@ -55,6 +57,8 @@ export interface WorkDeps {
   keyActor?: (req: Request) => Actor | null;
   /** Who is on a page now (avatars and cursors). Optional: tests may leave it out. */
   here?: Here;
+  /** The data living pages saved, so their previews are not empty. Optional: tests may leave it out. */
+  live?: Live;
   /** This server's address, written into what agents are asked to install. */
   publicUrl?: string;
   /** The team's themes: tells the "prêt à reprendre" check whether a project has its own. */
@@ -71,6 +75,8 @@ export type ProjectInviteResult =
   | { kind: "error"; email: string; error: string };
 
 const ITEM_FILE: Record<string, string> = { page: "index.html", deck: "deck.json", write: "doc.md", sheet: "sheet.json", skill: "SKILL.md", roles: "roles.json" };
+/** What a person can keep with a plain "yes" in their agent's chat. */
+const SAID_KINDS = new Set(["page", "deck"]);
 /** Next to a deck's deck.json in a proposal: the page it makes, ready to publish. */
 const RENDER_FILE = "render.html";
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -421,6 +427,10 @@ export function mountWork(app: Express, deps: WorkDeps): void {
     return avatar({ key: u?.email ?? id, name, owner: null }, size);
   };
 
+  /** A page's HTML ready for a preview: a living page gets a copy of its saved data. */
+  const previewable = (a: Actor, kind: string, ref: string, html: string): string =>
+    kind === "page" && deps.live ? withPageData(html, () => deps.live!.list({ userId: a.user.id, workspaceId: a.workspaceId, agent: Boolean(a.agent) }, ref).items) : html;
+
   const proposalJson = (p: Proposal) => {
     const by = agentLabelOf(p.agent_id, p.person_id);
     return {
@@ -440,6 +450,8 @@ export function mountWork(app: Express, deps: WorkDeps): void {
         const r = reviewOfProposal(p);
         return r ? { kept: r.kept, total: r.total, note: r.note ?? null, changes: r.changes.map((c) => ({ n: c.n, label: c.label, decision: { ok: "kept", fb: "sent back", no: "refused" }[c.pick], note: c.note ?? null })) } : null;
       })(),
+      // Their words, when they answered in the agent's chat.
+      said: p.said,
       created_at: p.created_at,
       updated_at: p.updated_at,
       focus: focusOf.get(p.id) ?? null,
@@ -668,7 +680,9 @@ export function mountWork(app: Express, deps: WorkDeps): void {
     // The connector asks for a ticket so the person can keep or refuse this from the agent's chat.
     // Each new draft gets a new one: a button showing an older draft can no longer confirm.
     const chat = a.agent && b.chat_ticket === true && (p.kind === "page" || p.kind === "deck") ? chatTickets.issue(p.id, a.agent.id) : null;
-    return { proposal: proposalJson(p), revised: Boolean(existing), ...(chat ? { chat_ticket: chat } : {}) };
+    // Whether a plain "yes" from the agent's person is enough here, or someone else has to confirm.
+    const inChat = Boolean(a.agent && SAID_KINDS.has(p.kind) && !canConfirm({ ...a, agent: null }, p));
+    return { proposal: proposalJson(p), revised: Boolean(existing), ...(chat ? { chat_ticket: chat } : {}), ...(a.agent ? { can_say_yes: inChat } : {}) };
   }));
 
   app.get("/id/api/proposals", api((a, req) => {
@@ -716,7 +730,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
       if (body === null) return res.status(404).type("text/plain").send("No draft to show.");
       res.setHeader("Content-Security-Policy", "sandbox allow-scripts allow-popups allow-modals allow-forms; default-src 'none'; img-src data: blob: https:; media-src data: blob: https:; font-src data: https:; style-src 'unsafe-inline' data: https:; script-src 'unsafe-inline' data: blob:; connect-src 'none'; frame-ancestors 'self'");
       res.setHeader("Cache-Control", "no-store");
-      res.type("html").send(body);
+      res.type("html").send(previewable(a, p.kind, p.ref, body));
     } catch (error) {
       // Plain text: an error message is never read as HTML.
       if (!(error instanceof WorkError)) console.error(error);
@@ -793,10 +807,15 @@ export function mountWork(app: Express, deps: WorkDeps): void {
     let action = String(req.params.action);
     // Kept or refused from the agent's chat: the person answered on the card or the question the agent app
     // showed them. The agent's connector sends the ticket only it holds; the decision is the person's.
+    // Without a card, the person simply answers in the chat ("oui"): the agent sends their words (`said`).
+    // The server cannot check those words, so they are kept with the decision and in the history, and the
+    // person gets an inbox line. Skills and roles, which set what agents may do, still need a real click.
     if (action === "chat-confirm" || action === "chat-refuse") {
       const body = (req.body ?? {}) as Record<string, unknown>;
+      const said = typeof body.said === "string" ? body.said.replace(/\s+/g, " ").trim().slice(0, 500) : "";
       if (!a.agent || a.agent.id !== p.agent_id) throw new WorkError(403, "Only the chat of the agent that proposed it can do this.");
-      if (!chatTickets.valid(p.id, a.agent.id, body.ticket)) throw new WorkError(403, "This button is no longer valid. Open the proposal in Dada Page.");
+      if (said && !SAID_KINDS.has(p.kind)) throw new WorkError(403, "This one needs a click in Dada Page.");
+      if (!said && !chatTickets.valid(p.id, a.agent.id, body.ticket)) throw new WorkError(403, "This button is no longer valid. Open the proposal in Dada Page.");
       if (p.status !== "open") throw new WorkError(409, `This proposal is already ${proposalStatusLabel[p.status].toLowerCase()}.`);
       // The person the agent acts for decides, with their own rights in the project.
       const person: Actor = { ...a, agent: null };
@@ -806,13 +825,14 @@ export function mountWork(app: Express, deps: WorkDeps): void {
       const decided = await prepareDecision(person, p, action === "chat-confirm" ? "confirm" : "refuse", decisionInput({ note }));
       chatTickets.drop(p.id);
       const d = work.decide(p.id, decided === "confirm" ? "confirmed" : "refused", a.user.id);
+      if (said) work.setSaid(p.id, said);
       if (decided === "refuse") {
         if (d.task_id) work.setStatus(d.task_id, "doing", who(person), "proposition refusée");
         await versions.dropBranch(a.workspaceId, p.branch);
         presence.clear(a.workspaceId, p.ref);
       }
       told.decided(d, person);
-      return { proposal: proposalJson(d), from_chat: true };
+      return { proposal: proposalJson(work.proposal(p.id)!), from_chat: true };
     }
     if (action === "confirm" || action === "refuse") {
       const why = canConfirm(a, p);
@@ -850,7 +870,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
         content,
         person,
         agent,
-        extraTrailers: [`Proposal: ${p.id}`, ...(confirmer ? [`Confirmed-by: ${confirmer.name} <${confirmer.email}>`] : [])],
+        extraTrailers: [`Proposal: ${p.id}`, ...(confirmer ? [`Confirmed-by: ${confirmer.name} <${confirmer.email}>`] : []), ...(p.said ? [`Said-in-chat: ${p.said}`] : [])],
       });
       await versions.dropBranch(a.workspaceId, p.branch);
       const done = work.markPushed(p.id, v?.sha ?? null);
@@ -2210,7 +2230,7 @@ ${props.length ? `<h2>Propositions</h2><table>${props.map((x) => proposalRow(x, 
     const before = (await versions.readAt(a.workspaceId, p.kind, p.ref, p.file, "main")) ?? "";
     const base = p.status === "pushed" && p.base_sha ? ((await versions.readAt(a.workspaceId, p.kind, p.ref, p.file, p.base_sha)) ?? "") : before;
     const left = p.status === "pushed" ? base : before;
-    return { proposed, left, rv: p.kind === ROLES_KIND ? null : reviewOf(p.kind, left, proposed, buttons) };
+    return { proposed, left, rv: p.kind === ROLES_KIND ? null : reviewOf(p.kind, left, proposed, buttons, (h) => previewable(a, p.kind, p.ref, h)) };
   };
 
   /**
@@ -2268,7 +2288,9 @@ ${props.length ? `<h2>Propositions</h2><table>${props.map((x) => proposalRow(x, 
     const person = store.userById(p.person_id);
     const agent = p.agent_id ? store.agentById(p.agent_id) : null;
     const author: Who = agent ? { key: agent.id, name: agent.name, owner: person?.name ?? "?" } : { key: person?.email ?? p.person_id, name: person?.name ?? "?", owner: null };
-    const { proposed, left, rv } = await reviewFor(a, p, !peeking(req));
+    const { rv, ...raw } = await reviewFor(a, p, !peeking(req));
+    // Only shown from here on: living pages get their data.
+    const [proposed, left] = [raw.proposed && previewable(a, p.kind, p.ref, raw.proposed), raw.left && previewable(a, p.kind, p.ref, raw.left)];
     if (peeking(req)) {
       // Refused: its draft is gone, so show the version in place. Otherwise the changes marked in the work;
       // a page that is decided, or whose change is mostly pictures, shows as it looks.
@@ -2371,6 +2393,8 @@ ${props.length ? `<h2>Propositions</h2><table>${props.map((x) => proposalRow(x, 
       : decider
         ? `<div class="rv-who">${avatar({ key: decider.email, name: decider.name, owner: null }, 20)}<span><b>${esc(decider.name)}</b> ${p.status === "refused" ? "a refusé" : "a confirmé"}${p.decided_at ? ` · ${esc(when(p.decided_at))}` : ""}</span></div>`
         : "";
+    // A yes or a no written in the agent's chat: the words the agent passed on.
+    const said = !open && p.said ? `<p class="rv-said">Réponse de ${esc(decider?.name ?? "?")} dans le chat : « ${esc(p.said)} »</p>` : "";
     const events = [
       `<li>${whoLine(author)} propose · ${esc(when(p.created_at))}</li>`,
       p.updated_at !== p.created_at && open ? `<li>Mise à jour · ${esc(when(p.updated_at))}</li>` : "",
@@ -2400,7 +2424,7 @@ ${props.length ? `<h2>Propositions</h2><table>${props.map((x) => proposalRow(x, 
       body: `<section class="vw-stage rv"><div class="vw-bar rv-bar">${embedded(req) ? "" : `<a class="rv-back" href="${upUrl}" title="Retour">←</a><span class="ttl">${esc(p.title)}</span>`}<span class="rv-by">${avatar(author, 22)}<span>${esc(author.name)}</span></span>${statusChip}<span class="sp"></span>${seg}${p.summary ? `<p class="rv-sumtop">${esc(p.summary)}</p>` : ""}</div>
 <div class="vw-canvas rv-canvas">${radios}${moved ? `<p class="warn rv-warn">La version publiée a changé depuis cette proposition. Compare bien avant de confirmer.</p>` : ""}
 <div class="rv-panes">${canvas}</div>
-${p.kind === ROLES_KIND || decidedList || (!open && record?.note) ? `<div class="rv-end">${p.kind === ROLES_KIND ? rolesChanges(a.workspaceId, p.ref, left, proposed) : ""}${decidedList}${!open && record?.note ? `<p class="rv-said">Note à l'agent : « ${esc(record.note)} »</p>` : ""}</div>` : ""}</div>
+${p.kind === ROLES_KIND || decidedList || said || (!open && record?.note) ? `<div class="rv-end">${said}${p.kind === ROLES_KIND ? rolesChanges(a.workspaceId, p.ref, left, proposed) : ""}${decidedList}${!open && record?.note ? `<p class="rv-said">Note à l'agent : « ${esc(record.note)} »</p>` : ""}</div>` : ""}</div>
 ${deciding ? `<div class="rv-float">${noteFields}<p class="rv-recap"${picking ? ` data-total="${changes.length}"` : ""}></p><div class="rv-fl-for" hidden><span></span><button type="button" class="rv-fl-done">Terminé</button></div><div class="rv-fl-row"><textarea class="rv-input" rows="2" placeholder="Note pour l'agent…"></textarea><div class="rv-fl-btns">${buttons}</div></div></div>` : open && why ? `<div class="rv-float rv-fl-why"><p>${esc(why === "Only the project's leads can confirm here." ? "Seuls les responsables du projet confirment ici." : why === "Only a person can confirm a proposal." ? "Seule une personne peut confirmer." : why)}</p></div>` : ""}</section>
 <form id="rvf" method="post" action="/id/proposals/${esc(p.id)}/confirm${q(req)}" hidden></form>`,
     });
@@ -2457,7 +2481,7 @@ ${deciding ? `<div class="rv-float">${noteFields}<p class="rv-recap"${picking ? 
     const selSha = typeof req.query.v === "string" && history.some((h) => h.sha === req.query.v) ? req.query.v : (history[0]?.sha ?? null);
     const sel = numbered.find((x) => x.v.sha === selSha) ?? null;
     const content = sel ? ((await versions.readAt(a.workspaceId, kind, ref, ITEM_FILE[kind]!, sel.v.sha)) ?? "") : "";
-    if (peeking(req)) return peekPage(item?.title ?? "Aperçu", kind, content ? previewOf(kind, content, "Aperçu") : `<p class="vw-muted" style="margin:40px auto">Pas d'aperçu pour cette page.</p>`);
+    if (peeking(req)) return peekPage(item?.title ?? "Aperçu", kind, content ? previewOf(kind, previewable(a, kind, ref, content), "Aperçu") : `<p class="vw-muted" style="margin:40px auto">Pas d'aperçu pour cette page.</p>`);
     const link = (o: { v?: string | null; who?: string | null }) => {
       const params = new URLSearchParams();
       if (embedded(req)) params.set("embed", "1");
@@ -2502,7 +2526,7 @@ ${deciding ? `<div class="rv-float">${noteFields}<p class="rv-recap"${picking ? 
       : "";
     const title = kind === SKILL_KIND ? `Skill · ${ref === TEAM_SCOPE ? "équipe" : (library.folder(ref)?.name ?? ref)}` : (item?.title ?? ref);
     const stage = sel
-      ? `<div class="vw-bar"><span class="ttl">Version ${sel.n}</span>${sel.n === history.length ? `<span class="now">Actuelle</span>` : ""}<span class="meta">${sel.who.owner ? `${esc(sel.who.name)} pour ${esc(sel.who.owner)}` : esc(sel.who.name)} · ${esc(dayLabel(sel.v.date).toLowerCase())} à ${esc(timeOf(sel.v.date))}</span><span class="sp"></span>${sel.n !== history.length ? `<a class="btn sm" href="${link({ v: null })}">Voir l'actuelle</a>` : ""}${item?.url ? `<a class="btn sm" href="${esc(item.url)}" target="_top">Ouvrir</a>` : ""}</div><div class="vw-canvas"><div class="pane">${previewOf(kind, content, `Version ${sel.n}`)}</div></div>`
+      ? `<div class="vw-bar"><span class="ttl">Version ${sel.n}</span>${sel.n === history.length ? `<span class="now">Actuelle</span>` : ""}<span class="meta">${sel.who.owner ? `${esc(sel.who.name)} pour ${esc(sel.who.owner)}` : esc(sel.who.name)} · ${esc(dayLabel(sel.v.date).toLowerCase())} à ${esc(timeOf(sel.v.date))}</span><span class="sp"></span>${sel.n !== history.length ? `<a class="btn sm" href="${link({ v: null })}">Voir l'actuelle</a>` : ""}${item?.url ? `<a class="btn sm" href="${esc(item.url)}" target="_top">Ouvrir</a>` : ""}</div><div class="vw-canvas"><div class="pane">${previewOf(kind, previewable(a, kind, ref, content), `Version ${sel.n}`)}</div></div>`
       : `<div class="vw-bar"><span class="ttl">${esc(title)}</span></div><div class="vw-canvas"><p class="vw-muted">Pas encore de version enregistrée.</p></div>`;
     return page({
       title: `Versions · ${title}`,

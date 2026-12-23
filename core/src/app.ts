@@ -963,7 +963,7 @@ export async function createApp(
   });
   // Living pages: shared data and questions to the agent, for published pages.
   const aiConfig = aiConfigFromEnv(process.env);
-  mountLive(app, {
+  const live = mountLive(app, {
     store,
     library,
     currentUser,
@@ -1080,7 +1080,7 @@ export async function createApp(
   // Who is on a page now, and where: avatars and cursors of people and agents (here.ts).
   const here = new Here();
   mountHere(app, { here, library, actor });
-  mountWork(app, { here, store, library, work, versions, actor, keyActor, publicUrl: config.publicUrl, form, sameOrigin, notifier, setup: new Setup(store.db), themes, invite: inviteToProject, cloud: (a, p, req) => cloudBlock?.(a, p, req) ?? "" });
+  mountWork(app, { here, live, store, library, work, versions, actor, keyActor, publicUrl: config.publicUrl, form, sameOrigin, notifier, setup: new Setup(store.db), themes, invite: inviteToProject, cloud: (a, p, req) => cloudBlock?.(a, p, req) ?? "" });
   // Comment statuses, intents, priorities, roles and the event feed (artifact-server keeps the comments).
   mountComments(app, { comments: new Comments(store.db), library, actor, notifier });
   mountInbox(app, { store, notifier, actor, form, sameOrigin });

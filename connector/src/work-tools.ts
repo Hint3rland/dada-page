@@ -1,6 +1,6 @@
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { CHAT_META, publishConfirmed, type ChatMeta } from "./chat-confirm.js";
+import { CHAT_META, publishConfirmed, registerAnswerProposal, type ChatMeta } from "./chat-confirm.js";
 import type { ArtifactServerClient } from "./artifact-server.js";
 import type { LibraryClient } from "./library.js";
 import { afterWork, pathOf, SKILL_NUDGE } from "./reminders.js";
@@ -14,7 +14,7 @@ import { checkRules, checksField, questionField } from "./rule-checks.js";
 export const WORK_INSTRUCTIONS = `Teams work in projects. Each project has a task board shared by people and agents.
 Before you work on something in a project, call list_tasks (it also says what the project lacks for someone else to take it over; check_project gives the details): if a task already covers it, take_task it (only one worker holds a task; if someone holds it, do not do the same work). If none does, create_task then take_task. Pass the task_id when you publish or edit.
 A task can be for someone (a person or an agent): do not take a task that is for someone else. Tasks marked "for you" are yours to do.
-To change a page or deck, always work on the one that exists: publish_page with its page_id, or edit_deck. Never publish a new page to change an old one (only when the person asks for a separate copy: new_page: true). Your change is a draft people see live on the open page; a person keeps it (it is then published by itself, as a new version behind the same link) or cancels it. Publishing again with the same page_id updates your draft. If check_proposals shows one confirmed but not published, call push_proposal.
+To change a page or deck, always work on the one that exists: publish_page with its page_id, or edit_deck. Never publish a new page to change an old one (only when the person asks for a separate copy: new_page: true). Your change is a draft until the person says yes. Ask them in the chat, in one plain sentence; a simple "yes" is enough, then call answer_proposal with their words and it is published behind the same link. Give a link to look at only when the change is visual (to_look_at: true): never send someone to a page to confirm something they cannot see there. Publishing again with the same page_id updates your draft. If check_proposals shows one confirmed but not published, call push_proposal.
 When you finish, update_task to "review" (waiting for a person) or "done".
 Work done in a project without a task_id is put on its board by Dada Page anyway, and the result tells you so: take the task first instead.`;
 
@@ -89,18 +89,31 @@ export const taskData = (library: LibraryClient, t: TaskJson, you?: Who) => ({
 const taskLine = (t: TaskJson, you?: Who) =>
   `- [${t.status_label}] "${t.title}" [task_id ${t.id}]${forLabel(t, you)}${t.holder ? ` · held by ${t.holder.name}` : " · free"}${t.waits_for.length ? ` · waits for ${t.waits_for.map((w) => `"${w.title}"`).join(", ")}` : ""}`;
 
+export const lookField = z
+  .boolean()
+  .optional()
+  .describe("When changing something already published: true only when the person should see the change to judge it (new design, layout, images). Leave out for text, fixes, speed or anything invisible: they just say yes in the chat.");
+
 /** Propose a change to a published page or deck instead of publishing it. */
 export async function proposeChange(
   library: LibraryClient,
-  input: { kind: "page" | "deck"; ref: string; title: string; content: string; summary?: string; task_id?: string; render?: string; focus?: string },
+  input: { kind: "page" | "deck"; ref: string; title: string; content: string; summary?: string; task_id?: string; render?: string; focus?: string; to_look_at?: boolean },
 ): Promise<CallToolResult> {
   // The ticket lets the person keep or refuse it from the chat; it stays out of what the model reads.
-  const r = await library.core<{ proposal: ProposalJson; revised: boolean; chat_ticket?: string }>("POST", "/proposals", { ...input, chat_ticket: true });
+  const r = await library.core<{ proposal: ProposalJson; revised: boolean; chat_ticket?: string; can_say_yes?: boolean }>("POST", "/proposals", { ...input, to_look_at: undefined, chat_ticket: true });
   const link = library.link(r.proposal.link);
   const board = r.revised ? "" : await afterWork(library, { kind: "proposal", ref: r.proposal.id, title: r.proposal.title, path: await pathOf(library, input.ref), task_id: input.task_id });
+  // A plain yes in the chat is enough, unless someone else has to confirm. The link only when there is something to see.
+  const look = input.to_look_at === true;
+  const next =
+    r.can_say_yes === false
+      ? `Your person cannot confirm this one: someone in charge of the project does it here: ${link}`
+      : `Now ask the person in this chat, in their language: one plain sentence on what changes for them, then whether to publish. A simple "yes" is enough. ${
+          look ? `They need to see it first: give this link with the question: ${link}` : "There is nothing to look at: do not send them to a page or give a link to confirm."
+        } If your app shows a card with buttons, they can press one instead. When they answer, call answer_proposal with their words; never answer for them. Several changes waiting: ask once for all.`;
   const result = ok(
-    `${r.revised ? "Updated your open proposal" : "Proposed the change"} to "${r.proposal.title}" (proposal_id ${r.proposal.id}). People who have the page open see your draft on it now, live. It is not published yet: a person keeps it (on the page, or with the buttons shown in this chat when your app shows them) or cancels it. Do not ask them to confirm in words: you cannot confirm for them. Publishing again with the same page_id updates this draft. Details: ${link}${board}`,
-    { proposal_id: r.proposal.id, page_id: input.ref, name: r.proposal.title, status: r.proposal.status, review_link: link, summary: r.proposal.summary || input.summary || "", kind: input.kind },
+    `${r.revised ? "Updated your open proposal" : "Proposed the change"} to "${r.proposal.title}" (proposal_id ${r.proposal.id}). It is not published yet; people who have the page open see your draft live. ${next} Publishing again with the same page_id updates this draft.${board}`,
+    { proposal_id: r.proposal.id, page_id: input.ref, name: r.proposal.title, status: r.proposal.status, review_link: link, summary: r.proposal.summary || input.summary || "", kind: input.kind, to_look_at: look },
   );
   if (r.chat_ticket) {
     const chat: ChatMeta = { proposal_id: r.proposal.id, ticket: r.chat_ticket, ...(input.kind === "deck" && input.render ? { preview_html: input.render } : {}) };
@@ -256,7 +269,7 @@ export function registerWorkTools(server: McpServer, client: ArtifactServerClien
     "check_proposals",
     {
       title: "Check my proposals",
-      description: "Your proposals and their state: waiting for a person, confirmed (push them with push_proposal), refused, or published.",
+      description: "Your proposals and their state: waiting for a person (ask them in the chat, then answer_proposal), confirmed (push them with push_proposal), refused, or published.",
       inputSchema: z.object({}),
     },
     async () =>
@@ -283,6 +296,8 @@ export function registerWorkTools(server: McpServer, client: ArtifactServerClien
         );
       }),
   );
+
+  registerAnswerProposal(server, client, library, editorBase);
 
   server.registerTool(
     "push_proposal",

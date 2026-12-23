@@ -19,7 +19,7 @@ import { pageTheme, withPageTheme, type ThemeClient } from "./themes.js";
 import { registerThemeTools, THEME_INSTRUCTIONS } from "./theme-tools.js";
 import { KEEPER_INSTRUCTIONS } from "./reminders.js";
 import { fileAfterPublish, folderField, LIBRARY_INSTRUCTIONS, registerLibraryTools, whyCannotAdd } from "./library-tools.js";
-import { proposeChange, registerWorkTools, WORK_INSTRUCTIONS } from "./work-tools.js";
+import { lookField, proposeChange, registerWorkTools, WORK_INSTRUCTIONS } from "./work-tools.js";
 import { askInChat, registerChatConfirm } from "./chat-confirm.js";
 import { LIVE_INSTRUCTIONS, registerLiveTools } from "./live-tools.js";
 import { registerSkillTools, SKILL_INSTRUCTIONS } from "./skill-tools.js";
@@ -152,7 +152,7 @@ export function createServer(options: ConnectorOptions): McpServer {
     {
       title: "Publish a page",
       description:
-        "Publish a self-contained HTML page to Dada Page (Web) and get a link to share. With page_id (a page already published), this sends a draft people see live on the page; when a person keeps it, it becomes the new version behind the same link.",
+        "Publish a self-contained HTML page to Dada Page (Web) and get a link to share. With page_id (a page already published), this makes a draft; the person says yes in the chat (answer_proposal) and it becomes the new version behind the same link.",
       inputSchema: z.object({
         title: z.string().min(1).max(200).describe("The page's name, as people will see it."),
         html: z.string().min(1).describe("One complete, self-contained HTML document (inline CSS and JS)."),
@@ -164,7 +164,8 @@ export function createServer(options: ConnectorOptions): McpServer {
         folder: folderField,
         task_id: z.string().optional().describe("The task this work is for (see list_tasks)."),
         new_page: newPageField,
-        summary: z.string().max(500).optional().describe("With page_id: one sentence on what the change does, shown to the person who confirms."),
+        summary: z.string().max(500).optional().describe("With page_id: one plain sentence on what changes for people, without technical words. Shown to the person who confirms."),
+        to_look_at: lookField,
         checks: checksField,
         question_id: questionField,
       }),
@@ -180,11 +181,12 @@ export function createServer(options: ConnectorOptions): McpServer {
         proposal_id: z.string().optional(),
         status: z.string().optional(),
         summary: z.string().optional(),
+        to_look_at: z.boolean().optional(),
         kind: z.string().optional(),
       }),
       _meta: { ui: { resourceUri: PAGE_CARD_URI } },
     },
-    async ({ title, html: sent, page_id, share_by_link, folder, task_id, new_page, summary, checks, question_id }, ctx): Promise<CallToolResult> => {
+    async ({ title, html: sent, page_id, share_by_link, folder, task_id, new_page, summary, to_look_at, checks, question_id }, ctx): Promise<CallToolResult> => {
       try {
         // A page with this name already here: change it instead of making a second one.
         const twin = page_id || new_page ? null : await findTwin({ title, folder, kind: "page" }, options.library, client);
@@ -198,7 +200,7 @@ export function createServer(options: ConnectorOptions): McpServer {
         const html = options.themes && !pageTheme(sent) ? await withPageTheme(sent, await options.themes.css({ folder })) : sent;
         // A page already published changes only through a proposal a person confirms.
         if (page_id && options.library) {
-          const proposed = withNote(await proposeChange(options.library, { kind: "page", ref: page_id, title, content: html, summary, task_id }), notes);
+          const proposed = withNote(await proposeChange(options.library, { kind: "page", ref: page_id, title, content: html, summary, task_id, to_look_at }), notes);
           // Apps without a card but able to ask: the person can publish it right here.
           return (await askInChat(ctx, options.library, client, options.deckEditorBase, proposed)) ?? proposed;
         }

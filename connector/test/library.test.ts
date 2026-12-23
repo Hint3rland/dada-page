@@ -173,8 +173,10 @@ describe("projects and folders tools", () => {
     // A new version of a published page is a proposal, not a publish.
     const changed = await client.callTool({ name: "publish_page", arguments: { title: "Moodboard", html: "<p>y</p>", page_id: "art_1", summary: "Plus de photos" } });
     expect(text(changed)).toContain("not published yet");
-    expect(text(changed)).toContain("see your draft on it now");
-    expect(text(changed)).toContain("https://dada.example/id/proposals/prp_1");
+    expect(text(changed)).toContain("see your draft live");
+    expect(text(changed)).toContain("answer_proposal");
+    // Nothing to look at: no link to a page in what the agent is told.
+    expect(text(changed)).not.toContain("https://dada.example/id/proposals/prp_1");
     expect(proposals[0]).toMatchObject({ kind: "page", ref: "art_1", content: "<p>y</p>", summary: "Plus de photos" });
 
     await client.callTool({ name: "create_folder", arguments: { path: "Nuit Blanche/Écriture" } });

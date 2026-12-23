@@ -87,6 +87,8 @@ export interface Proposal {
   pushed_sha: string | null;
   /** What the person kept, sent back and refused, with their notes to the agent (JSON, see ProposalReview). */
   review: string | null;
+  /** The person's own words when they said yes or no in the agent's chat, as the agent passed them on. */
+  said: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -182,6 +184,7 @@ export class Work {
     if (!cols.includes("assignee")) db.exec("ALTER TABLE tasks ADD COLUMN assignee TEXT; ALTER TABLE tasks ADD COLUMN assignee_name TEXT;");
     const pcols = (db.prepare("PRAGMA table_info(proposals)").all() as { name: string }[]).map((c) => c.name);
     if (!pcols.includes("review")) db.exec("ALTER TABLE proposals ADD COLUMN review TEXT");
+    if (!pcols.includes("said")) db.exec("ALTER TABLE proposals ADD COLUMN said TEXT");
   }
 
   // ---------- project rules ----------
@@ -358,7 +361,7 @@ export class Work {
       .get(...[workspaceId, kind, ref, actor.person, ...(actor.agent ? [actor.agent] : [])]) as Proposal | undefined;
     return row ?? null;
   }
-  addProposal(p: Omit<Proposal, "status" | "decided_by" | "decided_at" | "pushed_sha" | "review" | "created_at" | "updated_at">): Proposal {
+  addProposal(p: Omit<Proposal, "status" | "decided_by" | "decided_at" | "pushed_sha" | "review" | "said" | "created_at" | "updated_at">): Proposal {
     const at = now();
     this.db
       .prepare(
@@ -394,6 +397,10 @@ export class Work {
   /** Records how a person reviewed a proposal, change by change. */
   setReview(id: string, review: ProposalReview): void {
     this.db.prepare("UPDATE proposals SET review = ?, updated_at = ? WHERE id = ?").run(JSON.stringify(review), now(), id);
+  }
+  /** Keeps the words of a yes or a no given in the agent's chat. */
+  setSaid(id: string, words: string): void {
+    this.db.prepare("UPDATE proposals SET said = ? WHERE id = ?").run(words, id);
   }
   markPushed(id: string, sha: string | null): Proposal {
     this.db.prepare("UPDATE proposals SET status = 'pushed', pushed_sha = ?, updated_at = ? WHERE id = ?").run(sha, now(), id);

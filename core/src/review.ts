@@ -821,9 +821,9 @@ function mediaChange(m: { added: number; removed: number }, n: number): Change {
  * A page is reviewed as it looks: the proposed page itself, with the changed words marked in place
  * (added in blue, removed in grey and struck through), grouped in zones under the page's headings.
  */
-export function pageReview(before: string, after: string, buttons = true): Review {
+export function pageReview(before: string, after: string, buttons = true, show: (html: string) => string = (h) => h): Review {
   // The page's visible text is the same, but the page changed: its words may live in its scripts.
-  if (before !== after && pageText(before).join("\n") === pageText(after).join("\n")) return codeReview(before, after);
+  if (before !== after && pageText(before).join("\n") === pageText(after).join("\n")) return codeReview(before, after, show);
   const t = textReview(pageText(before).join("\n"), pageText(after).join("\n"), { unit: "texte", units: "textes", partial: false });
   // Zones: the changes under one heading make one zone; without headings, each change is its own zone.
   const zones: Change[][] = [];
@@ -902,7 +902,7 @@ addEventListener("message",function(e){var d=e.data;if(d&&d.type==="dada-pick"){
     changes: media.html ? [...changes, mediaChange(media, changes.length + 1)] : changes,
     partial: revertible && !media.html,
     visual: Boolean(media.html),
-    body: `${media.html.replace("<section ", `<section id="c-${changes.length + 1}" `)}<div class="paper rv-page"><iframe sandbox="allow-scripts" title="Proposition" srcdoc="${esc(html)}"></iframe></div>`,
+    body: `${media.html.replace("<section ", `<section id="c-${changes.length + 1}" `)}<div class="paper rv-page"><iframe sandbox="allow-scripts" title="Proposition" srcdoc="${esc(show(html))}"></iframe></div>`,
     merge: (keep) => {
       if (!revertible || media.html) return after;
       let out = after;
@@ -925,7 +925,7 @@ export function livePage(html: string, label: string): string {
  * browser) or only in its code and style. The texts and images held by the scripts are compared line by
  * line; above them, a note says where the changes are, and the page itself stays one click away.
  */
-function codeReview(before: string, after: string): Review {
+function codeReview(before: string, after: string, show: (html: string) => string): Review {
   const words = (h: string) => scriptText(h).filter((l) => !l.startsWith("Image : ")).join("\n");
   const t = textReview(words(before), words(after), { unit: "texte", units: "textes", partial: false });
   const media = mediaStrip(before, after);
@@ -943,14 +943,17 @@ function codeReview(before: string, after: string): Review {
     changes: [{ key: "code", n: 1, type: "mod", group: "", label: "Code de la page", detail: "Le texte ne change pas : seuls le code ou la mise en forme changent.", pos: 0 }],
     partial: false,
     visual: true,
-    body: `<p class="rv-code">Le texte ne change pas : seuls le code ou la mise en forme de la page changent. Comparez avec Côte à côte.</p>${livePage(after, "Proposition")}`,
+    body: `<p class="rv-code">Le texte ne change pas : seuls le code ou la mise en forme de la page changent. Comparez avec Côte à côte.</p>${livePage(show(after), "Proposition")}`,
     merge: () => after,
   };
 }
 
-/** The review of one proposal, by brick. Roles have their own table and are not reviewed here. */
-export function reviewOf(kind: string, before: string, after: string, buttons = true): Review {
-  if (kind === "page") return pageReview(before, after, buttons);
+/**
+ * The review of one proposal, by brick. Roles have their own table and are not reviewed here.
+ * `show` prepares a page's HTML for its frame (its saved data); what is compared and kept stays as sent.
+ */
+export function reviewOf(kind: string, before: string, after: string, buttons = true, show?: (html: string) => string): Review {
+  if (kind === "page") return pageReview(before, after, buttons, show);
   if (kind === "deck") return deckReview(before, after);
   if (kind === "write") return textReview(before, after, { unit: "paragraphe", units: "paragraphes", partial: true });
   if (kind === "skill") return textReview(before, after, { unit: "ligne", units: "lignes", partial: true });

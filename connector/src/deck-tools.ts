@@ -4,7 +4,7 @@ import { fileAfterPublish, folderField, whyCannotAdd } from "./library-tools.js"
 import { findTwin, newPageField, twinMessage } from "./duplicates.js";
 import { workingOn } from "./presence.js";
 import { checkRules, checksField, questionField, withNote } from "./rule-checks.js";
-import { proposeChange } from "./work-tools.js";
+import { lookField, proposeChange } from "./work-tools.js";
 import { askInChat } from "./chat-confirm.js";
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
@@ -216,14 +216,15 @@ export function registerDeckTools(server: McpServer, client: ArtifactServerClien
         deck: deckSchema.optional().describe("A whole new deck, to replace every slide at once."),
         share_by_link: z.boolean().optional(),
         task_id: z.string().optional().describe("The task this work is for (see list_tasks)."),
-        summary: z.string().max(500).optional().describe("One sentence on what the change does, shown to the person who confirms."),
+        summary: z.string().max(500).optional().describe("One plain sentence on what changes for people, without technical words. Shown to the person who confirms."),
+        to_look_at: lookField,
         checks: checksField,
         question_id: questionField,
       }),
-      outputSchema: publishedSchema.partial().extend({ proposal_id: z.string().optional(), status: z.string().optional(), summary: z.string().optional(), kind: z.string().optional(), review_link: z.string().optional(), page_id: z.string().optional(), name: z.string().optional() }),
+      outputSchema: publishedSchema.partial().extend({ proposal_id: z.string().optional(), status: z.string().optional(), summary: z.string().optional(), to_look_at: z.boolean().optional(), kind: z.string().optional(), review_link: z.string().optional(), page_id: z.string().optional(), name: z.string().optional() }),
       _meta: { ui: { resourceUri: cardUri } },
     },
-    async ({ deck_id, edits, deck, share_by_link, task_id, summary, checks, question_id }, ctx): Promise<CallToolResult> =>
+    async ({ deck_id, edits, deck, share_by_link, task_id, summary, to_look_at, checks, question_id }, ctx): Promise<CallToolResult> =>
       guard(async () => {
         if (!edits?.length && !deck) throw new Error("Send edits or a whole deck.");
         workingOn(library, deck_id, "writing");
@@ -249,7 +250,7 @@ export function registerDeckTools(server: McpServer, client: ArtifactServerClien
           const render = await deckPageHtml(deck_id, next, editorBase).catch(() => undefined);
           // The deck opens on the first slide this change touches.
           const focus = firstSlideTouched(ops, next);
-          const proposed = withNote(await proposeChange(library, { kind: "deck", ref: deck_id, title: next.title, content: JSON.stringify(next, null, 2), summary, task_id, render, ...(focus ? { focus } : {}) }), ruleNote);
+          const proposed = withNote(await proposeChange(library, { kind: "deck", ref: deck_id, title: next.title, content: JSON.stringify(next, null, 2), summary, task_id, to_look_at, render, ...(focus ? { focus } : {}) }), ruleNote);
           return (await askInChat(ctx, library, client, editorBase, proposed)) ?? proposed;
         }
         const r = await publishDeck(client, deck_id, next, editorBase, share_by_link);
