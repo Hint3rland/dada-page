@@ -175,13 +175,17 @@ export class Notifier {
     });
   }
 
-  /** A task moved: its creator hears when it is done or waiting for review; its assignee's line closes. */
-  taskStatus(t: Task, by: Who): void {
+  /**
+   * A task moved: its creator hears when it is done or waiting for review; its assignee's line closes.
+   * `knows`: people who already hear about it through the change itself.
+   */
+  taskStatus(t: Task, by: Who, knows: string[] = []): void {
     // The person who asked for the task answers it (validates it, or sends it back): their own line is dealt with.
     if (by.id === t.created_by && by.id !== t.assignee) this.inbox.doneFor(t.workspace_id, { kind: "task", id: t.id }, by.id);
     if (t.status === "done" || t.status === "review") {
       if (t.assignee) this.inbox.doneFor(t.workspace_id, { kind: "task", id: t.id }, t.assignee);
       if (by.role === "agent") this.inbox.doneFor(t.workspace_id, { kind: "task", id: t.id }, by.id);
+      if (knows.includes(t.created_by)) return;
       this.inbox.notify({
         workspaceId: t.workspace_id,
         recipient: t.created_by,
@@ -268,11 +272,11 @@ export class Notifier {
     if (p.person_id !== by.id) line(p.person_id);
   }
 
-  /** Published: the pusher's line closes; whoever confirmed hears. */
-  proposalPushed(p: Proposal, by: Who): void {
+  /** Published: the pusher's line closes; whoever confirmed hears, unless they saw it go out in their chat. */
+  proposalPushed(p: Proposal, by: Who, seen = false): void {
     this.inbox.doneFor(p.workspace_id, { kind: "proposal", id: p.id }, by.id);
     if (p.agent_id) this.inbox.doneFor(p.workspace_id, { kind: "proposal", id: p.id }, p.agent_id);
-    if (p.decided_by)
+    if (p.decided_by && !seen)
       this.inbox.notify({
         workspaceId: p.workspace_id,
         recipient: p.decided_by,

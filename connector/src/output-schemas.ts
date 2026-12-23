@@ -70,10 +70,11 @@ export const OUTPUT_SCHEMAS: Record<string, z.ZodType> = {
   answer_proposal: shape({ results: list("One line per proposal: proposal_id, status (published, refused or failed), name, version_number, review_link, error.") }),
   ask_to_publish: shape({
     question: str("The question asked."),
-    changes: list("The changes in the question: proposal_id, name, summary, review_link."),
-    look_at: str("The change drawn under the question."),
+    changes: list("The changes in the question: proposal_id, draft, name, summary, review_link."),
+    look_at: str("The change drawn with the question."),
     results: list("When the person answered at once: proposal_id, status (published, refused or failed), name, version_number, review_link, error."),
   }),
+  ask_to_publish_state: shape({ changes: list("Each change: proposal_id, state (waiting, changed, confirmed, published or refused), ticket, open_link."), preview_html: str("The change to look at, as people will see it.") }),
   answer_proposal_card: shape({ results: list("One line per change: proposal_id, status (published, refused or failed), name, version_number, review_link, error.") }),
   read_skills: shape({ team: any("The team's skill."), project: any("The project's skill."), open_proposals: list("Skill changes waiting for a lead."), refused: list("Skill changes refused, with why.") }),
   propose_skill: shape({ proposal_id: str("The proposal."), review_link: str("Where a lead confirms it.") }),

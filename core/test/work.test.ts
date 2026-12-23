@@ -271,23 +271,31 @@ describe("an agent proposes, a person confirms, the agent pushes", () => {
   });
 
   it("lets the person keep or refuse with the card's buttons, with a ticket only the card holds", async () => {
-    type Card = { proposal: { id: string; status: string }; can_say_yes: boolean; ticket: string; preview_html: string };
+    type Card = { proposal: { id: string; status: string }; draft: string; can_say_yes: boolean; ticket: string; preview_html: string };
     const propose = async (body: string) => ((await (await call("/id/api/proposals", { kind: "page", ref: "art_note", content: `<h1>Note</h1>\n<p>${body}</p>` })).json()) as { proposal: { id: string } }).proposal.id;
     const id = await propose("Version 5b");
-    const show = async (pid: string) => (await (await call(`/id/api/proposals/${pid}/card`, { preview: true })).json()) as Card;
+    const ask = async (pid: string, body: object = {}) => (await (await call(`/id/api/proposals/${pid}/card`, body)).json()) as Card;
+    // The card names the draft its question is about.
+    const show = async (pid: string) => ask(pid, { preview: true, draft: (await ask(pid)).draft });
     const first = await show(id);
     expect(first.ticket).toMatch(/^[\w-]{20,}$/);
     expect(first).toMatchObject({ can_say_yes: true, preview_html: expect.stringContaining("Version 5b") });
     // Nothing to look at: a question and its buttons are enough, the page is not sent again.
-    const plain = (await (await call(`/id/api/proposals/${id}/card`, {})).json()) as Card;
+    const plain = await ask(id, { draft: first.draft });
     expect(plain.preview_html).toBeNull();
     expect(plain.ticket).not.toBe(first.ticket);
+    // Without the draft, or with another one: where it stands, but no ticket.
+    expect(await ask(id)).not.toHaveProperty("ticket");
+    expect(await ask(id, { draft: "2020-01-01T00:00:00.000Z" })).not.toHaveProperty("ticket");
     // Only the agent that proposed it gets a card, not a person signed in on the web.
     expect((await owner.post(`/id/api/proposals/${id}/card`, {})).status).toBe(403);
     // A new draft makes the button of an older card useless, even before a new card is shown.
     expect(await propose("Version 5c")).toBe(id);
     expect((await call(`/id/api/proposals/${id}/chat-confirm`, { ticket: first.ticket })).status).toBe(403);
+    expect(await ask(id, { draft: first.draft })).not.toHaveProperty("ticket");
     const second = await show(id);
+    // The same chat open on a second screen does not cut the first one's buttons.
+    await show(id);
     expect((await call(`/id/api/proposals/${id}/chat-confirm`, { ticket: first.ticket })).status).toBe(403);
     expect((await call(`/id/api/proposals/${id}/chat-confirm`, {})).status).toBe(403);
     // A person signed in on the web cannot use the chat route, even with the ticket.
@@ -299,9 +307,11 @@ describe("an agent proposes, a person confirms, the agent pushes", () => {
     const body = (await kept.json()) as { proposal: { status: string; decided_by: string }; from_chat: boolean };
     expect(body.proposal.status).toBe("confirmed");
     expect(body.from_chat).toBe(true);
-    // Once only, and nothing left to show.
+    // Once only, and nothing left to ask.
     expect((await call(`/id/api/proposals/${id}/chat-confirm`, { ticket: second.ticket })).status).toBe(403);
-    expect((await call(`/id/api/proposals/${id}/card`, {})).status).toBe(409);
+    const after = await ask(id, { draft: second.draft, preview: true });
+    expect(after).toMatchObject({ proposal: { status: "confirmed" }, can_say_yes: false, preview_html: null });
+    expect(after).not.toHaveProperty("ticket");
     // The agent publishes it as usual.
     expect((await call(`/id/api/proposals/${id}/pushed`, {})).status).toBe(200);
 

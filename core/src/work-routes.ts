@@ -83,27 +83,25 @@ const sha256 = (text: string) => createHash("sha256").update(text).digest("hex")
 
 /**
  * Chat tickets: the person keeps or refuses an agent's proposal with the buttons of the card shown in the
- * agent's own chat, without opening Dada Page. The connector asks for a ticket when it shows the card, and
- * gives it only to the card, never to the model. The ticket is bound to the proposal and the agent, works
- * once, and a new draft of the same proposal makes the old ticket useless. Kept in memory: after a restart
- * the button says to open the proposal instead.
+ * agent's own chat, without opening Dada Page. The card asks for a ticket when it opens (never the model).
+ * The ticket is bound to the proposal and the agent, and a new draft or a decision makes every ticket of the
+ * proposal useless. A few can live together: the same chat may be open on a phone and a computer. Kept in
+ * memory: after a restart, a card that opens again asks for a new one.
  */
 export class ChatTickets {
-  private readonly tickets = new Map<string, { hash: Buffer; agent: string; until: number }>();
+  private static readonly LIVE = 8;
+  private readonly tickets = new Map<string, { hash: Buffer; agent: string; until: number }[]>();
   constructor(private readonly ttlMs = 7 * 24 * 3600 * 1000) {}
   issue(proposalId: string, agentId: string): string {
     const ticket = randomBytes(24).toString("base64url");
-    this.tickets.set(proposalId, { hash: createHash("sha256").update(ticket).digest(), agent: agentId, until: Date.now() + this.ttlMs });
+    const live = (this.tickets.get(proposalId) ?? []).filter((t) => t.until >= Date.now()).slice(1 - ChatTickets.LIVE);
+    this.tickets.set(proposalId, [...live, { hash: createHash("sha256").update(ticket).digest(), agent: agentId, until: Date.now() + this.ttlMs }]);
     return ticket;
   }
   valid(proposalId: string, agentId: string, ticket: unknown): boolean {
-    const t = this.tickets.get(proposalId);
-    if (!t || typeof ticket !== "string" || !ticket) return false;
-    if (t.until < Date.now()) {
-      this.tickets.delete(proposalId);
-      return false;
-    }
-    return t.agent === agentId && timingSafeEqual(t.hash, createHash("sha256").update(ticket).digest());
+    if (typeof ticket !== "string" || !ticket) return false;
+    const hash = createHash("sha256").update(ticket).digest();
+    return (this.tickets.get(proposalId) ?? []).some((t) => t.until >= Date.now() && t.agent === agentId && timingSafeEqual(t.hash, hash));
   }
   drop(proposalId: string): void {
     this.tickets.delete(proposalId);
@@ -282,8 +280,9 @@ export function mountWork(app: Express, deps: WorkDeps): void {
     assigned: (before: Task, after: Task, a: Actor) => {
       if (after.assignee && after.assignee !== before.assignee) notifier?.taskAssigned(after, whoOf(a));
     },
-    status: (before: Task, after: Task, a: Actor) => {
-      if (after.status !== before.status) notifier?.taskStatus(after, whoOf(a));
+    /** `knows`: people who hear about it another way (the proposal itself asks them): no second line. */
+    status: (before: Task, after: Task, a: Actor, knows: string[] = []) => {
+      if (after.status !== before.status) notifier?.taskStatus(after, whoOf(a), knows);
     },
     decided: (p: Proposal, a: Actor) => notifier?.proposalDecided(p, whoOf(a)),
   };
@@ -293,6 +292,13 @@ export function mountWork(app: Express, deps: WorkDeps): void {
   /** The slide a deck proposal opens on: the first one it changes. */
   const focusOf = new Map<string, string>();
   const chatTickets = deps.chatTickets ?? new ChatTickets();
+  /** Confirmed with the card's button: the person saw it go out right there, so no inbox line about it. */
+  const pressedInChat = new Set<string>();
+  /** A refused change goes back to work. A task Dada Page opened by itself for that change has nothing left to do. */
+  const taskAfterRefusal = (p: Proposal, by: { id: string; name: string }) => {
+    const t = p.task_id ? work.task(p.task_id) : null;
+    if (t) work.setStatus(t.id, t.idem_key?.startsWith("auto:") ? "done" : "doing", by, "proposition refusée");
+  };
   const skills = skillRules({ store, library, versions, work, notifier });
 
   const viewerOf = (a: Actor): Viewer => ({ userId: a.user.id, workspaceId: a.workspaceId, role: a.role });
@@ -669,14 +675,14 @@ export function mountWork(app: Express, deps: WorkDeps): void {
         agent_id: a.agent?.id ?? null,
       });
     }
+    const rules = proj ? work.rules(proj.id) : null;
+    const confirmers = !notifier ? [] : p.kind === SKILL_KIND ? skills.confirmers(a.workspaceId, p) : p.kind === ROLES_KIND ? roleConfirmers(a.workspaceId, p.ref) : notifier.confirmersOf(a.workspaceId, proj, rules?.confirm === "leads");
     if (taskId) {
       const t = work.task(taskId)!;
-      if (t.status !== "review") told.status(t, work.setStatus(taskId, "review", who(a), `proposition ${p.id}`), a);
+      // Whoever is asked to confirm the change is not asked a second time to validate its task.
+      if (t.status !== "review") told.status(t, work.setStatus(taskId, "review", who(a), `proposition ${p.id}`), a, confirmers);
     }
-    if (!existing && notifier) {
-      const rules = proj ? work.rules(proj.id) : null;
-      notifier.proposalOpened(p, whoOf(a), p.kind === SKILL_KIND ? skills.confirmers(a.workspaceId, p) : p.kind === ROLES_KIND ? roleConfirmers(a.workspaceId, p.ref) : notifier.confirmersOf(a.workspaceId, proj, rules?.confirm === "leads"));
-    }
+    if (!existing) notifier?.proposalOpened(p, whoOf(a), confirmers);
     res.status(existing ? 200 : 201);
     return { proposal: proposalJson(p), revised: Boolean(existing), ...(a.agent ? { can_say_yes: canSayYes(a, p) } : {}) };
   }));
@@ -737,18 +743,29 @@ export function mountWork(app: Express, deps: WorkDeps): void {
     }
   });
   /**
-   * What the question in the agent's chat needs: a ticket for its buttons when the agent's person may decide
-   * and, when they have to see the change ({ preview: true }), the draft as people will see it.
-   * Only for the agent that proposed it.
+   * What the question in the agent's chat needs: where the proposal stands, which draft it is and, when the
+   * person has to see the change ({ preview: true }), that draft as people will see it. The card also names
+   * the draft its question is about ({ draft }): if it is still the current one and the agent's person may
+   * decide, it gets a ticket for its buttons. Only for the agent that proposed it.
    */
   app.post("/id/api/proposals/:id/card", json, api(async (a, req) => {
     const p = proposalIn(a, String(req.params.id));
     if (!a.agent || a.agent.id !== p.agent_id) throw new WorkError(403, "Only the agent that proposed it can show it in its chat.");
     if (!SAID_KINDS.has(p.kind)) throw new WorkError(403, "This one is read in Dada Page.");
-    if (p.status !== "open") throw new WorkError(409, `This proposal is already ${proposalStatusLabel[p.status].toLowerCase()}.`);
-    const html = (req.body as { preview?: unknown } | undefined)?.preview === true ? await draftHtml(a, p, false) : null;
-    const inChat = canSayYes(a, p);
-    return { proposal: proposalJson(p), can_say_yes: inChat, preview_html: html === null ? null : previewable(a, p.kind, p.ref, html), ...(inChat ? { ticket: chatTickets.issue(p.id, a.agent.id) } : {}) };
+    const b = (req.body ?? {}) as { preview?: unknown; draft?: unknown };
+    const open = p.status === "open";
+    const html = open && b.preview === true ? await draftHtml(a, p, false) : null;
+    const inChat = open && canSayYes(a, p);
+    const item = library.itemByRef(a.workspaceId, p.kind as never, p.ref);
+    return {
+      proposal: proposalJson(p),
+      // An open proposal only moves when its draft does.
+      draft: p.updated_at,
+      can_say_yes: inChat,
+      open_link: item ? `/id/library/go/${item.id}` : null,
+      preview_html: html === null ? null : previewable(a, p.kind, p.ref, html),
+      ...(inChat && b.draft === p.updated_at ? { ticket: chatTickets.issue(p.id, a.agent.id) } : {}),
+    };
   }));
   /** What to publish for a kept proposal, for the person who kept it (the page view publishes it with their session). */
   app.get("/id/api/proposals/:id/publishable", api(async (a, req) => {
@@ -838,8 +855,9 @@ export function mountWork(app: Express, deps: WorkDeps): void {
       chatTickets.drop(p.id);
       const d = work.decide(p.id, decided === "confirm" ? "confirmed" : "refused", a.user.id);
       if (said) work.setSaid(p.id, said);
+      else if (decided === "confirm") pressedInChat.add(p.id);
       if (decided === "refuse") {
-        if (d.task_id) work.setStatus(d.task_id, "doing", who(person), "proposition refusée");
+        taskAfterRefusal(d, who(person));
         await versions.dropBranch(a.workspaceId, p.branch);
         presence.clear(a.workspaceId, p.ref);
       }
@@ -854,7 +872,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
       action = await prepareDecision(a, p, action, decisionInput((req.body ?? {}) as Record<string, unknown>));
       const d = work.decide(p.id, action === "confirm" ? "confirmed" : "refused", a.user.id);
       chatTickets.drop(p.id);
-      if (d.task_id && action === "refuse") work.setStatus(d.task_id, "doing", who(a), "proposition refusée");
+      if (action === "refuse") taskAfterRefusal(d, who(a));
       if (action === "refuse") await versions.dropBranch(a.workspaceId, p.branch);
       if (action === "refuse") presence.clear(a.workspaceId, p.ref);
       // A skill has nothing else to publish: it changes as soon as it is confirmed.
@@ -889,9 +907,10 @@ export function mountWork(app: Express, deps: WorkDeps): void {
       presence.clear(a.workspaceId, p.ref);
       if (done.task_id) {
         const t = work.task(done.task_id)!;
-        told.status(t, work.setStatus(done.task_id, "done", who(a), "proposition publiée"), a);
+        // One line for whoever confirmed: the change is out. Not another one for its task.
+        told.status(t, work.setStatus(done.task_id, "done", who(a), "proposition publiée"), a, done.decided_by ? [done.decided_by] : []);
       }
-      notifier?.proposalPushed(done, whoOf(a));
+      notifier?.proposalPushed(done, whoOf(a), pressedInChat.delete(p.id));
       return { proposal: proposalJson(done) };
     }
     throw new WorkError(404, "Unknown action.");
@@ -2450,7 +2469,7 @@ ${deciding ? `<div class="rv-float">${noteFields}<p class="rv-recap"${picking ? 
     if (p.status !== "open") throw new WorkError(409, `Cette proposition est déjà ${proposalStatusLabel[p.status].toLowerCase()}.`);
     const action = await prepareDecision(a, p, asked, decisionInput((req.body ?? {}) as Record<string, unknown>));
     const d = work.decide(p.id, action === "confirm" ? "confirmed" : "refused", a.user.id);
-    if (d.task_id && action === "refuse") work.setStatus(d.task_id, "doing", who(a), "proposition refusée");
+    if (action === "refuse") taskAfterRefusal(d, who(a));
     if (action === "refuse") await versions.dropBranch(a.workspaceId, p.branch);
     if (d.kind === SKILL_KIND && action === "confirm") await skills.publish(a, d);
     else if (d.kind === ROLES_KIND && action === "confirm") await publishRoles(a, d);

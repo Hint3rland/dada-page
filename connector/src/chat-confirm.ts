@@ -12,9 +12,11 @@
  * - anywhere else, the agent asks in one sentence. The person can always just write "yes": the agent passes
  *   their words on with answer_proposal.
  *
- * The buttons do not go through the model. Core gives the connector a ticket for each change asked about; the
- * tickets go only to the card (in the result's _meta, which hosts do not show to the model) and to the
- * app-only tool its buttons call.
+ * The buttons do not go through the model. When the card opens, it asks the connector where its question
+ * stands, with a tool only the card can call: it gets the page to draw and one ticket per change, which its
+ * buttons send back. It asks again later: a "yes" written in the chat, a newer draft or a chat reopened the
+ * next day must never leave buttons that no longer mean anything. Nothing the card needs travels in the
+ * result's _meta: ChatGPT has dropped it, and does not send a result twice to a card it reloads.
  * With a written "yes" we rely on the agent to report it truthfully: core keeps the words with the decision
  * and in the history, tells the person in their inbox, and the earlier version stays one click away.
  */
@@ -28,15 +30,8 @@ import type { LibraryClient } from "./library.js";
 
 export const DECISION_CARD_URI = "ui://open-base/decision-card.html";
 
-/** Where ask_to_publish keeps what only the card may see. */
-export const CARD_META = "dada/decision";
-
-export interface CardMeta {
-  /** For the buttons: one ticket per change. */
-  tickets: { proposal_id: string; ticket: string }[];
-  /** The change to look at, as people will see it. Missing when there is nothing to see. */
-  preview_html?: string;
-}
+/** What the card's buttons send back: one ticket per change. */
+type Tickets = { proposal_id: string; ticket: string }[];
 
 interface ProposalJson {
   id: string;
@@ -113,16 +108,20 @@ export function registerAnswerProposal(server: McpServer, client: ArtifactServer
   );
 }
 
+/** A proposal as the question needs it (core's POST /proposals/:id/card). */
 interface Asked {
   proposal: ProposalJson & { summary: string };
+  draft: string;
   can_say_yes: boolean;
+  open_link?: string | null;
   preview_html: string | null;
   ticket?: string;
 }
+const cardOf = (library: LibraryClient, id: string, body: { preview?: boolean; draft?: string } = {}) => library.core<Asked>("POST", `/proposals/${encodeURIComponent(id)}/card`, body);
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Publishes or refuses each change; one that fails does not stop the others. */
-async function decideAll(library: LibraryClient, client: ArtifactServerClient, editorBase: string | undefined, tickets: CardMeta["tickets"], decision: Decision, leftWaiting: string[] = []) {
+async function decideAll(library: LibraryClient, client: ArtifactServerClient, editorBase: string | undefined, tickets: Tickets, decision: Decision, leftWaiting: string[] = []) {
   const results: { proposal_id: string; status: "published" | "refused" | "failed"; name?: string; version_number?: number; review_link?: string; error?: string }[] = [];
   for (const { proposal_id, ticket } of tickets) {
     try {
@@ -160,22 +159,25 @@ export function registerAskToPublish(server: McpServer, client: ArtifactServerCl
       const problems: string[] = [];
       for (const id of new Set([...proposal_ids, ...(look_at ? [look_at] : [])])) {
         try {
-          const d = await library.core<Asked>("POST", `/proposals/${encodeURIComponent(id)}/card`, { preview: id === look_at });
-          if (d.ticket) asked.push(d);
+          const d = await cardOf(library, id);
+          if (d.proposal.status !== "open") problems.push(`"${d.proposal.title}" is not in the question: it is already ${d.proposal.status_label.toLowerCase()}.`);
+          else if (d.can_say_yes) asked.push(d);
           else problems.push(`"${d.proposal.title}" is not in the question: someone in charge of the project confirms it here: ${library.link(d.proposal.link)}`);
         } catch (error) {
           problems.push(`${id} is not in the question: ${message(error)}`);
         }
       }
       if (!asked.length) return { isError: true, content: [{ type: "text", text: problems.join("\n") }] };
-      const tickets = asked.map((d) => ({ proposal_id: d.proposal.id, ticket: d.ticket! }));
       const seen = asked.find((d) => d.proposal.id === look_at);
 
       // An app without cards that can ask by itself: it asks, then calls again with the answer.
       const can = chatAbilities(ctx);
       if (can.answer) {
         const choice = can.answer.kind === "elicit" && can.answer.action === "accept" ? String(can.answer.content?.choice ?? "") : "later";
-        if (choice === "keep" || choice === "refuse") return decideAll(library, client, editorBase, tickets, choice);
+        if (choice === "keep" || choice === "refuse") {
+          const tickets = await Promise.all(asked.map(async (d) => ({ proposal_id: d.proposal.id, ticket: (await cardOf(library, d.proposal.id, { draft: d.draft })).ticket ?? "" })));
+          return decideAll(library, client, editorBase, tickets, choice);
+        }
         return { content: [{ type: "text", text: "The person chose neither. Nothing was published, and it still waits. They may tell you what they want in the chat; do not ask again now." }] };
       }
       if (can.question && !can.card) {
@@ -184,7 +186,6 @@ export function registerAskToPublish(server: McpServer, client: ArtifactServerCl
         return inputRequired({ inputRequests: { [ASK_KEY]: inputRequired.elicit({ message: text, requestedSchema: ASK_SCHEMA }) } }) as unknown as CallToolResult;
       }
 
-      const card: CardMeta = { tickets, ...(seen?.preview_html ? { preview_html: seen.preview_html } : {}) };
       return {
         content: [
           {
@@ -197,11 +198,39 @@ export function registerAskToPublish(server: McpServer, client: ArtifactServerCl
         ],
         structuredContent: {
           question,
-          changes: asked.map((d) => ({ proposal_id: d.proposal.id, name: d.proposal.title, summary: d.proposal.summary, review_link: library.link(d.proposal.link) })),
+          changes: asked.map((d) => ({ proposal_id: d.proposal.id, draft: d.draft, name: d.proposal.title, summary: d.proposal.summary, review_link: library.link(d.proposal.link) })),
           ...(seen ? { look_at: seen.proposal.id } : {}),
         },
-        _meta: { [CARD_META]: card },
       };
+    },
+  );
+
+  registerAppTool(
+    server,
+    "ask_to_publish_state",
+    {
+      title: "Where the question stands (card)",
+      description: "Called by the question's card to know what is still waiting. Not for the model.",
+      inputSchema: z.object({
+        changes: z.array(z.object({ proposal_id: z.string(), draft: z.string() })).min(1).max(20),
+        look_at: z.string().optional().describe("The change to draw."),
+        refresh: z.boolean().optional().describe("true: only where it stands, no buttons and no page again."),
+      }),
+      _meta: { ui: { resourceUri: DECISION_CARD_URI, visibility: ["app"] } },
+    },
+    async ({ changes, look_at, refresh }): Promise<CallToolResult> => {
+      let preview_html: string | undefined;
+      const now = await Promise.all(
+        changes.map(async ({ proposal_id, draft }) => {
+          const d = await cardOf(library, proposal_id, refresh ? {} : { draft, preview: proposal_id === look_at });
+          const status = d.proposal.status;
+          if (status === "open" && d.draft !== draft) return { proposal_id, state: "changed" };
+          if (d.preview_html) preview_html = d.preview_html;
+          const state = status === "open" ? "waiting" : status === "refused" ? "refused" : status === "pushed" ? "published" : "confirmed";
+          return { proposal_id, state, ...(d.ticket ? { ticket: d.ticket } : {}), ...(d.open_link ? { open_link: library.link(d.open_link) } : {}) };
+        }),
+      );
+      return { content: [{ type: "text", text: now.map((c) => `${c.proposal_id}: ${c.state}`).join("\n") }], structuredContent: { changes: now, ...(preview_html ? { preview_html } : {}) } };
     },
   );
 

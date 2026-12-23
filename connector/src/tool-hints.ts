@@ -47,6 +47,7 @@ export const TOOL_HINTS: Record<string, Hint> = {
   push_proposal: W,
   answer_proposal: W, // the person's answer; the earlier version stays in the history
   ask_to_publish: W, // asks the person in the chat; what they answer is published or dropped
+  ask_to_publish_state: R, // the card only, hidden from the model: where its question stands
   answer_proposal_card: W, // the card's buttons only, hidden from the model
   read_skills: R,
   propose_skill: W,

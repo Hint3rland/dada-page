@@ -3,7 +3,7 @@ import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { ArtifactServerClient } from "../src/artifact-server.js";
-import { CARD_META, DECISION_CARD_URI } from "../src/chat-confirm.js";
+import { DECISION_CARD_URI } from "../src/chat-confirm.js";
 import type { LibraryClient } from "../src/library.js";
 import { createServer } from "../src/server.js";
 
@@ -16,7 +16,7 @@ async function connect(server: McpServer) {
 }
 const text = (r: unknown) => (r as { content: { text: string }[] }).content[0]!.text;
 
-/** A core that hands out one ticket per card shown and checks it, like the real one. */
+/** A core that gives a ticket to the card that names the current draft, and checks it, like the real one. */
 function fakeCore() {
   const calls: { method: string; path: string; body?: unknown }[] = [];
   let status = "open";
@@ -32,8 +32,8 @@ function fakeCore() {
         return { proposal: { id: "prp_1", kind: "page", ref: "art_1", title: "Note", summary: "Intro plus claire", status, status_label: "À confirmer", decided_by: null, link: "/id/proposals/prp_1" }, revised: n > 1 };
       }
       if (path === "/proposals/prp_1/card") {
-        shown += 1;
-        return { proposal: { id: "prp_1", kind: "page", ref: "art_1", title: "Note", summary: "Intro plus claire", status, status_label: "À confirmer", decided_by: null, link: "/id/proposals/prp_1" }, can_say_yes: true, preview_html: body?.preview ? "<h1>v2</h1>" : null, ticket: `ticket-${shown}` };
+        const ticket = status === "open" && body?.draft === `draft-${n}` ? { ticket: `ticket-${(shown += 1)}` } : {};
+        return { draft: `draft-${n}`, open_link: "/id/library/go/itm_1", proposal: { id: "prp_1", kind: "page", ref: "art_1", title: "Note", summary: "Intro plus claire", status, status_label: "À confirmer", decided_by: null, link: "/id/proposals/prp_1" }, can_say_yes: status === "open", preview_html: body?.preview ? "<h1>v2</h1>" : null, ...ticket };
       }
       if (path === "/proposals/prp_1/chat-confirm" || path === "/proposals/prp_1/chat-refuse") {
         if (!body?.said && body?.ticket !== `ticket-${shown}`) throw new Error("This button is no longer valid.");
@@ -42,7 +42,10 @@ function fakeCore() {
       }
       if (path === "/proposals/prp_1" && method === "GET")
         return { proposal: { id: "prp_1", kind: "page", ref: "art_1", title: "Note", status, status_label: status, decided_by: "Camille", link: "/id/proposals/prp_1" }, content: "<h1>v2</h1>", can_push: true };
-      if (path === "/proposals/prp_1/pushed") return {};
+      if (path === "/proposals/prp_1/pushed") {
+        status = "pushed";
+        return {};
+      }
       if (path.startsWith("/library") || path.startsWith("/projects") || path.startsWith("/rules") || path.startsWith("/presence")) return {};
       throw new Error(`unexpected ${method} ${path}`);
     },
@@ -65,38 +68,40 @@ describe("keeping a proposal from the agent's chat", () => {
     const c = await connect(createServer({ client: core.artifacts, library: core.lib }));
     // A card means "Dada Page needs you": publishing, filing and following tasks never show one.
     const withCard = (await c.listTools()).tools.filter((t) => (t._meta?.ui as { resourceUri?: string } | undefined)?.resourceUri || t._meta?.["ui/resourceUri"]);
-    expect(withCard.map((t) => t.name).sort()).toEqual(["answer_proposal_card", "ask_to_publish"]);
-    // The buttons' tool is for the card, not the model.
-    expect((withCard.find((t) => t.name === "answer_proposal_card")?._meta as { ui?: { visibility?: string[] } })?.ui?.visibility).toEqual(["app"]);
+    expect(withCard.map((t) => t.name).sort()).toEqual(["answer_proposal_card", "ask_to_publish", "ask_to_publish_state"]);
+    // What the card calls is for the card, not the model.
+    for (const name of ["answer_proposal_card", "ask_to_publish_state"]) expect((withCard.find((t) => t.name === name)?._meta as { ui?: { visibility?: string[] } })?.ui?.visibility).toEqual(["app"]);
     expect((await c.listResources()).resources.filter((r) => r.uri.startsWith("ui://")).map((r) => r.uri)).toEqual([DECISION_CARD_URI]);
   });
 
-  it("asks one question; the ticket goes to the card only, and its button publishes", async () => {
+  it("asks one question; the card gets the tickets by itself, and its button publishes", async () => {
     const core = fakeCore();
     const c = await connect(createServer({ client: core.artifacts, library: core.lib }));
     const proposed = (await c.callTool({ name: "publish_page", arguments: { title: "Note", html: "<h1>v2</h1>", page_id: "art_1", summary: "Intro plus claire", checks: [] } })) as CallToolResult;
     expect(proposed.isError).toBeFalsy();
     expect(proposed.structuredContent).toMatchObject({ proposal_id: "prp_1", status: "open", summary: "Intro plus claire" });
 
-    // Nothing to see: a question and two answers, no preview.
     const asked = (await c.callTool({ name: "ask_to_publish", arguments: { proposal_ids: ["prp_1", "prp_1"], question: "L'intro est plus claire. Je publie ?" } })) as CallToolResult;
     expect(asked.isError).toBeFalsy();
-    expect(asked._meta?.[CARD_META]).toEqual({ tickets: [{ proposal_id: "prp_1", ticket: "ticket-1" }] });
-    expect(asked.structuredContent).toMatchObject({ question: "L'intro est plus claire. Je publie ?", changes: [{ proposal_id: "prp_1", name: "Note" }] });
+    const changes = [{ proposal_id: "prp_1", draft: "draft-1" }];
+    expect(asked.structuredContent).toMatchObject({ question: "L'intro est plus claire. Je publie ?", changes: [{ ...changes[0], name: "Note" }] });
+    // Nothing the card needs hides in _meta: some agent apps drop it. And the model gets neither a ticket nor the page.
+    expect(asked._meta?.["dada/decision"]).toBeUndefined();
+    expect(JSON.stringify(asked)).not.toMatch(/ticket-|<h1>/);
     // No page to open when there is nothing to see.
     expect(text(asked)).not.toContain("https://");
-    // Something to see: the page is drawn for the person, and stays out of what the model reads, like the ticket.
-    const seen = (await c.callTool({ name: "ask_to_publish", arguments: { proposal_ids: ["prp_1"], question: "Je publie ?", look_at: "prp_1" } })) as CallToolResult;
-    expect(seen._meta?.[CARD_META]).toEqual({ tickets: [{ proposal_id: "prp_1", ticket: "ticket-2" }], preview_html: "<h1>v2</h1>" });
-    for (const read of [seen.content, seen.structuredContent]) {
-      expect(JSON.stringify(read)).not.toContain("ticket-");
-      expect(JSON.stringify(read)).not.toContain("<h1>");
-    }
+
+    // The card opens: nothing to see, so no page either. With something to see, the page is drawn.
+    const state = async (extra = {}) => ((await c.callTool({ name: "ask_to_publish_state", arguments: { changes, ...extra } })) as CallToolResult).structuredContent as { changes: { state: string; ticket?: string }[]; preview_html?: string };
+    expect(await state()).toEqual({ changes: [{ proposal_id: "prp_1", state: "waiting", ticket: "ticket-1", open_link: "https://dada.example/id/library/go/itm_1" }] });
+    expect(await state({ look_at: "prp_1" })).toMatchObject({ preview_html: "<h1>v2</h1>", changes: [{ ticket: "ticket-2" }] });
+    // Looking again gives where it stands, and nothing else.
+    expect((await state({ look_at: "prp_1", refresh: true })).preview_html).toBeUndefined();
+    expect((await state({ refresh: true })).changes[0]).not.toHaveProperty("ticket");
 
     // A wrong ticket publishes nothing.
     const press = (ticket: string, decision: string) => c.callTool({ name: "answer_proposal_card", arguments: { proposals: [{ proposal_id: "prp_1", ticket }], decision } });
     expect((await press("guess", "keep")).isError).toBe(true);
-    expect((await press("ticket-1", "keep")).isError).toBe(true);
     expect(core.published).toHaveLength(0);
 
     const kept = (await press("ticket-2", "keep")) as CallToolResult;
@@ -104,14 +109,24 @@ describe("keeping a proposal from the agent's chat", () => {
     expect(text(kept)).toContain("version 2");
     expect(kept.structuredContent).toMatchObject({ results: [{ proposal_id: "prp_1", status: "published", version_number: 2 }] });
     expect(core.published).toEqual([expect.objectContaining({ pageId: "art_1", html: "<h1>v2</h1>" })]);
-    expect(core.calls.some((x) => x.path === "/proposals/prp_1/pushed")).toBe(true);
+    // The chat opened again tomorrow: the card says it is out, without buttons.
+    expect((await state()).changes).toEqual([{ proposal_id: "prp_1", state: "published", open_link: "https://dada.example/id/library/go/itm_1" }]);
+  });
+
+  it("a card about an older draft gets no buttons", async () => {
+    const core = fakeCore();
+    const c = await connect(createServer({ client: core.artifacts, library: core.lib }));
+    await core.lib.core("POST", "/proposals", {});
+    await core.lib.core("POST", "/proposals", {});
+    const r = (await c.callTool({ name: "ask_to_publish_state", arguments: { changes: [{ proposal_id: "prp_1", draft: "draft-1" }] } })) as CallToolResult;
+    expect(r.structuredContent).toEqual({ changes: [{ proposal_id: "prp_1", state: "changed" }] });
   });
 
   it("publishes the ticked changes only, and tells the agent what the person left aside", async () => {
     const core = fakeCore();
     const c = await connect(createServer({ client: core.artifacts, library: core.lib }));
     await core.lib.core("POST", "/proposals", {});
-    await c.callTool({ name: "ask_to_publish", arguments: { proposal_ids: ["prp_1"], question: "Je publie ?" } });
+    await c.callTool({ name: "ask_to_publish_state", arguments: { changes: [{ proposal_id: "prp_1", draft: "draft-1" }] } });
     const r = (await c.callTool({ name: "answer_proposal_card", arguments: { proposals: [{ proposal_id: "prp_1", ticket: "ticket-1" }], decision: "keep", left_waiting: ["prp_2"] } })) as CallToolResult;
     expect(core.published).toHaveLength(1);
     expect(text(r)).toContain("left prp_2 aside: not refused, still waiting");
@@ -126,6 +141,7 @@ describe("keeping a proposal from the agent's chat", () => {
     const asked = (await c.callTool({ name: "ask_to_publish", arguments: { proposal_ids: ["prp_1", "prp_9"], question: "Je publie ?" } })) as CallToolResult;
     expect(asked.isError).toBeFalsy();
     expect(text(asked)).toContain("prp_9 is not in the question");
+    await c.callTool({ name: "ask_to_publish_state", arguments: { changes: [{ proposal_id: "prp_1", draft: "draft-1" }] } });
     const r = await c.callTool({ name: "answer_proposal_card", arguments: { proposals: [{ proposal_id: "prp_1", ticket: "ticket-1" }], decision: "refuse" } });
     expect(text(r)).toContain("refused");
     expect(core.status()).toBe("refused");

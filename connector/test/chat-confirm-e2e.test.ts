@@ -19,7 +19,7 @@ function connector() {
         status = "open";
         return { proposal: { id: "prp_1", kind: "page", ref: "art_1", title: "Note", summary: "Intro", status, status_label: "À confirmer", decided_by: null, link: "/id/proposals/prp_1" }, revised: n > 1 };
       }
-      if (path === "/proposals/prp_1/card") return { proposal: { id: "prp_1", kind: "page", ref: "art_1", title: "Note", summary: "Intro", status, status_label: "À confirmer", decided_by: null, link: "/id/proposals/prp_1" }, can_say_yes: true, preview_html: null, ticket: `t${(shown += 1)}` };
+      if (path === "/proposals/prp_1/card") return { proposal: { id: "prp_1", kind: "page", ref: "art_1", title: "Note", summary: "Intro", status, status_label: "À confirmer", decided_by: null, link: "/id/proposals/prp_1" }, can_say_yes: true, draft: "d1", preview_html: null, ...(body?.draft === "d1" ? { ticket: `t${(shown += 1)}` } : {}) };
       if (path === "/proposals/prp_1/chat-confirm") {
         if (!body?.said && body?.ticket !== `t${shown}`) throw new Error("stale ticket");
         status = "confirmed";

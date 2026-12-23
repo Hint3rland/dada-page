@@ -39,7 +39,8 @@ iframe { position: absolute; top: 0; left: 0; border: 0; transform-origin: 0 0; 
 .buttons { display: flex; gap: 8px; }
 button { font: inherit; font-weight: 500; height: 36px; padding: 0 16px; border: 0; border-radius: 8px; background: transparent; color: var(--fg); box-shadow: inset 0 0 0 1px var(--line); cursor: pointer; }
 button.primary { background: var(--fg); color: var(--bg); box-shadow: none; }
-button[aria-busy="true"], button:disabled { opacity: .45; cursor: default; }
+button:disabled { opacity: .45; cursor: default; }
+main[inert] .buttons { opacity: .55; }
 button.more { height: 40px; padding: 0; box-shadow: none; font-size: 13px; font-weight: 400; color: var(--muted); }
 @media (hover: hover) {
   button:hover { background: var(--soft); }
