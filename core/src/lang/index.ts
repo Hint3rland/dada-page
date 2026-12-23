@@ -16,6 +16,11 @@ export const EN = JSON.parse(read("./en.json")) as Record<string, string>;
 /** Texts of the Sheet, Canvas, Médias and tab bar scripts. */
 export const EN_APPS = JSON.parse(read("./en-apps.json")) as Record<string, string>;
 
+/** For an extension of core (DADA_EXTENSIONS) that has its own screens: its French texts and their English. Core's own texts win. */
+export function addEnglish(texts: Record<string, string>): void {
+  for (const [fr, en] of Object.entries(texts)) EN[fr] ??= en;
+}
+
 const scope = new AsyncLocalStorage<Lang>();
 let fallback: Lang = "en";
 /** For the tests, which read the French texts. */

@@ -3,7 +3,7 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { embedAnnotateScript } from "../src/embed-annotate.ts";
 import { DECK_HERE_SCRIPT, HERE_SCRIPT } from "../src/here.ts";
-import { browserTr, EN, EN_APPS, EN_SCRIPTS, langOf, live, locale, shownName, tr, trPage, trScript, withLang } from "../src/lang/index.ts";
+import { addEnglish, browserTr, EN, EN_APPS, EN_SCRIPTS, langOf, live, locale, shownName, tr, trPage, trScript, withLang } from "../src/lang/index.ts";
 import { EN as EN_WRITE } from "../../write/web/en.ts";
 import { Store } from "../src/db.ts";
 import { Themes } from "../src/themes.ts";
@@ -67,6 +67,11 @@ describe("the interface's language", () => {
     });
     expect(tr("Modèle|role")).toBe("Modèle");
     expect(tr`<b>Annuler</b> ${1}`).toBe("<b>Annuler</b> 1");
+  });
+
+  it("takes the texts of an extension, without changing core's", () => {
+    addEnglish({ "Un texte d'extension": "An extension text", Annuler: "No" });
+    expect(withLang("en", () => tr("Un texte d'extension") + tr("Annuler"))).toBe("An extension textCancel");
   });
 
   it("keeps labels written once in step with each request", () => {

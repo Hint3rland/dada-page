@@ -1,4 +1,4 @@
-From ff5b9dce400ed7aa99e4611286e65c43c2674d9b Mon Sep 17 00:00:00 2001
+From d51372afca343202dea717329ada24dbe2d1389a Mon Sep 17 00:00:00 2001
 From: christophedbr <88616489+christophedbr@users.noreply.github.com>
 Date: Wed, 23 Dec 2026 09:29:52 +0000
 Subject: [PATCH] =?UTF-8?q?Dada:=20l'interface=20s'ouvre=20en=20anglais,?=
@@ -10,28 +10,28 @@ Content-Transfer-Encoding: 8bit
 
 ---
  apps/web/review.html                   |   2 +-
- apps/web/src/dada/agent-copy.tsx       |   2 +-
+ apps/web/src/dada/agent-copy.tsx       |  72 ++++-----
  apps/web/src/dada/comments.tsx         |   4 +-
  apps/web/src/dada/core-pages.tsx       |  10 +-
  apps/web/src/dada/covers.ts            |   2 +-
  apps/web/src/dada/dada-shell.tsx       |   2 +-
- apps/web/src/dada/i18n.ts              | 161 ++++++++++++++++++++++++-
+ apps/web/src/dada/i18n.ts              | 209 ++++++++++++++++++++++++-
  apps/web/src/dada/live-bridge.ts       |   7 +-
  apps/web/src/dada/live-consent.tsx     |  11 +-
  apps/web/src/dada/mentions.ts          |   5 +-
- apps/web/src/dada/note-editor.tsx      |  14 +--
+ apps/web/src/dada/note-editor.tsx      |  14 +-
  apps/web/src/dada/pond2.tsx            |   6 +-
  apps/web/src/dada/publish.ts           |   3 +-
  apps/web/src/dada/share.tsx            |   6 +-
- apps/web/src/review/review-app.tsx     |  21 ++--
- apps/web/src/review/review-preview.tsx |  33 ++---
+ apps/web/src/review/review-app.tsx     |  21 +--
+ apps/web/src/review/review-preview.tsx |  33 ++--
  tests/browser/dada-capture.ts          |   2 +
  tests/browser/dada-here.ts             |   2 +
  tests/browser/dada-live-draft.ts       |   4 +
  tests/browser/dada-nav-capture.ts      |   2 +
  tests/browser/dada-public-link.ts      |   4 +-
  tests/browser/dada-streaming.ts        |   4 +
- 22 files changed, 239 insertions(+), 68 deletions(-)
+ 22 files changed, 322 insertions(+), 103 deletions(-)
 
 diff --git a/apps/web/review.html b/apps/web/review.html
 index 7ac6067..a38eff2 100644
@@ -45,9 +45,22 @@ index 7ac6067..a38eff2 100644
      <meta charset="UTF-8" />
      <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 diff --git a/apps/web/src/dada/agent-copy.tsx b/apps/web/src/dada/agent-copy.tsx
-index 2b35dbd..399aed7 100644
+index 2b35dbd..20939df 100644
 --- a/apps/web/src/dada/agent-copy.tsx
 +++ b/apps/web/src/dada/agent-copy.tsx
+@@ -57,10 +57,10 @@ async function writeClipboard(text: string): Promise<void> {
+ 
+ type Where = { readonly label: string };
+ 
+-const where = (section: Where): string => `Contexte : Dada Page (${window.location.origin}), Réglages > ${section.label}.`;
++const where = (section: Where): string => t("Contexte : Dada Page ({origin}), Réglages > {section}.", { origin: window.location.origin, section: section.label });
+ 
+ function shape(section: Where, lines: readonly string[], how: string): string {
+-  return [where(section), ...lines, "", how, "", "Ma demande : "].join("\n");
++  return [where(section), ...lines, "", how, "", t("Ma demande : ")].join("\n");
+ }
+ 
+ const day = new Intl.DateTimeFormat(lang === "en" ? "en-US" : "fr-FR", { dateStyle: "medium" });
 @@ -83,7 +83,7 @@ function tableRows(table: Element | null): string[][] {
  }
  
@@ -57,6 +70,137 @@ index 2b35dbd..399aed7 100644
    let next = h2?.nextElementSibling ?? null;
    while (next !== null && next.tagName !== "TABLE" && next.tagName !== "H2") next = next.nextElementSibling;
    return next?.tagName === "TABLE" ? next : null;
+@@ -102,25 +102,25 @@ export async function agentContext(input: CopyInput): Promise<string> {
+   switch (input.id) {
+     case "profile":
+       return shape(section, [
+-        `Personne : ${input.person.name} (${input.person.role}).`,
+-        `Apparence : thème ${input.theme === "moon" ? "sombre" : "clair"}, langue ${lang === "en" ? "anglais" : "français"}.`,
+-      ], "Ces réglages sont personnels et se changent dans l'app, ici. Aucun outil d'agent ne les modifie : explique à la personne quoi faire, pas à pas.");
++        t("Personne : {name} ({role}).", input.person),
++        t("Apparence : thème {theme}, langue {lang}.", { theme: input.theme === "moon" ? t("sombre") : t("clair"), lang: lang === "en" ? t("anglais") : t("français") }),
++      ], t("Ces réglages sont personnels et se changent dans l'app, ici. Aucun outil d'agent ne les modifie : explique à la personne quoi faire, pas à pas."));
+ 
+     case "team": {
+       const doc = frameDoc();
+       const members = doc === null ? [] : tableRows(headingTable(doc, "Membres"));
+       const invites = doc === null ? [] : tableRows(headingTable(doc, "Invitations en attente"));
+       return shape(section, [
+-        members.length > 0 ? "Membres :" : "Membres : la liste n'est pas lisible depuis cette page.",
++        members.length > 0 ? t("Membres :") : t("Membres : la liste n'est pas lisible depuis cette page."),
+         ...members.map((cells) => `- ${cells.join(", ")}`),
+-        ...(invites.length > 0 ? ["Invitations en attente :", ...invites.map((cells) => `- ${cells.join(", ")}`)] : []),
+-      ], "Aucun outil d'agent ne change l'équipe : un admin invite, désactive ou change les rôles ici, dans Réglages > Équipe. Explique à la personne quoi faire, ou prépare le message qui accompagnera l'invitation. Ne demande jamais de lien d'invitation dans la conversation.");
++        ...(invites.length > 0 ? [t("Invitations en attente :"), ...invites.map((cells) => `- ${cells.join(", ")}`)] : []),
++      ], t("Aucun outil d'agent ne change l'équipe : un admin invite, désactive ou change les rôles ici, dans Réglages > Équipe. Explique à la personne quoi faire, ou prépare le message qui accompagnera l'invitation. Ne demande jamais de lien d'invitation dans la conversation."));
+     }
+ 
+     case "themes": {
+       const ready = frameDoc()?.querySelector<HTMLTextAreaElement>("#agent-all")?.value;
+       if (ready !== undefined && ready !== "") return ready;
+-      return shape(section, [], "Utilise le connecteur Dada Page : list_themes pour voir les thèmes et qui les utilise, read_theme pour en lire un, add_theme_file pour ajouter un logo ou une police, save_theme pour enregistrer une nouvelle version. Un thème que tu fais reste en brouillon jusqu'à ce qu'un admin le valide.");
++      return shape(section, [], t("Utilise le connecteur Dada Page : list_themes pour voir les thèmes et qui les utilise, read_theme pour en lire un, add_theme_file pour ajouter un logo ou une police, save_theme pour enregistrer une nouvelle version. Un thème que tu fais reste en brouillon jusqu'à ce qu'un admin le valide."));
+     }
+ 
+     case "mcp": {
+@@ -128,10 +128,10 @@ export async function agentContext(input: CopyInput): Promise<string> {
+         .then(async (response) => (response.ok ? ((await response.json()) as { agents?: { id: string; label?: string; name: string; status: string }[] }).agents ?? [] : []))
+         .catch(() => []);
+       return shape(section, [
+-        `Adresse du connecteur : ${window.location.origin}/connect/mcp (la même pour tous les agents, connexion avec le compte de la personne).`,
+-        agents.length > 0 ? "Agents reliés à l'équipe :" : "Agents reliés : aucun visible d'ici.",
+-        ...agents.map((agent) => `- ${agent.label ?? agent.name} (id ${agent.id}), ${agent.status === "active" ? "actif" : agent.status}`),
+-      ], `Le connecteur Dada Page donne les outils : read_guide pour le mode d'emploi, publish_page, create_deck, create_document, list_folders, list_themes, check_inbox, list_tasks. Si un outil manque ou échoue, signale-le avec report_bug. Renommer un agent, lui donner une clé permanente ou couper son accès se fait dans Réglages > Agents (${window.location.origin}/review/settings/agents), par la personne.`);
++        t("Adresse du connecteur : {origin}/connect/mcp (la même pour tous les agents, connexion avec le compte de la personne).", { origin: window.location.origin }),
++        agents.length > 0 ? t("Agents reliés à l'équipe :") : t("Agents reliés : aucun visible d'ici."),
++        ...agents.map((agent) => `- ${agent.label ?? agent.name} (id ${agent.id}), ${agent.status === "active" ? t("actif") : agent.status}`),
++      ], t("Le connecteur Dada Page donne les outils : read_guide pour le mode d'emploi, publish_page, create_deck, create_document, list_folders, list_themes, check_inbox, list_tasks. Si un outil manque ou échoue, signale-le avec report_bug. Renommer un agent, lui donner une clé permanente ou couper son accès se fait dans Réglages > Agents ({origin}/review/settings/agents), par la personne.", { origin: window.location.origin }));
+     }
+ 
+     case "agents": {
+@@ -139,28 +139,28 @@ export async function agentContext(input: CopyInput): Promise<string> {
+         .then(async (response) => (response.ok ? ((await response.json()) as { agents?: { id: string; label?: string; name: string; status: string; keys?: unknown[] }[] }).agents ?? [] : []))
+         .catch(() => []);
+       return shape(section, [
+-        data.length > 0 ? "Agents de l'équipe :" : "Agents : aucun visible d'ici.",
+-        ...data.map((agent) => `- ${agent.label ?? agent.name} (id ${agent.id}), ${agent.status === "active" ? "actif" : "accès coupé"}${agent.keys && agent.keys.length > 0 ? ", avec une clé permanente" : ""}`),
+-      ], "Aucun outil d'agent ne renomme, ne coupe ni ne crée de clé : la personne le fait ici, dans Réglages > Agents, avec le menu « … » de chaque ligne. Ne demande jamais une clé dans la conversation.");
++        data.length > 0 ? t("Agents de l'équipe :") : t("Agents : aucun visible d'ici."),
++        ...data.map((agent) => `- ${agent.label ?? agent.name} (id ${agent.id}), ${agent.status === "active" ? t("actif") : t("accès coupé")}${agent.keys && agent.keys.length > 0 ? t(", avec une clé permanente") : ""}`),
++      ], t("Aucun outil d'agent ne renomme, ne coupe ni ne crée de clé : la personne le fait ici, dans Réglages > Agents, avec le menu « … » de chaque ligne. Ne demande jamais une clé dans la conversation."));
+     }
+ 
+     case "apiKeys": {
+       const keys = await api.apiKeys();
+       const active = keys.filter((key) => key.revokedAt === null);
+       return shape(section, [
+-        active.length > 0 ? "Clés actives (noms seulement, jamais la clé) :" : "Clés actives : aucune.",
+-        ...active.map((key) => `- ${displayName(key.name)} (id ${key.id}), ${levelLabel(key.capabilities).toLowerCase()}, créée le ${day.format(new Date(key.createdAt))}, ${expiryLabel(key).toLowerCase()}`),
+-        `Clés révoquées : ${keys.length - active.length}.`,
+-      ], "Les clés servent aux scripts et aux outils qui ne se connectent pas avec un compte. Un admin les crée, les renouvelle et les révoque ici ; aucun outil d'agent ne les touche. Ne demande jamais une clé dans la conversation.");
++        active.length > 0 ? t("Clés actives (noms seulement, jamais la clé) :") : t("Clés actives : aucune."),
++        ...active.map((key) => t("- {name} (id {id}), {level}, créée le {date}, {expiry}", { name: displayName(key.name), id: key.id, level: levelLabel(key.capabilities).toLowerCase(), date: day.format(new Date(key.createdAt)), expiry: expiryLabel(key).toLowerCase() })),
++        t("Clés révoquées : {n}.", { n: keys.length - active.length }),
++      ], t("Les clés servent aux scripts et aux outils qui ne se connectent pas avec un compte. Un admin les crée, les renouvelle et les révoque ici ; aucun outil d'agent ne les touche. Ne demande jamais une clé dans la conversation."));
+     }
+ 
+     case "public": {
+       const items = await loadLibrary(input.projects.filter((project) => project.archivedAt === null), null, "");
+       const pages = items.map((item) => item.artifact).filter((artifact) => artifact.accessSetting === "public_link");
+       return shape(section, [
+-        pages.length > 0 ? "Pages ouvertes à tous par lien :" : "Pages publiques : aucune.",
+-        ...pages.map((artifact) => `- « ${artifact.name} » (page_id ${artifact.id}), lien ${window.location.origin}/artifacts/${artifact.id}`),
+-      ], "Une page devient publique ou réservée à l'équipe depuis « Partager », ou ici ; aucun outil d'agent ne change qui y a accès. Avec le connecteur Dada Page, read_comments lit les retours d'une page et publish_page avec son page_id en propose une nouvelle version, au même lien.");
++        pages.length > 0 ? t("Pages ouvertes à tous par lien :") : t("Pages publiques : aucune."),
++        ...pages.map((artifact) => t("- « {name} » (page_id {id}), lien {origin}/artifacts/{id}", { name: artifact.name, id: artifact.id, origin: window.location.origin })),
++      ], t("Une page devient publique ou réservée à l'équipe depuis « Partager », ou ici ; aucun outil d'agent ne change qui y a accès. Avec le connecteur Dada Page, read_comments lit les retours d'une page et publish_page avec son page_id en propose une nouvelle version, au même lien."));
+     }
+ 
+     case "advanced": {
+@@ -170,31 +170,31 @@ export async function agentContext(input: CopyInput): Promise<string> {
+         .catch(() => null);
+       const hosted = move?.side === "hosted";
+       return shape(section, [
+-        "Sujet : déménager toute cette Dada Page (projets, pages, versions, commentaires, médias, équipe).",
++        t("Sujet : déménager toute cette Dada Page (projets, pages, versions, commentaires, médias, équipe)."),
+         ...(move === null ? [] : [
+-          `Ici : ${hosted ? "organisation hébergée par Dada Page" : "Dada Page sur notre propre serveur"}, version ${move.version}. Projets : ${move.projects}, pages : ${move.pages}, médias : ${move.media}, personnes : ${move.people}.`,
+-          "Ce qui ne suit pas :",
++          t("Ici : {where}, version {version}. Projets : {projects}, pages : {pages}, médias : {media}, personnes : {people}.", { where: hosted ? t("organisation hébergée par Dada Page") : t("Dada Page sur notre propre serveur"), version: move.version, projects: move.projects, pages: move.pages, media: move.media, people: move.people }),
++          t("Ce qui ne suit pas :"),
+           ...move.stays_behind.map((line) => `- ${line}`),
+         ]),
+       ], [
+-        "Avec le connecteur Dada Page : check_move donne l'état et la prochaine étape, start_move prépare. Rien ne part sans que je confirme sur la page Avancé.",
++        t("Avec le connecteur Dada Page : check_move donne l'état et la prochaine étape, start_move prépare. Rien ne part sans que je confirme sur la page Avancé."),
+         ...(hosted
+           ? [
+-              "Vers notre propre serveur : 1. start_move avec action \"export\", je confirme. 2. Installe Dada Page sur le serveur (deploy/selfhost dans github.com/Hint3rland/dada-page), même version ou plus récente. 3. Je lance sur le serveur la commande affichée sur la page Avancé (./move.sh receive …). 4. On vérifie ensemble, puis je renvoie l'ancienne adresse vers la nouvelle.",
+-              ...(move?.empty === true ? ["Pour recevoir ici une Dada Page de notre serveur : start_move avec action \"receive\", je confirme, check_move donne le code, puis start_move avec action \"send\" et ce code dans l'autre."] : []),
++              t("Vers notre propre serveur : 1. start_move avec action \"export\", je confirme. 2. Installe Dada Page sur le serveur (deploy/selfhost dans github.com/Hint3rland/dada-page), même version ou plus récente. 3. Je lance sur le serveur la commande affichée sur la page Avancé (./move.sh receive …). 4. On vérifie ensemble, puis je renvoie l'ancienne adresse vers la nouvelle."),
++              ...(move?.empty === true ? [t("Pour recevoir ici une Dada Page de notre serveur : start_move avec action \"receive\", je confirme, check_move donne le code, puis start_move avec action \"send\" et ce code dans l'autre.")] : []),
+             ]
+-          : ["Vers l'offre hébergée : 1. Je crée une organisation sur app.dadapage.com. 2. Dans cette nouvelle organisation : start_move avec action \"receive\", je confirme, check_move donne le code. 3. Ici : start_move avec action \"send\" et ce code, je confirme. 4. Sur le serveur : ./move.sh send (ou rien, si update.sh --install-cron est en place). 5. Suis avec check_move, on vérifie, puis je renvoie l'ancienne adresse vers la nouvelle."]),
+-        "Ne demande jamais dans la conversation la commande qui contient l'archive : elle ouvre tout le contenu.",
++          : [t("Vers l'offre hébergée : 1. Je crée une organisation sur app.dadapage.com. 2. Dans cette nouvelle organisation : start_move avec action \"receive\", je confirme, check_move donne le code. 3. Ici : start_move avec action \"send\" et ce code, je confirme. 4. Sur le serveur : ./move.sh send (ou rien, si update.sh --install-cron est en place). 5. Suis avec check_move, on vérifie, puis je renvoie l'ancienne adresse vers la nouvelle.")]),
++        t("Ne demande jamais dans la conversation la commande qui contient l'archive : elle ouvre tout le contenu."),
+       ].join("\n"));
+     }
+ 
+     case "projects":
+       return shape(section, [
+-        "Projets :",
+-        ...input.projects.filter((project) => project.archivedAt === null).map((project) => `- « ${project.name} » (id ${project.id})`),
+-      ], "Avec le connecteur Dada Page : list_folders pour voir les projets et dossiers, create_folder pour en créer un (seulement si la personne le demande), move_to_folder pour ranger une page.");
++        t("Projets :"),
++        ...input.projects.filter((project) => project.archivedAt === null).map((project) => t("- « {name} » (id {id})", { name: project.name, id: project.id })),
++      ], t("Avec le connecteur Dada Page : list_folders pour voir les projets et dossiers, create_folder pour en créer un (seulement si la personne le demande), move_to_folder pour ranger une page."));
+ 
+     default:
+-      return shape(section, [], "Ce réglage se change ici, dans l'app. Explique à la personne quoi faire, pas à pas.");
++      return shape(section, [], t("Ce réglage se change ici, dans l'app. Explique à la personne quoi faire, pas à pas."));
+   }
+ }
 diff --git a/apps/web/src/dada/comments.tsx b/apps/web/src/dada/comments.tsx
 index 0dc11eb..0bb4ea0 100644
 --- a/apps/web/src/dada/comments.tsx
@@ -130,7 +274,7 @@ index 57cfc8e..d56a5fa 100644
          }
        >
 diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
-index 2b8255e..09b27e2 100644
+index 2b8255e..dabb20c 100644
 --- a/apps/web/src/dada/i18n.ts
 +++ b/apps/web/src/dada/i18n.ts
 @@ -1,7 +1,8 @@
@@ -173,7 +317,62 @@ index 2b8255e..09b27e2 100644
    window.location.reload();
  }
  
-@@ -507,6 +518,9 @@ const EN: Readonly<Record<string, string>> = {
+@@ -29,6 +40,54 @@ export function t(fr: string, vars?: Readonly<Record<string, string | number>>):
+ }
+ 
+ const EN: Readonly<Record<string, string>> = {
++  // Text copied for the agent (agent-copy.tsx)
++  "Contexte : Dada Page ({origin}), Réglages > {section}.": "Context: Dada Page ({origin}), Settings > {section}.",
++  "Ma demande : ": "My request: ",
++  "sombre": "dark",
++  "clair": "light",
++  "français": "French",
++  "anglais": "English",
++  "actif": "active",
++  "Personne : {name} ({role}).": "Person: {name} ({role}).",
++  "Apparence : thème {theme}, langue {lang}.": "Appearance: {theme} theme, language {lang}.",
++  "Ces réglages sont personnels et se changent dans l'app, ici. Aucun outil d'agent ne les modifie : explique à la personne quoi faire, pas à pas.": "These settings are personal and are changed in the app, here. No agent tool changes them: explain to the person what to do, step by step.",
++  "Membres :": "Members:",
++  "Membres : la liste n'est pas lisible depuis cette page.": "Members: the list cannot be read from this page.",
++  "Invitations en attente :": "Pending invitations:",
++  "Aucun outil d'agent ne change l'équipe : un admin invite, désactive ou change les rôles ici, dans Réglages > Équipe. Explique à la personne quoi faire, ou prépare le message qui accompagnera l'invitation. Ne demande jamais de lien d'invitation dans la conversation.": "No agent tool changes the team: an admin invites, turns off or changes roles here, in Settings > Team. Explain to the person what to do, or prepare the message that goes with the invitation. Never ask for an invitation link in the conversation.",
++  "Utilise le connecteur Dada Page : list_themes pour voir les thèmes et qui les utilise, read_theme pour en lire un, add_theme_file pour ajouter un logo ou une police, save_theme pour enregistrer une nouvelle version. Un thème que tu fais reste en brouillon jusqu'à ce qu'un admin le valide.": "Use the Dada Page connector: list_themes to see the themes and who uses them, read_theme to read one, add_theme_file to add a logo or a font, save_theme to save a new version. A theme you make stays a draft until an admin approves it.",
++  "Adresse du connecteur : {origin}/connect/mcp (la même pour tous les agents, connexion avec le compte de la personne).": "Connector address: {origin}/connect/mcp (the same for every agent, sign-in with the person's account).",
++  "Agents reliés à l'équipe :": "Agents connected to the team:",
++  "Agents reliés : aucun visible d'ici.": "Connected agents: none visible from here.",
++  "Le connecteur Dada Page donne les outils : read_guide pour le mode d'emploi, publish_page, create_deck, create_document, list_folders, list_themes, check_inbox, list_tasks. Si un outil manque ou échoue, signale-le avec report_bug. Renommer un agent, lui donner une clé permanente ou couper son accès se fait dans Réglages > Agents ({origin}/review/settings/agents), par la personne.": "The Dada Page connector gives these tools: read_guide for the instructions, publish_page, create_deck, create_document, list_folders, list_themes, check_inbox, list_tasks. If a tool is missing or fails, report it with report_bug. Renaming an agent, giving it a permanent key or cutting its access is done in Settings > Agents ({origin}/review/settings/agents), by the person.",
++  "Agents de l'équipe :": "The team's agents:",
++  "Agents : aucun visible d'ici.": "Agents: none visible from here.",
++  "accès coupé": "access cut",
++  ", avec une clé permanente": ", with a permanent key",
++  "Aucun outil d'agent ne renomme, ne coupe ni ne crée de clé : la personne le fait ici, dans Réglages > Agents, avec le menu « … » de chaque ligne. Ne demande jamais une clé dans la conversation.": "No agent tool renames an agent, cuts its access or creates a key: the person does it here, in Settings > Agents, with the “…” menu of each row. Never ask for a key in the conversation.",
++  "Clés actives (noms seulement, jamais la clé) :": "Active keys (names only, never the key):",
++  "Clés actives : aucune.": "Active keys: none.",
++  "- {name} (id {id}), {level}, créée le {date}, {expiry}": "- {name} (id {id}), {level}, created {date}, {expiry}",
++  "Clés révoquées : {n}.": "Revoked keys: {n}.",
++  "Les clés servent aux scripts et aux outils qui ne se connectent pas avec un compte. Un admin les crée, les renouvelle et les révoque ici ; aucun outil d'agent ne les touche. Ne demande jamais une clé dans la conversation.": "Keys are for scripts and tools that do not sign in with an account. An admin creates, renews and revokes them here; no agent tool touches them. Never ask for a key in the conversation.",
++  "Pages ouvertes à tous par lien :": "Pages open to anyone with the link:",
++  "Pages publiques : aucune.": "Public pages: none.",
++  "- « {name} » (page_id {id}), lien {origin}/artifacts/{id}": "- “{name}” (page_id {id}), link {origin}/artifacts/{id}",
++  "Une page devient publique ou réservée à l'équipe depuis « Partager », ou ici ; aucun outil d'agent ne change qui y a accès. Avec le connecteur Dada Page, read_comments lit les retours d'une page et publish_page avec son page_id en propose une nouvelle version, au même lien.": "A page becomes public or team only from “Share”, or here; no agent tool changes who has access. With the Dada Page connector, read_comments reads a page's feedback, and publish_page with its page_id proposes a new version, at the same link.",
++  "Sujet : déménager toute cette Dada Page (projets, pages, versions, commentaires, médias, équipe).": "Subject: move this whole Dada Page (projects, pages, versions, comments, media, team).",
++  "organisation hébergée par Dada Page": "organisation hosted by Dada Page",
++  "Dada Page sur notre propre serveur": "Dada Page on our own server",
++  "Ici : {where}, version {version}. Projets : {projects}, pages : {pages}, médias : {media}, personnes : {people}.": "Here: {where}, version {version}. Projects: {projects}, pages: {pages}, media: {media}, people: {people}.",
++  "Ce qui ne suit pas :": "What does not come along:",
++  "Avec le connecteur Dada Page : check_move donne l'état et la prochaine étape, start_move prépare. Rien ne part sans que je confirme sur la page Avancé.": "With the Dada Page connector: check_move gives the state and the next step, start_move prepares. Nothing leaves until I confirm on the Advanced page.",
++  "Vers notre propre serveur : 1. start_move avec action \"export\", je confirme. 2. Installe Dada Page sur le serveur (deploy/selfhost dans github.com/Hint3rland/dada-page), même version ou plus récente. 3. Je lance sur le serveur la commande affichée sur la page Avancé (./move.sh receive …). 4. On vérifie ensemble, puis je renvoie l'ancienne adresse vers la nouvelle.": "To our own server: 1. start_move with action \"export\", I confirm. 2. Install Dada Page on the server (deploy/selfhost in github.com/Hint3rland/dada-page), same version or newer. 3. On the server, I run the command shown on the Advanced page (./move.sh receive …). 4. We check together, then I redirect the old address to the new one.",
++  "Pour recevoir ici une Dada Page de notre serveur : start_move avec action \"receive\", je confirme, check_move donne le code, puis start_move avec action \"send\" et ce code dans l'autre.": "To receive here a Dada Page from our server: start_move with action \"receive\", I confirm, check_move gives the code, then start_move with action \"send\" and that code in the other one.",
++  "Vers l'offre hébergée : 1. Je crée une organisation sur app.dadapage.com. 2. Dans cette nouvelle organisation : start_move avec action \"receive\", je confirme, check_move donne le code. 3. Ici : start_move avec action \"send\" et ce code, je confirme. 4. Sur le serveur : ./move.sh send (ou rien, si update.sh --install-cron est en place). 5. Suis avec check_move, on vérifie, puis je renvoie l'ancienne adresse vers la nouvelle.": "To the hosted offer: 1. I create an organisation on app.dadapage.com. 2. In that new organisation: start_move with action \"receive\", I confirm, check_move gives the code. 3. Here: start_move with action \"send\" and that code, I confirm. 4. On the server: ./move.sh send (or nothing, if update.sh --install-cron is in place). 5. Follow with check_move, we check, then I redirect the old address to the new one.",
++  "Ne demande jamais dans la conversation la commande qui contient l'archive : elle ouvre tout le contenu.": "Never ask in the conversation for the command that contains the archive: it opens all the content.",
++  "Projets :": "Projects:",
++  "- « {name} » (id {id})": "- “{name}” (id {id})",
++  "Avec le connecteur Dada Page : list_folders pour voir les projets et dossiers, create_folder pour en créer un (seulement si la personne le demande), move_to_folder pour ranger une page.": "With the Dada Page connector: list_folders to see projects and folders, create_folder to create one (only if the person asks), move_to_folder to file a page.",
++  "Ce réglage se change ici, dans l'app. Explique à la personne quoi faire, pas à pas.": "This setting is changed here, in the app. Explain to the person what to do, step by step.",
+   // Réglages > Abonnement sold by the team's agent (agent-billing.tsx)
+   "Renouvelé le {date}": "Renews on {date}",
+   "Forfait mensuel": "Monthly plan",
+@@ -507,6 +566,9 @@ const EN: Readonly<Record<string, string>> = {
    "Espace": "Workspace",
    "Les personnes qui peuvent ouvrir les pages réservées à l'équipe.": "People who can open team-only pages.",
    "Membres": "Members",
@@ -183,7 +382,7 @@ index 2b8255e..09b27e2 100644
    "Les pages que toute personne avec le lien peut ouvrir.": "Pages anyone with the link can open.",
    "Pages publiques": "Public pages",
    "Les dossiers de l'espace.": "The workspace folders.",
-@@ -641,4 +655,139 @@ const EN: Readonly<Record<string, string>> = {
+@@ -641,4 +703,139 @@ const EN: Readonly<Record<string, string>> = {
    "Laisser entrer le support Dada Page pour un temps limité. Tout ce qu'il fait est noté, et l'accès se coupe à tout moment.": "Let Dada Page support in for a limited time. Everything it does is logged, and you can end the access at any time.",
    "Mises à jour": "Updates",
    "La version installée, les nouveautés et la mise à jour automatique.": "The installed version, what is new, and automatic updates.",
