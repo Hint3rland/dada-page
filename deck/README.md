@@ -81,6 +81,7 @@ npm run example        # writes examples/demo.json and examples/demo.html
 npm test
 npm run typecheck
 npm run screenshots -- examples/demo.html /tmp/shots   # needs Playwright
+npm run check:free-html                               # edits a free HTML slide in a browser, needs Playwright
 ```
 
 Open `examples/demo.html` in a browser to try it.
@@ -88,6 +89,6 @@ Open `examples/demo.html` in a browser to try it.
 ## Known limits
 
 - In artifact-server's review page, "Annotate mode" turns clicks into comments. Turn it off (or press `P`) to present. Full screen depends on the host allowing it; otherwise presenting fills the review frame.
-- By hand: texts and slide order only. Images, layouts of an existing slide, themes and colours are still changed by the agent.
+- By hand: texts (free HTML slides too) and slide order only. A free slide that its own script rewrites, and words inside a drawing (SVG), stay with the agent. Images, layouts of an existing slide, themes and colours are still changed by the agent.
 - No export to PowerPoint or Google Slides yet. PDF works through print.
 - Fonts are system fonts (Inter, Helvetica, Georgia...), because pages cannot load stylesheets from other websites. Embedding a font file in the page would fix this at the cost of size.
