@@ -86,7 +86,7 @@ A person can belong to several organisations: each one has its own Dada Page con
 
 const INSTRUCTIONS = `Dada Page keeps what you make with people: pages (Web), slide decks (Deck) and documents (Doc). People open them by link, comment, and you publish new versions behind the same link.
 Use publish_page to publish a finished HTML page. Send one self-contained HTML document: inline all CSS and JavaScript, use data: URLs or https images. Scripts and stylesheets from other websites (CDNs) are blocked on the published page, so do not rely on them.
-To change a page that exists, call publish_page again with its page_id: this adds a new version and keeps the same stable link. Never publish a new page to change an old one; find its page_id with list_pages (query) or search_library. A second page with the same name in the same folder is refused unless the person asked for a copy (new_page: true).
+To change a page that exists, call edit_page for a few words, or publish_page again with its page_id for more: this adds a new version and keeps the same stable link. Never publish a new page to change an old one; find its page_id with list_pages (query) or search_library. A second page with the same name in the same folder is refused unless the person asked for a copy (new_page: true).
 Use read_comments to see what people asked for on a page, then publish a new version that addresses it.
 People ask you things in comments by writing @Claude, @ChatGPT, @Agent or @IA. When the person mentions comments or asks what is waiting, call check_inbox (comments, tasks given to you, proposals decided), do each request, then answer_comment on its thread. inbox_history shows what you were asked before.`;
 
@@ -147,7 +147,7 @@ export function createServer(options: ConnectorOptions): McpServer {
     {
       title: "Publish a page",
       description:
-        "Publish a self-contained HTML page to Dada Page (Web) and get a link to share. With page_id (a page already published), this makes a draft; the person says yes in the chat (answer_proposal) and it becomes the new version behind the same link.",
+        "Publish a self-contained HTML page to Dada Page (Web) and get a link to share. With page_id (a page already published), this makes a draft; the person says yes in the chat (answer_proposal) and it becomes the new version behind the same link. To change a few words of a page, use edit_page instead.",
       inputSchema: z.object({
         title: z.string().min(1).max(200).describe("The page's name, as people will see it."),
         html: z.string().min(1).describe("One complete, self-contained HTML document (inline CSS and JS)."),
