@@ -3,6 +3,7 @@ import { fileAfterPublish, folderField, whyCannotAdd } from "./library-tools.js"
 import { findTwin, newPageField, twinMessage } from "./duplicates.js";
 import { workingOn } from "./presence.js";
 import { checkRules, checksField, questionField, withNote } from "./rule-checks.js";
+import { askedForField, startingPoint } from "./small-changes.js";
 import { proposeChange } from "./work-tools.js";
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
@@ -212,30 +213,33 @@ export function registerDeckTools(server: McpServer, client: ArtifactServerClien
         share_by_link: z.boolean().optional(),
         task_id: z.string().optional().describe("The task this work is for (see list_tasks)."),
         summary: z.string().max(500).optional().describe("One plain sentence on what changes for people, without technical words. Shown to the person who confirms."),
+        asked_for: askedForField,
         checks: checksField,
         question_id: questionField,
       }),
       outputSchema: publishedSchema.partial().extend({ proposal_id: z.string().optional(), status: z.string().optional(), summary: z.string().optional(), kind: z.string().optional(), review_link: z.string().optional(), page_id: z.string().optional(), name: z.string().optional() }),
     },
-    async ({ deck_id, edits, deck, share_by_link, task_id, summary, checks, question_id }): Promise<CallToolResult> =>
+    async ({ deck_id, edits, deck, share_by_link, task_id, summary, asked_for, checks, question_id }): Promise<CallToolResult> =>
       guard(async () => {
         if (!edits?.length && !deck) throw new Error("Send edits or a whole deck.");
         workingOn(library, deck_id, "writing");
         let next: Deck;
+        // Your draft that waits for a yes, if there is one: new edits add to it. Otherwise the deck people see.
+        const from = library ? await startingPoint(library, client, deck_id, "deck") : null;
+        const startDeck = async () => (from ? (JSON.parse(from.content) as Deck) : (await loadDeck(client, deck_id)).deck);
         const ops = await Promise.all(((edits ?? []) as DeckOp[]).map((e) => (e.op === "set_deck" && e.theme ? withTheme(e) : e)));
         if (deck) {
           let input = deck as DeckInput;
           if (input.theme) input = await withTheme(input);
           else {
             // A whole new deck keeps the theme it had.
-            const current = await loadDeck(client, deck_id);
-            input = { ...input, theme: current.deck.theme, theme_data: current.deck.theme_data };
+            const current = await startDeck();
+            input = { ...input, theme: current.theme, theme_data: current.theme_data };
           }
           next = normalizeDeck(input);
           if (ops.length) next = applyOps(next, ops);
         } else {
-          const current = await loadDeck(client, deck_id);
-          next = applyOps(current.deck, ops);
+          next = applyOps(await startDeck(), ops);
         }
         const ruleNote = await checkRules(library, { moment: "publish", title: next.title, ref: deck_id, task_id, checks, question_id });
         if (library) {
@@ -243,7 +247,7 @@ export function registerDeckTools(server: McpServer, client: ArtifactServerClien
           const render = await deckPageHtml(deck_id, next, editorBase).catch(() => undefined);
           // The deck opens on the first slide this change touches.
           const focus = firstSlideTouched(ops, next);
-          return withNote(await proposeChange(library, { kind: "deck", ref: deck_id, title: next.title, content: JSON.stringify(next, null, 2), summary, task_id, render, ...(focus ? { focus } : {}) }), ruleNote);
+          return withNote(await proposeChange(library, { kind: "deck", ref: deck_id, title: next.title, content: JSON.stringify(next, null, 2), summary, task_id, render, ...(focus ? { focus } : {}) }, asked_for && from ? { asked_for, live: from.live, client, editorBase } : undefined), ruleNote);
         }
         const r = await publishDeck(client, deck_id, next, editorBase, share_by_link);
         return withFiling(published(r, next, "Updated", editorBase), await fileAfterPublish(library, { kind: "deck", ref: r.pageId, title: r.name, url: r.links.review, content: JSON.stringify(next, null, 2) }));
@@ -270,7 +274,6 @@ export async function loadDeck(
   return { deck, versionId: page.versionId, name: page.name, reviewLink: page.reviewLink, current };
 }
 
-/** Publishes a new version of an existing deck. The page links to its editor, since its id is known. */
 /** The id of the first slide an edit changes, adds or moves (null for a deck-wide change). */
 export function firstSlideTouched(ops: readonly DeckOp[], next: Deck): string | null {
   for (const op of ops) {
@@ -291,18 +294,21 @@ export async function deckPageHtml(deckId: string, deck: Deck, editorBase?: stri
   return renderDeck(deck, { assets: await deckAssets(deck), links: { edit: editorBase ? editorBase + encodeURIComponent(deckId) : undefined } });
 }
 
+/** Publishes a new version of an existing deck. The page links to its editor, since its id is known. */
 export async function publishDeck(
   client: ArtifactServerClient,
   deckId: string,
   deck: Deck,
   editorBase?: string,
   shareByLink?: boolean,
+  onVersion?: string,
 ): Promise<PublishResult> {
   const r = await client.publishHtml({
     title: deck.title,
     html: await deckPageHtml(deckId, deck, editorBase),
     pageId: deckId,
     shareByLink,
+    onVersion,
   });
   await tagAsDeck(client, deckId);
   return r;

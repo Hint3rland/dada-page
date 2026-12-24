@@ -45,6 +45,8 @@ const published = {
 
 export const OUTPUT_SCHEMAS: Record<string, z.ZodType> = {
   // Pages (Web) and decks
+  edit_page: shape(published),
+  undo_change: shape(published),
   list_pages: shape({ pages: list("Pages, newest first: page_id, name, access.") }),
   read_comments: shape({ comments: list("Comment threads: id (thread_id), author, body, state, quoted text, version.") }),
   read_deck: shape({ deck_id: str("The deck's id."), version_id: str("The version read."), deck: any("The deck as data: title, theme, slides."), comments_by_slide: any("Open comments, by slide id.") }),

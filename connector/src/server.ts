@@ -19,6 +19,7 @@ import { pageTheme, withPageTheme, type ThemeClient } from "./themes.js";
 import { registerThemeTools, THEME_INSTRUCTIONS } from "./theme-tools.js";
 import { KEEPER_INSTRUCTIONS } from "./reminders.js";
 import { fileAfterPublish, folderField, LIBRARY_INSTRUCTIONS, registerLibraryTools, whyCannotAdd } from "./library-tools.js";
+import { registerSmallChanges } from "./small-changes.js";
 import { proposeChange, registerWorkTools, WORK_INSTRUCTIONS } from "./work-tools.js";
 import { DECISION_CARD_URI, registerAskToPublish } from "./chat-confirm.js";
 import { LIVE_INSTRUCTIONS, registerLiveTools } from "./live-tools.js";
@@ -284,6 +285,7 @@ export function createServer(options: ConnectorOptions): McpServer {
   if (options.library) {
     registerWorkTools(server, client, options.library, options.deckEditorBase);
     registerAskToPublish(server, client, options.library, options.deckEditorBase);
+    registerSmallChanges(server, client, options.library, options.deckEditorBase);
   }
   if (options.library) registerSkillTools(server, options.library);
   if (options.library) registerRoleTools(server, options.library);

@@ -1,6 +1,7 @@
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { publishConfirmed, registerAnswerProposal } from "./chat-confirm.js";
+import { publishAtOnce, type AskedFor } from "./small-changes.js";
 import type { ArtifactServerClient } from "./artifact-server.js";
 import type { LibraryClient } from "./library.js";
 import { pathOf, SKILL_NUDGE, taskOfChange } from "./reminders.js";
@@ -46,6 +47,8 @@ interface ProposalJson {
   status_label: string;
   by: string;
   decided_by: string | null;
+  /** Why a change the person asked for still needs their yes. */
+  why_ask?: string | null;
   link: string;
 }
 
@@ -94,11 +97,17 @@ const taskLine = (t: TaskJson, you?: Who) =>
 export async function proposeChange(
   library: LibraryClient,
   input: { kind: "page" | "deck"; ref: string; title: string; content: string; summary?: string; task_id?: string; render?: string; focus?: string },
+  asked?: AskedFor,
 ): Promise<CallToolResult> {
+  // A small change the person asked for goes out now, when the project allows it.
+  if (asked) {
+    const out = await publishAtOnce(library, input, asked);
+    if (out) return out;
+  }
   // Without a task, the change gets one by itself: it follows the change, so nobody has to close it.
   const path = await pathOf(library, input.ref);
   const task_id = input.task_id ?? (await taskOfChange(library, { kind: input.kind, ref: input.ref, title: input.title, path }));
-  const r = await library.core<{ proposal: ProposalJson; revised: boolean; can_say_yes?: boolean }>("POST", "/proposals", { ...input, task_id });
+  const r = await library.core<{ proposal: ProposalJson; revised: boolean; can_say_yes?: boolean }>("POST", "/proposals", { ...input, task_id, ...(asked ? { asked_for: asked.asked_for, live: asked.live, ask: true } : {}) });
   const link = library.link(r.proposal.link);
   const board = !r.revised && path && !path.length ? " Reminder: it sits outside any project. If it belongs to one, file it with move_to_folder." : "";
   // The person answers in the chat, once for all the changes, unless someone else has to confirm.
@@ -107,7 +116,7 @@ export async function proposeChange(
       ? `Your person cannot confirm this one: someone in charge of the project does it here: ${link}`
       : `Do not ask the person yet if you still have work to do. When everything is ready, call ask_to_publish once, with all the proposals that wait; if they answer in words, answer_proposal passes them on. Never answer for them.`;
   return ok(
-    `${r.revised ? "Updated your open proposal" : "Proposed the change"} to "${r.proposal.title}" (proposal_id ${r.proposal.id}). It is not published yet; people who have the page open see your draft live. ${next} Publishing again with the same page_id updates this draft.${board}`,
+    `${r.revised ? "Updated your open proposal" : "Proposed the change"} to "${r.proposal.title}" (proposal_id ${r.proposal.id}). It is not published yet; people who have the page open see your draft live. ${r.proposal.why_ask ? `Your person asked for it, but it needs their yes: ${r.proposal.why_ask}. ` : ""}${next} Publishing again with the same page_id updates this draft.${board}`,
     { proposal_id: r.proposal.id, page_id: input.ref, name: r.proposal.title, status: r.proposal.status, review_link: link, summary: r.proposal.summary || input.summary || "", kind: input.kind },
   );
 }

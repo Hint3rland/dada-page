@@ -204,6 +204,7 @@ img.av.face{display:inline-block;background:none;border-radius:28%;object-fit:co
 .row .l1{display:flex;align-items:center;gap:6px;font-size:14px}
 .row .l2{font-size:13px;color:var(--d-ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .row .l2 b{font-weight:500;color:var(--d-ink)}
+.row .l3{display:block;font-size:13px;color:var(--d-ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .row .for{color:var(--d-ink-2)}
 .row .tm{margin-left:auto;font-size:12px;color:var(--d-ink-3);white-space:nowrap}
 .now{font-size:11px;font-weight:600;padding:1px 6px;border-radius:999px;background:light-dark(#e6f4ea,#1f3326);color:light-dark(#1e7b34,#7fd394)}

@@ -44,6 +44,14 @@ interface ProposalJson {
   link: string;
 }
 
+/** Publishes the content core keeps for a page (its HTML) or a deck (its data), as a new version behind the same link. */
+export function publishContent(client: ArtifactServerClient, item: { kind: string; ref: string; title: string; content: string }, editorBase?: string, onVersion?: string) {
+  // Decks go through the deck publisher, so they keep their theme, fonts and editor link.
+  return item.kind === "deck"
+    ? publishDeck(client, item.ref, JSON.parse(item.content) as Deck, editorBase, undefined, onVersion)
+    : client.publishHtml({ title: item.title, html: item.content, pageId: item.ref, ...(onVersion ? { onVersion } : {}) });
+}
+
 /** Publishes a proposal a person confirmed: the page or deck gets its new version behind the same link. */
 export async function publishConfirmed(library: LibraryClient, client: ArtifactServerClient, proposalId: string, editorBase?: string) {
   const id = encodeURIComponent(proposalId);
@@ -53,11 +61,7 @@ export async function publishConfirmed(library: LibraryClient, client: ArtifactS
   // Check the right to push before publishing anything, so a refusal never leaves the page published
   // while the proposal still reads "confirmed".
   if (d.can_push === false) throw new Error(`${d.why_not_push ?? "Not yours to push."} Nothing was published.`);
-  // Decks go through the deck publisher, so they keep their theme, fonts and editor link.
-  const r =
-    d.proposal.kind === "deck"
-      ? await publishDeck(client, d.proposal.ref, JSON.parse(d.content) as Deck, editorBase)
-      : await client.publishHtml({ title: d.proposal.title, html: d.content, pageId: d.proposal.ref });
+  const r = await publishContent(client, { ...d.proposal, content: d.content }, editorBase);
   await library.core("POST", `/proposals/${id}/pushed`, {});
   return { result: r, proposal: d.proposal };
 }
@@ -110,7 +114,8 @@ export function registerAnswerProposal(server: McpServer, client: ArtifactServer
 
 /** A proposal as the question needs it (core's POST /proposals/:id/card). */
 interface Asked {
-  proposal: ProposalJson & { summary: string };
+  /** why_ask: why a change they asked for still needs their yes. */
+  proposal: ProposalJson & { summary: string; why_ask?: string | null };
   draft: string;
   can_say_yes: boolean;
   open_link?: string | null;
@@ -198,7 +203,7 @@ export function registerAskToPublish(server: McpServer, client: ArtifactServerCl
         ],
         structuredContent: {
           question,
-          changes: asked.map((d) => ({ proposal_id: d.proposal.id, draft: d.draft, name: d.proposal.title, summary: d.proposal.summary, review_link: library.link(d.proposal.link) })),
+          changes: asked.map((d) => ({ proposal_id: d.proposal.id, draft: d.draft, name: d.proposal.title, summary: d.proposal.summary, ...(d.proposal.why_ask ? { why: d.proposal.why_ask } : {}), review_link: library.link(d.proposal.link) })),
           ...(seen ? { look_at: seen.proposal.id } : {}),
         },
       };

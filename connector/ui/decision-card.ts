@@ -12,7 +12,7 @@ import "./decision-card.css";
 interface Asked {
   question: string;
   /** `draft`: which draft the question is about. */
-  changes: { proposal_id: string; draft: string; name: string; summary?: string; review_link: string }[];
+  changes: { proposal_id: string; draft: string; name: string; summary?: string; why?: string; review_link: string }[];
   look_at?: string;
 }
 type State = "waiting" | "changed" | "confirmed" | "published" | "refused";
@@ -113,7 +113,8 @@ function start(given: unknown) {
   const several = changes.length > 1;
   questionEl.textContent = asked.question;
   about = changes.map((c) => c.name).join(", ");
-  aboutEl.textContent = several ? "" : about;
+  // Why this one is asked, when they had asked for it: "Devis · le lien est public".
+  aboutEl.textContent = several ? "" : [about, changes[0]!.why].filter(Boolean).join(" · ");
   card.classList.toggle("several", several);
   if (several) drawList();
   else setLink(changes[0]!.review_link, "Voir le détail");
@@ -206,7 +207,7 @@ function drawList(all = changes.length <= SHOWN) {
       const label = document.createElement("label");
       const tick = Object.assign(document.createElement("input"), { type: "checkbox", checked: !aside.has(c.proposal_id) });
       const text = Object.assign(document.createElement("span"), { className: "text" });
-      text.append(Object.assign(document.createElement("span"), { textContent: c.name }), Object.assign(document.createElement("span"), { className: "what", textContent: c.summary ?? "" }));
+      text.append(Object.assign(document.createElement("span"), { textContent: c.name }), Object.assign(document.createElement("span"), { className: "what", textContent: [c.summary, c.why].filter(Boolean).join(" · ") }));
       label.append(tick, text);
       const detail = Object.assign(document.createElement("a"), { href: c.review_link, textContent: "Détail" });
       detail.setAttribute("aria-label", `Détail : ${c.name}`);

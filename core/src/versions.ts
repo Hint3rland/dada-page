@@ -37,6 +37,10 @@ export interface Version {
   message: string;
   person: { name: string; email: string };
   agent: { id: string; name: string } | null;
+  /** What the person asked for in their agent's chat, in their words. */
+  asked: string | null;
+  /** The version this one took back. */
+  undoes: string | null;
 }
 
 const SAFE = /^[A-Za-z0-9_-][A-Za-z0-9._-]{0,119}$/;
@@ -154,7 +158,7 @@ export class VersionStore {
     const { stdout } = await this.git(dir, [
       "log",
       `-n${Math.min(Math.max(limit, 1), 500)}`,
-      "--format=%H%x1f%aI%x1f%an%x1f%ae%x1f%s%x1f%(trailers:key=Agent,valueonly,separator=%x2c)%x1e",
+      "--format=%H%x1f%aI%x1f%an%x1f%ae%x1f%s%x1f%(trailers:key=Agent,valueonly,separator=%x2c)%x1f%(trailers:key=Asked-in-chat,valueonly,separator=%x2c)%x1f%(trailers:key=Undo-of,valueonly,separator=%x2c)%x1e",
       "--",
       path,
     ]).catch(() => ({ stdout: "" }));
@@ -163,9 +167,9 @@ export class VersionStore {
       .map((r) => r.trim())
       .filter(Boolean)
       .map((r) => {
-        const [sha, date, name, email, message, agentRaw] = r.split("\x1f");
+        const [sha, date, name, email, message, agentRaw, asked, undoes] = r.split("\x1f");
         const m = /^(agt_[0-9a-f]+)\s*\((.*)\)\s*$/.exec((agentRaw ?? "").trim());
-        return { sha: sha!, date: date!, message: message!, person: { name: name!, email: email! }, agent: m ? { id: m[1]!, name: m[2]! } : null };
+        return { sha: sha!, date: date!, message: message!, person: { name: name!, email: email! }, agent: m ? { id: m[1]!, name: m[2]! } : null, asked: asked?.trim() || null, undoes: undoes?.trim() || null };
       });
   }
 
