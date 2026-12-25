@@ -1158,7 +1158,7 @@ export async function createApp(
   const driveApp = opts.driveApp !== undefined ? opts.driveApp : driveAppFromEnv(process.env);
   const drive = driveApp ? new Drive(driveApp, connections, opts.googleUrls ?? googleUrls()) : null;
   // The whole install's backup: backup.sh's folder, read-only (deploy/selfhost mounts it on /backups).
-  const installBackup = new InstallBackup(store.db, secretBox, connections, drive, process.env.DADA_INSTALL_BACKUPS?.trim() || null, updates.dir, new URL(config.publicUrl).host);
+  const installBackup = new InstallBackup(store.db, secretBox, connections, drive, process.env.DADA_INSTALL_BACKUPS?.trim() || null, updates.dir, new URL(config.publicUrl).host, process.env.DADA_BACKUP_MANAGED === "1");
   const cloudJobs = drive ? new CloudJobs({ store, library, connections, drive, mediatheque, exporter, installBackup }) : null;
   if (cloudJobs && process.env.DADA_CLOUD_JOBS !== "off") cloudJobs.start();
   const dadaland = new Dadaland(store.db, secretBox, opts.dadalandMcp);

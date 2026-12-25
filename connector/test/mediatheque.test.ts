@@ -93,9 +93,19 @@ describe.skipIf(!withCore || !hasFfmpeg)("media library tools, against core", ()
     expect(one).toMatch(/original on disk "Disque repérages"/);
     expect(one).toMatch(/Made with: Image générée; Modèle 2; prompt: Un quai la nuit; Référence: Plan 3/);
     expect(one).toMatch(/Added by: Léa with /);
+    // Whole addresses: a page is shown from another domain, where /id/media/… alone finds nothing.
+    let ready: any;
+    await expect.poll(async () => (ready = (await call("read_media", { id: ids[0]! })).structuredContent).preview_state, { timeout: 15_000 }).toBe("ready");
+    const listed = (await call("list_media", { folder: "Nuit Blanche", tags: ["Inès"] })).structuredContent.items[0];
+    for (const m of [ready, listed]) {
+      for (const url of [m.thumb_url, m.preview_url]) {
+        expect(url.startsWith(`${base}/id/media/med_`)).toBe(true);
+        expect((await fetch(url)).status).toBe(200);
+      }
+    }
     await call("tag_media", { ids: [ids[0]!], made_with: { by: "Nora" } });
     expect((await call("read_media", { id: ids[0]! })).structuredContent.made_with).toMatchObject({ by: "Nora", model: "Modèle 2" });
-  });
+  }, 20_000);
 
   it("tags, sets the status and moves several at once", async () => {
     const r = await call("tag_media", { ids, add_tags: ["Lieux/Toit Pigalle"], remove_tags: ["Lieux/Quai de Seine"], status: "Sélection", folder: "Nuit Blanche/Sélection" });

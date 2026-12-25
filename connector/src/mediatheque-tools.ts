@@ -147,6 +147,15 @@ export function registerMediathequeTools(server: McpServer, library: LibraryClie
     });
   }
 
+  // Core gives short addresses (/id/media/…). Agents paste them in pages, which live on another domain: give the whole address.
+  const full = (url: string | null) => (url?.startsWith("/") ? library.link(url) : url);
+  const withFullAddresses = (m: MediaItem): MediaItem => ({
+    ...m,
+    thumb_url: full(m.thumb_url),
+    preview_url: full(m.preview_url),
+    original: { ...m.original, download_url: full(m.original.download_url) },
+  });
+
   server.registerTool(
     "list_media",
     {
@@ -182,6 +191,7 @@ export function registerMediathequeTools(server: McpServer, library: LibraryClie
         p.set("offset", String(offset ?? 0));
         p.set("limit", String(limit ?? 50));
         const out = await api<{ items: MediaItem[]; total: number; offset: number }>("GET", `/mediatheque/items?${p}`);
+        out.items = out.items.map(withFullAddresses);
         const lines: string[] = [];
         let overview: Overview | null = null;
         if (!filtered) {
@@ -212,7 +222,7 @@ export function registerMediathequeTools(server: McpServer, library: LibraryClie
     },
     async ({ id }) =>
       guard(async () => {
-        const m = await api<MediaItem>("GET", `/mediatheque/items/${encodeURIComponent(id)}`);
+        const m = withFullAddresses(await api<MediaItem>("GET", `/mediatheque/items/${encodeURIComponent(id)}`));
         const text = [
           line(m),
           m.taken_at ? `Taken: ${m.taken_at}` : "",
@@ -275,7 +285,7 @@ export function registerMediathequeTools(server: McpServer, library: LibraryClie
             }
             const orig = it.origin ?? o;
             done.push(
-              await api<MediaItem>("POST", "/mediatheque/items", {
+              withFullAddresses(await api<MediaItem>("POST", "/mediatheque/items", {
                 file_id: fileId,
                 folder_id: fid,
                 name: it.name,
@@ -285,7 +295,7 @@ export function registerMediathequeTools(server: McpServer, library: LibraryClie
                 origin: orig,
                 taken_at: it.taken_at,
                 made_with: made || it.made_with ? { ...made, ...it.made_with, context: [...(made?.context ?? []), ...(it.made_with?.context ?? [])] } : undefined,
-              }),
+              })),
             );
           } catch (e) {
             errors.push(`item ${i + 1}${it.name ? ` (${it.name})` : ""}: ${e instanceof Error ? e.message : String(e)}`);
@@ -339,6 +349,7 @@ export function registerMediathequeTools(server: McpServer, library: LibraryClie
         if (made_with) patch.made_with = made_with;
         if (!Object.keys(patch).length) throw new Error("Nothing to change: give add_tags, remove_tags, status, folder, name, origin or made_with.");
         const out = await api<{ items: MediaItem[]; errors: { id: string; error: string }[] }>("POST", "/mediatheque/batch", { ids, ...patch });
+        out.items = out.items.map(withFullAddresses);
         const text = [
           `Changed ${out.items.length} of ${ids.length} media.`,
           ...out.items.slice(0, 50).map(line),

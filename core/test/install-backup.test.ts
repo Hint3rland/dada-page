@@ -359,3 +359,59 @@ esac
     expect(i.run().status).toBe(0);
   });
 });
+
+describe("install backup on the hosted offer: only the copy on the Drive is theirs", () => {
+  const prev = { jobs: process.env.DADA_CLOUD_JOBS, index: process.env.DADA_MEDIA_INDEX, dir: process.env.DADA_INSTALL_BACKUPS, managed: process.env.DADA_BACKUP_MANAGED };
+  const backups = mkdtempSync(join(tmpdir(), "dada-backups-"));
+  const data = mkdtempSync(join(tmpdir(), "dada-data-"));
+  const store = new Store(":memory:");
+  let g: Awaited<ReturnType<typeof fakeGoogle>>;
+  let close = () => {};
+  afterAll(() => {
+    close();
+    g?.close();
+    for (const [k, v] of [["DADA_CLOUD_JOBS", prev.jobs], ["DADA_MEDIA_INDEX", prev.index], ["DADA_INSTALL_BACKUPS", prev.dir], ["DADA_BACKUP_MANAGED", prev.managed]] as const)
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+  });
+
+  it("nothing about the server in the card, and never asks for our archives to be removed", async () => {
+    Object.assign(process.env, { DADA_CLOUD_JOBS: "off", DADA_MEDIA_INDEX: "off", DADA_INSTALL_BACKUPS: backups, DADA_BACKUP_MANAGED: "1" });
+    g = await fakeGoogle();
+    const config = loadConfig({ DADA_PUBLIC_URL: "http://localhost:4997", DADA_DATA_DIR: data, DADA_INTERNAL_SECRET: "s3cret" });
+    const ws = store.createWorkspace("Studio", "selfhost");
+    const owner = store.createUser("lea@example.com", "Léa", "owner-password");
+    store.addMember(ws.id, owner.id, "owner");
+    const cookie = `dada_session=${store.createSession(owner.id)}`;
+    const made = await createApp(config, store, { driveApp: { clientId: "cid", clientSecret: "csecret", apiKey: "key", appId: "123" }, googleUrls: g.urls });
+    const server = made.app.listen(0);
+    await new Promise((r) => server.once("listening", r));
+    close = () => server.close();
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const get = async (path: string) => (await fetch(`${base}${path}`, { headers: { cookie } })).text();
+    const post = (path: string, form: Record<string, string>) =>
+      fetch(`${base}${path}`, { method: "POST", redirect: "manual", headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(form) });
+    const state = new URL((await post("/id/connections/google-drive/start", {})).headers.get("location")!).searchParams.get("state")!;
+    await get(`/id/connections/google-drive/callback?state=${state}&code=${g.code("lea@gmail.com")}`);
+    const cx = /name="connection_id"><option value="([^"]+)"/.exec(await get("/id/connections"))![1]!;
+    await post("/id/connections/install-backup", { connection_id: cx, enabled: "1", keep: "7", free_local: "1" });
+
+    let page = await get("/id/connections");
+    expect(page).toContain("La première partira cette nuit");
+    for (const word of ["Libérer la place", "update.sh", "Sauvegarder maintenant", "deploy/selfhost/decrypt-backup.sh fichier"]) expect(page).not.toContain(word);
+
+    const path = join(backups, "dada-20261223-0300.tar.gz");
+    writeFileSync(path, randomBytes(5000));
+    utimesSync(path, new Date(Date.now() - 3600_000), new Date(Date.now() - 3600_000));
+    await post("/id/connections/install-backup/key", {});
+    await made.cloudJobs!.tick();
+    expect([...g.files.values()].filter((f) => f.name.endsWith(".dadaenc")).length).toBe(1);
+    expect(readFileSync(join(data, "update", "backup-sent"), "utf8")).toBe("");
+
+    // A night that failed is said without the server's details.
+    writeFileSync(join(data, "update", "backup-status.json"), JSON.stringify({ state: "failed", at: new Date().toISOString(), message: "Pas assez de place sur le serveur" }));
+    page = await get("/id/connections");
+    expect(page).toContain("vous n'avez rien à faire");
+    expect(page).not.toContain("Pas assez de place");
+  });
+});
