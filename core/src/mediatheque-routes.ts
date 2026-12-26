@@ -12,7 +12,9 @@ import type { Actor } from "./work-routes.ts";
  * same calls), the app at /id/mediatheque.
  *
  *   GET    /id/api/mediatheque/items?folder=&deep=&q=&kind=&status=&tags=&untagged=&sort=&offset=&limit=
+ *          with ids=<mit_…,mit_…>: these media, in this order
  *   GET    /id/api/mediatheque/items/:id
+ *   POST   /id/api/mediatheque/files           {ids: [med_…]}  what these files are: original, light version or thumbnail
  *   POST   /id/api/mediatheque/items           {file_id, folder_id?, name?, tags?, status?, keep_original?, origin?, taken_at?, made_with?}
  *   PATCH  /id/api/mediatheque/items/:id       {name?, folder_id?, status?, tags?, add_tags?, remove_tags?, origin?, made_with?}
  *   POST   /id/api/mediatheque/batch           {ids, ...same as PATCH}
@@ -71,6 +73,7 @@ export function mountMediatheque(app: Express, deps: MediathequeDeps): void {
     const q = req.query as Record<string, string | undefined>;
     const many = (v?: string) => (v ? v.split(",").map((s) => s.trim()).filter(Boolean) : undefined);
     return {
+      ids: many(q.ids)?.slice(0, 500),
       folder: q.folder || null,
       deep: q.deep !== "0",
       where: q.where === "unfiled" ? "unfiled" : "all",
@@ -123,6 +126,11 @@ export function mountMediatheque(app: Express, deps: MediathequeDeps): void {
       }
       return mediatheque.batch(viewer(a), who(a, req), ids, patch);
     }),
+  );
+  app.post(
+    "/id/api/mediatheque/files",
+    json,
+    api((a, req) => ({ files: mediatheque.filesOf(viewer(a), Array.isArray(req.body?.ids) ? (req.body.ids as unknown[]).map(String) : []) })),
   );
   app.get("/id/api/mediatheque/overview", api((a, req) => ({ ...mediatheque.overview(viewer(a), (req.query.folder as string) || null), storage: deps.storage?.() ?? null })));
   app.get(

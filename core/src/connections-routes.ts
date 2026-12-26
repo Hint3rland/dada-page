@@ -8,6 +8,7 @@ import type { Drive } from "./drive.ts";
 import { safeName, type Exporter } from "./export.ts";
 import type { Folder, Item, Library, Viewer } from "./library.ts";
 import { KEEP_CHOICES, type InstallBackup } from "./install-backup.ts";
+import { attachment } from "./media.ts";
 import type { Mediatheque } from "./mediatheque.ts";
 import { esc, page } from "./views.ts";
 import type { Actor } from "./work-routes.ts";
@@ -578,9 +579,8 @@ ${await installCard(a, req, mineDrive)}
         const v = r.headers.get(h);
         if (v) res.set(h, v);
       }
-      const ascii = ext.name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
       res.set("Content-Type", ext.mime || "application/octet-stream");
-      res.set("Content-Disposition", `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(ext.name)}`);
+      res.set("Content-Disposition", attachment(ext.name));
       res.set("Cache-Control", "private, no-store").set("X-Content-Type-Options", "nosniff");
       Readable.fromWeb(r.body as never).pipe(res);
     } catch (error) {

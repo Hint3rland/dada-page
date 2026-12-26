@@ -18,12 +18,8 @@
 .choice label:has(:checked) { background: var(--theme-bg); font-weight: 600; box-shadow: 0 0 0 1px var(--theme-line); } .choice label:has(:focus-visible) { outline: 2px solid var(--theme-text); }
 @media (min-width: 768px) { .choice { justify-self: start; } } @media (min-width: 768px) and (pointer: fine) { .choice label { min-height: calc(var(--tap) - 6px); } }
 
-/* Gallery: images with their caption under them. Add .wide to one figure to give a rhythm. */
-.gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(46%, 220px), 1fr)); gap: 16px; }
-.gallery figure { margin: 0; min-width: 0; } .gallery figcaption { margin-top: 8px; color: var(--theme-muted); font-size: 14px; }
-.gallery .pic { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--r); background: var(--soft); outline: 1px solid var(--theme-line); outline-offset: -1px; }
-.gallery .wide { grid-column: 1 / -1; } .gallery .wide .pic { aspect-ratio: 16 / 9; }
-@media (min-width: 768px) { .gallery .wide { grid-column: span 2; } .gallery .wide .pic { aspect-ratio: auto; height: calc(100% - 30px); } }
+/* Gallery: nothing to copy here, <dada-gallery> brings its own style. --row is the height of its rows (250px). */
+dada-gallery { --row: 250px; }
 
 /* Steps: dates, or the order of things. aria-current marks today's step. */
 .steps { display: grid; padding: 0; list-style: none; }
@@ -84,11 +80,11 @@
       <label><input type="radio" name="view" value="images" checked>Images</label><label><input type="radio" name="view" value="dates">Dates</label><label><input type="radio" name="view" value="budget">Budget</label>
     </fieldset>
 
-    <!-- block: gallery. Use <img class="pic" alt="…" loading="lazy">; the empty boxes hold the place of images to come. -->
-    <div class="gallery" data-view="images">
-      <figure class="wide"><div class="pic"></div><figcaption>Quai de Seine, au lever du jour</figcaption></figure>
-      <figure><div class="pic"></div><figcaption>Le toit, côté cour</figcaption></figure>
-      <figure><div class="pic"></div><figcaption>La halle, entrée des camions</figcaption></figure>
+    <!-- block: gallery. One tag, filled when you publish: folder="Project/Folder", or media="mit_a, mit_b" to choose and
+         order them. Thumbnails, light films on a click and links to the originals come by themselves. Images that are not in
+         the media library yet: add_media first. -->
+    <div data-view="images">
+      <dada-gallery folder="Le Lac/Repérages"></dada-gallery>
     </div>
 
     <!-- block: steps -->
