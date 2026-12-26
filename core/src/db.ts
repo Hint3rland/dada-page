@@ -612,12 +612,15 @@ export class Store {
       .prepare(`SELECT ${INVITE_COLS} FROM invites WHERE project_id = ? AND accepted_at IS NULL AND expires_at > ? ORDER BY expires_at DESC`)
       .all(projectId, new Date().toISOString()) as unknown as Invite[];
   }
+  /** An invitation that can still be accepted. */
   inviteByToken(token: string): Invite | null {
-    const invite = this.db
-      .prepare(`SELECT ${INVITE_COLS} FROM invites WHERE token_hash = ?`)
-      .get(hashToken(token)) as Invite | undefined;
+    const invite = this.anyInviteByToken(token);
     if (!invite || invite.accepted_at || invite.expires_at < new Date().toISOString()) return null;
     return invite;
+  }
+  /** Also the used and expired ones: a member who opens an old link goes to their team. */
+  anyInviteByToken(token: string): Invite | null {
+    return (this.db.prepare(`SELECT ${INVITE_COLS} FROM invites WHERE token_hash = ?`).get(hashToken(token)) as Invite | undefined) ?? null;
   }
   /** Active members plus invitations still open: what counts against a plan's member limit. */
   seatCount(workspaceId: string): number {

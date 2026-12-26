@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createRequire } from "node:module";
 import express, { type NextFunction, type Request, type Response } from "express";
+import { rateLimit } from "express-rate-limit";
 import { importJWK, jwtVerify, createLocalJWKSet, SignJWT, type JWK } from "jose";
 import type Provider from "oidc-provider";
 import { ArtifactServerBridge } from "./artifact-server.ts";
@@ -429,14 +430,34 @@ export async function createApp(
   });
 
   // ---------- accept an invitation ----------
-  app.get("/id/invite/:token", (req, res) => {
+  /**
+   * A link that can't be accepted any more. Signing in already takes an invitation sent to that address, so people
+   * come back to a used link right after joining: members go to their team (or the project), a used link asks a
+   * signed-out person to sign in. Anyone else sees the same page as for an unknown link, which says nothing about the team.
+   */
+  const closedInvite = (req: Request, res: Response) => {
+    const invite = store.anyInviteByToken(String(req.params.token));
+    const user = currentUser(req);
+    if (invite?.accepted_at && !user) return res.redirect(303, `/id/login?next=${encodeURIComponent(req.originalUrl)}`);
+    const membership = invite && user ? store.membership(invite.workspace_id, user.id) : null;
+    if (invite && user && membership?.status === "active") {
+      const viewer = { userId: user.id, workspaceId: invite.workspace_id, role: membership.role };
+      const project = invite.project_id && library.canSeeFolder(viewer, invite.project_id) ? invite.project_id : null;
+      res.cookie(WORKSPACE_COOKIE, invite.workspace_id, { httpOnly: true, secure, sameSite: "lax", path: "/id", maxAge: 365 * 86400_000 });
+      return res.redirect(303, signIn.afterSignIn(user, project ? `/id/projects/${project}` : "/id"));
+    }
+    res.status(404).send(authPage({ title: "Invitation", body: `<h1>Invitation expirée</h1><p class="lead">Ce lien n'est plus valable. Demande-en un nouveau à ton équipe.</p>` }));
+  };
+  // Slows down anyone trying links one after the other.
+  const inviteLimit = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: "draft-8", legacyHeaders: false, validate: { trustProxy: false } });
+  app.get("/id/invite/:token", inviteLimit, (req, res) => {
     const invite = store.inviteByToken(req.params.token);
-    if (!invite) return res.status(404).send(authPage({ title: "Invitation", body: `<h1>Invitation expirée</h1><p class="lead">Ce lien n'est plus valable. Demande-en un nouveau à ton équipe.</p>` }));
+    if (!invite) return closedInvite(req, res);
     res.send(invitePage(req, invite));
   });
-  app.post("/id/invite/:token", form, sameOrigin, async (req, res) => {
+  app.post("/id/invite/:token", inviteLimit, form, sameOrigin, async (req, res) => {
     const invite = store.inviteByToken(req.params.token);
-    if (!invite) return res.status(404).send(authPage({ title: "Invitation", body: `<h1>Invitation expirée</h1><p class="lead">Ce lien n'est plus valable.</p>` }));
+    if (!invite) return closedInvite(req, res);
     let user = currentUser(req);
     if (!user && signIn.passwords && !store.userByEmail(invite.email)) {
       // No e-mail service: the invitation link is the proof. Make the account here.
