@@ -1,12 +1,12 @@
 import { meterTools, type UsageMeter } from "./usage.js";
-import { registerAppResource, registerAppTool, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
+import { registerAppResource, RESOURCE_MIME_TYPE } from "@modelcontextprotocol/ext-apps/server";
 import { McpServer, type CallToolResult } from "@modelcontextprotocol/server";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { findTwin, newPageField, twinMessage } from "./duplicates.js";
-import { streamDraft, workingOn } from "./presence.js";
+import { workingOn } from "./presence.js";
 import { ArtifactServerClient } from "./artifact-server.js";
 import { BugSink, registerBugTool, type ReportContext } from "./bug-reports.js";
 import { DECK_INSTRUCTIONS, registerDeckTools } from "./deck-tools.js";
@@ -20,7 +20,7 @@ import { registerThemeTools, THEME_INSTRUCTIONS } from "./theme-tools.js";
 import { KEEPER_INSTRUCTIONS } from "./reminders.js";
 import { fileAfterPublish, folderField, LIBRARY_INSTRUCTIONS, registerLibraryTools, whyCannotAdd } from "./library-tools.js";
 import { proposeChange, registerWorkTools, WORK_INSTRUCTIONS } from "./work-tools.js";
-import { askInChat, registerChatConfirm } from "./chat-confirm.js";
+import { DECISION_CARD_URI, registerAskToPublish } from "./chat-confirm.js";
 import { LIVE_INSTRUCTIONS, registerLiveTools } from "./live-tools.js";
 import { registerSkillTools, SKILL_INSTRUCTIONS } from "./skill-tools.js";
 import { checkRules, checksField, questionField, RULE_INSTRUCTIONS, withNote } from "./rule-checks.js";
@@ -35,20 +35,17 @@ import { registerSourceTools, SOURCE_INSTRUCTIONS, type SourceClient } from "./s
 import { withToolHints } from "./tool-hints.js";
 import { icons, withToolIcons } from "./icons.js";
 import { withOutputSchemas } from "./output-schemas.js";
-import { withWorkCards, WORK_CARD_URI } from "./cards.js";
 import { EXPORT_INSTRUCTIONS, registerExportTools } from "./export-tools.js";
 import { tasksExtension } from "./long-work.js";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const UI_FILE = path.join(HERE, "..", "dist", "ui", "page-card.html");
-const WORK_UI_FILE = path.join(HERE, "..", "dist", "ui", "work-card.html");
-export const PAGE_CARD_URI = "ui://open-base/page-card.html";
+const UI_FILE = path.join(HERE, "..", "dist", "ui", "decision-card.html");
 
 export interface ConnectorOptions {
   client: ArtifactServerClient;
   /** Where people edit a deck's text themselves, e.g. https://pages.example.com/id/deck/ */
   deckEditorBase?: string;
-  /** Origins the page card may frame or link to, e.g. the artifact-server app origin. */
+  /** Origins the decision card may load the draft's media from, e.g. the artifact-server app origin. */
   frameDomains?: string[];
   /** The skills from the repository's skills/ folder. */
   guides?: Guides;
@@ -143,16 +140,13 @@ export function createServer(options: ConnectorOptions): McpServer {
   withToolIcons(server, options.publicBase);
   // Every tool says what it answers as data (output schema), and answers it.
   withOutputSchemas(server);
-  // Sheets, canvases, documents and tasks show a card in the chat, like pages and decks.
-  withWorkCards(server);
 
-  registerAppTool(
-    server,
+  server.registerTool(
     "publish_page",
     {
       title: "Publish a page",
       description:
-        "Publish a self-contained HTML page to Dada Page (Web) and get a link to share. With page_id (a page already published), this sends a draft people see live on the page; when a person keeps it, it becomes the new version behind the same link.",
+        "Publish a self-contained HTML page to Dada Page (Web) and get a link to share. With page_id (a page already published), this makes a draft; the person says yes in the chat (answer_proposal) and it becomes the new version behind the same link.",
       inputSchema: z.object({
         title: z.string().min(1).max(200).describe("The page's name, as people will see it."),
         html: z.string().min(1).describe("One complete, self-contained HTML document (inline CSS and JS)."),
@@ -164,7 +158,7 @@ export function createServer(options: ConnectorOptions): McpServer {
         folder: folderField,
         task_id: z.string().optional().describe("The task this work is for (see list_tasks)."),
         new_page: newPageField,
-        summary: z.string().max(500).optional().describe("With page_id: one sentence on what the change does, shown to the person who confirms."),
+        summary: z.string().max(500).optional().describe("With page_id: one plain sentence on what changes for people, without technical words. Shown to the person who confirms."),
         checks: checksField,
         question_id: questionField,
       }),
@@ -182,9 +176,8 @@ export function createServer(options: ConnectorOptions): McpServer {
         summary: z.string().optional(),
         kind: z.string().optional(),
       }),
-      _meta: { ui: { resourceUri: PAGE_CARD_URI } },
     },
-    async ({ title, html: sent, page_id, share_by_link, folder, task_id, new_page, summary, checks, question_id }, ctx): Promise<CallToolResult> => {
+    async ({ title, html: sent, page_id, share_by_link, folder, task_id, new_page, summary, checks, question_id }): Promise<CallToolResult> => {
       try {
         // A page with this name already here: change it instead of making a second one.
         const twin = page_id || new_page ? null : await findTwin({ title, folder, kind: "page" }, options.library, client);
@@ -198,9 +191,7 @@ export function createServer(options: ConnectorOptions): McpServer {
         const html = options.themes && !pageTheme(sent) ? await withPageTheme(sent, await options.themes.css({ folder })) : sent;
         // A page already published changes only through a proposal a person confirms.
         if (page_id && options.library) {
-          const proposed = withNote(await proposeChange(options.library, { kind: "page", ref: page_id, title, content: html, summary, task_id }), notes);
-          // Apps without a card but able to ask: the person can publish it right here.
-          return (await askInChat(ctx, options.library, client, options.deckEditorBase, proposed)) ?? proposed;
+          return withNote(await proposeChange(options.library, { kind: "page", ref: page_id, title, content: html, summary, task_id }), notes);
         }
         const blocked = await whyCannotAdd(options.library, folder);
         if (blocked) return { content: [{ type: "text", text: blocked }], isError: true };
@@ -288,33 +279,11 @@ export function createServer(options: ConnectorOptions): McpServer {
     },
   );
 
-  if (options.library) {
-    const library = options.library;
-    // Called by the page card only (never shown to the model): it passes on the page as the agent writes it.
-    server.registerTool(
-      "stream_draft",
-      {
-        title: "Show the page as it is written",
-        description: "Used by the Dada Page card while an agent writes a new version of a page: people who have the page open see it grow. Agents do not call it.",
-        inputSchema: z.object({
-          page_id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
-          html: z.string().max(4_000_000),
-          done: z.boolean().optional(),
-        }),
-        _meta: { ui: { visibility: ["app"] } },
-      },
-      async ({ page_id, html, done }): Promise<CallToolResult> => {
-        const seq = await streamDraft(library, { page_id, html, done });
-        return { content: [{ type: "text", text: seq === null ? "not shown" : "shown" }], structuredContent: { shown: seq !== null } };
-      },
-    );
-  }
-
-  registerDeckTools(server, client, PAGE_CARD_URI, { library: options.library, themes: options.themes, editorBase: options.deckEditorBase });
+  registerDeckTools(server, client, { library: options.library, themes: options.themes, editorBase: options.deckEditorBase });
   registerInboxTools(server, client, options.caller?.agent ?? "Agent", options.library);
   if (options.library) {
     registerWorkTools(server, client, options.library, options.deckEditorBase);
-    registerChatConfirm(server, client, options.library, PAGE_CARD_URI, options.deckEditorBase);
+    registerAskToPublish(server, client, options.library, options.deckEditorBase);
   }
   if (options.library) registerSkillTools(server, options.library);
   if (options.library) registerRoleTools(server, options.library);
@@ -346,44 +315,31 @@ export function createServer(options: ConnectorOptions): McpServer {
   if (options.bugs) registerBugTool(server, options.bugs, options.caller ?? {});
   if (options.guides) registerGuides(server, options.guides);
 
-  registerAppResource(
-    server,
-    "Dada Page page card",
-    PAGE_CARD_URI,
-    { description: "Shows a published page in the conversation, with its share link." },
-    async () => ({
-      contents: [
-        {
-          uri: PAGE_CARD_URI,
-          mimeType: RESOURCE_MIME_TYPE,
-          text: await fs.readFile(UI_FILE, "utf-8"),
-          _meta: {
-            ui: {
-              csp: { frameDomains: options.frameDomains ?? [] },
-              prefersBorder: true,
+  // The only card: a question for the person, never a way to follow the work.
+  if (options.library) {
+    registerAppResource(
+      server,
+      "Dada Page decision card",
+      DECISION_CARD_URI,
+      { description: "One question about the changes that wait, with two answers: publish or refuse. The page is drawn under it when there is something to see." },
+      async () => ({
+        contents: [
+          {
+            uri: DECISION_CARD_URI,
+            mimeType: RESOURCE_MIME_TYPE,
+            text: await fs.readFile(UI_FILE, "utf-8"),
+            _meta: {
+              ui: {
+                // Media too: without it the agent app blocks the page's own images and videos in the preview.
+                csp: { frameDomains: options.frameDomains ?? [], resourceDomains: options.frameDomains ?? [] },
+                prefersBorder: true,
+              },
             },
           },
-        },
-      ],
-    }),
-  );
-
-  registerAppResource(
-    server,
-    "Dada Page work card",
-    WORK_CARD_URI,
-    { description: "Shows a sheet, a canvas, a document or a project's tasks in the conversation, with a button to open it." },
-    async () => ({
-      contents: [
-        {
-          uri: WORK_CARD_URI,
-          mimeType: RESOURCE_MIME_TYPE,
-          text: await fs.readFile(WORK_UI_FILE, "utf-8"),
-          _meta: { ui: { prefersBorder: true } },
-        },
-      ],
-    }),
-  );
+        ],
+      }),
+    );
+  }
 
   return server;
 }

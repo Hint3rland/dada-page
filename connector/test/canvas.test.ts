@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ArtifactServerClient } from "../src/artifact-server.js";
 import { LibraryClient } from "../src/library.js";
+import { canvasCard } from "../src/canvas-tools.js";
 import { createServer } from "../src/server.js";
 
 const CORE = new URL("../../core/", import.meta.url);
@@ -15,6 +16,7 @@ describe.skipIf(!withCore)("canvas tools, against core", () => {
   let mcp: Client;
   let base = "";
   let cookie = "";
+  let library: LibraryClient;
   let canvasId = "";
   let pageId = "";
 
@@ -36,7 +38,7 @@ describe.skipIf(!withCore)("canvas tools, against core", () => {
     await new Promise((r) => server.once("listening", r));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     close = () => server.close();
-    const library = new LibraryClient(`${base}/id`, { internalSecret: "s3cret", user: "lea@example.com" });
+    library = new LibraryClient(`${base}/id`, { internalSecret: "s3cret", user: "lea@example.com" });
     const mcpServer = createServer({ client: {} as ArtifactServerClient, library });
     const [a, b] = InMemoryTransport.createLinkedPair();
     await mcpServer.connect(a);
@@ -69,8 +71,10 @@ describe.skipIf(!withCore)("canvas tools, against core", () => {
     });
     const placed = await call("place_page", { canvas_id: canvasId, page_id: "art_b2", section: "r1", status: "new", lineage_from: "q1" });
     expect(placed.content[0]!.text).toContain('"Piste B2" placed as a phone frame');
-    // The chat card draws the board: the section, the note, the frame and the arrow between them.
-    const map = (placed as any)._meta["dada/card"];
+    // No card in the chat for the work itself; the drawing of one stays ready:
+    // the section, the note, the frame and the arrow between them.
+    expect((placed as any)._meta?.["dada/card"]).toBeUndefined();
+    const map = canvasCard(await library.core("GET", `/canvas/${canvasId}`), "https://dada.example");
     expect(map.kind).toBe("canvas");
     expect(map.page).toBe("Rounds");
     expect(map.nodes.map((n: any) => n.type).sort()).toEqual(["arrow", "frame", "section", "sticky"]);

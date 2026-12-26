@@ -150,6 +150,42 @@ describe("people and agents get their lines", () => {
     expect((await inboxOf(nora)).items[0]).toMatchObject({ reason: "decided", summary: "Juliette a publié le changement que tu as confirmé" });
   });
 
+  it("asks once for a change that has a task, and stays quiet about what the person saw go out in their chat", async () => {
+    const lines = async () => (await inboxOf(owner)).items.filter((l) => l.title === "Note d'intention" || l.title === "Revoir la note");
+    for (const l of await lines()) await asPerson(owner, `/id/api/inbox/${l.id}`, { done: true });
+    const { task } = (await (await asPerson(owner, `/id/api/projects/${projectId}/tasks`, { title: "Revoir la note" })).json()) as { task: { id: string } };
+    const statusOf = async (id: string) => ((await (await call(`/id/api/tasks/${id}`)).json()) as { task: { status: string } }).task.status;
+    const propose = async (text: string, task_id: string) =>
+      ((await (await call("/id/api/proposals", { kind: "page", ref: "art_note", content: `<h1>${text}</h1>`, task_id })).json()) as { proposal: { id: string } }).proposal.id;
+    const before = (await lines()).length;
+
+    // The change asks her; its task does not ask a second time.
+    const first = await propose("Note 2", task.id);
+    expect((await lines()).slice(0, (await lines()).length - before)).toEqual([expect.objectContaining({ reason: "confirm" })]);
+    const card = async (id: string, body = {}) => (await (await call(`/id/api/proposals/${id}/card`, body)).json()) as { draft: string; ticket?: string };
+    const { ticket } = await card(first, { draft: (await card(first)).draft });
+    expect((await call(`/id/api/proposals/${first}/chat-confirm`, { ticket })).status).toBe(200);
+    expect((await call(`/id/api/proposals/${first}/pushed`, {})).status).toBe(200);
+    expect(await lines()).toHaveLength(before);
+    expect(await statusOf(task.id)).toBe("done");
+
+    // A yes the agent passed on: one line, so she can check it was hers.
+    const second = await propose("Note 3", task.id);
+    expect((await call(`/id/api/proposals/${second}/chat-confirm`, { said: "oui" })).status).toBe(200);
+    expect((await call(`/id/api/proposals/${second}/pushed`, {})).status).toBe(200);
+    expect(await lines()).toHaveLength(before + 1);
+    expect((await lines())[0]).toMatchObject({ reason: "decided", summary: "Juliette a publié le changement que tu as confirmé" });
+
+    // Refused: the person's task goes back to work, one Dada Page opened by itself is over.
+    const auto = (await (await call(`/id/api/projects/${projectId}/tasks`, { title: "Note d'intention", key: "auto:page:art_note" })).json()) as { task: { id: string } };
+    for (const [id, status] of [[task.id, "doing"], [auto.task.id, "done"]] as const) {
+      const p = await propose(`Note pour ${id}`, id);
+      expect(await statusOf(id)).toBe("review");
+      expect((await call(`/id/api/proposals/${p}/chat-refuse`, { said: "non" })).status).toBe(200);
+      expect(await statusOf(id)).toBe(status);
+    }
+  });
+
   it("a comment that cites a person and an agent reaches both; the agent's reply closes its line and tells the author", async () => {
     await asPerson(owner, "/id/api/comments/threads/th_note1", { page_id: "art_note", type: "created", message_id: "th_note1" });
     const res = await asPerson(owner, "/id/api/mentions", {
