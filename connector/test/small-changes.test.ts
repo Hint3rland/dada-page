@@ -152,7 +152,8 @@ describe("changing a few words of a page", () => {
     await call("edit_page", { page_id: "art_1", edits: [{ find: "Total", replace: "Somme" }], asked_for: "écris somme" });
     expect(page.html).toBe(before.replace("Total", "Somme"));
     // Not closed: said at once, so an empty gallery never goes out.
-    expect(text(await call("edit_page", { page_id: "art_1", edits: [{ find: "Somme", replace: 'Somme<dada-gallery folder="Film">' }] }))).toContain("is not closed");
+    page.html = PAGE;
+    expect(text(await call("edit_page", { page_id: "art_1", edits: [{ find: "Total", replace: 'Total<dada-gallery folder="Film">' }] }))).toContain("is not closed");
   });
 
   it("says so when an edit changes nothing, or when the item is a deck", async () => {
