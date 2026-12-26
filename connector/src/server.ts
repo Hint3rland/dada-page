@@ -180,7 +180,7 @@ export function createServer(options: ConnectorOptions): McpServer {
         kind: z.string().optional(),
       }),
     },
-    async ({ title, html: sent, page_id, share_by_link, folder, task_id, new_page, summary, checks, question_id, keep_heavy_films }, ctx): Promise<CallToolResult> => {
+    async ({ title, html: sent, page_id, share_by_link, folder, task_id, new_page, summary, checks, question_id, keep_heavy_films }): Promise<CallToolResult> => {
       try {
         // A page with this name already here: change it instead of making a second one.
         const twin = page_id || new_page ? null : await findTwin({ title, folder, kind: "page" }, options.library, client);
