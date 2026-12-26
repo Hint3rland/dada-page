@@ -1184,6 +1184,7 @@ export async function createApp(
       work,
       themes,
       media,
+      mediatheque,
       publicUrl: config.publicUrl,
       source: config.internalSecret
         ? {
@@ -1203,7 +1204,7 @@ export async function createApp(
               }),
             deck: (a, d) => toConnectorBody(a, "/internal/import/deck", JSON.stringify({ deck: d.deck, page_id: d.pageId }), { "content-type": "application/x-dada-json" }),
             write: (a, w) =>
-              toConnectorBody(a, "/internal/import/write", packDoc({ id: w.id, title: w.title, markdown: w.markdown, replace: w.replace }, w.state ?? new Uint8Array()), {
+              toConnectorBody(a, "/internal/import/write", packDoc({ id: w.id, title: w.title, markdown: w.markdown, replace: w.replace, rehost: w.rehost }, w.state ?? new Uint8Array()), {
                 "content-type": "application/x-dada-doc",
               }),
           }
