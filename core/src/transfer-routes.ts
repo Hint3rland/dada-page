@@ -234,7 +234,18 @@ export function mountTransfers(app: Express, deps: TransferRouteDeps): void {
       db.prepare("DELETE FROM transfers_out WHERE id = ?").run(id);
       throw new TransferError(502, out.error === "not_member" ? `Vous n'êtes pas membre de « ${to.name} ».` : "Le compte Dada Page n'a pas répondu. Réessayez dans un instant.");
     }
-    return { transfer_id: id, receive_url: out.receive_url, ticket: out.ticket, to: { name: to.name }, mode, name: folder.name, count, skipped: bundle.manifest.skipped.length };
+    return {
+      transfer_id: id,
+      receive_url: out.receive_url,
+      ticket: out.ticket,
+      to: { name: to.name },
+      mode,
+      name: folder.name,
+      count,
+      skipped: bundle.manifest.skipped.length,
+      // What stays behind, to tell the person now (the arrival says it again).
+      left: [...bundle.manifest.skipped.map((x) => `« ${x.title} » n'a pas pu être lu : ${x.reason}.`), ...(bundle.manifest.left ?? [])],
+    };
   };
 
   // ======================= sending =======================
@@ -259,7 +270,7 @@ export function mountTransfers(app: Express, deps: TransferRouteDeps): void {
           orgs === null
             ? "Cette Dada Page n'est pas reliée à un compte Dada Page."
             : "Vous n'avez pas d'autre organisation sur votre compte Dada Page."
-        } Téléchargez le ${what} en fichier .dada, puis importez-le dans l'autre organisation (Envois &gt; Importer).</p><div class="acts">${file}</div>`;
+        } Téléchargez le ${what} en fichier .dada, puis importez-le dans l'autre organisation (Envois &gt; Importer).</p><div class="acts">${file}</div>${planHtml(a, folder.id)}`;
       } else {
         const radios = orgs
           .map((o, i) => `<label class="opt"><input type="radio" name="to" value="${esc(o.cell)}"${i === 0 ? " checked" : ""}><div><b>${esc(o.name)}</b><span>${esc(hostOf(o.url))}</span></div></label>`)
@@ -270,11 +281,24 @@ export function mountTransfers(app: Express, deps: TransferRouteDeps): void {
 <label class="opt"><input type="radio" name="mode" value="copy" checked><div><b>Copier</b><span>Une copie part. L'original reste ici, inchangé.</span></div></label>
 <label class="opt"><input type="radio" name="mode" value="move"><div><b>Déplacer</b><span>Le ${what} part. Ici, il est rangé dans les archives : rien n'est effacé.</span></div></label>
 <div class="acts"><button class="btn primary" type="submit">Envoyer</button>${file}<span class="busy">Préparation du ${what}…</span></div>
-<p class="note">Partent avec : sous-dossiers, pages, decks, docs, sheets, canvas, médias, skill, règles, thème et tâches ouvertes. Restent ici : membres et rôles, clés d'agents, anciennes versions.</p>
+${planHtml(a, folder.id)}
 </form>${WAIT_JS}`;
       }
     }
     res.set("Cache-Control", "no-store").send(page({ title: "Envoyer vers une organisation", user: a.user, embed, body: `${STYLE}<div class="tr"><h1>Envoyer vers une organisation</h1><p class="sub">${esc(folder.name)}</p>${body}</div>` }));
+  });
+
+  // What will travel and what will not, said before anything is sent.
+  app.get("/id/api/transfers/plan", async (req, res) => {
+    const a = await deps.actor(req);
+    if (!a) return res.status(401).json({ error: "Sign in first." });
+    try {
+      const folder = library.findFolder(viewer(a), String(req.query.folder ?? ""));
+      if (!folder) throw new TransferError(404, "Projet ou dossier introuvable.");
+      res.json(transfers.plan(a, folder.id));
+    } catch (error) {
+      fail(res, error, true);
+    }
   });
 
   app.post("/id/transfer/send/:folder", deps.form, deps.sameOrigin, async (req, res) => {
@@ -410,6 +434,16 @@ export function mountTransfers(app: Express, deps: TransferRouteDeps): void {
     return result;
   };
 
+  const planHtml = (a: Actor, folderId: string): string => {
+    try {
+      const p = transfers.plan(a, folderId);
+      const li = (lines: string[]) => lines.map((l) => `<li>${esc(l)}</li>`).join("");
+      return `<h2>Ce qui part</h2><ul class="notes">${li(p.travels)}</ul><h2>Ce qui reste ici</h2><ul class="notes">${li(p.stays)}</ul>`;
+    } catch {
+      return "";
+    }
+  };
+
   const resultHtml = (r: ImportResult, row: { from_name: string; mode: string }) => {
     const parts = [
       r.counts.folders! > 1 ? plural(r.counts.folders! - 1, "sous-dossier") : "",
@@ -418,11 +452,12 @@ export function mountTransfers(app: Express, deps: TransferRouteDeps): void {
       r.counts.write ? plural(r.counts.write, "doc") : "",
       r.counts.sheet ? plural(r.counts.sheet, "sheet") : "",
       r.counts.board ? plural(r.counts.board, "canvas", "canvas") : "",
-      r.counts.media ? plural(r.counts.media, "média") : "",
+      r.counts.media ? plural(r.counts.media, "image des pages", "images des pages") : "",
+      r.counts.library ? plural(r.counts.library, "média de la médiathèque", "médias de la médiathèque") : "",
       r.counts.tasks ? plural(r.counts.tasks, "tâche") : "",
     ].filter(Boolean);
     return `<div class="done"><b>« ${esc(r.name)} » est arrivé${row.from_name ? ` de ${esc(row.from_name)}` : ""}.</b><br>${esc(parts.join(", ") || "Dossier vide")}.${row.mode === "move" ? " L'original est rangé dans les archives de l'organisation de départ." : ""}</div>
-${r.notes.length ? `<ul class="notes">${r.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
+${r.notes.length ? `<h2>À savoir</h2><ul class="notes">${r.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul>` : ""}
 <div class="acts"><a class="btn primary" href="${esc(r.url)}">Ouvrir</a></div>`;
   };
 

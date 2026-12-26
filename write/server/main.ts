@@ -15,7 +15,7 @@ import { FileStore, isValidId } from "./store.js";
 import { Access, type Right } from "./access.js";
 import { History } from "./history.js";
 import { FontStore, SUGGESTED, findFont, searchFonts } from "./fonts.js";
-import { importedState, replaceAll, unpackDoc } from "./transfer.js";
+import { importedState, linkRewriter, unpackDoc } from "./transfer.js";
 
 /**
  * Dada Write server: the editor, live collaboration and the agent connector, in one process.
@@ -164,12 +164,13 @@ app.post("/internal/docs", express.raw({ type: "application/x-dada-doc", limit: 
   try {
     let state: Uint8Array;
     let changed = 0;
-    if (packed.state.length) ({ state, changed } = importedState(packed.state, map));
+    const rewrite = linkRewriter(map, packed.meta.rehost);
+    if (packed.state.length) ({ state, changed } = importedState(packed.state, rewrite));
     else if (packed.meta.markdown?.trim()) {
       // Only the text could be read on the other side: a new document from its Markdown.
       const fresh = new Y.Doc();
       setTitle(fresh, packed.meta.title?.trim() || "Sans titre");
-      (await prepareInsert(replaceAll(packed.meta.markdown, map), { at: "end" })).apply(fresh);
+      (await prepareInsert(rewrite(packed.meta.markdown), { at: "end" })).apply(fresh);
       state = Y.encodeStateAsUpdate(fresh);
     } else return res.status(400).json({ error: "Give the document's state or its Markdown." });
     const id = wanted || crypto.randomUUID().slice(0, 13);

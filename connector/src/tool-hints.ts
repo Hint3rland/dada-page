@@ -30,7 +30,6 @@ export const TOOL_HINTS: Record<string, Hint> = {
   create_deck: W,
   read_deck: R,
   edit_deck: W,
-  stream_draft: W, // the card only: shows the page as it is written, saves nothing
   // Inbox and comments
   check_inbox: W, // marks what it shows as seen
   mark_comment: W,
@@ -46,6 +45,9 @@ export const TOOL_HINTS: Record<string, Hint> = {
   update_task: W,
   check_proposals: R,
   push_proposal: W,
+  answer_proposal: W, // the person's answer; the earlier version stays in the history
+  ask_to_publish: W, // asks the person in the chat; what they answer is published or dropped
+  ask_to_publish_state: R, // the card only, hidden from the model: where its question stands
   answer_proposal_card: W, // the card's buttons only, hidden from the model
   read_skills: R,
   propose_skill: W,

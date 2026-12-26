@@ -2,13 +2,14 @@ import { fileURLToPath } from "node:url";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { createRequire } from "node:module";
 import express, { type NextFunction, type Request, type Response } from "express";
+import { rateLimit } from "express-rate-limit";
 import { importJWK, jwtVerify, createLocalJWKSet, SignJWT, type JWK } from "jose";
 import type Provider from "oidc-provider";
 import { ArtifactServerBridge } from "./artifact-server.ts";
 import type { Config } from "./config.ts";
 import { normalizeEmail, type Agent, type Role, type Store, type User, type Workspace } from "./db.ts";
 import type { CoreExtension } from "./extensions.ts";
-import { agentPanelConfig, agentPanelRoutes, type AgentPanelConfig } from "./agent-panel.ts";
+import { agentPanelConfig, agentPanelRoutes, usesTeamAgent, type AgentPanelConfig } from "./agent-panel.ts";
 import { memberLimitMessage } from "./plans.ts";
 import { ARTIFACT_SERVER_CLIENT_ID, createProvider, MCP_SCOPE } from "./oidc.ts";
 import { inviteMail, mailerFromEnv, projectInviteMail, type Mailer } from "./mail.ts";
@@ -289,7 +290,7 @@ export async function createApp(
   }
   for (const h of hooks) if (h.routes) app.use(h.routes);
   // The chat with the team's own agent, next to the pages (agent-panel.ts). Off without its settings.
-  app.use(agentPanelRoutes({ config: opts.agentPanel !== undefined ? opts.agentPanel : agentPanelConfig(process.env), currentUser, sameOrigin }));
+  app.use(agentPanelRoutes({ config: opts.agentPanel !== undefined ? opts.agentPanel : agentPanelConfig(process.env), currentUser, allowed: (user) => usesTeamAgent(store, user), sameOrigin }));
   // New versions for self-hosted installs (banner, notes, one-click update through deploy/selfhost/update.sh).
   const updates = opts.updates ?? Updates.fromEnv(process.env, config.dataDir);
   if (config.mode === "selfhost") app.use(updateRoutes({ ...ctx, currentUser }, updates, Boolean(hub)));
@@ -429,14 +430,34 @@ export async function createApp(
   });
 
   // ---------- accept an invitation ----------
-  app.get("/id/invite/:token", (req, res) => {
+  /**
+   * A link that can't be accepted any more. Signing in already takes an invitation sent to that address, so people
+   * come back to a used link right after joining: members go to their team (or the project), a used link asks a
+   * signed-out person to sign in. Anyone else sees the same page as for an unknown link, which says nothing about the team.
+   */
+  const closedInvite = (req: Request, res: Response) => {
+    const invite = store.anyInviteByToken(String(req.params.token));
+    const user = currentUser(req);
+    if (invite?.accepted_at && !user) return res.redirect(303, `/id/login?next=${encodeURIComponent(req.originalUrl)}`);
+    const membership = invite && user ? store.membership(invite.workspace_id, user.id) : null;
+    if (invite && user && membership?.status === "active") {
+      const viewer = { userId: user.id, workspaceId: invite.workspace_id, role: membership.role };
+      const project = invite.project_id && library.canSeeFolder(viewer, invite.project_id) ? invite.project_id : null;
+      res.cookie(WORKSPACE_COOKIE, invite.workspace_id, { httpOnly: true, secure, sameSite: "lax", path: "/id", maxAge: 365 * 86400_000 });
+      return res.redirect(303, signIn.afterSignIn(user, project ? `/id/projects/${project}` : "/id"));
+    }
+    res.status(404).send(authPage({ title: "Invitation", body: `<h1>Invitation expirée</h1><p class="lead">Ce lien n'est plus valable. Demande-en un nouveau à ton équipe.</p>` }));
+  };
+  // Slows down anyone trying links one after the other.
+  const inviteLimit = rateLimit({ windowMs: 60_000, limit: 60, standardHeaders: "draft-8", legacyHeaders: false, validate: { trustProxy: false } });
+  app.get("/id/invite/:token", inviteLimit, (req, res) => {
     const invite = store.inviteByToken(req.params.token);
-    if (!invite) return res.status(404).send(authPage({ title: "Invitation", body: `<h1>Invitation expirée</h1><p class="lead">Ce lien n'est plus valable. Demande-en un nouveau à ton équipe.</p>` }));
+    if (!invite) return closedInvite(req, res);
     res.send(invitePage(req, invite));
   });
-  app.post("/id/invite/:token", form, sameOrigin, async (req, res) => {
+  app.post("/id/invite/:token", inviteLimit, form, sameOrigin, async (req, res) => {
     const invite = store.inviteByToken(req.params.token);
-    if (!invite) return res.status(404).send(authPage({ title: "Invitation", body: `<h1>Invitation expirée</h1><p class="lead">Ce lien n'est plus valable.</p>` }));
+    if (!invite) return closedInvite(req, res);
     let user = currentUser(req);
     if (!user && signIn.passwords && !store.userByEmail(invite.email)) {
       // No e-mail service: the invitation link is the proof. Make the account here.
@@ -963,7 +984,7 @@ export async function createApp(
   });
   // Living pages: shared data and questions to the agent, for published pages.
   const aiConfig = aiConfigFromEnv(process.env);
-  mountLive(app, {
+  const live = mountLive(app, {
     store,
     library,
     currentUser,
@@ -1080,7 +1101,7 @@ export async function createApp(
   // Who is on a page now, and where: avatars and cursors of people and agents (here.ts).
   const here = new Here();
   mountHere(app, { here, library, actor });
-  mountWork(app, { here, store, library, work, versions, actor, keyActor, publicUrl: config.publicUrl, form, sameOrigin, notifier, setup: new Setup(store.db), themes, invite: inviteToProject, cloud: (a, p, req) => cloudBlock?.(a, p, req) ?? "" });
+  mountWork(app, { here, live, store, library, work, versions, actor, keyActor, publicUrl: config.publicUrl, form, sameOrigin, notifier, setup: new Setup(store.db), themes, invite: inviteToProject, cloud: (a, p, req) => cloudBlock?.(a, p, req) ?? "" });
   // Comment statuses, intents, priorities, roles and the event feed (artifact-server keeps the comments).
   mountComments(app, { comments: new Comments(store.db), library, actor, notifier });
   mountInbox(app, { store, notifier, actor, form, sameOrigin });
@@ -1184,6 +1205,7 @@ export async function createApp(
       work,
       themes,
       media,
+      mediatheque,
       publicUrl: config.publicUrl,
       source: config.internalSecret
         ? {
@@ -1203,7 +1225,7 @@ export async function createApp(
               }),
             deck: (a, d) => toConnectorBody(a, "/internal/import/deck", JSON.stringify({ deck: d.deck, page_id: d.pageId }), { "content-type": "application/x-dada-json" }),
             write: (a, w) =>
-              toConnectorBody(a, "/internal/import/write", packDoc({ id: w.id, title: w.title, markdown: w.markdown, replace: w.replace }, w.state ?? new Uint8Array()), {
+              toConnectorBody(a, "/internal/import/write", packDoc({ id: w.id, title: w.title, markdown: w.markdown, replace: w.replace, rehost: w.rehost }, w.state ?? new Uint8Array()), {
                 "content-type": "application/x-dada-doc",
               }),
           }
@@ -1245,6 +1267,7 @@ export async function createApp(
     };
   }
   usage.start();
+  store.onMembersChanged = () => usage.pushSoon();
   app.use(usageRoutes({ store, requireUser, currentWorkspace, internalOk }, usage));
   app.use(
     supportRoutes(
