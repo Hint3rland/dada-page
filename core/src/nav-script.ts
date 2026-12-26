@@ -136,6 +136,10 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outlin
 .unlink svg { width: 13px; height: 13px; opacity: 1; }
 .tab:hover .unlink, .tab:focus-visible .unlink, .tab[aria-current="page"] .unlink { visibility: visible; }
 .unlink:hover { background: var(--hov); color: var(--tx); }
+/* Drag a tab to put it elsewhere (23 Dec): the dragged tab fades, a line shows where it will land. */
+.tab.dragging { opacity: .4; }
+.tab.drop-l { box-shadow: inset 2px 0 0 var(--accent); }
+.tab.drop-r { box-shadow: inset -2px 0 0 var(--accent); }
 .add { flex: none; align-self: center; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin-left: 2px;
   border: 0; border-radius: 7px; background: none; color: var(--tx); cursor: pointer; }
 .add:hover, .add[aria-expanded="true"] { background: var(--hov); color: var(--tx); }
@@ -275,6 +279,17 @@ ${"`"};
     });
   };
 
+  // Put the tabs in a new order. The bar shows it at once; the server keeps the labels.
+  const reorder = (ids) => {
+    if (!lastSet) return Promise.reject(new Error("Cette page n'est dans aucun ensemble."));
+    if (!lastSet.can_edit) return Promise.reject(new Error("Tu ne peux pas changer cet ensemble."));
+    const byId = new Map(lastSet.tabs.map((t) => [t.item_id, t]));
+    const tabs = ids.filter((id) => byId.has(id)).map((id) => byId.get(id));
+    for (const t of lastSet.tabs) if (!tabs.includes(t)) tabs.push(t);
+    draw({ ...lastSet, tabs });
+    return send("PUT", setPath() + "/order", { item_ids: tabs.map((t) => t.item_id) }).then((b) => b.set).catch((e) => { refresh(); throw e; });
+  };
+
   let pop = null;
   const closePop = () => {
     if (!pop) return;
@@ -391,10 +406,11 @@ ${"`"};
 
   // ---- Driven by the site around the page (DADA_EMBED) ----
   // A portal that shows this page in a frame, and its agent, can read and change the tabs with postMessage:
-  //   frame.contentWindow.postMessage({ type: "dada-tabs", action: "list" | "open" | "add" | "remove", id, ... }, dadaOrigin)
+  //   frame.contentWindow.postMessage({ type: "dada-tabs", action: "list" | "open" | "add" | "remove" | "move", id, ... }, dadaOrigin)
   //   open:   {item_id} or {index} (from 0) or {label}
   //   add:    {item_id} (a page of the project) or {new: "write" | "sheet" | "board", title?}; open: false to stay here
   //   remove: {item_id} (the page stays in its folder)
+  //   move:   {item_id | index | label, to} puts that tab at place « to » (from 0)
   // Each request gets one answer {type: "dada-tabs", reply_to: id, ok, set?, error?}. The page also sends
   // {type: "dada-tabs", event: "changed", set} when the tabs or the open tab change (and on each page load).
   // Only the sites in DADA_EMBED_ORIGINS are heard, and every change uses the rights of the person signed in.
@@ -438,7 +454,17 @@ ${"`"};
       const canEdit = lastSet.can_edit;
       return closeTab(tab.item_id).then((set) => answer({ ok: true, set: shape(set ? { ...set, can_edit: canEdit } : null) })).catch(fail);
     }
-    fail(new Error("Action inconnue : list, open, add ou remove."));
+    if (m.action === "move") {
+      const tab = find();
+      const to = Number(m.to);
+      if (!tab) return fail(new Error("Aucun onglet ne correspond."));
+      if (!Number.isInteger(to)) return fail(new Error("Donne to : la nouvelle place de l'onglet, à partir de 0."));
+      const ids = lastSet.tabs.map((t) => t.item_id).filter((id) => id !== tab.item_id);
+      ids.splice(Math.max(0, Math.min(to, ids.length)), 0, tab.item_id);
+      const canEdit = lastSet.can_edit;
+      return reorder(ids).then((set) => answer({ ok: true, set: shape(set ? { ...set, can_edit: canEdit } : null) })).catch(fail);
+    }
+    fail(new Error("Action inconnue : list, open, add, remove ou move."));
   });
 
   const slotOf = () => document.querySelector("[data-dada-nav-slot]");
@@ -520,7 +546,7 @@ ${"`"};
     }
     const folderLink = "/review?folder=" + encodeURIComponent(set.folder.id);
     const tabs = (alone ? [] : set.tabs).map((t) =>
-      '<a class="tab" href="' + esc(t.url) + '"' + (t.item_id === set.current ? ' aria-current="page"' : "") + '>' +
+      '<a class="tab" href="' + esc(t.url) + '" data-item="' + esc(t.item_id) + '"' + (set.can_edit && !set.starting ? ' draggable="true"' : ' draggable="false"') + (t.item_id === set.current ? ' aria-current="page"' : "") + '>' +
       icon(t.kind) + "<span>" + esc(t.label) + "</span>" +
       (set.can_edit && !set.starting ? '<span class="unlink" role="button" tabindex="-1" data-unlink="' + esc(t.item_id) + '" data-tip="Détacher l\'onglet (la page reste dans le dossier)" aria-label="Détacher ' + esc(t.label) + '">' + CLOSE + "</span>" : "") +
       "</a>").join("");
@@ -542,6 +568,38 @@ ${"`"};
     if (!host.dataset.wired) {
       host.dataset.wired = "1";
       host.shadowRoot.addEventListener("click", onClick);
+      // Drag and drop to reorder the tabs, for people who may change the set.
+      let dragged = null;
+      const clearDrop = () => { for (const t of host.shadowRoot.querySelectorAll(".drop-l, .drop-r")) t.classList.remove("drop-l", "drop-r"); };
+      const side = (tab, e) => { const r = tab.getBoundingClientRect(); return e.clientX < r.left + r.width / 2 ? "l" : "r"; };
+      host.shadowRoot.addEventListener("dragstart", (e) => {
+        const tab = e.target.closest && e.target.closest("a.tab");
+        if (!tab || !lastSet || !lastSet.can_edit || lastSet.starting) { if (tab) e.preventDefault(); return; }
+        dragged = tab;
+        tab.classList.add("dragging");
+        e.dataTransfer.effectAllowed = "move";
+        try { e.dataTransfer.setData("text/plain", tab.dataset.item || ""); } catch {}
+      });
+      host.shadowRoot.addEventListener("dragover", (e) => {
+        const tab = dragged && e.target.closest && e.target.closest("a.tab");
+        if (!tab) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = "move";
+        clearDrop();
+        if (tab !== dragged) tab.classList.add("drop-" + side(tab, e));
+      });
+      host.shadowRoot.addEventListener("drop", (e) => {
+        const tab = dragged && e.target.closest && e.target.closest("a.tab");
+        if (!tab) return;
+        e.preventDefault();
+        const from = dragged.dataset.item, onto = tab.dataset.item, after = side(tab, e) === "r";
+        clearDrop();
+        if (!from || !onto || from === onto) return;
+        const ids = lastSet.tabs.map((t) => t.item_id).filter((id) => id !== from);
+        ids.splice(ids.indexOf(onto) + (after ? 1 : 0), 0, from);
+        reorder(ids).catch(() => undefined);
+      });
+      host.shadowRoot.addEventListener("dragend", () => { if (dragged) dragged.classList.remove("dragging"); dragged = null; clearDrop(); });
       host.shadowRoot.addEventListener("pointerover", (e) => {
         const tip = host.shadowRoot.querySelector(".tip"), on = e.target.closest && e.target.closest("[data-tip]");
         if (!tip) return;

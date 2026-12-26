@@ -43,7 +43,7 @@ import { ICON_NAMES, iconSvg, type IconName } from "./icons.js";
  *   LIBRARY_USER            optional, without sign-in: whose library to use (email); default the owner. Needs DADA_INTERNAL_SECRET.
  *   CONNECTOR_SECRET        optional, without sign-in: the endpoint becomes /mcp/<secret>
  *   DECK_EDITOR_BASE        optional: where people edit a deck's text (default <OAUTH_ISSUER>/deck/)
- *   FRAME_DOMAINS           optional, comma-separated origins the page card may frame
+ *   FRAME_DOMAINS           optional, comma-separated origins the decision card may load media from
  *   DADA_ORG_NAME           optional, hosted offer: the organisation's name, told to the agent
  *   DADA_WEBSITE_URL        optional: the website shown next to the connector in the agent's list (default https://dadapage.com, or the organisation's)
  *   CONNECTOR_BODY_LIMIT    optional: the biggest request an agent may send (default 16mb; Express's own default is 100kb)
