@@ -229,6 +229,12 @@ export class Media {
     return { path, mime: row.mime, name: row.name, bytes: statSync(path).size, sha256: row.sha256 ?? "" };
   }
 
+  /** Same as file(), for someone who knows the address without the name: the id alone is the secret. */
+  fileById(id: string): ReturnType<Media["file"]> {
+    const row = /^med_[a-f0-9]{32}$/.test(id) ? this.row(id) : undefined;
+    return row ? this.file(id, row.name) : null;
+  }
+
   /** Takes a file made on this server (a preview) and stores it: it gets its own address. The source is moved. */
   async adopt(viewer: Viewer, srcPath: string, input: { name: string; mime: string }): Promise<MediaFile> {
     const name = cleanName(input.name);
@@ -352,6 +358,13 @@ export class Media {
   private filePath(id: string) {
     return join(this.dir, id);
   }
+}
+
+/** The header that makes a browser save a file under its name, accents included. */
+export function attachment(name: string): string {
+  const ascii = name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\x20-\x7e]/g, "_").replace(/["\\]/g, "_");
+  const utf8 = encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${utf8}`;
 }
 
 /** A file name safe in an address: no folders, no control characters, an extension. */

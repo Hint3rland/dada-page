@@ -1687,5 +1687,6 @@
  "échec ({0})": "failed ({0})",
  "élément": "item",
  "équipe": "team",
- "… {0} lignes identiques …": "… {0} unchanged lines …"
+ "… {0} lignes identiques …": "… {0} unchanged lines …",
+ "<p class=\"rv-said\">Réponse de {0} dans le chat : « {1} »</p>": "<p class=\"rv-said\">Answer from {0} in the chat: “{1}”</p>"
 }

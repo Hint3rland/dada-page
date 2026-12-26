@@ -6,7 +6,6 @@
  "Détacher l\\'onglet (la page reste dans le dossier)": "Detach the tab (the page stays in the folder)",
  "\"Ce lien ne mène à aucune page que tu peux voir.\"": "\"This link does not lead to a page you can see.\"",
  "\"Donne item_id, ou new: write, sheet ou board.\"": "\"Give item_id, or new: write, sheet or board.\"",
- "\"Action inconnue : list, open, add ou remove.\"": "\"Unknown action: list, open, add or remove.\"",
  "\"Aucune page de ce nom. Crée-la en dessous.\"": "\"No page with this name. Create it below.\"",
  "\"sera déplacée depuis « \" + p.folder + \" »\"": "\"will move from “\" + p.folder + \"”\"",
  "\"Toutes les pages du projet sont déjà là.\"": "\"All the project's pages are already here.\"",
@@ -68,5 +67,7 @@
  "'Copié'": "'Copied'",
  "' sur '": "' of '",
  "\"Zone\"": "\"Area\"",
- "' »'": "'”'"
+ "' »'": "'”'",
+ "\"Action inconnue : list, open, add, remove ou move.\"": "\"Unknown action: list, open, add, remove or move.\"",
+ "\"Donne to : la nouvelle place de l'onglet, à partir de 0.\"": "\"Give to: the tab's new place, from 0.\""
 }

@@ -298,7 +298,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
   /** A refused change goes back to work. A task Dada Page opened by itself for that change has nothing left to do. */
   const taskAfterRefusal = (p: Proposal, by: { id: string; name: string }) => {
     const t = p.task_id ? work.task(p.task_id) : null;
-    if (t) work.setStatus(t.id, t.idem_key?.startsWith("auto:") ? "done" : "doing", by, "proposition refusée");
+    if (t) work.setStatus(t.id, t.idem_key?.startsWith("auto:") ? "done" : "doing", by, tr("proposition refusée"));
   };
   const skills = skillRules({ store, library, versions, work, notifier });
 
@@ -2426,7 +2426,7 @@ ${props.length ? tr`<h2>Propositions</h2><table>${props.map((x) => proposalRow(x
         ? `<div class="rv-who">${avatar({ key: decider.email, name: decider.name, owner: null }, 20)}<span><b>${esc(decider.name)}</b> ${p.status === "refused" ? tr("a refusé") : tr("a confirmé")}${p.decided_at ? ` · ${esc(when(p.decided_at))}` : ""}</span></div>`
         : "";
     // A yes or a no written in the agent's chat: the words the agent passed on.
-    const said = !open && p.said ? `<p class="rv-said">Réponse de ${esc(decider?.name ?? "?")} dans le chat : « ${esc(p.said)} »</p>` : "";
+    const said = !open && p.said ? tr`<p class="rv-said">Réponse de ${esc(decider?.name ?? "?")} dans le chat : « ${esc(p.said)} »</p>` : "";
     const events = [
       tr`<li>${whoLine(author)} propose · ${esc(when(p.created_at))}</li>`,
       p.updated_at !== p.created_at && open ? tr`<li>Mise à jour · ${esc(when(p.updated_at))}</li>` : "",
