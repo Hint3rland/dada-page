@@ -4,6 +4,7 @@ import { jwtVerify, SignJWT } from "jose";
 import type { Config } from "./config.ts";
 import type { Store, User } from "./db.ts";
 import { logoSvg } from "./views.ts";
+import { tr } from "./lang/index.ts";
 
 /**
  * Hosted organisations: one sign-in for all of them, and a way to switch.
@@ -84,7 +85,7 @@ export async function readAgentTicket(cellToken: string, cellId: string, ticket:
   try {
     const { payload: p } = await jwtVerify(ticket, new TextEncoder().encode(cellToken), { audience: cellId, algorithms: ["HS256"], maxTokenAge: `${AGENT_TICKET_SECONDS}s` });
     if (p.purpose !== "agent" || typeof p.email !== "string" || typeof p.client !== "string" || typeof p.jti !== "string") return null;
-    const agent = typeof p.agent === "string" && p.agent.trim() ? p.agent.trim().slice(0, 60) : "Agent";
+    const agent = typeof p.agent === "string" && p.agent.trim() ? p.agent.trim().slice(0, 60) : tr("Agent");
     return { email: p.email, name: typeof p.name === "string" ? p.name : "", agent, client: p.client.slice(0, 120), jti: p.jti };
   } catch {
     return null;
@@ -131,7 +132,7 @@ export async function readTransferTicket(cellToken: string, cellId: string, tick
       from: { name: typeof from.name === "string" ? from.name : "", url: from.url.replace(/\/+$/, "") },
       transfer_id: p.transfer_id,
       token: p.token,
-      name: typeof p.name === "string" ? p.name : "Projet",
+      name: typeof p.name === "string" ? p.name : tr("Projet"),
       mode: p.mode === "move" ? "move" : "copy",
       count: typeof p.count === "number" ? p.count : 0,
       agent: typeof p.agent === "string" ? p.agent : null,
@@ -209,7 +210,8 @@ export function hubCellRoutes(
     if (!hub) return res.status(404).json({ error: "not linked" });
     const user = deps.currentUser(req);
     if (!user) return res.status(401).json({ error: "sign in" });
-    const all = { name: "Toutes les organisations", url: `${hub.url}/id/orgs` };
+    const all = { name: tr("Toutes les organisations"), url: `${hub.url}/id/orgs` };
+    const here: OrgLink = { name: deps.store.firstWorkspace()?.name ?? "", url: deps.config.publicUrl, current: true };
     try {
       const r = await fetcher(`${hub.url}/id/cells/orgs?email_hash=${emailHash(user.email)}`, {
         headers: { authorization: `Bearer ${hub.cellToken}` },
@@ -217,10 +219,11 @@ export function hubCellRoutes(
       });
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const { orgs } = (await r.json()) as { orgs: OrgLink[] };
-      res.json({ orgs, all });
+      // Someone who just joined: the hub may not know it yet. They are here, so this organisation is in the list.
+      res.json({ orgs: orgs.some((o) => o.current) ? orgs : [here, ...orgs], all });
     } catch {
       // The hub cannot be reached: at least this organisation, and the way to the others.
-      res.json({ orgs: [{ name: deps.store.firstWorkspace()?.name ?? "", url: deps.config.publicUrl, current: true }], all });
+      res.json({ orgs: [here], all });
     }
   });
 
@@ -285,4 +288,4 @@ export function hubCellRoutes(
 }
 
 export const hubButton = (next: string) =>
-  `<a class="btn" href="/id/hub/start?next=${encodeURIComponent(next)}">${logoSvg("width:18px;height:18px;margin-right:8px")}Continuer avec Dada Page</a>`;
+  tr`<a class="btn" href="/id/hub/start?next=${encodeURIComponent(next)}">${logoSvg("width:18px;height:18px;margin-right:8px")}Continuer avec Dada Page</a>`;

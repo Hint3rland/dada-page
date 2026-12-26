@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { live } from "./lang/index.ts";
 
 /**
  * One inbox for people and agents.
@@ -15,13 +16,13 @@ import type { DatabaseSync } from "node:sqlite";
 
 export type Reason = "mention" | "reply" | "task" | "confirm" | "decided";
 export const REASONS: Reason[] = ["mention", "reply", "task", "confirm", "decided"];
-export const reasonLabel: Record<Reason, string> = {
+export const reasonLabel: Record<Reason, string> = live({
   mention: "Mention",
   reply: "Réponse",
   task: "Tâche",
   confirm: "À confirmer",
   decided: "Proposition",
-};
+});
 
 /** What a line is about: a comment thread, a task, a proposal or a question on the rules. */
 export type SubjectKind = "thread" | "task" | "proposal" | "rule";

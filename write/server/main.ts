@@ -15,7 +15,7 @@ import { FileStore, isValidId } from "./store.js";
 import { Access, type Right } from "./access.js";
 import { History } from "./history.js";
 import { FontStore, SUGGESTED, findFont, searchFonts } from "./fonts.js";
-import { importedState, replaceAll, unpackDoc } from "./transfer.js";
+import { importedState, linkRewriter, unpackDoc } from "./transfer.js";
 
 /**
  * Dada Write server: the editor, live collaboration and the agent connector, in one process.
@@ -164,12 +164,13 @@ app.post("/internal/docs", express.raw({ type: "application/x-dada-doc", limit: 
   try {
     let state: Uint8Array;
     let changed = 0;
-    if (packed.state.length) ({ state, changed } = importedState(packed.state, map));
+    const rewrite = linkRewriter(map, packed.meta.rehost);
+    if (packed.state.length) ({ state, changed } = importedState(packed.state, rewrite));
     else if (packed.meta.markdown?.trim()) {
       // Only the text could be read on the other side: a new document from its Markdown.
       const fresh = new Y.Doc();
       setTitle(fresh, packed.meta.title?.trim() || "Sans titre");
-      (await prepareInsert(replaceAll(packed.meta.markdown, map), { at: "end" })).apply(fresh);
+      (await prepareInsert(rewrite(packed.meta.markdown), { at: "end" })).apply(fresh);
       state = Y.encodeStateAsUpdate(fresh);
     } else return res.status(400).json({ error: "Give the document's state or its Markdown." });
     const id = wanted || crypto.randomUUID().slice(0, 13);
@@ -241,13 +242,13 @@ app.post("/api/docs/:id/files", express.raw({ type: () => true, limit: process.e
   if (!isValidId(id) || !(await store.exists(id))) return res.status(404).json({ error: "No such document." });
   const type = String(req.headers["content-type"] ?? "").split(";")[0]!.trim().toLowerCase();
   const ext = FILE_TYPES[type];
-  if (!ext) return res.status(415).json({ error: "Images (PNG, JPG, WebP, GIF, AVIF, SVG), vidéos (MP4, WebM, MOV), sons et PDF seulement." });
+  if (!ext) return res.status(415).json({ error: say(req, "Images (PNG, JPG, WebP, GIF, AVIF, SVG), videos (MP4, WebM, MOV), sounds and PDF only.", "Images (PNG, JPG, WebP, GIF, AVIF, SVG), vidéos (MP4, WebM, MOV), sons et PDF seulement.") });
   const body = req.body as Buffer;
-  if (!Buffer.isBuffer(body) || body.length === 0) return res.status(400).json({ error: "Le fichier est vide." });
+  if (!Buffer.isBuffer(body) || body.length === 0) return res.status(400).json({ error: say(req, "The file is empty.", "Le fichier est vide.") });
   const head = body.subarray(0, 512).toString("latin1").trimStart().toLowerCase();
   const looksLikePage = head.startsWith("<!doctype") || head.startsWith("<html") || head.startsWith("<script");
   if (looksLikePage || (ext === "svg" && !(head.startsWith("<svg") || head.startsWith("<?xml")))) {
-    return res.status(415).json({ error: "Ce fichier n'est pas une image." });
+    return res.status(415).json({ error: say(req, "This file is not an image.", "Ce fichier n'est pas une image.") });
   }
   await fs.promises.mkdir(filesDir(id), { recursive: true });
   const name = `${randomBytes(16).toString("hex")}.${ext}`;
@@ -366,9 +367,11 @@ app.all(mcpPath, async (req: Request, res: Response) => {
   }
 });
 
-const NOT_FOUND = `<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Document introuvable</title>
+/** What people read from this server: English, unless they picked French (the cookie the library keeps, see core/src/lang). */
+const say = (req: express.Request, en: string, fr: string) => (/(?:^|;\s*)dada-lang=fr(?:;|$)/.test(req.headers.cookie ?? "") ? fr : en);
+const notFound = (req: express.Request) => `<!doctype html><html lang="${say(req, "en", "fr")}"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${say(req, "Document not found", "Document introuvable")}</title>
 <style>:root{color-scheme:light dark}body{font:15px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:90vh;margin:0;padding:24px;text-align:center}h1{font-size:20px;font-weight:500;margin:0 0 6px}p{margin:0;opacity:.65}</style>
-<div><h1>Ce document est introuvable</h1><p>Il n'existe pas, ou il est dans un projet auquel tu n'as pas accès.</p></div></html>`;
+<div><h1>${say(req, "This document cannot be found", "Ce document est introuvable")}</h1><p>${say(req, "It does not exist, or it is in a project you do not have access to.", "Il n'existe pas, ou il est dans un projet auquel tu n'as pas accès.")}</p></div></html>`;
 
 // The editor (built by `npm run build`).
 const web = path.join(HERE, "..", "dist", "web");
@@ -387,7 +390,7 @@ if (fs.existsSync(web)) {
     }
     const id = /^\/d\/([^/?#]+)/.exec(req.path)?.[1];
     if (id && !(await access.may({ cookie: req.headers.cookie }, decodeURIComponent(id), "view"))) {
-      return res.status(404).type("html").send(NOT_FOUND);
+      return res.status(404).type("html").send(notFound(req));
     }
     res.type("html").send(indexHtml);
   });

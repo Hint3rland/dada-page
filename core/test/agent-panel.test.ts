@@ -1,13 +1,14 @@
 import type { AddressInfo } from "node:net";
 import express from "express";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { agentPanelConfig, agentPanelRoutes, agentPanelSignature } from "../src/agent-panel.ts";
-import type { User } from "../src/db.ts";
+import { agentPanelConfig, agentPanelRoutes, agentPanelSignature, usesTeamAgent } from "../src/agent-panel.ts";
+import { Store, type User } from "../src/db.ts";
 
 const camille = { id: "u1", email: "Camille@Example.com", name: "Camille" } as User;
 
 describe("agent panel", () => {
   const seen: { url: string; method: string; headers: Headers; body: string }[] = [];
+  let guest = false;
   let base = "";
   let close: () => void;
 
@@ -22,6 +23,7 @@ describe("agent panel", () => {
       agentPanelRoutes({
         config: { url: "https://agent.example", secret: "s3cret", name: "Studio" },
         currentUser: (req) => (req.get("x-test-user") ? camille : null),
+        allowed: () => !guest,
         sameOrigin: (_req, _res, next) => next(),
         fetchImpl: fakeFetch,
       }),
@@ -42,6 +44,17 @@ describe("agent panel", () => {
   it("tells a signed-in person that the panel is on", async () => {
     expect(await (await fetch(`${base}/id/agent/config`)).json()).toEqual({ enabled: false });
     expect(await (await fetch(`${base}/id/agent/config`, { headers: { "x-test-user": "1" } })).json()).toEqual({ enabled: true, name: "Studio" });
+  });
+
+  it("stays closed to a guest, who sees a few projects only", async () => {
+    guest = true;
+    const headers = { "x-test-user": "1" };
+    expect(await (await fetch(`${base}/id/agent/config`, { headers })).json()).toEqual({ enabled: false });
+    const res = await fetch(`${base}/id/agent/api/billing`, { headers });
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "NO_ACCESS", email: "camille@example.com" });
+    expect(seen).toHaveLength(0);
+    guest = false;
   });
 
   it("refuses someone signed out, and paths outside the contract", async () => {
@@ -92,5 +105,19 @@ describe("agent panel", () => {
     expect(call.url).toBe("https://agent.example/api/dada/session?c=abc&langue=zh");
     const ts = call.headers.get("x-dada-ts")!;
     expect(call.headers.get("x-dada-sig")).toBe(agentPanelSignature("s3cret", ts, "camille@example.com", "GET", "/api/dada/session?c=abc&langue=zh"));
+  });
+});
+
+describe("who may use the team's agent", () => {
+  it("the team's active people, not guests nor people turned off", () => {
+    const store = new Store(":memory:");
+    const ws = store.createWorkspace("Studio", "selfhost");
+    const [nora, sam, lea] = ["nora", "sam", "lea"].map((n) => store.createUser(`${n}@example.com`, n));
+    store.addMember(ws.id, nora!.id, "admin");
+    store.addMember(ws.id, sam!.id, "member");
+    store.addMember(ws.id, lea!.id, "guest");
+    expect([nora!, sam!, lea!].map((u) => usesTeamAgent(store, u))).toEqual([true, true, false]);
+    store.setMemberStatus(ws.id, sam!.id, "disabled");
+    expect(usesTeamAgent(store, sam!)).toBe(false);
   });
 });

@@ -6,10 +6,11 @@ import { Canvases } from "../src/canvas.ts";
 import { Store } from "../src/db.ts";
 import { Library, type Viewer } from "../src/library.ts";
 import { Media } from "../src/media.ts";
+import { Mediatheque } from "../src/mediatheque.ts";
 import { Sheets } from "../src/sheet.ts";
 import { SKILL_FILE, SKILL_KIND } from "../src/skills.ts";
 import { Themes } from "../src/themes.ts";
-import { packBundle, replaceAll, Transfers, unpackBundle, type TransferSink, type TransferSource } from "../src/transfer.ts";
+import { packBundle, rehost, replaceAll, stableUrl, Transfers, unpackBundle, type TransferSink, type TransferSource } from "../src/transfer.ts";
 import { VersionStore } from "../src/versions.ts";
 import { Work } from "../src/work.ts";
 import type { Actor } from "../src/work-routes.ts";
@@ -24,7 +25,7 @@ function org(name: string, url: string) {
   const dir = mkdtempSync(join(tmpdir(), "dada-transfer-"));
   const versions = new VersionStore(dir);
   const pages = new Map<string, { html?: string; deck?: unknown; title: string }>();
-  const docs = new Map<string, { title: string; state?: Uint8Array; markdown?: string; replace: Record<string, string> }>();
+  const docs = new Map<string, { title: string; state?: Uint8Array; markdown?: string; replace: Record<string, string>; rehost?: { from: string; to: string; ids: string[] } }>();
   let n = 0;
   const source: TransferSource = {
     page: async (_a, ref) => (pages.get(ref)?.html ? { html: pages.get(ref)!.html! } : null),
@@ -44,27 +45,47 @@ function org(name: string, url: string) {
       return { ref, url: `https://${name}.pages.example.com/p/${ref}`, title: "deck" };
     },
     write: async (_a, w) => {
-      docs.set(w.id, { title: w.title, state: w.state, markdown: w.markdown, replace: w.replace });
+      docs.set(w.id, { title: w.title, state: w.state, markdown: w.markdown, replace: w.replace, rehost: w.rehost });
       return { ref: w.id, url: `${url}/id/write/d/${w.id}`, title: w.title };
     },
   };
+  const sheets = new Sheets(store.db);
+  const media = new Media(store.db, mkdtempSync(join(tmpdir(), "dada-transfer-media-")), url);
+  const mediatheque = new Mediatheque(store.db, media, library, sheets, { autoProcess: false });
   const transfers = new Transfers({
     library,
     store,
-    sheets: new Sheets(store.db),
+    sheets,
     canvases: new Canvases(store.db),
     versions,
     work: new Work(store.db),
     themes: new Themes(store.db, `${url}/id/theme-files`),
-    media: new Media(store.db, ":memory:", url),
+    media,
+    mediatheque,
     publicUrl: url,
     source,
     sink,
   });
   const a: Actor = { user: camille, workspaceId: ws.id, role: "owner", agent: null };
   const viewer: Viewer = { userId: camille.id, workspaceId: ws.id, role: "owner" };
-  return { store, ws, library, versions, pages, docs, transfers, a, viewer, deps: transfers as unknown as { d: Record<string, unknown> } };
+  return { store, ws, library, versions, pages, docs, transfers, a, viewer, mediatheque, media, sheets, deps: transfers as unknown as { d: Record<string, unknown> } };
 }
+
+describe("addresses after a transfer", () => {
+  it("moves the first organisation's address only for what travelled", () => {
+    const ids = new Set(["0ebcce1b-d302", "fld_new-0001"]);
+    const from = "https://nord.example.com";
+    const to = "https://sud.example.com";
+    expect(rehost(`<a href="${from}/review?doc=write%3A0ebcce1b-d302&amp;folder=fld_new-0001">x</a>`, from, to, ids)).toBe(`<a href="${to}/review?doc=write%3A0ebcce1b-d302&amp;folder=fld_new-0001">x</a>`);
+    expect(rehost(`${from}/id/library/go/fld_stayed-01 and ${from}`, from, to, ids)).toBe(`${from}/id/library/go/fld_stayed-01 and ${from}`);
+    expect(rehost(`"${from}/id/write/d/0ebcce1b-d302\\"`, from, to, ids)).toBe(`"${to}/id/write/d/0ebcce1b-d302\\"`);
+  });
+
+  it("drops the version a page address was made at", () => {
+    expect(stableUrl("https://a.example.com/review?project=p1&artifact=art_1&version=v9")).toBe("https://a.example.com/review?project=p1&artifact=art_1");
+    expect(stableUrl("/id/sheet/sh_1")).toBe("/id/sheet/sh_1");
+  });
+});
 
 describe("sending a project to another organisation", () => {
   it("makes the whole project again, with its links, media, sheet, canvas, skill and tasks", async () => {
@@ -135,6 +156,76 @@ describe("sending a project to another organisation", () => {
     // Twice: a second project, never merged into the first.
     const again = await sud.transfers.import(sud.a, back);
     expect(again.name).toBe("Nuit Blanche (2)");
+  });
+
+  it("brings the media library, fixes links to what travelled, and keeps a private project private", async () => {
+    const nord = org("nord", "https://nord.example.com");
+    const sud = org("sud", "https://sud.example.com");
+    const nd = nord.deps.d as { work: Work };
+    // Nora is in both teams; Sam only in Sud.
+    const noraN = nord.store.createUser("nora@example.com", "Nora", "nora-password-1");
+    nord.store.addMember(nord.ws.id, noraN.id, "member");
+    const noraS = sud.store.createUser("nora@example.com", "Nora", "nora-password-1");
+    sud.store.addMember(sud.ws.id, noraS.id, "member");
+    const sam = sud.store.createUser("sam@example.com", "Sam", "sam-password-12");
+    sud.store.addMember(sud.ws.id, sam.id, "member");
+
+    const project = nord.library.ensurePath(nord.viewer, "Layer");
+    const shots = nord.library.ensurePath(nord.viewer, "Layer/Plans");
+    nord.library.access.setOpen(project.id, false);
+    nord.library.access.setMember(project.id, noraN.id, nord.library.access.rolesFor(nord.ws.id, project.id).teamRole, nord.a.user.id);
+
+    // A photo sent to the media library, filed in a sub-folder, never shown in a page.
+    const actor = { userId: nord.a.user.id, userName: "Camille", workspaceId: nord.ws.id, agent: null };
+    const file = await nord.media.put(nord.viewer, { name: "plan-01.jpg", mime: "image/jpeg", bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]) });
+    const photo = nord.mediatheque.add(nord.viewer, actor, { file_id: file.id, folder_id: shots.id, tags: ["Quai"] });
+
+    // A doc, and a page linking to it and to the photo with full addresses of Nord.
+    nord.docs.set("doc-bbbbbb1", { title: "Plan", markdown: "# Plan", replace: {} });
+    nord.library.upsertItem(nord.viewer, { kind: "write", ref: "doc-bbbbbb1", title: "Plan", url: "https://nord.example.com/id/write/d/doc-bbbbbb1", folderId: project.id });
+    const html = `<a href="https://nord.example.com/review?doc=write%3Adoc-bbbbbb1&amp;folder=${shots.id}">Plan</a> <a href="https://nord.example.com/id/mediatheque/m/${photo.id}?folder=${shots.id}">photo</a> <a href="https://nord.example.com/id/library/go/fld_elsewhere-0001">ailleurs</a>`;
+    nord.pages.set("art_p1", { title: "Index", html });
+    nord.library.upsertItem(nord.viewer, { kind: "page", ref: "art_p1", title: "Index", url: "https://nord.pages.example.com/p/art_p1", folderId: project.id });
+    const task = nd.work.createTask({ workspaceId: nord.ws.id, projectId: project.id, title: "Relire le plan", by: { id: nord.a.user.id, name: "Camille" } }).task;
+    nd.work.setStatus(task.id, "review", { id: nord.a.user.id, name: "Camille" });
+
+    // Said before sending.
+    const plan = nord.transfers.plan(nord.a, project.id);
+    expect(plan.private).toBe(true);
+    expect(plan.library).toMatchObject({ files: 1, heavy: 0, on_drive: 0 });
+    expect(plan.travels.join(" ")).toContain("1 média de la médiathèque");
+    expect(plan.stays.join(" ")).toContain("anciennes versions");
+
+    const result = await sud.transfers.import(sud.a, unpackBundle(packBundle(await nord.transfers.build(nord.a, project.id, { org: "Nord" }))));
+    expect(result.counts.library).toBe(1);
+
+    // The photo is in Sud's media library, in the new "Plans", with its tag.
+    const newShots = sud.library.tree(sud.viewer).folders.find((f) => f.name === "Plans")!;
+    const list = sud.mediatheque.list(sud.viewer, { folder: newShots.id });
+    expect(list.items).toHaveLength(1);
+    expect(list.items[0]!.tags.map((t) => t.name)).toEqual(["Quai"]);
+    const newPhoto = list.items[0]!;
+
+    // Links to what travelled now open in Sud; the one to something that stayed still opens in Nord.
+    const newPage = sud.library.tree(sud.viewer).items.find((i) => i.kind === "page")!;
+    const newDoc = sud.library.tree(sud.viewer).items.find((i) => i.kind === "write")!;
+    const out = sud.pages.get(newPage.ref)!.html!;
+    expect(out).toContain(`https://sud.example.com/review?doc=write%3A${newDoc.ref}&amp;folder=${newShots.id}`);
+    expect(out).toContain(`https://sud.example.com/id/mediatheque/m/${newPhoto.id}?folder=${newShots.id}`);
+    expect(out).toContain("https://nord.example.com/id/library/go/fld_elsewhere-0001");
+    // Docs get the same rule (Write applies it).
+    expect(sud.docs.get(newDoc.ref)!.rehost).toMatchObject({ from: "https://nord.example.com", to: "https://sud.example.com" });
+    expect(sud.docs.get(newDoc.ref)!.rehost!.ids).toEqual(expect.arrayContaining([newDoc.ref, newShots.id, newPhoto.id]));
+
+    // Still private: Nora (named, and a member here) gets in, Sam does not.
+    const newRoot = sud.library.folder(result.folder_id)!;
+    expect(sud.library.access.isOpen(newRoot)).toBe(false);
+    expect(sud.library.canSeeFolder({ userId: noraS.id, workspaceId: sud.ws.id, role: "member" }, newRoot.id)).toBe(true);
+    expect(sud.library.canSeeFolder({ userId: sam.id, workspaceId: sud.ws.id, role: "member" }, newRoot.id)).toBe(false);
+    expect(result.notes.join(" ")).toContain("privé");
+
+    // The task waiting for review still waits for review.
+    expect((sud.deps.d as { work: Work }).work.tasks(result.folder_id)[0]!.status).toBe("review");
   });
 
   it("archives a moved project, and shelves a moved folder", async () => {

@@ -8,6 +8,7 @@
   "scripts": {
     "example": "tsx examples/demo.ts",
     "screenshots": "node scripts/screenshots.mjs",
+    "check:free-html": "tsx scripts/check-free-html.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },

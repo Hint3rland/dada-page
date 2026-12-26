@@ -11,6 +11,7 @@ export { parseSkill, skillHtml };
 import { avatar, type Who } from "./viewer.ts";
 import { WorkError, type Proposal, type Work } from "./work.ts";
 import type { Actor } from "./work-routes.ts";
+import { tr } from "./lang/index.ts";
 
 /**
  * Shared skills: the way a team works, and the rules of each project (colours, presentation, tone of voice),
@@ -49,7 +50,7 @@ const slug = (s: string) =>
 /** A first SKILL.md for a team or a project, in the standard format, with three starter themes. */
 export function starterSkill(scope: "team" | "project", projectName = ""): string {
   if (scope === "team")
-    return `---
+    return tr`---
 name: facon-de-travailler
 description: Comment l'équipe travaille. À lire avant tout travail dans Dada Page.
 ---
@@ -74,7 +75,7 @@ description: Comment l'équipe travaille. À lire avant tout travail dans Dada P
 ## Hors règle
 -
 `;
-  return `---
+  return tr`---
 name: ${slug(projectName)}
 description: Règles du projet ${projectName.replace(/\n/g, " ")}. À lire avant toute page, tout deck ou tout document du projet.
 ---
@@ -121,7 +122,7 @@ export function mountSkills(app: Express, deps: SkillsDeps): void {
       content,
       version: history.length,
       updated_at: last?.date ?? null,
-      updated_by: last ? (last.agent ? `${last.agent.name} · pour ${last.person.name}` : last.person.name) : null,
+      updated_by: last ? (last.agent ? tr`${last.agent.name} · pour ${last.person.name}` : last.person.name) : null,
       history_link: `/id/versions/skill/${scope}`,
     };
   };
@@ -153,7 +154,7 @@ export function mountSkills(app: Express, deps: SkillsDeps): void {
       } catch (error) {
         const status = error instanceof WorkError ? error.status : 500;
         if (!(error instanceof WorkError)) console.error(error);
-        res.status(status).send(page({ title: "Oups", body: `<h1>Impossible</h1><p class="lead">${esc(error instanceof Error ? error.message : "")}</p>` }));
+        res.status(status).send(page({ title: tr("Oups"), body: tr`<h1>Impossible</h1><p class="lead">${esc(error instanceof Error ? error.message : "")}</p>` }));
       }
     };
 
@@ -168,7 +169,7 @@ export function mountSkills(app: Express, deps: SkillsDeps): void {
       kind: SKILL_KIND,
       ref: scope,
       file: SKILL_FILE,
-      title: proj ? `Skill · ${proj.name}` : "Skill · équipe",
+      title: proj ? `Skill · ${proj.name}` : tr("Skill · équipe"),
       content: text.endsWith("\n") ? text : `${text}\n`,
       person: a.user,
       agent: null,
@@ -251,12 +252,12 @@ export function mountSkills(app: Express, deps: SkillsDeps): void {
   };
   const ago = (iso: string) => {
     const min = Math.round((Date.now() - Date.parse(iso)) / 60_000);
-    if (min < 1) return "à l'instant";
-    if (min < 60) return `il y a ${min} min`;
+    if (min < 1) return tr("à l'instant");
+    if (min < 60) return tr`il y a ${min} min`;
     const h = Math.round(min / 60);
-    if (h < 24) return `il y a ${h} h`;
+    if (h < 24) return tr`il y a ${h} h`;
     const d = Math.round(h / 24);
-    return d === 1 ? "hier" : `il y a ${d} jours`;
+    return d === 1 ? tr("hier") : tr`il y a ${d} jours`;
   };
   const proposerOf = (p: Proposal): Who => {
     const person = store.userById(p.person_id);
@@ -267,11 +268,11 @@ export function mountSkills(app: Express, deps: SkillsDeps): void {
   /** What an agent needs to write or change this skill: paste it in the conversation, then add the request. */
   const agentText = (scope: string, proj: Folder | null) =>
     [
-      proj ? `Projet Dada Page : ${proj.name} (project_id ${proj.id}).` : "Équipe Dada Page : skill de l'équipe.",
-      `Lis les skills avec l'outil read_skills${proj ? ` (project "${proj.name}")` : ""}, puis propose ${proj ? "le skill de ce projet" : "le skill de l'équipe"} avec propose_skill (scope "${scope === TEAM_SCOPE ? "team" : proj!.name}").`,
-      proj ? "Il dit aux agents comment travailler ici : couleurs, présentation, ton de voix. Des règles courtes, propres à ce projet." : "Il dit aux agents comment l'équipe travaille. Des règles courtes, propres à l'équipe.",
+      proj ? tr`Projet Dada Page : ${proj.name} (project_id ${proj.id}).` : tr("Équipe Dada Page : skill de l'équipe."),
+      tr`Lis les skills avec l'outil read_skills${proj ? ` (project "${proj.name}")` : ""}, puis propose ${proj ? tr("le skill de ce projet") : tr("le skill de l'équipe")} avec propose_skill (scope "${scope === TEAM_SCOPE ? "team" : proj!.name}").`,
+      proj ? tr("Il dit aux agents comment travailler ici : couleurs, présentation, ton de voix. Des règles courtes, propres à ce projet.") : tr("Il dit aux agents comment l'équipe travaille. Des règles courtes, propres à l'équipe."),
       "",
-      "Ma demande : ",
+      tr("Ma demande : "),
     ].join("\n");
 
   /** The reader: one skill, its history and edit buttons, and its open proposal on one line. */
@@ -283,25 +284,25 @@ export function mountSkills(app: Express, deps: SkillsDeps): void {
     const notice = p
       ? (() => {
           const w = proposerOf(p);
-          const more = open.length > 1 ? ` (et ${open.length - 1} autre${open.length > 2 ? "s" : ""})` : "";
-          return `<div class="notice">${avatar(w, 18)}<span class="tx"><b>${esc(w.owner ? `${w.name} · pour ${w.owner}` : w.name)}</b> propose ${s ? "un changement" : "un premier skill"}${more} · ${esc(ago(p.created_at))}</span><a class="bt" href="/id/proposals/${esc(p.id)}${q(req)}">Voir la proposition</a></div>`;
+          const more = open.length > 1 ? tr` (et ${open.length - 1} autre${open.length > 2 ? "s" : ""})` : "";
+          return tr`<div class="notice">${avatar(w, 18)}<span class="tx"><b>${esc(w.owner ? tr`${w.name} · pour ${w.owner}` : w.name)}</b> propose ${s ? tr("un changement") : tr("un premier skill")}${more} · ${esc(ago(p.created_at))}</span><a class="bt" href="/id/proposals/${esc(p.id)}${q(req)}">Voir la proposition</a></div>`;
         })()
       : "";
     const copyId = `agent-${scope}`;
     const copy = `<textarea hidden id="${esc(copyId)}">${esc(agentText(scope, proj))}</textarea>`;
     if (!s) {
       const team = scope !== TEAM_SCOPE ? await readSkill(a, TEAM_SCOPE) : null;
-      return `<div class="skr">${notice}<div class="skempty"><div class="ill">${ICON.doc}</div>
-<h2>Pas encore de skill ${proj ? "pour ce projet" : "pour l'équipe"}</h2>
-<p>${proj ? "Un skill dit aux agents comment travailler ici : couleurs, présentation, ton de voix." : "Un skill dit aux agents comment l'équipe travaille, dans tous les projets."}</p>
-<div class="skrow">${lead ? `<a class="bt p" href="/id/skills/${esc(scope)}/edit${q(req)}">Écrire le skill</a>` : ""}${copy}<button type="button" class="bt" data-copy="${esc(copyId)}" title="Copie le contexte pour le coller dans la conversation avec ton agent, puis écris ta demande.">${ICON.copy}Copier la demande pour un agent</button></div>
-${proj && team ? `<div class="team">Le skill de l'équipe s'applique déjà : <a href="${esc(link(req, proj, "team"))}">${esc(parseSkill(team.content).body.match(/^#\s+(.+)$/m)?.[1] ?? "Façon de travailler")}</a></div>` : ""}
-${!lead ? `<p class="team">Seuls les responsables écrivent un skill. Un agent peut le proposer.</p>` : ""}</div></div>`;
+      return tr`<div class="skr">${notice}<div class="skempty"><div class="ill">${ICON.doc}</div>
+<h2>Pas encore de skill ${proj ? tr("pour ce projet") : tr("pour l'équipe")}</h2>
+<p>${proj ? tr("Un skill dit aux agents comment travailler ici : couleurs, présentation, ton de voix.") : tr("Un skill dit aux agents comment l'équipe travaille, dans tous les projets.")}</p>
+<div class="skrow">${lead ? tr`<a class="bt p" href="/id/skills/${esc(scope)}/edit${q(req)}">Écrire le skill</a>` : ""}${copy}<button type="button" class="bt" data-copy="${esc(copyId)}" title="Copie le contexte pour le coller dans la conversation avec ton agent, puis écris ta demande.">${ICON.copy}Copier la demande pour un agent</button></div>
+${proj && team ? tr`<div class="team">Le skill de l'équipe s'applique déjà : <a href="${esc(link(req, proj, "team"))}">${esc(parseSkill(team.content).body.match(/^#\s+(.+)$/m)?.[1] ?? tr("Façon de travailler"))}</a></div>` : ""}
+${!lead ? tr`<p class="team">Seuls les responsables écrivent un skill. Un agent peut le proposer.</p>` : ""}</div></div>`;
     }
     const doc = parseSkill(s.content);
     const title = doc.body.match(/^#\s+(.+)$/m)?.[1] ?? label;
-    return `<div class="skr"><div class="hd"><div><h2>${esc(title)}</h2>${doc.description ? `<p class="when">${esc(doc.description)}</p>` : ""}</div><div class="acts"><a class="bt g" href="/id/versions/skill/${esc(scope)}${q(req)}">${ICON.history}Historique</a>${copy}<button type="button" class="bt g" data-copy="${esc(copyId)}" title="Copie le contexte pour demander un changement à ton agent.">${ICON.copy}Copier pour l'agent</button>${lead ? `<a class="bt" href="/id/skills/${esc(scope)}/edit${q(req)}">${ICON.edit}Modifier</a>` : ""}</div></div>
-<p class="meta">Version ${s.version}${s.updated_at ? ` · modifiée ${esc(ago(s.updated_at))} par ${esc(s.updated_by ?? "")}` : ""}</p>
+    return tr`<div class="skr"><div class="hd"><div><h2>${esc(title)}</h2>${doc.description ? `<p class="when">${esc(doc.description)}</p>` : ""}</div><div class="acts"><a class="bt g" href="/id/versions/skill/${esc(scope)}${q(req)}">${ICON.history}Historique</a>${copy}<button type="button" class="bt g" data-copy="${esc(copyId)}" title="Copie le contexte pour demander un changement à ton agent.">${ICON.copy}Copier pour l'agent</button>${lead ? `<a class="bt" href="/id/skills/${esc(scope)}/edit${q(req)}">${ICON.edit}${tr("Modifier")}</a>` : ""}</div></div>
+<p class="meta">Version ${s.version}${s.updated_at ? tr` · modifiée ${esc(ago(s.updated_at))} par ${esc(s.updated_by ?? "")}` : ""}</p>
 ${notice}<div class="md">${skillHtml(doc.body)}</div></div>`;
   };
   const link = (req: Request, proj: Folder | null, s: "team" | "project") =>
@@ -312,14 +313,14 @@ ${notice}<div class="md">${skillHtml(doc.body)}</div></div>`;
     const projOpen = proj ? openFor(a, proj.id).length : 0;
     const count = (n: number) => (n ? `<span class="c">${n}</span>` : "");
     const items = proj
-      ? `<div class="grp">Ce projet</div><a class="it${sel === "project" ? " on" : ""}" href="${esc(link(req, proj, "project"))}">${ICON.doc}${esc(proj.name)}${count(projOpen)}</a>
+      ? tr`<div class="grp">Ce projet</div><a class="it${sel === "project" ? " on" : ""}" href="${esc(link(req, proj, "project"))}">${ICON.doc}${esc(proj.name)}${count(projOpen)}</a>
 <div class="grp" style="margin-top:14px">Équipe</div><a class="it${sel === "team" ? " on" : ""}" href="${esc(link(req, proj, "team"))}">${ICON.team}Façon de travailler${count(teamOpen)}</a>`
-      : `<div class="grp">Équipe</div><a class="it on" href="${esc(link(req, null, "team"))}">${ICON.team}Façon de travailler${count(teamOpen)}</a>`;
+      : tr`<div class="grp">Équipe</div><a class="it on" href="${esc(link(req, null, "team"))}">${ICON.team}Façon de travailler${count(teamOpen)}</a>`;
     const help = proj
-      ? "Les agents lisent ces skills avant de travailler ici. En cas de conflit, le projet l'emporte."
-      : "Les agents lisent ce skill avant tout travail. Chaque projet peut avoir le sien, dans son onglet Skills.";
+      ? tr("Les agents lisent ces skills avant de travailler ici. En cas de conflit, le projet l'emporte.")
+      : tr("Les agents lisent ce skill avant tout travail. Chaque projet peut avoir le sien, dans son onglet Skills.");
     const scope = sel === "team" || !proj ? TEAM_SCOPE : proj.id;
-    return `${CSS}<div class="skw"><div>${items}<p class="help">${esc(help)}</p></div>${await reader(a, req, scope, sel === "team" ? null : proj, sel === "team" ? "Façon de travailler" : (proj?.name ?? ""))}</div>`;
+    return `${CSS}<div class="skw"><div>${items}<p class="help">${esc(help)}</p></div>${await reader(a, req, scope, sel === "team" ? null : proj, sel === "team" ? tr("Façon de travailler") : (proj?.name ?? ""))}</div>`;
   };
 
   /** The team's skill, from the settings. */
@@ -329,7 +330,7 @@ ${notice}<div class="md">${skillHtml(doc.body)}</div></div>`;
       user: a.user,
       wide: true,
       embed: embedded(req),
-      body: `<h1>Skills</h1><p class="lead">Ce que les agents savent de ta façon de travailler. Ils le lisent avant chaque tâche et proposent des changements ; un responsable confirme.</p>${await layout(a, req, null, "team")}`,
+      body: tr`<h1>Skills</h1><p class="lead">Ce que les agents savent de ta façon de travailler. Ils le lisent avant chaque tâche et proposent des changements ; un responsable confirme.</p>${await layout(a, req, null, "team")}`,
     });
   }));
 
@@ -337,17 +338,17 @@ ${notice}<div class="md">${skillHtml(doc.body)}</div></div>`;
   app.get("/id/skills/:scope/edit", html(async (a, req) => {
     const scope = String(req.params.scope);
     const proj = scopeProject(a, scope);
-    if (!isLead(a, proj)) throw new WorkError(403, "Seuls les responsables modifient un skill. Un agent peut proposer un changement.");
+    if (!isLead(a, proj)) throw new WorkError(403, tr("Seuls les responsables modifient un skill. Un agent peut proposer un changement."));
     const s = await readSkill(a, scope);
     const back = proj ? `/id/projects/${proj.id}/skills${q(req)}` : `/id/settings/skills${q(req)}`;
     return page({
-      title: "Modifier le skill",
+      title: tr("Modifier le skill"),
       user: a.user,
       wide: true,
       up: back,
       embed: embedded(req),
-      body: `${CSS}<h1>${s ? "Modifier" : "Écrire"} le skill ${proj ? `de ${esc(proj.name)}` : "de l'équipe"}</h1>
-<p class="lead">Des règles courtes, propres ${proj ? "à ce projet" : "à l'équipe"}. Le haut du texte (name, description) dit aux agents quand le lire. L'ancienne version reste dans l'historique.</p>
+      body: tr`${CSS}<h1>${s ? tr("Modifier") : tr("Écrire")} le skill ${proj ? tr`de ${esc(proj.name)}` : tr("de l'équipe")}</h1>
+<p class="lead">Des règles courtes, propres ${proj ? tr("à ce projet") : tr("à l'équipe")}. Le haut du texte (name, description) dit aux agents quand le lire. L'ancienne version reste dans l'historique.</p>
 <form class="skedit" method="post" action="/id/skills/${esc(scope)}${q(req)}"><textarea name="content" spellcheck="false" required>${esc(s?.content ?? starterSkill(proj ? "project" : "team", proj?.name))}</textarea>
 <div class="skrow"><button class="btn primary inline">Enregistrer</button><a class="btn quiet inline" href="${esc(back)}">Annuler</a><span class="n">Au format standard des Agent Skills (SKILL.md)</span></div></form>`,
     });

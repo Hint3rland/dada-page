@@ -116,6 +116,8 @@ which has no session. A project can close them (Membres > Photos, vidéos et PDF
 - Keys are added when a page is shown, never saved: by core and the app for the person looking, by
   artifact-server for a page on the pages' domain (`POST /id/internal/media/keys`), public links included.
   A page only shows the private files of its own project. Agents get addresses with a key.
+- A gallery's .zip (`/id/media/zip/<name>?f=<id>~0,…&k=…`) takes one key joined from the keys of its files. One
+  file that may not be opened refuses the whole .zip. Any new route that serves media must ask `MediaAccess`.
 - Files copied by a browser or a shared cache before the change are out of reach.
 - An address built piece by piece in a page's script gets no key: write it whole.
 

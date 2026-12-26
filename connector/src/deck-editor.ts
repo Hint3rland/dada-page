@@ -43,6 +43,10 @@ export function mountDeckEditor(app: Express, options: DeckEditorOptions): void 
     return options.clientFor(auth.slice(7).trim());
   };
 
+  /** core sends the language the person chose. */
+  const langOf = (req: express.Request) => (req.get("x-dada-lang") === "fr" ? "fr" : "en");
+  const say = (req: express.Request, en: string, fr: string) => (langOf(req) === "fr" ? fr : en);
+
   app.get("/internal/deck/:id/page", async (req, res) => {
     const client = guard(req, res);
     if (!client) return;
@@ -68,7 +72,7 @@ export function mountDeckEditor(app: Express, options: DeckEditorOptions): void 
         .type("html")
         .set("Cache-Control", "no-store")
         .set("x-dada-deck-theme", JSON.stringify(td ? { id: td.id, version: td.version, name: td.name } : { id: deck.theme, version: 1 }))
-        .send(renderEditorPage({ deck, versionId, saveUrl, commentsUrl: reviewLink, commentUrl: saveUrl.replace(/\/save$/, "/comment") }));
+        .send(renderEditorPage({ deck, versionId, saveUrl, commentsUrl: reviewLink, commentUrl: saveUrl.replace(/\/save$/, "/comment"), ui: langOf(req) }));
     } catch (error) {
       res.status(notFound(error) ? 404 : 502).json({ error: message(error) });
     }
@@ -89,7 +93,7 @@ export function mountDeckEditor(app: Express, options: DeckEditorOptions): void 
   app.post("/internal/deck/new", express.json({ limit: "64kb" }), async (req, res) => {
     const client = guard(req, res);
     if (!client) return;
-    const lang = req.body?.lang === "en" ? "en" : "fr";
+    const lang = req.body?.lang === "fr" ? "fr" : "en";
     const title = String(req.body?.title ?? "").trim().slice(0, 200) || (lang === "en" ? "Untitled deck" : "Deck sans titre");
     try {
       const slides = [{ id: "titre", layout: "title" as const, title, subtitle: lang === "en" ? "Click to write" : "Cliquez pour écrire" }];
@@ -115,7 +119,7 @@ export function mountDeckEditor(app: Express, options: DeckEditorOptions): void 
     const id = String(req.params.id);
     const base = String(req.body?.base_version ?? "");
     const edits = req.body?.edits;
-    if (!Array.isArray(edits) || edits.length === 0) return res.status(400).json({ error: "Aucune modification reçue." });
+    if (!Array.isArray(edits) || edits.length === 0) return res.status(400).json({ error: say(req, "No change received.", "Aucune modification reçue.") });
     // From the page: texts, and adding, removing or moving slides. Theme and whole-deck changes stay with the agent.
     const allowed = new Set(["update_slide", "insert_slide", "delete_slide", "move_slide"]);
     if (edits.some((e: any) => !allowed.has(e?.op))) {
@@ -125,7 +129,7 @@ export function mountDeckEditor(app: Express, options: DeckEditorOptions): void 
       const current = await loadDeck(client, id);
       if (base && base !== current.versionId) {
         return res.status(409).json({
-          error: "Le deck a changé depuis que vous l'avez ouvert (une autre personne ou l'agent). Rechargez la page, puis refaites la modification.",
+          error: say(req, "The deck changed since you opened it (another person or the agent). Reload the page, then make the change again.", "Le deck a changé depuis que vous l'avez ouvert (une autre personne ou l'agent). Rechargez la page, puis refaites la modification."),
         });
       }
       const next = applyOps(current.deck, edits as DeckOp[]);
@@ -142,12 +146,12 @@ export function mountDeckEditor(app: Express, options: DeckEditorOptions): void 
     if (!client) return;
     const id = String(req.params.id);
     const theme = String(req.body?.theme ?? "");
-    if (!theme) return res.status(400).json({ error: "Thème manquant." });
+    if (!theme) return res.status(400).json({ error: say(req, "The theme is missing.", "Thème manquant.") });
     try {
       const current = await loadDeck(client, id);
       const base = String(req.body?.base_version ?? "");
       if (base && base !== current.versionId) {
-        return res.status(409).json({ error: "Le deck a changé depuis que vous l'avez ouvert. Rechargez la page, puis recommencez." });
+        return res.status(409).json({ error: say(req, "The deck changed since you opened it. Reload the page, then try again.", "Le deck a changé depuis que vous l'avez ouvert. Rechargez la page, puis recommencez.") });
       }
       const next = applyOps(current.deck, [{ op: "set_deck", theme, theme_data: req.body?.theme_data } as DeckOp]);
       const r = await publishDeck(client, id, next, options.editorBase);
@@ -174,12 +178,12 @@ export function mountDeckEditor(app: Express, options: DeckEditorOptions): void 
     const id = String(req.params.id);
     const css = String(req.body?.css ?? "");
     const themeId = String(req.body?.id ?? "");
-    if (!css || !themeId) return res.status(400).json({ error: "Thème manquant." });
+    if (!css || !themeId) return res.status(400).json({ error: say(req, "The theme is missing.", "Thème manquant.") });
     try {
       const page = await client.readPage(id);
       const base = String(req.body?.base_version ?? "");
-      if (base && base !== page.versionId) return res.status(409).json({ error: "La page a changé depuis que vous l'avez ouverte. Rechargez, puis recommencez." });
-      if (!pageTheme(page.text)) return res.status(400).json({ error: "Cette page ne suit pas de thème." });
+      if (base && base !== page.versionId) return res.status(409).json({ error: say(req, "The page changed since you opened it. Reload, then try again.", "La page a changé depuis que vous l'avez ouverte. Rechargez, puis recommencez.") });
+      if (!pageTheme(page.text)) return res.status(400).json({ error: say(req, "This page does not follow a theme.", "Cette page ne suit pas de thème.") });
       const html = await withPageTheme(page.text, { css, id: themeId, version: Number(req.body?.version) || 1 });
       const r = await client.publishHtml({ title: page.name, html, pageId: id });
       res.json({ version_number: r.versionNumber, version_id: r.versionId });

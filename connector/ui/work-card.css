@@ -8,6 +8,8 @@
   font-family: var(--font-sans, system-ui, sans-serif);
 }
 * { box-sizing: border-box; }
+/* "hidden" wins over any display set below: a hidden row of buttons must never show. */
+[hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: var(--fg); }
 .card { padding: 16px; display: grid; gap: 12px; }
 header { display: flex; align-items: center; gap: 12px; }

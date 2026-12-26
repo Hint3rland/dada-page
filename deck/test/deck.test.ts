@@ -15,7 +15,7 @@ describe("normalizeDeck", () => {
   it("fills defaults and keeps ids", () => {
     const d = normalizeDeck(small);
     expect(d.theme).toBe("clair");
-    expect(d.lang).toBe("fr");
+    expect(d.lang).toBe("en");
     expect(d.slides.map((s) => s.id)).toEqual(["a", "b"]);
   });
 

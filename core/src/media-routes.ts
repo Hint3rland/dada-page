@@ -1,11 +1,14 @@
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import express, { type Express, type Request, type Response } from "express";
 import { rateLimit } from "express-rate-limit";
 import type { User } from "./db.ts";
 import type { Viewer } from "./library.ts";
 import { type MediaAccess, splitKey } from "./media-access.ts";
-import { Media, MediaError, PART_BYTES, cleanName, mediaType } from "./media.ts";
+import { Media, MediaError, PART_BYTES, attachment, cleanName, mediaType } from "./media.ts";
 import { createReadStream } from "node:fs";
 import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
+import { distinctNames, zipSize, zipStream } from "./zip-stream.ts";
 import { DOWNLOAD_FAILED, DownloadError, publicFetch, saveTo, TooBig } from "./public-fetch.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,12 +26,18 @@ import { join } from "node:path";
  * Without signing in:
  *   PUT  /id/media-upload/<id>?t=<token>&offset=<n>  one part of the bytes (raw body), parts in order
  *   GET  /id/media/<id>/<name>                       the file, with Range support for video
+ *                                                    (?download=1 saves it)
+ *   GET  /id/media/zip/<name>?f=<id>,<id>            several files in one .zip
  *
- * In a project whose files are private (see media-access.ts), that last address needs the person's
- * session or a key: /id/media/<id>~<key>/<name>. Keys come from
+ * In a project whose files are private (see media-access.ts), a file needs the person's
+ * session or a key: /id/media/<id>~<key>/<name>. A .zip takes one key for
+ * many files (see openedByJoined in media-access.ts). Keys come from
  *   POST /id/api/media/keys       {ids}        for the person (the page view adds them before showing a page)
  *   POST /id/internal/media/keys  {page, ids}  for a page shown on the pages' domain (artifact-server)
  */
+
+/** The most files in one .zip. */
+const ZIP_FILES = 500;
 
 export interface MediaDeps {
   media: Media;
@@ -57,6 +66,45 @@ export function mountMedia(app: Express, deps: MediaDeps): void {
   // Only refusals (and downloads cut short) count: a page may load hundreds of pictures at once.
   // No rate headers: these answers are kept by caches.
   const refused = rateLimit({ windowMs: 60_000, limit: REFUSED_PER_MINUTE, skipSuccessfulRequests: true, standardHeaders: false, legacyHeaders: false, validate: { trustProxy: false } });
+  // Someone who opens a private address may sign in; a picture in a page just stays empty.
+  const signIn = (req: Request, res: Response, here: string) =>
+    req.get("sec-fetch-dest") === "document" ? res.redirect(`${deps.publicUrl ?? ""}/id/login?next=${encodeURIComponent(here)}`) : res.status(401).send("Sign in first.");
+
+  // Several files in one .zip: ?f=<id>,<id>… Ids go without their "med_", to keep the address short: a gallery
+  // can hold 300 files. A private file is written <id>~<n>: it is opened by the key number n of k (see openedByJoined in media-access.ts).
+  // Else it takes the person's session. One file that may not be opened refuses the whole .zip: never a part of it in silence.
+  app.get("/id/media/zip/:name", refused, async (req, res) => {
+    const asked = new Map<string, number | null>();
+    for (const part of String(req.query.f ?? "").split(",").slice(0, ZIP_FILES)) {
+      const [id, n] = part.split("~");
+      asked.set(`med_${id}`, n ? Number(n) : null);
+    }
+    const found = [...asked.keys()].flatMap((id) => media.fileById(id) ?? []);
+    if (!found.length) return res.status(404).send("Not found");
+    const closed = access ? [...asked.keys()].filter((id) => access.isPrivate(id)) : [];
+    if (closed.length) {
+      const opened = access!.openedByJoined(asked, String(req.query.k ?? "").split(","));
+      const left = closed.filter((id) => !opened.has(id));
+      if (left.length) {
+        res.set("Cache-Control", "private, no-store");
+        const user = deps.currentUser(req);
+        if (!user) return signIn(req, res, req.originalUrl);
+        if (!left.every((id) => access!.personMayOpen(user.id, id))) return res.status(404).send("Not found");
+      }
+    }
+    const files = distinctNames(found);
+    res.set({
+      "Content-Type": "application/zip",
+      "Content-Length": String(zipSize(files)),
+      "Content-Disposition": attachment(String(req.params.name)),
+      "Cache-Control": "private, no-store",
+      "X-Content-Type-Options": "nosniff",
+    });
+    // The person may stop the download: pipeline then closes the file being read.
+    await pipeline(Readable.from(zipStream(files), { objectMode: false }), res).catch(() => res.destroy());
+  });
+
+  // ?download=1 saves the file instead of showing it. Pages live on another domain, where the browser ignores a link's "download".
   app.get("/id/media/:id/:name", refused, (req, res) => {
     const { id, key } = splitKey(String(req.params.id));
     const file = media.file(id, String(req.params.name));
@@ -69,12 +117,7 @@ export function mountMedia(app: Express, deps: MediaDeps): void {
     if (closed && !keyed) {
       res.set("Cache-Control", "private, no-store");
       const user = deps.currentUser(req);
-      if (!user) {
-        // Someone who opens the address itself may sign in; a picture in a page just stays empty.
-        if (req.get("sec-fetch-dest") !== "document") return res.status(401).send("Sign in first.");
-        const here = `/id/media/${id}/${encodeURIComponent(file.name)}`;
-        return res.redirect(`${deps.publicUrl ?? ""}/id/login?next=${encodeURIComponent(here)}`);
-      }
+      if (!user) return signIn(req, res, `/id/media/${id}/${encodeURIComponent(file.name)}${req.query.download === "1" ? "?download=1" : ""}`);
       if (!access!.personMayOpen(user.id, id)) return res.status(404).send("Not found");
     }
     // Opened with the person's session: for the app only, checked again each time.
@@ -86,6 +129,7 @@ export function mountMedia(app: Express, deps: MediaDeps): void {
       "X-Content-Type-Options": "nosniff",
       "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
       "Content-Type": file.mime,
+      ...(req.query.download === "1" ? { "Content-Disposition": attachment(file.name) } : {}),
     });
     // sendFile answers Range requests (video seeking) and conditional requests itself.
     res.sendFile(file.path, { headers: { "Content-Type": file.mime }, etag: true, lastModified: true, cacheControl: false, dotfiles: "allow" }, (error) => {

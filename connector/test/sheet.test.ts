@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ArtifactServerClient } from "../src/artifact-server.js";
 import { LibraryClient } from "../src/library.js";
 import { createServer } from "../src/server.js";
+import { sheetCard } from "../src/sheet-tools.js";
 
 const CORE = new URL("../../core/", import.meta.url);
 const withCore = existsSync(new URL("node_modules/express", CORE));
@@ -15,6 +16,7 @@ describe.skipIf(!withCore)("sheet tools, against core", () => {
   let mcp: Client;
   let base = "";
   let cookie = "";
+  let library: LibraryClient;
   let sheetId = "";
 
   beforeAll(async () => {
@@ -36,7 +38,7 @@ describe.skipIf(!withCore)("sheet tools, against core", () => {
     await new Promise((r) => server.once("listening", r));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     close = () => server.close();
-    const library = new LibraryClient(`${base}/id`, { internalSecret: "s3cret", user: "lea@example.com" });
+    library = new LibraryClient(`${base}/id`, { internalSecret: "s3cret", user: "lea@example.com" });
     const mcpServer = createServer({ client: {} as ArtifactServerClient, library });
     const [a, b] = InMemoryTransport.createLinkedPair();
     await mcpServer.connect(a);
@@ -76,8 +78,9 @@ describe.skipIf(!withCore)("sheet tools, against core", () => {
     expect(text).toMatch(/\| Repérages \| En cours \| Léa \| Quai de Seine, Toit Pigalle \| 2026-12-09 \| 2026-12-18 \| Notes du 9 déc\. \|/);
     expect(text).toContain('"Lieu" [c4] tags from list "Lieux" (project)');
     sheetId = r.structuredContent.sheet_id;
-    // The chat card gets the first rows, outside what the model reads.
-    const card = (r as any)._meta["dada/card"];
+    // No card in the chat for the work itself; the drawing of one stays ready.
+    expect((r as any)._meta?.["dada/card"]).toBeUndefined();
+    const card = sheetCard(await library.core("GET", `/sheet/${sheetId}`), "https://dada.example");
     expect(card.kind).toBe("sheet");
     expect(card.columns.map((c: any) => c.name).slice(0, 3)).toEqual(["Tâche", "Statut", "Qui"]);
     expect(card.rows[0].cells.slice(0, 3)).toEqual(["Repérages", "En cours", "Léa"]);

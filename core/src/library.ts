@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { Role } from "./db.ts";
 import { CAPS, LEAD, ProjectAccess, type Cap } from "./project-access.ts";
+import { tr } from "./lang/index.ts";
 
 /**
  * The library tree: projects, folders inside them, and the things people and agents make
@@ -681,6 +682,23 @@ export class Library {
   }
 
   /**
+   * Puts the tabs of a set in a new order (drag and drop in the tab bar). Labels stay as they are. Tabs the
+   * caller does not list (one they may not see, or one added meanwhile) keep their place after the others.
+   */
+  reorderSet(viewer: Viewer, folderId: string, itemIds: string[]): PageSet | null {
+    this.mustSeeFolder(viewer, folderId);
+    this.mustBeAllowed(viewer, folderId, "edit");
+    const entries = this.setRow(folderId);
+    if (!entries) throw new LibraryError(404, "This folder is not a set.");
+    const byId = new Map(entries.map((e) => [e.item_id, e]));
+    const listed = [...new Set(itemIds.map(String))].filter((id) => byId.has(id));
+    const rest = entries.filter((e) => !listed.includes(e.item_id));
+    const next = [...listed.map((id) => byId.get(id)!), ...rest];
+    this.db.prepare("UPDATE lib_sets SET entries = ?, updated_by = ?, updated_at = ? WHERE folder_id = ?").run(JSON.stringify(next), viewer.userId, new Date().toISOString(), folderId);
+    return this.setOf(viewer, folderId);
+  }
+
+  /**
    * Adds a page as the last tab of a set (the « + » of the tab bar). The page is an item already filed
    * ({item_id}) or one a brick just made ({kind, ref, title, url}): it is filed in the set's folder first.
    * Starts the set if the folder was not one yet.
@@ -696,7 +714,7 @@ export class Library {
     }
     if (!itemId) {
       if (!page.kind || !(ITEM_KINDS as readonly string[]).includes(page.kind) || !page.ref) throw new LibraryError(400, "Give item_id, or kind and ref of the page to add.");
-      itemId = this.upsertItem(viewer, { kind: page.kind, ref: String(page.ref), title: String(page.title ?? "") || "Sans titre", url: page.url ?? null, folderId }).id;
+      itemId = this.upsertItem(viewer, { kind: page.kind, ref: String(page.ref), title: String(page.title ?? "") || tr("Sans titre"), url: page.url ?? null, folderId }).id;
     }
     const entries = this.setRow(folderId) ?? [];
     return this.saveSet(viewer, folderId, [...entries.filter((e) => e.item_id !== itemId), { item_id: itemId, label: "" }]);

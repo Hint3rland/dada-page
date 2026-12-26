@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { live, tr, withLang } from "./lang/index.ts";
 
 /**
  * Dada Sheet: a table shared by a team and its agents, where each column has a type and cells
@@ -228,12 +229,18 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const PERSON_REF = /^(u|a|t):[A-Za-z0-9_\-]{1,80}$/;
 
 /** Statuses every team starts with. */
-const DEFAULT_STATUS: [string, string][] = [
+const DEFAULT_STATUS: [string, string][] = live([
   ["À faire", "gray"],
   ["En cours", "blue"],
   ["En attente", "yellow"],
   ["Fait", "green"],
-];
+]);
+/** The names Dada Page ships (statuses here and in Médias, columns, views): what was made in one language is also found with the names of the other. */
+const SHIPPED = ["Nom", "Statut", "Qui", "Début", "Fin", "Tableau", "Frise", "À faire", "En cours", "En attente", "Fait", "Brouillon", "Référence", "Sélection", "Validé", "Livré"];
+export const bothNames = (name: string): string[] => {
+  const pair = SHIPPED.map((fr) => [norm(fr), norm(withLang("en", () => tr(fr)))]).find((p) => p.includes(norm(name)));
+  return [norm(name), ...(pair ?? [])];
+};
 
 const shortId = (p: string) => `${p}${randomUUID().replace(/-/g, "").slice(0, 12)}`;
 
@@ -256,7 +263,7 @@ export class Sheets {
    * and the three views (Tableau, Kanban by status, Frise by person).
    */
   create(actor: SheetActor, input: { title?: string; columns?: { name: string; kind: ColumnKind; list?: string }[] }): { sheet: SheetInfo; items: ItemOut[] } {
-    const title = clean(input.title) || "Sheet sans titre";
+    const title = clean(input.title) || tr("Sheet sans titre");
     const id = `sht_${randomUUID().replace(/-/g, "").slice(0, 20)}`;
     const now = this.stamp();
     this.db
@@ -266,7 +273,7 @@ export class Sheets {
     const items: SheetItem[] = [];
     if (input.columns?.length) {
       input.columns.forEach((c, i) => {
-        const col: SheetItem = { id: `c${i + 1}`, type: "column", name: clean(c.name) || `Colonne ${i + 1}`, kind: c.kind, order: i + 1 };
+        const col: SheetItem = { id: `c${i + 1}`, type: "column", name: clean(c.name) || tr`Colonne ${i + 1}`, kind: c.kind, order: i + 1 };
         if (c.kind === "status") col.list = c.list ?? status.id;
         if (c.kind === "tags") {
           if (!c.list) throw new SheetError(400, `Column "${String(col.name)}" (tags) needs a list.`);
@@ -276,11 +283,11 @@ export class Sheets {
       });
     } else {
       items.push(
-        { id: "name", type: "column", name: "Nom", kind: "text", order: 1, width: 260 },
-        { id: "status", type: "column", name: "Statut", kind: "status", list: status.id, order: 2 },
-        { id: "who", type: "column", name: "Qui", kind: "people", order: 3 },
-        { id: "start", type: "column", name: "Début", kind: "date", order: 4 },
-        { id: "end", type: "column", name: "Fin", kind: "date", order: 5 },
+        { id: "name", type: "column", name: tr("Nom"), kind: "text", order: 1, width: 260 },
+        { id: "status", type: "column", name: tr("Statut"), kind: "status", list: status.id, order: 2 },
+        { id: "who", type: "column", name: tr("Qui"), kind: "people", order: 3 },
+        { id: "start", type: "column", name: tr("Début"), kind: "date", order: 4 },
+        { id: "end", type: "column", name: tr("Fin"), kind: "date", order: 5 },
       );
     }
     for (let i = 1; i <= (input.columns?.length ? 0 : 3); i++) items.push({ id: `r${i}`, type: "row", order: i, cells: {} });
@@ -288,13 +295,13 @@ export class Sheets {
     const statusCol = cols.find((c) => c.kind === "status");
     const peopleCol = cols.find((c) => c.kind === "people");
     const dates = cols.filter((c) => c.kind === "date");
-    items.push({ id: "v_table", type: "view", name: "Tableau", layout: "table", order: 1 });
+    items.push({ id: "v_table", type: "view", name: tr("Tableau"), layout: "table", order: 1 });
     items.push({ id: "v_kanban", type: "view", name: "Kanban", layout: "kanban", order: 2, ...(statusCol ? { group: statusCol.id } : {}) });
     if (dates.length) {
       items.push({
         id: "v_timeline",
         type: "view",
-        name: "Frise",
+        name: tr("Frise"),
         layout: "timeline",
         order: 3,
         start: dates[0]!.id,
@@ -440,7 +447,7 @@ export class Sheets {
     }
     if (!opts.noAutoVersion && row.versioned_seq < row.seq) {
       const last = row.versioned_at ? Date.parse(row.versioned_at) : Date.parse(row.created_at);
-      if (this.now().getTime() - last >= SHEET_LIMITS.autoVersionMs) this.saveVersion(actor, id, "Enregistrement automatique", row.seq);
+      if (this.now().getTime() - last >= SHEET_LIMITS.autoVersionMs) this.saveVersion(actor, id, tr("Enregistrement automatique"), row.seq);
     }
     const ids = [...touched.keys()];
     const out = this.db
@@ -520,7 +527,7 @@ export class Sheets {
   /** Puts the sheet back as it was in version n (comments stay). The current state is saved first. */
   restore(actor: SheetActor, id: string, n: number): { sheet: SheetInfo; items: ItemOut[] } {
     const { items: old } = this.version(actor, id, n);
-    this.saveVersion(actor, id, `Avant le retour à la version ${n}`);
+    this.saveVersion(actor, id, tr`Avant le retour à la version ${n}`);
     const now = this.read(actor, id).items.filter((x) => x.type !== "comment");
     const keep = new Set(old.map((x) => x.id));
     const ops: Op[] = [
@@ -561,7 +568,7 @@ export class Sheets {
       | ListRow
       | undefined;
     if (r) return toList(r);
-    const list = this.createList(actor, { name: "Statut", kind: "status" });
+    const list = this.createList(actor, { name: tr("Statut"), kind: "status" });
     DEFAULT_STATUS.forEach(([name, color]) => this.saveTag(actor, list.id, { name, color }));
     return list;
   }
@@ -674,9 +681,9 @@ export class Sheets {
   }
 
   findTag(listId: string, name: string): Tag | null {
-    const want = norm(name);
+    const want = bothNames(name);
     const rows = this.db.prepare("SELECT * FROM tags WHERE list_id = ? AND deleted = 0").all(listId) as unknown as TagRow[];
-    const r = rows.find((t) => norm(t.name) === want);
+    const r = want.map((w) => rows.find((t) => norm(t.name) === w)).find(Boolean);
     return r ? toTag(r) : null;
   }
 }
@@ -760,7 +767,7 @@ function validItem(input: unknown): SheetItem {
   out.type = type;
   if (typeof out.order !== "number" || !Number.isFinite(out.order)) out.order = 0;
   if (type === "column") {
-    out.name = clean(out.name) || "Colonne";
+    out.name = clean(out.name) || tr("Colonne");
     if (!(COLUMN_KINDS as readonly string[]).includes(String(out.kind))) throw new SheetError(400, `Column kind "${String(out.kind)}" is unknown. Kinds: ${COLUMN_KINDS.join(", ")}.`);
     if (out.kind !== "status" && out.kind !== "tags") delete out.list;
     if (out.width !== undefined) out.width = Math.max(60, Math.min(800, Math.round(Number(out.width) || 160)));
@@ -769,7 +776,7 @@ function validItem(input: unknown): SheetItem {
     if (!out.cells || typeof out.cells !== "object" || Array.isArray(out.cells)) out.cells = {};
   }
   if (type === "view") {
-    out.name = clean(out.name) || "Vue";
+    out.name = clean(out.name) || tr("Vue");
     if (!(LAYOUTS as readonly string[]).includes(String(out.layout))) throw new SheetError(400, `View layout "${String(out.layout)}" is unknown. Layouts: ${LAYOUTS.join(", ")}.`);
   }
   if (type === "comment") {

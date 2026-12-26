@@ -198,6 +198,7 @@ export const RUNTIME_JS = String.raw`
   }
   function blk(t){ return t.split(/\n\s*\n/).map(function(p){return p.trim();}).filter(Boolean).map(function(p){ return '<p>'+inl(p)+'</p>'; }).join(''); }
   function isBlock(path){ return path==='body'||path==='notes'||/^columns\.\d+\.body$/.test(path); }
+  function isFree(path){ return /^html\./.test(path); }
   // What a person typed (rich text) back to the deck's light formatting.
   function md(node){
     var out='';
@@ -226,6 +227,52 @@ export const RUNTIME_JS = String.raw`
     var id=fr?fr.getAttribute('data-id'):el.getAttribute('data-slide');
     return {id:id,path:el.getAttribute('data-f')};
   }
+  // ---------- free HTML slides ----------
+  // Their texts have no field of their own. Each one gets a number (data-f="html.3") and a link to the same
+  // text in a copy of the slide's HTML. Only the texts a person changes are written into that copy, so the
+  // rest of the slide is saved as the agent wrote it.
+  var free={}; // slideId -> {box, copy, texts:[{el, node, last}], changed}
+  var INLINE=/^(A|ABBR|B|BR|CITE|CODE|DEL|EM|I|INS|KBD|MARK|Q|S|SMALL|SPAN|STRONG|SUB|SUP|TIME|U|WBR)$/;
+  var NO_TEXT=/^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT|SVG|MATH|CANVAS|VIDEO|AUDIO|IFRAME|OBJECT|TEXTAREA|SELECT|BUTTON|INPUT)$/i;
+  function onlyInline(el){ return [].every.call(el.querySelectorAll('*'),function(n){ return INLINE.test(n.tagName); }); }
+  // The texts of a slide, in order: an element that holds words, or loose words beside blocks and images.
+  function textsIn(node,out){
+    var kids=[].slice.call(node.childNodes);
+    var words=kids.some(function(n){ return n.nodeType===3&&n.nodeValue.trim(); });
+    if(words&&node.nodeType===1&&!node.classList.contains('free')&&onlyInline(node)){ out.push(node); return out; }
+    kids.forEach(function(n){
+      if(n.nodeType===3){ if(n.nodeValue.trim()) out.push(n); }
+      else if(n.nodeType===1&&!NO_TEXT.test(n.tagName)) textsIn(n,out);
+    });
+    return out;
+  }
+  function wrapText(n){ var w=document.createElement('span'); n.parentNode.replaceChild(w,n); w.appendChild(n); return w; }
+  function prepareFree(id){
+    var s=slideData(id), fr=frames.filter(function(f){return f.getAttribute('data-id')===id;})[0];
+    var box=fr&&fr.querySelector('.slide .free'); if(!s||!s.html||!box) return;
+    var t=document.createElement('template'); t.innerHTML=s.html;
+    var there=textsIn(t.content,[]), here=textsIn(box,[]);
+    delete free[id];
+    if(there.length!==here.length) return; // the slide's own script rewrote it: leave it to the agent
+    var f=free[id]={copy:t,texts:[],changed:false};
+    here.forEach(function(n,k){
+      if(n.nodeType!==there[k].nodeType||n.textContent!==there[k].textContent) return;
+      var el=n.nodeType===3?wrapText(n):n;
+      el.setAttribute('data-f','html.'+k);
+      f.texts.push({el:el,node:there[k],last:el.innerHTML});
+    });
+  }
+  function freeHtml(id){
+    var f=free[id]; if(!f) return undefined;
+    f.texts.forEach(function(x){
+      var now=x.el.innerHTML; if(now===x.last) return;
+      if(x.node.nodeType===3) x.node=wrapText(x.node);
+      // The browser leaves a line break of its own at the end after Enter.
+      x.node.innerHTML=x.el.textContent.trim()?(/<br>$/.test(x.last)?now:now.replace(/<br>$/,'')):'';
+      x.last=now; f.changed=true;
+    });
+    return f.changed?f.copy.innerHTML:undefined;
+  }
   function editableEls(){ return [].slice.call(document.querySelectorAll('.track .slide [data-f]')); }
   function setEditable(on){
     editableEls().forEach(function(el){ if(on){ el.setAttribute('contenteditable','true'); el.setAttribute('spellcheck','true'); } else el.removeAttribute('contenteditable'); });
@@ -234,6 +281,7 @@ export const RUNTIME_JS = String.raw`
   function startEdit(){
     if(!saveUrl||!deck||editing()) return;
     root.classList.add('editing');
+    deck.slides.forEach(function(s){ if(s.layout==='html') prepareFree(s.id); });
     setEditable(true);
     var nb=document.querySelector('.notesbar'); if(nb) nb.open=true;
     showNotes(); buildStrip(); setCurrentForce(); status('');
@@ -242,6 +290,12 @@ export const RUNTIME_JS = String.raw`
     if(!statusEl) return;
     statusEl.className='status'+(kind?' '+kind:'');
     statusEl.textContent=msg!==undefined?msg:kind==='saving'?(W.saving||''):kind==='error'?'':(W.allSaved||'');
+  }
+  var toastT=null;
+  function toast(msg,bad){
+    if(!toastEl) return;
+    toastEl.textContent=msg; toastEl.className='toast show'+(bad?' error':'');
+    clearTimeout(toastT); toastT=setTimeout(function(){ toastEl.classList.remove('show'); },bad?6000:2500);
   }
   function markDirty(){ unsavedNow=true; tell({type:'dada-deck:dirty',dirty:true}); clearTimeout(saveT); saveT=setTimeout(save,900); }
   document.addEventListener('input',function(e){
@@ -260,7 +314,7 @@ export const RUNTIME_JS = String.raw`
     var s=slideData(id)||{}, fields={};
     fr.querySelectorAll('.slide [data-f]').forEach(function(el){
       var path=el.getAttribute('data-f');
-      if(/^bullets\./.test(path)||/^columns\./.test(path)) return;
+      if(/^(bullets|columns|html)\./.test(path)) return;
       fields[path]=textOf(el,path);
     });
     var lis=fr.querySelectorAll('.slide [data-f^="bullets."]');
@@ -269,6 +323,7 @@ export const RUNTIME_JS = String.raw`
       var h=fr.querySelector('[data-f="columns.'+k+'.heading"]'), b=fr.querySelector('[data-f="columns.'+k+'.body"]');
       var o={body:b?textOf(b,'columns.'+k+'.body'):c.body}; if(h) o.heading=textOf(h,'heading'); else if(c.heading) o.heading=c.heading; return o;
     });
+    var html=freeHtml(id); if(html!==undefined) fields.html=html;
     if(notesT&&notesT.getAttribute('data-slide')===id) fields.notes=textOf(notesT,'notes');
     else if(notesStash[id]!==undefined) fields.notes=notesStash[id];
     // Only what changed.
@@ -334,6 +389,10 @@ export const RUNTIME_JS = String.raw`
       return;
     }
     if(path==='columns'){ (value||[]).forEach(function(c,k){ showField(id,'columns.'+k+'.heading',c.heading||''); showField(id,'columns.'+k+'.body',c.body||''); }); return; }
+    if(path==='html'){
+      var box=fr.querySelector('.slide .free'), s=slideData(id); if(!box||!s) return;
+      box.innerHTML=value||''; s.html=value||''; prepareFree(id); setEditable(true); return;
+    }
     var el=fr.querySelector('[data-f="'+path+'"]'); if(el) el.innerHTML=isBlock(path)?blk(value||''):inl(value||'');
     if(path==='notes'&&id===frames[current].getAttribute('data-id')) showNotes();
   }
@@ -360,6 +419,7 @@ export const RUNTIME_JS = String.raw`
         el.parentNode.insertBefore(li,el.nextSibling); renumber(el.parentNode); li.focus();
         touched[fieldOf(el).id]=true; markDirty(); return;
       }
+      if(isFree(path)){ e.preventDefault(); document.execCommand('insertLineBreak'); return; }
       if(!isBlock(path)){ e.preventDefault(); el.blur(); return; }
     }
     if(e.key==='Backspace'&&/^bullets\./.test(path)&&el.textContent===''){
@@ -424,7 +484,8 @@ export const RUNTIME_JS = String.raw`
     var fr=el.closest('.frame'); if(!fr) return null;
     var base='#slide-'+fr.getAttribute('data-id');
     var f=el.getAttribute('data-f');
-    return f?base+' [data-f="'+f+'"]':base+' > section';
+    // A text of a free slide has no field in the published page: point at the slide, the quote says which text.
+    return f&&!isFree(f)?base+' [data-f="'+f+'"]':base+' > section';
   }
   function sendComment(body){
     var el=commentOn; if(!el||!body) return;

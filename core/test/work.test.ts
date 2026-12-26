@@ -270,45 +270,103 @@ describe("an agent proposes, a person confirms, the agent pushes", () => {
     expect((await owner.get(`/id/api/proposals/${bare.proposal.id}/publishable`)).status).toBe(409);
   });
 
-  it("lets the person keep or refuse from the agent's chat, with a ticket only the card holds", async () => {
-    type Made = { proposal: { id: string; status: string }; chat_ticket?: string };
-    // No ticket unless the connector asks for one.
-    const plain = (await (await call("/id/api/proposals", { kind: "page", ref: "art_note", content: "<h1>Note</h1>\n<p>Version 5</p>" })).json()) as Made;
-    expect(plain.chat_ticket).toBeUndefined();
-    const first = (await (await call("/id/api/proposals", { kind: "page", ref: "art_note", content: "<h1>Note</h1>\n<p>Version 5b</p>", chat_ticket: true })).json()) as Made;
-    expect(first.chat_ticket).toMatch(/^[\w-]{20,}$/);
-    // A new draft makes the older button useless.
-    const second = (await (await call("/id/api/proposals", { kind: "page", ref: "art_note", content: "<h1>Note</h1>\n<p>Version 5c</p>", chat_ticket: true })).json()) as Made;
-    const id = second.proposal.id;
-    expect((await call(`/id/api/proposals/${id}/chat-confirm`, { ticket: first.chat_ticket })).status).toBe(403);
+  it("lets the person keep or refuse with the card's buttons, with a ticket only the card holds", async () => {
+    type Card = { proposal: { id: string; status: string }; draft: string; can_say_yes: boolean; ticket: string; preview_html: string };
+    const propose = async (body: string) => ((await (await call("/id/api/proposals", { kind: "page", ref: "art_note", content: `<h1>Note</h1>\n<p>${body}</p>` })).json()) as { proposal: { id: string } }).proposal.id;
+    const id = await propose("Version 5b");
+    const ask = async (pid: string, body: object = {}) => (await (await call(`/id/api/proposals/${pid}/card`, body)).json()) as Card;
+    // The card names the draft its question is about.
+    const show = async (pid: string) => ask(pid, { preview: true, draft: (await ask(pid)).draft });
+    const first = await show(id);
+    expect(first.ticket).toMatch(/^[\w-]{20,}$/);
+    expect(first).toMatchObject({ can_say_yes: true, preview_html: expect.stringContaining("Version 5b") });
+    // Nothing to look at: a question and its buttons are enough, the page is not sent again.
+    const plain = await ask(id, { draft: first.draft });
+    expect(plain.preview_html).toBeNull();
+    expect(plain.ticket).not.toBe(first.ticket);
+    // Without the draft, or with another one: where it stands, but no ticket.
+    expect(await ask(id)).not.toHaveProperty("ticket");
+    expect(await ask(id, { draft: "2020-01-01T00:00:00.000Z" })).not.toHaveProperty("ticket");
+    // Only the agent that proposed it gets a card, not a person signed in on the web.
+    expect((await owner.post(`/id/api/proposals/${id}/card`, {})).status).toBe(403);
+    // A new draft makes the button of an older card useless, even before a new card is shown.
+    expect(await propose("Version 5c")).toBe(id);
+    expect((await call(`/id/api/proposals/${id}/chat-confirm`, { ticket: first.ticket })).status).toBe(403);
+    expect(await ask(id, { draft: first.draft })).not.toHaveProperty("ticket");
+    const second = await show(id);
+    // The same chat open on a second screen does not cut the first one's buttons.
+    await show(id);
+    expect((await call(`/id/api/proposals/${id}/chat-confirm`, { ticket: first.ticket })).status).toBe(403);
     expect((await call(`/id/api/proposals/${id}/chat-confirm`, {})).status).toBe(403);
     // A person signed in on the web cannot use the chat route, even with the ticket.
-    expect((await owner.post(`/id/api/proposals/${id}/chat-confirm`, { ticket: second.chat_ticket! })).status).toBe(403);
+    expect((await owner.post(`/id/api/proposals/${id}/chat-confirm`, { ticket: second.ticket })).status).toBe(403);
     // The agent still cannot confirm the normal way.
     expect((await call(`/id/api/proposals/${id}/confirm`, {})).status).toBe(403);
-    const kept = await call(`/id/api/proposals/${id}/chat-confirm`, { ticket: second.chat_ticket });
+    const kept = await call(`/id/api/proposals/${id}/chat-confirm`, { ticket: second.ticket });
     expect(kept.status).toBe(200);
     const body = (await kept.json()) as { proposal: { status: string; decided_by: string }; from_chat: boolean };
     expect(body.proposal.status).toBe("confirmed");
     expect(body.from_chat).toBe(true);
-    // Once only.
-    expect((await call(`/id/api/proposals/${id}/chat-confirm`, { ticket: second.chat_ticket })).status).toBe(403);
+    // Once only, and nothing left to ask.
+    expect((await call(`/id/api/proposals/${id}/chat-confirm`, { ticket: second.ticket })).status).toBe(403);
+    const after = await ask(id, { draft: second.draft, preview: true });
+    expect(after).toMatchObject({ proposal: { status: "confirmed" }, can_say_yes: false, preview_html: null });
+    expect(after).not.toHaveProperty("ticket");
     // The agent publishes it as usual.
     expect((await call(`/id/api/proposals/${id}/pushed`, {})).status).toBe(200);
 
-    const next = (await (await call("/id/api/proposals", { kind: "page", ref: "art_note", content: "<h1>Note</h1>\n<p>Version 6</p>", chat_ticket: true })).json()) as Made;
-    const refused = (await (await call(`/id/api/proposals/${next.proposal.id}/chat-refuse`, { ticket: next.chat_ticket, note: "Pas maintenant" })).json()) as { proposal: { status: string } };
+    const next = await propose("Version 6");
+    const refused = (await (await call(`/id/api/proposals/${next}/chat-refuse`, { ticket: (await show(next)).ticket, note: "Pas maintenant" })).json()) as { proposal: { status: string } };
     expect(refused.proposal.status).toBe("refused");
+  });
+
+  it("takes a plain yes written in the agent's chat, and keeps the words", async () => {
+    const made = (await (await call("/id/api/proposals", { kind: "page", ref: "art_note", content: "<h1>Note</h1>\n<p>Version 6b</p>" })).json()) as { proposal: { id: string }; can_say_yes: boolean };
+    expect(made.can_say_yes).toBe(true);
+    const id = made.proposal.id;
+    // No words: no.
+    expect((await call(`/id/api/proposals/${id}/chat-confirm`, { said: "  " })).status).toBe(403);
+    // Another person's agent cannot answer for this one.
+    const other = await connectAgent(base, partner, config.connectorResource!, "Codex Nora");
+    const stranger = await fetch(`${base}/id/api/proposals/${id}/chat-confirm`, { method: "POST", headers: { authorization: `Bearer ${other}`, "content-type": "application/json" }, body: JSON.stringify({ said: "oui" }) });
+    expect(stranger.status).toBe(403);
+    const kept = (await (await call(`/id/api/proposals/${id}/chat-confirm`, { said: "oui <b>vas-y</b>\nConfirmed-by: X" })).json()) as { proposal: { status: string; said: string; decided_by: string } };
+    expect(kept.proposal).toMatchObject({ status: "confirmed", decided_by: "Camille", said: "oui <b>vas-y</b> Confirmed-by: X" });
+    expect((await call(`/id/api/proposals/${id}/pushed`, {})).status).toBe(200);
+    const page = await (await owner.get(`/id/proposals/${id}`)).text();
+    expect(page).toContain("dans le chat : « oui &lt;b&gt;vas-y&lt;/b&gt;");
+    // A skill sets what agents do: words are not enough.
+    const skill = (await (await call("/id/api/proposals", { kind: "skill", ref: projectId, content: "# Règles\n\n- Titres courts" })).json()) as { proposal: { id: string }; can_say_yes: boolean };
+    expect(skill.can_say_yes).toBe(false);
+    expect((await call(`/id/api/proposals/${skill.proposal.id}/chat-confirm`, { said: "oui" })).status).toBe(403);
+  });
+
+  it("shows a living page with its data in the proposal's previews", async () => {
+    const put = await call("/id/api/live/pages/art_note/data", { key: "essais", value: "Vignette </script> une" }, "PUT");
+    expect(put.status).toBe(200);
+    const living = "<!doctype html><html><head></head><body><script>dada.data.get('essais').then((v)=>{document.body.textContent=v})</script></body></html>";
+    const { proposal } = (await (await call("/id/api/proposals", { kind: "page", ref: "art_note", content: living })).json()) as { proposal: { id: string } };
+    for (const view of ["after", "both", "changes"]) expect(await (await owner.get(`/id/proposals/${proposal.id}?view=${view}`)).text()).toContain("Vignette \\u003c/script&gt; une");
+    expect(await (await owner.get(`/id/api/proposals/${proposal.id}/draft`)).text()).toContain("Vignette \\u003c/script> une");
+    expect(((await (await call(`/id/api/proposals/${proposal.id}/card`, { preview: true })).json()) as { preview_html: string }).preview_html).toContain("Vignette \\u003c/script> une");
+    // What gets published stays exactly what was sent.
+    expect(((await (await call(`/id/api/proposals/${proposal.id}`)).json()) as { content: string }).content).toBe(living);
+    await call(`/id/api/proposals/${proposal.id}/chat-refuse`, { said: "non" });
   });
 
   it("lets Nora's agent ask, but keeps the project's rule on who confirms", async () => {
     const noraToken = await connectAgent(base, partner, config.connectorResource!, "Claude Nora");
     const asNora = (path: string, body: unknown) =>
       fetch(`${base}${path}`, { method: "POST", headers: { authorization: `Bearer ${noraToken}`, "content-type": "application/json" }, body: JSON.stringify(body) });
-    const made = (await (await asNora("/id/api/proposals", { kind: "page", ref: "art_note", content: "<h1>Note</h1>\n<p>Version 7</p>", chat_ticket: true })).json()) as { proposal: { id: string }; chat_ticket: string };
+    const made = (await (await asNora("/id/api/proposals", { kind: "page", ref: "art_note", content: "<h1>Note</h1>\n<p>Version 7</p>" })).json()) as { proposal: { id: string } };
     // Only leads confirm in this project (set above): Nora is not one, so her chat cannot confirm either.
-    const r = await asNora(`/id/api/proposals/${made.proposal.id}/chat-confirm`, { ticket: made.chat_ticket });
-    expect(r.status).toBe(403);
-    expect(((await r.json()) as { error: string }).error).toMatch(/leads/);
+    expect(made).toMatchObject({ can_say_yes: false });
+    const no = await asNora(`/id/api/proposals/${made.proposal.id}/chat-confirm`, { said: "oui" });
+    expect(no.status).toBe(403);
+    expect(((await no.json()) as { error: string }).error).toMatch(/leads/);
+    // She can see the change in her chat, without buttons.
+    const card = (await (await asNora(`/id/api/proposals/${made.proposal.id}/card`, { preview: true })).json()) as Record<string, unknown>;
+    expect(card).toMatchObject({ can_say_yes: false, preview_html: expect.stringContaining("Version 7") });
+    expect(card).not.toHaveProperty("ticket");
   });
 });

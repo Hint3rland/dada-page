@@ -9,6 +9,7 @@ import type { Media } from "./media.ts";
 import type { Mediatheque } from "./mediatheque.ts";
 import { publicFetch, saveTo } from "./public-fetch.ts";
 import type { VersionStore } from "./versions.ts";
+import { tr } from "./lang/index.ts";
 
 /**
  * Finds the photos, videos and sounds that the project's pages, decks, docs and canvases show, and
@@ -38,6 +39,8 @@ const DATA_MIN_CHARS = 20_000;
 /** Images from the web smaller than this are icons. */
 const WEB_MIN_BYTES = 8_000;
 const MAX_REFS = 200;
+/** Files of this server cost nothing to look up: a big gallery names three per media. */
+const MAX_OWN_REFS = 3000;
 
 export interface FoundRef {
   key: string;
@@ -51,9 +54,10 @@ export interface FoundRef {
 /** The media a text (HTML, deck JSON, Markdown, canvas JSON) points at. */
 export function findMedia(content: string, publicHosts: string[] = []): FoundRef[] {
   const out = new Map<string, FoundRef>();
+  let others = 0;
   const add = (r: FoundRef) => {
-    // Files of this server cost nothing to list, and a project may keep them private: all of them count.
-    if ((r.type === "own" || out.size < MAX_REFS) && !out.has(r.key)) out.set(r.key, r);
+    if (out.has(r.key)) return;
+    if (r.type === "own" ? out.size < MAX_OWN_REFS : others++ < MAX_REFS) out.set(r.key, r);
   };
   for (const m of content.matchAll(OWN_RE)) add({ key: `media:${m[1]}`, type: "own", value: m[1]! });
   for (const m of content.matchAll(CANVAS_RE)) add({ key: `canvas:${m[1]}`, type: "canvas", value: m[1]! });
@@ -209,6 +213,9 @@ export class MediaIndexer {
 
   private async fileOne(workspaceId: string, userId: string, folderId: string | null, title: string, r: FoundRef, n: number, agent: string | null): Promise<string | null> {
     const { mediatheque, media } = this.deps;
+    // Already in the library: its original, its light version or its thumbnail. Record that the page uses it.
+    const sent = r.type === "own" ? mediatheque.byFile(workspaceId, r.value) : null;
+    if (sent) return sent;
     const known = mediatheque.byKey(workspaceId, r.key);
     if (known) {
       if (known.ignored) return null;
@@ -217,9 +224,6 @@ export class MediaIndexer {
     }
     const viewer: Viewer = { userId, workspaceId, role: "member" };
     if (r.type === "own") {
-      // Already sent to the library by hand or by add_media: just record that the page uses it.
-      const sent = mediatheque.bySourceFile(workspaceId, r.value);
-      if (sent) return sent;
       if (!media.localPath(workspaceId, r.value)) return null;
       const name = (this.deps.db.prepare("SELECT name FROM media_files WHERE id = ?").get(r.value) as { name: string } | undefined)?.name ?? "media";
       return mediatheque.addFound({ workspaceId, userId, agent, fileId: r.value, folderId, name, key: r.key, ownsSource: false, keepOriginal: true, origin: { kind: "here" } });
@@ -240,7 +244,7 @@ export class MediaIndexer {
         const ext = MIME_EXT[r.value] ?? "bin";
         const path = join(work, `pasted.${ext}`);
         writeFileSync(path, bytes);
-        const file = await media.adopt(viewer, path, { name: `${title} · ${r.value.startsWith("video") ? "vidéo" : r.value.startsWith("audio") ? "son" : "image"} ${n}.${ext}`, mime: r.value });
+        const file = await media.adopt(viewer, path, { name: `${title} · ${r.value.startsWith("video") ? tr("vidéo") : r.value.startsWith("audio") ? "son" : "image"} ${n}.${ext}`, mime: r.value });
         return mediatheque.addFound({ workspaceId, userId, agent, fileId: file.id, folderId, name: file.name, key: r.key, ownsSource: true, keepOriginal: false, origin: { kind: "page", label: title } });
       }
       // From the web: download once for the previews, keep only the address.

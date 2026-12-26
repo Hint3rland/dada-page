@@ -53,6 +53,11 @@ export function writeKeys(text: string, keys: Record<string, string>): string {
   return text.replace(ADDRESS, (_all, start: string, id: string) => `${start}${id}${keys[id] ? `~${keys[id]}` : ""}`);
 }
 
+const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+/** Several signatures in one, the same way as the gallery's script (connector/src/gallery-page.ts). */
+export const joinSignatures = (list: string[]): string =>
+  list.reduce((a, b) => [...a].map((c, i) => LETTERS[LETTERS.indexOf(c) ^ LETTERS.indexOf(b[i]!)]).join(""));
+
 export class MediaAccess {
   constructor(
     private readonly db: DatabaseSync,
@@ -115,6 +120,23 @@ export class MediaAccess {
     if (!m) return false;
     const until = parseInt(m[1]!, 36);
     return until > now && timingSafeEqual(Buffer.from(m[2]!), Buffer.from(this.sign(fileId, until)));
+  }
+
+  /**
+   * The files opened by joined keys. 300 keys would make an address too long, so a gallery joins the ones of a
+   * same expiry in one: <expiry>.<signatures combined, letter by letter, with xor>. It can only be made with the
+   * key of every file it stands for. `asked` gives, for each file, the number of its joined key.
+   */
+  openedByJoined(asked: Map<string, number | null>, joined: string[], now = Date.now()): Set<string> {
+    const opened = new Set<string>();
+    joined.slice(0, 10).forEach((key, n) => {
+      const m = /^([0-9a-z]{1,12})\.([\w-]{22})$/.exec(key);
+      const until = m ? parseInt(m[1]!, 36) : 0;
+      if (!m || until <= now) return;
+      const ids = [...asked].filter(([, k]) => k === n).map(([id]) => id);
+      if (ids.length && timingSafeEqual(Buffer.from(m[2]!), Buffer.from(joinSignatures(ids.map((id) => this.sign(id, until)))))) for (const id of ids) opened.add(id);
+    });
+    return opened;
   }
 
   private sign(fileId: string, until: number): string {

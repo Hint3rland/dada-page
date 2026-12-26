@@ -1,4 +1,4 @@
-From ae75ed3ea0463725f1f5d911146e04a2042c1b0a Mon Sep 17 00:00:00 2001
+From 030d4507488c1e6dd6e1c063bf607a2034203762 Mon Sep 17 00:00:00 2001
 From: christophedbr <88616489+christophedbr@users.noreply.github.com>
 Date: Sat, 26 Dec 2026 22:54:49 +0000
 Subject: [PATCH] =?UTF-8?q?Dada:=20les=20fichiers=20priv=C3=A9s=20d'un=20p?=
@@ -24,7 +24,7 @@ Content-Transfer-Encoding: 8bit
  create mode 100644 tests/conformance/dada-media-keys.test.ts
 
 diff --git a/apps/web/src/dada/covers.ts b/apps/web/src/dada/covers.ts
-index 0bb6432..8d27ce1 100644
+index 05f16d1..3f9aae5 100644
 --- a/apps/web/src/dada/covers.ts
 +++ b/apps/web/src/dada/covers.ts
 @@ -4,6 +4,7 @@ import { api } from "@/api/client";
@@ -168,10 +168,10 @@ index a8e8fae..d46dff5 100644
          const next = JSON.stringify({ base, entry, html });
          if (docCache.size >= MAX_CACHED) docCache.delete(docCache.keys().next().value as string);
 diff --git a/apps/web/src/review/review-preview.tsx b/apps/web/src/review/review-preview.tsx
-index d38e0a8..3374e4d 100644
+index 183f5a0..1a7f495 100644
 --- a/apps/web/src/review/review-preview.tsx
 +++ b/apps/web/src/review/review-preview.tsx
-@@ -16,6 +16,7 @@ import {
+@@ -17,6 +17,7 @@ import {
  } from "@/review-frame/protocol";
  import { LiveConsentCard, useLivePage } from "@/dada/live-consent";
  import { useHereRelay } from "@/dada/here";
@@ -179,7 +179,7 @@ index d38e0a8..3374e4d 100644
  
  interface PreviewDocument {
    readonly baseHref: string;
-@@ -253,7 +254,7 @@ function HtmlPreview({
+@@ -254,7 +255,7 @@ function HtmlPreview({
              artifactId,
              version.version.id,
              entry.path,

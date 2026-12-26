@@ -19,6 +19,7 @@ import express, { type Express, type Request, type Response } from "express";
 import type { Library } from "./library.ts";
 import { agentFaceUrl } from "./viewer.ts";
 import type { Actor } from "./work-routes.ts";
+import { SCRIPT_CACHE, tr, trScript } from "./lang/index.ts";
 
 export interface HereMember {
   id: string;
@@ -187,7 +188,7 @@ export class Here {
 }
 
 /** The name others see: the person's name, never their e-mail address. */
-const nameOf = (a: Actor): string => (a.agent ? a.agent.name : a.user.name?.trim() || (a.user.email ?? "").split("@")[0] || "Quelqu'un");
+const nameOf = (a: Actor): string => (a.agent ? a.agent.name : a.user.name?.trim() || (a.user.email ?? "").split("@")[0] || tr("Quelqu'un"));
 const idOf = (a: Actor): string => (a.agent ? `agent:${a.agent.id}` : a.user.id);
 const REF = /^[A-Za-z0-9_-]{1,128}$/;
 
@@ -245,10 +246,10 @@ export function mountHere(app: Express, deps: HereDeps): void {
   }));
 
   app.get("/id/here.js", (_req, res) => {
-    res.set("Cache-Control", "public, max-age=300").type("application/javascript").send(HERE_SCRIPT);
+    res.set(SCRIPT_CACHE).type("application/javascript").send(trScript(HERE_SCRIPT));
   });
   app.get("/id/deck-here.js", (_req, res) => {
-    res.set("Cache-Control", "public, max-age=300").type("application/javascript").send(DECK_HERE_SCRIPT);
+    res.set(SCRIPT_CACHE).type("application/javascript").send(trScript(DECK_HERE_SCRIPT));
   });
 }
 

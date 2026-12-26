@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { live, tr } from "./lang/index.ts";
 
 /**
  * How a team works together on a project: its rules, its task board and the proposals agents make.
@@ -12,7 +13,7 @@ import type { DatabaseSync } from "node:sqlite";
 
 export type TaskStatus = "todo" | "doing" | "review" | "done";
 export const TASK_STATUSES: TaskStatus[] = ["todo", "doing", "review", "done"];
-export const taskStatusLabel: Record<TaskStatus, string> = { todo: "À faire", doing: "En cours", review: "À valider", done: "Fait" };
+export const taskStatusLabel: Record<TaskStatus, string> = live({ todo: "À faire", doing: "En cours", review: "À valider", done: "Fait" });
 
 export interface ProjectRules {
   project_id: string;
@@ -46,7 +47,7 @@ export interface Task {
 }
 
 export type ProposalStatus = "open" | "confirmed" | "pushed" | "refused";
-export const proposalStatusLabel: Record<ProposalStatus, string> = { open: "À confirmer", confirmed: "Confirmée", pushed: "Publiée", refused: "Refusée" };
+export const proposalStatusLabel: Record<ProposalStatus, string> = live({ open: "À confirmer", confirmed: "Confirmée", pushed: "Publiée", refused: "Refusée" });
 
 /** How a person reviewed a proposal: each change kept ("ok"), sent back with a note ("fb") or refused ("no"). */
 export interface ProposalReview {
@@ -87,6 +88,8 @@ export interface Proposal {
   pushed_sha: string | null;
   /** What the person kept, sent back and refused, with their notes to the agent (JSON, see ProposalReview). */
   review: string | null;
+  /** The person's own words when they said yes or no in the agent's chat, as the agent passed them on. */
+  said: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -182,6 +185,7 @@ export class Work {
     if (!cols.includes("assignee")) db.exec("ALTER TABLE tasks ADD COLUMN assignee TEXT; ALTER TABLE tasks ADD COLUMN assignee_name TEXT;");
     const pcols = (db.prepare("PRAGMA table_info(proposals)").all() as { name: string }[]).map((c) => c.name);
     if (!pcols.includes("review")) db.exec("ALTER TABLE proposals ADD COLUMN review TEXT");
+    if (!pcols.includes("said")) db.exec("ALTER TABLE proposals ADD COLUMN said TEXT");
   }
 
   // ---------- project rules ----------
@@ -218,7 +222,7 @@ export class Work {
       .all(projectId, now()) as { id: string; holder_name: string }[];
     for (const t of stale) {
       this.db.prepare("UPDATE tasks SET status = 'todo', holder = NULL, holder_name = NULL, lease_until = NULL, updated_at = ? WHERE id = ?").run(now(), t.id);
-      this.event(t.id, "system", "Dada", "freed", `${t.holder_name ?? "?"} n'a plus donné de nouvelles : la tâche est de nouveau libre.`);
+      this.event(t.id, "system", "Dada", "freed", tr`${t.holder_name ?? "?"} n'a plus donné de nouvelles : la tâche est de nouveau libre.`);
     }
   }
   deps(t: Task): string[] {
@@ -297,7 +301,7 @@ export class Work {
     if (!t) throw new WorkError(404, "No such task.");
     if ((t.assignee ?? null) === (assignee?.id ?? null)) return t;
     this.db.prepare("UPDATE tasks SET assignee = ?, assignee_name = ?, updated_at = ? WHERE id = ?").run(assignee?.id ?? null, assignee?.name ?? null, now(), taskId);
-    this.event(taskId, by.id, by.name, "assigned", assignee ? `pour ${assignee.name}` : "pour toute l'équipe");
+    this.event(taskId, by.id, by.name, "assigned", assignee ? tr`pour ${assignee.name}` : tr("pour toute l'équipe"));
     return this.task(taskId)!;
   }
 
@@ -358,7 +362,7 @@ export class Work {
       .get(...[workspaceId, kind, ref, actor.person, ...(actor.agent ? [actor.agent] : [])]) as Proposal | undefined;
     return row ?? null;
   }
-  addProposal(p: Omit<Proposal, "status" | "decided_by" | "decided_at" | "pushed_sha" | "review" | "created_at" | "updated_at">): Proposal {
+  addProposal(p: Omit<Proposal, "status" | "decided_by" | "decided_at" | "pushed_sha" | "review" | "said" | "created_at" | "updated_at">): Proposal {
     const at = now();
     this.db
       .prepare(
@@ -394,6 +398,10 @@ export class Work {
   /** Records how a person reviewed a proposal, change by change. */
   setReview(id: string, review: ProposalReview): void {
     this.db.prepare("UPDATE proposals SET review = ?, updated_at = ? WHERE id = ?").run(JSON.stringify(review), now(), id);
+  }
+  /** Keeps the words of a yes or a no given in the agent's chat. */
+  setSaid(id: string, words: string): void {
+    this.db.prepare("UPDATE proposals SET said = ? WHERE id = ?").run(words, id);
   }
   markPushed(id: string, sha: string | null): Proposal {
     this.db.prepare("UPDATE proposals SET status = 'pushed', pushed_sha = ?, updated_at = ? WHERE id = ?").run(sha, now(), id);

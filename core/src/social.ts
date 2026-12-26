@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
+import { tr } from "./lang/index.ts";
 
 /**
  * "Continuer avec Google / Microsoft". Each button appears only when its keys are set.
@@ -117,20 +118,20 @@ export async function finishSocial(p: SocialProvider, publicUrl: string, code: s
     }),
   });
   const body = (await res.json().catch(() => ({}))) as { id_token?: string; error?: string };
-  if (!res.ok || !body.id_token) throw new SocialError(`${p.label} n'a pas confirmé la connexion. Réessaie.`, `token ${res.status} ${body.error ?? ""}`);
+  if (!res.ok || !body.id_token) throw new SocialError(tr`${p.label} n'a pas confirmé la connexion. Réessaie.`, `token ${res.status} ${body.error ?? ""}`);
 
   let keys = keySets.get(d.jwks_uri);
   if (!keys) keySets.set(d.jwks_uri, (keys = createRemoteJWKSet(new URL(d.jwks_uri))));
   const { payload } = await jwtVerify(body.id_token, keys, { audience: p.clientId });
-  if (payload.nonce !== nonce) throw new SocialError("La connexion a expiré. Réessaie.", "nonce");
-  if (!issuerMatches(p, d.issuer, payload)) throw new SocialError("La connexion a expiré. Réessaie.", `issuer ${payload.iss}`);
+  if (payload.nonce !== nonce) throw new SocialError(tr("La connexion a expiré. Réessaie."), "nonce");
+  if (!issuerMatches(p, d.issuer, payload)) throw new SocialError(tr("La connexion a expiré. Réessaie."), `issuer ${payload.iss}`);
 
   const claims = payload as JWTPayload & { email?: string; email_verified?: boolean | string; name?: string; tid?: string; xms_edov?: boolean | string };
   const email = typeof claims.email === "string" ? claims.email.trim().toLowerCase() : "";
   const verified =
     p.id === "google" ? claims.email_verified === true || claims.email_verified === "true" : claims.tid === MSA_TENANT || claims.xms_edov === true || claims.xms_edov === "1" || claims.xms_edov === "true";
   if (!email || !verified) {
-    throw new SocialError(`${p.label} n'a pas pu confirmer ton adresse e-mail. Utilise plutôt le code par e-mail.`, `unverified email from ${p.id}`);
+    throw new SocialError(tr`${p.label} n'a pas pu confirmer ton adresse e-mail. Utilise plutôt le code par e-mail.`, `unverified email from ${p.id}`);
   }
   return { email, name: typeof claims.name === "string" ? claims.name.trim().slice(0, 80) : "" };
 }

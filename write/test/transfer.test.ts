@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as Y from "yjs";
 import { addPage, prepareInsert, readDocument, setTitle } from "../server/doc-ops.js";
-import { importedState, packDoc, replaceAll, unpackDoc } from "../server/transfer.js";
+import { importedState, linkRewriter, packDoc, rehost, replaceAll, unpackDoc } from "../server/transfer.js";
 
 describe("sending a document to another organisation", () => {
   it("rewrites links on every page, keeps the text and drops the old folder", async () => {
@@ -40,5 +40,26 @@ describe("sending a document to another organisation", () => {
 
   it("replaces the longest match first", () => {
     expect(replaceAll("https://a.test/p/x1 x1", new Map([["x1", "y1"], ["https://a.test", "https://b.test"]]))).toBe("https://b.test/p/y1 y1");
+  });
+
+  it("moves the first organisation's address only for what travelled", async () => {
+    const ids = new Set(["0ebcce1b-d302", "fld_new-0001", "mit_new00000000000000"]);
+    const from = "https://nord.example.com";
+    const to = "https://sud.example.com";
+    // A link to a doc that travelled (its id is already the new one), written with %3A.
+    expect(rehost(`${from}/review?doc=write%3A0ebcce1b-d302&amp;folder=fld_new-0001`, from, to, ids)).toBe(`${to}/review?doc=write%3A0ebcce1b-d302&amp;folder=fld_new-0001`);
+    expect(rehost(`${from}/id/mediatheque/m/mit_new00000000000000?view=all`, from, to, ids)).toBe(`${to}/id/mediatheque/m/mit_new00000000000000?view=all`);
+    // Something that stayed keeps its address, and so does the bare host.
+    expect(rehost(`${from}/id/library/go/fld_stayed-01 ${from}`, from, to, ids)).toBe(`${from}/id/library/go/fld_stayed-01 ${from}`);
+    // Another host that only starts the same way is left alone.
+    expect(rehost("https://nord.example.com.evil.test/x/0ebcce1b-d302", from, to, ids)).toBe("https://nord.example.com.evil.test/x/0ebcce1b-d302");
+
+    const doc = new Y.Doc();
+    (await prepareInsert(`[Plan](${from}/review?doc=write%3Aold0-0001&folder=fld_old-0001)`, { at: "end" })).apply(doc);
+    const rewrite = linkRewriter(new Map([["old0-0001", "0ebcce1b-d302"], ["fld_old-0001", "fld_new-0001"]]), { from, to, ids: [...ids] });
+    const { state } = importedState(Y.encodeStateAsUpdate(doc), rewrite);
+    const copy = new Y.Doc();
+    Y.applyUpdate(copy, state);
+    expect((await readDocument(copy)).markdown).toContain(`${to}/review?doc=write%3A0ebcce1b-d302&folder=fld_new-0001`);
   });
 });

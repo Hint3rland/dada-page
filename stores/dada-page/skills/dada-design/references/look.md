@@ -44,7 +44,7 @@ The theme gives the colours and the fonts. This is how to use them.
 ## Images
 
 - Give the ratio (`aspect-ratio`, or `width` and `height`), so that the page does not jump when they load.
-- One ratio in a grid. Let a gallery of finished images keep their own.
+- One ratio in a grid. Let a gallery of finished images keep their own: `<dada-gallery>` does it.
 - A thin line on the edge for pale images: `outline: 1px solid rgb(0 0 0 / .1); outline-offset: -1px`.
 - Text next to the image. Over it only with a dark layer under the words.
 - `loading="lazy"` below the first screen, `alt` with what the image shows (`alt=""` if it only decorates).

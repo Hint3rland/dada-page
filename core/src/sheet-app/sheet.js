@@ -59,12 +59,12 @@ const initials = (name) => String(name || "?").split(/[\s·@.]+/).filter(Boolean
 const HUES = ["#0f766e", "#c2410c", "#7357d6", "#2e6fd8", "#b07d12", "#be185d", "#2f8a5b", "#475569"];
 const hue = (s) => HUES[[...String(s)].reduce((a, c) => a + c.charCodeAt(0), 0) % HUES.length];
 const COLORS = ["gray", "brown", "orange", "yellow", "green", "blue", "purple", "pink", "red"];
-const COLOR_FR = { gray: "Gris", brown: "Brun", orange: "Orange", yellow: "Jaune", green: "Vert", blue: "Bleu", purple: "Violet", pink: "Rose", red: "Rouge" };
-const KIND_FR = { text: "Texte", number: "Nombre", status: "Statut", tags: "Étiquettes", people: "Personnes", date: "Date", link: "Lien Dada", check: "Case à cocher" };
-const KIND_HELP = { text: "Un nom, une note", number: "Un montant, une durée", status: "À faire, En cours, Fait…", tags: "Une liste d'équipe", people: "Équipe, agents, contacts", date: "Un jour", link: "Un Doc, un Deck, une page…", check: "Oui ou non" };
-const LAYOUT_FR = { table: "Tableau", kanban: "Kanban", timeline: "Frise" };
+const COLOR_FR = { gray: tr("Gris"), brown: tr("Brun"), orange: "Orange", yellow: tr("Jaune"), green: tr("Vert"), blue: tr("Bleu"), purple: tr("Violet"), pink: tr("Rose"), red: tr("Rouge") };
+const KIND_FR = { text: tr("Texte"), number: tr("Nombre"), status: tr("Statut"), tags: tr("Étiquettes"), people: tr("Personnes"), date: tr("Date"), link: tr("Lien Dada"), check: tr("Case à cocher") };
+const KIND_HELP = { text: tr("Un nom, une note"), number: tr("Un montant, une durée"), status: tr("À faire, En cours, Fait…"), tags: tr("Une liste d'équipe"), people: tr("Équipe, agents, contacts"), date: tr("Un jour"), link: tr("Un Doc, un Deck, une page…"), check: tr("Oui ou non") };
+const LAYOUT_FR = { table: tr("Tableau"), kanban: "Kanban", timeline: tr("Frise") };
 const BRICK = { write: ["doc", "Doc"], deck: ["deck", "Deck"], page: ["web", "Web"], board: ["board", "Canvas"], sheet: ["sheet", "Sheet"] };
-const MOIS = ["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."];
+const MOIS = Array.from({ length: 12 }, (_, i) => new Date(2024, i, 1).toLocaleDateString(LOCALE, { month: "short" }));
 const fmtDate = (d) => { if (!d) return ""; const x = new Date(`${d}T00:00:00`); return `${x.getDate()} ${MOIS[x.getMonth()]}${x.getFullYear() !== new Date().getFullYear() ? ` ${x.getFullYear()}` : ""}`; };
 const iso = (x) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
 const addDays = (d, n) => { const x = new Date(`${d}T00:00:00`); x.setDate(x.getDate() + n); return iso(x); };
@@ -72,10 +72,10 @@ const dayDiff = (a, b) => Math.round((new Date(`${b}T00:00:00`) - new Date(`${a}
 const TODAY = iso(new Date());
 function ago(t) {
   const s = (Date.now() - Date.parse(t)) / 1000;
-  if (s < 50) return "à l'instant";
-  if (s < 3600) return `il y a ${Math.round(s / 60)} min`;
-  if (s < 86400) return `il y a ${Math.round(s / 3600)} h`;
-  return new Date(t).toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+  if (s < 50) return tr("à l'instant");
+  if (s < 3600) return tr`il y a ${Math.round(s / 60)} min`;
+  if (s < 86400) return tr`il y a ${Math.round(s / 3600)} h`;
+  return new Date(t).toLocaleDateString(LOCALE, { day: "numeric", month: "short" });
 }
 let uidN = 0;
 const uid = (p) => `${p}${Date.now().toString(36)}${(uidN++).toString(36)}${Math.random().toString(36).slice(2, 5)}`;
@@ -95,7 +95,7 @@ const allCols = () => [...ITEMS.values()].filter((x) => x.type === "column").sor
 const allRows = () => [...ITEMS.values()].filter((x) => x.type === "row").sort(byOrder);
 const views = () => [...ITEMS.values()].filter((x) => x.type === "view").sort(byOrder);
 const comments = () => [...ITEMS.values()].filter((x) => x.type === "comment");
-const view = () => ITEMS.get(curView) || views()[0] || { id: "_", layout: "table", name: "Tableau" };
+const view = () => ITEMS.get(curView) || views()[0] || { id: "_", layout: "table", name: tr("Tableau") };
 const cols = () => { const h = new Set(view().hidden || []); return allCols().filter((c) => !h.has(c.id)); };
 const firstText = () => allCols().find((c) => c.kind === "text") || allCols()[0];
 const cellOf = (row, col) => (row.cells || {})[col.id];
@@ -111,7 +111,7 @@ async function call(method, path, body, base = API) {
   const res = await fetch(`${base}${path}`, { method, headers: body !== undefined ? { "content-type": "application/json" } : {}, body: body !== undefined ? JSON.stringify(body) : undefined, credentials: "same-origin" });
   const data = await res.json().catch(() => ({}));
   if (res.status === 401) { location.href = `/id/login?next=${encodeURIComponent(location.pathname)}`; throw new Error("signed out"); }
-  if (!res.ok) throw Object.assign(new Error(data.error || `Erreur ${res.status}`), { status: res.status });
+  if (!res.ok) throw Object.assign(new Error(data.error || tr`Erreur ${res.status}`), { status: res.status });
   return data;
 }
 function absorbItems(items, fromPoll) {
@@ -154,8 +154,8 @@ async function send(ops, undo) {
     paintWhen();
     if (undo) toast(undo.text, undo.ops);
   } catch (e) {
-    syncDot.className = "sync err"; syncDot.dataset.tip = `Pas enregistré : ${e.message}`;
-    toast(`Pas enregistré : ${e.message}`);
+    syncDot.className = "sync err"; syncDot.dataset.tip = tr`Pas enregistré : ${e.message}`;
+    toast(tr`Pas enregistré : ${e.message}`);
     await reload();
   } finally { inflight--; }
 }
@@ -187,6 +187,7 @@ setInterval(poll, 1500);
 let toastT;
 function toast(text, undoOps) {
   $("toastText").textContent = text;
+  $("toastUndo").textContent = tr("Annuler|undo");
   $("toastUndo").style.display = undoOps ? "" : "none";
   $("toastUndo").onclick = () => { $("toast").classList.remove("on"); send(undoOps); };
   $("toast").classList.add("on");
@@ -196,10 +197,10 @@ function toast(text, undoOps) {
 /* ---------- header ---------- */
 function paintTitle() {
   if (document.activeElement !== $("title")) $("title").textContent = title;
-  $("crumbTitle").textContent = title || "Sans titre";
-  document.title = `${title || "Sans titre"} · Sheet`;
+  $("crumbTitle").textContent = title || tr("Sans titre");
+  document.title = `${title || tr("Sans titre")} · Sheet`;
 }
-function paintWhen() { $("when").textContent = lastBy ? `Modifié ${ago(lastBy.at)} par ${lastBy.name}` : ""; }
+function paintWhen() { $("when").textContent = lastBy ? tr`Modifié ${ago(lastBy.at)} par ${lastBy.name}` : ""; }
 setInterval(paintWhen, 30000);
 $("title").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("title").blur(); } if (e.key === "Escape") { $("title").textContent = title; $("title").blur(); } e.stopPropagation(); });
 $("title").addEventListener("blur", async () => {
@@ -212,7 +213,7 @@ $("back").href = BOOT.back;
 $("folder").textContent = BOOT.folder ? BOOT.folder.name : "";
 $("shareBtn").onclick = async () => {
   const url = BOOT.item_id ? `${location.origin}/id/library/go/${BOOT.item_id}` : location.href;
-  try { await navigator.clipboard.writeText(url); toast("Lien copié : l'équipe l'ouvre avec ses accès"); } catch { toast(url); }
+  try { await navigator.clipboard.writeText(url); toast(tr("Lien copié : l'équipe l'ouvre avec ses accès")); } catch { toast(url); }
 };
 const savedTheme = localStorage.getItem("dada-theme");
 if (savedTheme) document.documentElement.dataset.theme = savedTheme;
@@ -233,8 +234,8 @@ function avatar(p, size) {
   return `<span class="av" style="${s}background:${hue(p.ref)}">${esc(ini)}</span>`;
 }
 function chip(col, v) {
-  if (col.kind === "people") { const p = person(v); return `<span class="chip person" data-person="${esc(v)}">${avatar(p)}${esc(p ? p.name.split(" ")[0] : "Inconnu")}</span>`; }
-  if (col.kind === "link") { const l = LINKS[v]; const b = BRICK[l?.kind] || BRICK.page; return `<a class="chip link" href="${esc(l?.url || `/id/library/go/${v}`)}" target="_top" title="${esc(l?.title || "")}">${ic(b[0], `k-${l?.kind || "page"}`)}${esc(l?.title || "Élément")}</a>`; }
+  if (col.kind === "people") { const p = person(v); return `<span class="chip person" data-person="${esc(v)}">${avatar(p)}${esc(p ? p.name.split(" ")[0] : tr("Inconnu"))}</span>`; }
+  if (col.kind === "link") { const l = LINKS[v]; const b = BRICK[l?.kind] || BRICK.page; return `<a class="chip link" href="${esc(l?.url || `/id/library/go/${v}`)}" target="_top" title="${esc(l?.title || "")}">${ic(b[0], `k-${l?.kind || "page"}`)}${esc(l?.title || tr("Élément"))}</a>`; }
   const t = TAGS.get(v);
   if (!t) return "";
   return `<span class="chip c-${esc(t.color)}${col.kind === "status" ? " status" : ""}">${esc(t.name)}</span>`;
@@ -244,7 +245,7 @@ function cellHTML(col, row) {
   if (v === undefined || v === null || v === "") return col.kind === "check" ? `<span class="check"></span>` : "";
   switch (col.kind) {
     case "text": return esc(v);
-    case "number": return esc(Number(v).toLocaleString("fr-FR", { maximumFractionDigits: 6 }));
+    case "number": return esc(Number(v).toLocaleString(LOCALE, { maximumFractionDigits: 6 }));
     case "date": return `<span class="chip date">${esc(fmtDate(v))}</span>`;
     case "check": return `<span class="check${v ? " on" : ""}">${v ? '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m4 8 2.5 2.5L12 5"/></svg>' : ""}</span>`;
     default: return `<span class="cells">${(Array.isArray(v) ? v : [v]).map((x) => chip(col, x)).join("")}</span>`;
@@ -253,7 +254,7 @@ function cellHTML(col, row) {
 function valueLabel(col, v) {
   if (col.kind === "people") return person(v)?.name ?? "?";
   if (col.kind === "link") return LINKS[v]?.title ?? "?";
-  if (col.kind === "check") return v ? "Coché" : "Pas coché";
+  if (col.kind === "check") return v ? tr("Coché") : tr("Pas coché");
   return TAGS.get(v)?.name ?? "?";
 }
 
@@ -300,7 +301,7 @@ function groupsFor(colId, rows, keepEmpty) {
   }
   return keepEmpty ? out : out.filter((g) => g.rows.length);
 }
-const groupHead = (g) => (g.key === null ? '<span class="muted">Sans valeur</span>' : g.col.kind === "check" ? `<span class="chip soft">${g.key ? "Coché" : "Pas coché"}</span>` : chip(g.col, g.key));
+const groupHead = (g) => (g.key === null ? tr('<span class="muted">Sans valeur</span>') : g.col.kind === "check" ? `<span class="chip soft">${g.key ? tr("Coché") : tr("Pas coché")}</span>` : chip(g.col, g.key));
 
 /* ---------- table ---------- */
 function renderTable() {
@@ -310,13 +311,13 @@ function renderTable() {
     const arr = v.sort === c.id ? `<span class="arr">${v.desc ? "↓" : "↑"}</span>` : "";
     h += `<th data-col="${esc(c.id)}" style="${c.width ? `width:${c.width}px;min-width:${c.width}px;max-width:${c.width}px` : i === 0 ? "min-width:220px" : "min-width:120px"}"><div class="h">${ic(c.kind)}<span>${esc(c.name)}</span>${arr}</div><span class="rz" data-rz="${esc(c.id)}"></span></th>`;
   });
-  h += '<th class="addcol" id="addCol" title="Ajouter une colonne">+</th></tr></thead><tbody>';
+  h += tr('<th class="addcol" id="addCol" title="Ajouter une colonne">+</th></tr></thead><tbody>');
   const open = new Set(comments().filter((m) => !m.resolved).map((m) => `${m.row}|${m.col || ""}`));
   const rowHTML = (r, i) => {
-    let s = `<tr data-row="${esc(r.id)}" class="${glowRows.has(r.id) ? "glow" : ""}"><td class="n" data-rowmenu="${esc(r.id)}" title="Options de la ligne">${i + 1}</td>`;
+    let s = tr`<tr data-row="${esc(r.id)}" class="${glowRows.has(r.id) ? "glow" : ""}"><td class="n" data-rowmenu="${esc(r.id)}" title="Options de la ligne">${i + 1}</td>`;
     cs.forEach((c, ci) => {
       const isSel = sel && sel.r === r.id && sel.c === c.id;
-      const dot = open.has(`${r.id}|${c.id}`) || (ci === 0 && open.has(`${r.id}|`)) ? '<span class="dot" title="Commentaire"></span>' : "";
+      const dot = open.has(`${r.id}|${c.id}`) || (ci === 0 && open.has(`${r.id}|`)) ? tr('<span class="dot" title="Commentaire"></span>') : "";
       s += `<td class="c${ci === 0 ? " first" : ""}${c.kind === "number" ? " num" : ""}${isSel ? " sel" : ""}" data-c="${esc(c.id)}">${cellHTML(c, r)}${dot}</td>`;
     });
     return `${s}<td></td></tr>`;
@@ -328,23 +329,23 @@ function renderTable() {
       g.rows.forEach((r) => (h += rowHTML(r, i++)));
     }
   } else rs.forEach((r) => (h += rowHTML(r, i++)));
-  h += `<tr class="addrow"><td class="n">+</td><td colspan="${cs.length + 1}" id="addRow">Nouvelle ligne</td></tr></tbody></table>`;
+  h += tr`<tr class="addrow"><td class="n">+</td><td colspan="${cs.length + 1}" id="addRow">Nouvelle ligne</td></tr></tbody></table>`;
   $("view").innerHTML = h;
   paintCellbar();
 }
 function paintCellbar() {
   const row = sel && ITEMS.get(sel.r), col = sel && ITEMS.get(sel.c);
-  if (!row || !col) { $("cref").textContent = ""; $("cval").innerHTML = '<span class="muted">Cliquez une cellule. Tapez @ pour une personne, une étiquette, une date ou un lien vers un Doc, un Deck, une page.</span>'; return; }
+  if (!row || !col) { $("cref").textContent = ""; $("cval").innerHTML = tr('<span class="muted">Cliquez une cellule. Tapez @ pour une personne, une étiquette, une date ou un lien vers un Doc, un Deck, une page.</span>'); return; }
   const ri = visibleRows().indexOf(row), ci = cols().indexOf(col);
   $("cref").textContent = `${ci >= 0 ? colName(ci) : ""}${ri + 1}`;
   const html = cellHTML(col, row);
-  $("cval").innerHTML = html && col.kind !== "check" ? html : col.kind === "check" ? html : `<span class="muted">Vide · ${isChip(col) || col.kind === "link" || col.kind === "date" ? "Entrée ou @ pour choisir" : "tapez pour écrire"}</span>`;
+  $("cval").innerHTML = html && col.kind !== "check" ? html : col.kind === "check" ? html : `<span class="muted">Vide · ${isChip(col) || col.kind === "link" || col.kind === "date" ? tr("Entrée ou @ pour choisir") : tr("tapez pour écrire")}</span>`;
 }
 
 /* ---------- kanban ---------- */
 function renderKanban() {
   const v = view(), gc = ITEMS.get(v.group);
-  if (!gc || !(isChip(gc) || gc.kind === "check")) { $("view").innerHTML = emptyView("Choisissez les colonnes du Kanban", "Une colonne par valeur d'un Statut, d'une Étiquette ou d'une Personne. Bouton « Colonnes » en haut à droite."); return; }
+  if (!gc || !(isChip(gc) || gc.kind === "check")) { $("view").innerHTML = emptyView(tr("Choisissez les colonnes du Kanban"), tr("Une colonne par valeur d'un Statut, d'une Étiquette ou d'une Personne. Bouton « Colonnes » en haut à droite.")); return; }
   const ft = firstText();
   let h = '<div class="kanban">';
   for (const G of groupsFor(gc.id, visibleRows(), true)) {
@@ -362,7 +363,7 @@ function renderKanban() {
       const end = v.end && cellOf(r, ITEMS.get(v.end) || {});
       h += `<div class="card${glowRows.has(r.id) ? " glow" : ""}" draggable="true" data-row="${esc(r.id)}"><div class="t">${esc(rowName(r))}</div><div class="r">${parts.chips.join("")}</div><div class="r"><span class="ppl">${parts.people}</span>${parts.date ? `<span class="dt">${esc(parts.date)}${end && end !== parts.date ? "" : ""}</span>` : ""}</div></div>`;
     }
-    h += `<button class="add" data-add="${G.key === null ? "" : esc(String(G.key))}">+ Nouvelle carte</button></div>`;
+    h += `<button class="add" data-add="${G.key === null ? "" : esc(String(G.key))}">${tr("+ Nouvelle carte")}</button></div>`;
   }
   $("view").innerHTML = `${h}</div>`;
   document.querySelectorAll(".card").forEach((c) => {
@@ -388,7 +389,7 @@ function moveCard(r, gc, key, _from) {
   else if (gc.kind === "tags") next = [...new Set([...(before || []).filter((x) => x !== kanbanFrom(r, gc)), key])];
   else next = [key];
   if (JSON.stringify(before ?? null) === JSON.stringify(next ?? null)) return;
-  send([{ op: "cell", row: r.id, col: gc.id, value: next }], { text: `« ${rowName(r) || "Carte"} » déplacée`, ops: [{ op: "cell", row: r.id, col: gc.id, value: before ?? null }] });
+  send([{ op: "cell", row: r.id, col: gc.id, value: next }], { text: tr`« ${rowName(r) || tr("Carte")} » déplacée`, ops: [{ op: "cell", row: r.id, col: gc.id, value: before ?? null }] });
 }
 /** For multi-value columns, the value of the lane the card was dragged out of. */
 let dragFromKey = null;
@@ -400,7 +401,7 @@ const DW = 30;
 let drag = null;
 function renderTimeline() {
   const v = view(), sc = ITEMS.get(v.start), ec = ITEMS.get(v.end) || sc;
-  if (!sc || sc.kind !== "date") { $("view").innerHTML = emptyView("Choisissez les dates de la Frise", "La Frise a besoin d'une colonne Date de début (et de fin). Bouton « Lignes » en haut à droite, ou ajoutez une colonne Date."); return; }
+  if (!sc || sc.kind !== "date") { $("view").innerHTML = emptyView(tr("Choisissez les dates de la Frise"), tr("La Frise a besoin d'une colonne Date de début (et de fin). Bouton « Lignes » en haut à droite, ou ajoutez une colonne Date.")); return; }
   const rs = visibleRows().filter((r) => cellOf(r, sc));
   const undated = visibleRows().length - rs.length;
   const starts = rs.map((r) => cellOf(r, sc)), ends = rs.map((r) => cellOf(r, ec) || cellOf(r, sc));
@@ -413,7 +414,7 @@ function renderTimeline() {
   for (let i = 0; i < nDays; i++) {
     const d = addDays(t0, i), x = new Date(`${d}T00:00:00`), we = x.getDay() === 0 || x.getDay() === 6;
     days += `<div class="${we ? "we" : ""}${d === TODAY ? " today" : ""}" style="width:${DW}px">${d === TODAY ? `<b>${x.getDate()}</b>` : x.getDate()}</div>`;
-    if (x.getDay() === 1) weeks += `<div style="width:${DW * 7}px">Semaine du ${esc(fmtDate(d))}</div>`;
+    if (x.getDay() === 1) weeks += tr`<div style="width:${DW * 7}px">Semaine du ${esc(fmtDate(d))}</div>`;
   }
   let bg = "";
   for (let i = 0; i < nDays; i++) { const x = new Date(`${addDays(t0, i)}T00:00:00`); if (x.getDay() === 0 || x.getDay() === 6) bg += `<div class="we" style="left:${i * DW}px;width:${DW}px"></div>`; }
@@ -426,11 +427,11 @@ function renderTimeline() {
     const s = cellOf(r, sc), e = cellOf(r, ec) || s, x = dayDiff(t0, s) * DW + 2, w = Math.max(1, dayDiff(s, e < s ? s : e) + 1) * DW - 4;
     const tagId = colorCol && (cellOf(r, colorCol) || [])[0], color = TAGS.get(tagId)?.color || "gray";
     const done = colorCol?.kind === "status" && TAGS.get(tagId)?.color === "green";
-    const label = `${done ? "✓ " : ""}${esc(rowName(r) || "Sans nom")}`, short = w < (rowName(r).length || 8) * 7 + 20;
+    const label = `${done ? "✓ " : ""}${esc(rowName(r) || tr("Sans nom"))}`, short = w < (rowName(r).length || 8) * 7 + 20;
     return `<div class="tbar c-${esc(color)}" data-row="${esc(r.id)}" style="left:${x}px;width:${w}px" title="${esc(rowName(r))} · ${esc(fmtDate(s))} → ${esc(fmtDate(e))}">${short ? "" : label}<span class="grip"></span></div>${short ? `<span class="tlabel" style="left:${x + w + 6}px">${label}</span>` : ""}`;
   };
   let h = `<div class="tl"><div class="lh">${esc(gc ? `${gc.name} · ` : "")}${esc(firstText()?.name || "")}</div><div class="rh"><div class="weeks">${weeks}</div><div class="days">${days}</div></div>`;
-  const line = (r) => `<div class="ln" data-open="${esc(r.id)}"><span class="tx">${esc(rowName(r) || "Sans nom")}</span></div><div class="lane" style="width:${W}px">${bg}${bar(r)}</div>`;
+  const line = (r) => `<div class="ln" data-open="${esc(r.id)}"><span class="tx">${esc(rowName(r) || tr("Sans nom"))}</span></div><div class="lane" style="width:${W}px">${bg}${bar(r)}</div>`;
   if (gc && (isChip(gc) || gc.kind === "check")) {
     for (const G of groupsFor(gc.id, rs)) {
       h += `<div class="ln g">${groupHead(G)}<span class="muted">${G.rows.length}</span></div><div class="lane g" style="width:${W}px"></div>`;
@@ -438,7 +439,7 @@ function renderTimeline() {
     }
   } else rs.forEach((r) => (h += line(r)));
   h += "</div>";
-  if (undated) h += `<div class="tl-empty">${undated} ligne${undated > 1 ? "s" : ""} sans date de début ne ${undated > 1 ? "sont" : "est"} pas sur la frise.</div>`;
+  if (undated) h += tr`<div class="tl-empty">${undated} ligne${undated > 1 ? "s" : ""} sans date de début ne ${undated > 1 ? tr("sont") : tr("est")} pas sur la frise.</div>`;
   $("view").innerHTML = h;
   document.querySelectorAll(".tbar").forEach((b) => b.addEventListener("pointerdown", (e) => dragBar(e, sc, ec)));
 }
@@ -459,7 +460,7 @@ function dragBar(e, sc, ec) {
       ops.push({ op: "cell", row: r.id, col: sc.id, value: addDays(s0, d) }); undo.push({ op: "cell", row: r.id, col: sc.id, value: s0 });
       if (ec !== sc) { ops.push({ op: "cell", row: r.id, col: ec.id, value: addDays(e0, d) }); undo.push({ op: "cell", row: r.id, col: ec.id, value: cellOf(r, ec) ?? null }); }
     }
-    send(ops, { text: `« ${rowName(r) || "Ligne"} » : ${fmtDate(ops[0].value)}${!resize && ec !== sc ? ` → ${fmtDate(addDays(e0, d))}` : ""}`, ops: undo });
+    send(ops, { text: tr`« ${rowName(r) || tr("Ligne")} » : ${fmtDate(ops[0].value)}${!resize && ec !== sc ? ` → ${fmtDate(addDays(e0, d))}` : ""}`, ops: undo });
   };
   b.addEventListener("pointermove", mv); b.addEventListener("pointerup", up);
 }
@@ -467,7 +468,7 @@ const emptyView = (t, s) => `<div class="empty-view"><b>${esc(t)}</b>${esc(s)}</
 
 /* ---------- render ---------- */
 function renderTabs() {
-  $("tabs").innerHTML = views().map((v) => `<button class="tab${v.id === view().id ? " on" : ""}" data-view="${esc(v.id)}" title="Double-clic pour renommer">${ic(v.layout)}<span>${esc(v.name)}</span></button>`).join("");
+  $("tabs").innerHTML = views().map((v) => tr`<button class="tab${v.id === view().id ? " on" : ""}" data-view="${esc(v.id)}" title="Double-clic pour renommer">${ic(v.layout)}<span>${esc(v.name)}</span></button>`).join("");
 }
 function render() {
   if (!views().length && ITEMS.size) curView = null;
@@ -475,13 +476,13 @@ function render() {
   const v = view();
   $("cellbar").style.display = v.layout === "table" ? "" : "none";
   const g = ITEMS.get(v.group);
-  $("groupPre").textContent = v.layout === "kanban" ? "Colonnes" : v.layout === "timeline" ? "Lignes" : "Grouper";
-  $("groupLbl").textContent = v.layout === "timeline" && !g ? "Dates" : g ? g.name : "Aucun";
+  $("groupPre").textContent = v.layout === "kanban" ? tr("Colonnes") : v.layout === "timeline" ? tr("Lignes") : tr("Grouper");
+  $("groupLbl").textContent = v.layout === "timeline" && !g ? "Dates" : g ? g.name : tr("Aucun");
   const fc = v.filter && ITEMS.get(v.filter.col);
-  $("filterLbl").innerHTML = fc ? `Filtre <span class="val">${esc(valueLabel(fc, v.filter.value))}</span>` : "Filtre";
+  $("filterLbl").innerHTML = fc ? tr`Filtre <span class="val">${esc(valueLabel(fc, v.filter.value))}</span>` : tr("Filtre");
   $("filterBtn").classList.toggle("on", !!fc);
   const sc = v.sort && ITEMS.get(v.sort);
-  $("sortLbl").innerHTML = sc ? `Trier <span class="val">${esc(sc.name)} ${v.desc ? "↓" : "↑"}</span>` : "Trier";
+  $("sortLbl").innerHTML = sc ? tr`Trier <span class="val">${esc(sc.name)} ${v.desc ? "↓" : "↑"}</span>` : tr("Trier");
   $("sortBtn").classList.toggle("on", !!sc);
   $("sortBtn").style.display = v.layout === "timeline" ? "none" : "";
   ({ table: renderTable, kanban: renderKanban, timeline: renderTimeline })[v.layout || "table"]();
@@ -511,26 +512,26 @@ function chipPicker(td, row, col) {
   const single = col.kind === "status";
   const draw = (q = "") => {
     const cur = cellOf(row, col) || [], qq = norm(q);
-    let h = `<div class="in">${cur.map((id) => `${chip(col, id)}`).join("")}<input placeholder="${cur.length ? "" : "Chercher ou créer…"}" value="${esc(q)}"></div>`;
+    let h = `<div class="in">${cur.map((id) => `${chip(col, id)}`).join("")}<input placeholder="${cur.length ? "" : tr("Chercher ou créer…")}" value="${esc(q)}"></div>`;
     let firstNew = null;
     if (col.kind === "people") {
-      const groups = [["Équipe", "member"], ["Agents", "agent"], ["Contacts extérieurs", "contact"]];
+      const groups = [[tr("Équipe"), "member"], ["Agents", "agent"], [tr("Contacts extérieurs"), "contact"]];
       for (const [name, kind] of groups) {
         const its = PEOPLE.filter((p) => p.kind === kind && (!qq || norm(p.name).includes(qq) || norm(p.email).includes(qq)));
         if (!its.length) continue;
         h += `<div class="lbl">${name}</div>`;
         its.forEach((p) => (h += `<button class="opt" data-v="${esc(p.ref)}">${avatar(p)}<span>${esc(p.name)}</span><span class="sub">${esc(p.role || p.email || "")}</span>${cur.includes(p.ref) ? '<span class="tick">✓</span>' : ""}</button>`));
       }
-      if (q && !PEOPLE.some((p) => norm(p.name) === qq)) firstNew = `<hr><button class="opt" data-new="${esc(q)}">${ic("plus")}<span>Ajouter le contact <b>${esc(q)}</b></span></button><div class="note">Une personne hors de l'équipe, gardée dans la liste « Contacts » pour tous les Sheets.</div>`;
+      if (q && !PEOPLE.some((p) => norm(p.name) === qq)) firstNew = tr`<hr><button class="opt" data-new="${esc(q)}">${ic("plus")}<span>Ajouter le contact <b>${esc(q)}</b></span></button><div class="note">Une personne hors de l'équipe, gardée dans la liste « Contacts » pour tous les Sheets.</div>`;
     } else {
       const L = LISTS.get(col.list);
       const its = tagsOfList(col.list).filter((t) => !qq || norm(t.name).includes(qq));
-      h += `<div class="lbl"><span>${esc(L?.name || "Liste")}</span><span>${L?.folder_id ? "Projet" : "Équipe"}</span></div>`;
+      h += `<div class="lbl"><span>${esc(L?.name || tr("Liste"))}</span><span>${L?.folder_id ? tr("Projet") : tr("Équipe")}</span></div>`;
       its.forEach((t) => (h += `<button class="opt" data-v="${esc(t.id)}"><span class="chip c-${esc(t.color)}${single ? " status" : ""}">${esc(t.name)}</span>${cur.includes(t.id) ? '<span class="tick">✓</span>' : ""}</button>`));
-      if (q && !tagsOfList(col.list).some((t) => norm(t.name) === qq)) firstNew = `<hr><button class="opt" data-new="${esc(q)}">${ic("plus")}<span>Créer <span class="chip c-${COLORS[(tagsOfList(col.list).length + 4) % COLORS.length]}">${esc(q)}</span></span></button><div class="note">Ajoutée à la liste « ${esc(L?.name || "")} », réutilisable dans tous les Sheets.</div>`;
+      if (q && !tagsOfList(col.list).some((t) => norm(t.name) === qq)) firstNew = tr`<hr><button class="opt" data-new="${esc(q)}">${ic("plus")}<span>Créer <span class="chip c-${COLORS[(tagsOfList(col.list).length + 4) % COLORS.length]}">${esc(q)}</span></span></button><div class="note">Ajoutée à la liste « ${esc(L?.name || "")} », réutilisable dans tous les Sheets.</div>`;
     }
     if (firstNew) h += firstNew;
-    if (cur.length) h += `<hr><button class="opt" data-clear="1">${ic("x")}<span>Vider la cellule</span></button>`;
+    if (cur.length) h += tr`<hr><button class="opt" data-clear="1">${ic("x")}<span>Vider la cellule</span></button>`;
     pop.innerHTML = h;
     const i = pop.querySelector("input"); i.focus(); i.setSelectionRange(q.length, q.length);
     i.oninput = () => draw(i.value);
@@ -543,7 +544,7 @@ function chipPicker(td, row, col) {
       if (e.key === "Backspace" && !i.value && cur.length) { pick(cur[cur.length - 1]); }
     };
     pop.querySelectorAll(".opt").forEach((b) => (b.onclick = async () => {
-      if (b.dataset.clear) { const before = cellOf(row, col); closePop(); return send([{ op: "cell", row: row.id, col: col.id, value: null }], { text: "Cellule vidée", ops: [{ op: "cell", row: row.id, col: col.id, value: before ?? null }] }); }
+      if (b.dataset.clear) { const before = cellOf(row, col); closePop(); return send([{ op: "cell", row: row.id, col: col.id, value: null }], { text: tr("Cellule vidée"), ops: [{ op: "cell", row: row.id, col: col.id, value: before ?? null }] }); }
       if (b.dataset.new) {
         try {
           let id;
@@ -553,11 +554,11 @@ function chipPicker(td, row, col) {
             const { tag } = await call("POST", `/tags/lists/${encodeURIComponent(contacts.id)}/tags`, isMail ? { name: name.split("@")[0], fields: { email: name } } : { name }, "/id/api");
             TAGS.set(tag.id, tag); id = `t:${tag.id}`;
             PEOPLE.push({ ref: id, name: tag.name, kind: "contact", role: "", email: tag.fields.email });
-            toast(`« ${tag.name} » ajouté aux Contacts`);
+            toast(tr`« ${tag.name} » ajouté aux Contacts`);
           } else {
             const { tag } = await call("POST", `/tags/lists/${encodeURIComponent(col.list)}/tags`, { name: b.dataset.new }, "/id/api");
             TAGS.set(tag.id, tag); id = tag.id;
-            toast(`« ${tag.name} » ajouté à la liste ${LISTS.get(col.list)?.name || ""}`);
+            toast(tr`« ${tag.name} » ajouté à la liste ${LISTS.get(col.list)?.name || ""}`);
           }
           pick(id, true);
         } catch (e) { toast(e.message); }
@@ -577,7 +578,7 @@ function chipPicker(td, row, col) {
 }
 function datePicker(td, row, col) {
   const v = cellOf(row, col) || "";
-  openPop(td, `<div class="lbl">${esc(col.name)}</div><div class="row2"><input type="date" value="${esc(v)}"></div><div class="row2"><button class="b" data-d="${TODAY}">Aujourd'hui</button><button class="b" data-d="${addDays(TODAY, 1)}">Demain</button><button class="b" data-d="${addDays(TODAY, 7)}">+ 7 jours</button></div>${v ? `<hr><button class="opt" data-clear="1">${ic("x")}<span>Effacer la date</span></button>` : ""}`, 260);
+  openPop(td, tr`<div class="lbl">${esc(col.name)}</div><div class="row2"><input type="date" value="${esc(v)}"></div><div class="row2"><button class="b" data-d="${TODAY}">Aujourd'hui</button><button class="b" data-d="${addDays(TODAY, 1)}">Demain</button><button class="b" data-d="${addDays(TODAY, 7)}">+ 7 jours</button></div>${v ? tr`<hr><button class="opt" data-clear="1">${ic("x")}<span>Effacer la date</span></button>` : ""}`, 260);
   const i = pop.querySelector("input[type=date]");
   const set = (d) => { closePop(); send([{ op: "cell", row: row.id, col: col.id, value: d || null }]); };
   i.onchange = () => set(i.value);
@@ -595,7 +596,7 @@ async function library() {
   return libCache;
 }
 async function linkPicker(td, row, col) {
-  openPop(td, '<div class="in"><input placeholder="Chercher un Doc, un Deck, une page…"></div><div id="lres" class="note">Chargement…</div>', 320);
+  openPop(td, tr('<div class="in"><input placeholder="Chercher un Doc, un Deck, une page…"></div><div id="lres" class="note">Chargement…</div>'), 320);
   let items = [];
   try { items = await library(); } catch (e) { pop.querySelector("#lres").textContent = e.message; return; }
   const draw = (q = "") => {
@@ -603,7 +604,7 @@ async function linkPicker(td, row, col) {
     const hits = items.filter((x) => !qq || norm(x.title).includes(qq)).slice(0, 40);
     const box = pop.querySelector("#lres"); if (!box) return;
     box.className = "";
-    box.innerHTML = (hits.length ? `<div class="lbl">Bibliothèque</div>` : '<div class="note">Rien trouvé.</div>') + hits.map((x) => { const b = BRICK[x.kind] || BRICK.page; return `<button class="opt" data-v="${esc(x.id)}">${ic(b[0], `k-${x.kind}`)}<span>${esc(x.title || "Sans titre")}</span><span class="sub">${esc((x.path || []).join(" / ") || b[1])}</span>${cur.includes(x.id) ? '<span class="tick">✓</span>' : ""}</button>`; }).join("");
+    box.innerHTML = (hits.length ? tr`<div class="lbl">Bibliothèque</div>` : tr('<div class="note">Rien trouvé.</div>')) + hits.map((x) => { const b = BRICK[x.kind] || BRICK.page; return `<button class="opt" data-v="${esc(x.id)}">${ic(b[0], `k-${x.kind}`)}<span>${esc(x.title || tr("Sans titre"))}</span><span class="sub">${esc((x.path || []).join(" / ") || b[1])}</span>${cur.includes(x.id) ? '<span class="tick">✓</span>' : ""}</button>`; }).join("");
     box.querySelectorAll(".opt").forEach((b) => (b.onclick = () => {
       const x = items.find((i) => i.id === b.dataset.v);
       if (x) LINKS[x.id] = { title: x.title, kind: x.kind, url: `/id/library/go/${x.id}` };
@@ -637,7 +638,7 @@ function editText(td, row, col, seed) {
     const raw = i.value;
     if (save && String(raw) !== String(v ?? "")) {
       let value = raw.trim() === "" ? null : raw;
-      if (col.kind === "number" && value !== null) { const n = Number(String(value).replace(/\s/g, "").replace(",", ".")); if (!Number.isFinite(n)) { toast("Un nombre est attendu"); render(); return; } value = n; }
+      if (col.kind === "number" && value !== null) { const n = Number(String(value).replace(/\s/g, "").replace(",", ".")); if (!Number.isFinite(n)) { toast(tr("Un nombre est attendu")); render(); return; } value = n; }
       send([{ op: "cell", row: row.id, col: col.id, value }]);
     } else render();
     if (move) moveSel(move[0], move[1]);
@@ -686,7 +687,7 @@ $("view").addEventListener("click", (e) => {
   const th = e.target.closest("th[data-col]"); if (th && !e.target.closest(".rz")) return columnMenu(th, ITEMS.get(th.dataset.col));
   const rm = e.target.closest("[data-rowmenu]"); if (rm) return rowMenu(rm, ITEMS.get(rm.dataset.rowmenu));
   const add = e.target.closest("[data-add]");
-  if (add) { const gc = ITEMS.get(view().group), k = add.dataset.add; const cells = {}; const ft = firstText(); if (ft) cells[ft.id] = "Nouvelle carte"; if (gc && k) cells[gc.id] = gc.kind === "check" ? k === "true" : [k]; addRow(cells); return; }
+  if (add) { const gc = ITEMS.get(view().group), k = add.dataset.add; const cells = {}; const ft = firstText(); if (ft) cells[ft.id] = tr("Nouvelle carte"); if (gc && k) cells[gc.id] = gc.kind === "check" ? k === "true" : [k]; addRow(cells); return; }
   const card = e.target.closest(".card"); if (card) return openRow(card, ITEMS.get(card.dataset.row));
   const ln = e.target.closest("[data-open]"); if (ln) return openRow(ln, ITEMS.get(ln.dataset.open));
   const td = e.target.closest("td.c"); if (!td) return;
@@ -717,7 +718,7 @@ document.addEventListener("keydown", (e) => {
   else if (k === "ArrowLeft" || (k === "Tab" && e.shiftKey)) { e.preventDefault(); moveSel(0, -1); }
   else if (!sel) return;
   else if (k === "Enter" || k === "@" || k === "F2") { e.preventDefault(); selectCell(sel.r, sel.c, true); }
-  else if (k === "Backspace" || k === "Delete") { const row = ITEMS.get(sel.r), col = ITEMS.get(sel.c); if (row && col && cellOf(row, col) !== undefined) send([{ op: "cell", row: row.id, col: col.id, value: null }], { text: "Cellule vidée", ops: [{ op: "cell", row: row.id, col: col.id, value: cellOf(row, col) }] }); }
+  else if (k === "Backspace" || k === "Delete") { const row = ITEMS.get(sel.r), col = ITEMS.get(sel.c); if (row && col && cellOf(row, col) !== undefined) send([{ op: "cell", row: row.id, col: col.id, value: null }], { text: tr("Cellule vidée"), ops: [{ op: "cell", row: row.id, col: col.id, value: cellOf(row, col) }] }); }
   else if ((k === "c" || k === "C") && !e.metaKey && !e.ctrlKey) { e.preventDefault(); openBubble(sel.r, sel.c); }
   else if (k.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) {
     const col = ITEMS.get(sel.c), td = document.querySelector("td.sel");
@@ -727,7 +728,7 @@ document.addEventListener("keydown", (e) => {
 
 /* ---------- menus: row, column, new column ---------- */
 function rowMenu(anchor, row) {
-  openPop(anchor, `<div class="lbl">${esc(rowName(row) || "Ligne")}</div>
+  openPop(anchor, tr`<div class="lbl">${esc(rowName(row) || tr("Ligne"))}</div>
     <button class="opt" data-a="cmt">${ic("cmt")}<span>Commenter</span><span class="sub">C</span></button>
     <button class="opt" data-a="below">${ic("below")}<span>Insérer une ligne dessous</span></button>
     <button class="opt" data-a="ask">${ic("people")}<span>Demander à l'agent sur cette ligne</span></button>
@@ -737,21 +738,21 @@ function rowMenu(anchor, row) {
     const a = b.dataset.a;
     if (a === "cmt") openBubble(row.id, cols()[0]?.id);
     if (a === "below") addRow({}, row.id);
-    if (a === "ask") openAsk(`Sur la ligne « ${rowName(row) || row.id} » : `, { row: row.id });
-    if (a === "del") send([{ op: "del", id: row.id }], { text: "Ligne supprimée", ops: [{ op: "put", item: stripItem(row) }] });
+    if (a === "ask") openAsk(tr`Sur la ligne « ${rowName(row) || row.id} » : `, { row: row.id });
+    if (a === "del") send([{ op: "del", id: row.id }], { text: tr("Ligne supprimée"), ops: [{ op: "put", item: stripItem(row) }] });
   }));
 }
 const stripItem = (x) => { const o = { ...x }; delete o.seq; delete o.updated_by; delete o.updated_at; return o; };
 function openRow(anchor, row) {
   // A card or a timeline line: show the row's cells in a small sheet you can edit.
   if (!row) return;
-  let h = `<div class="lbl">Ligne</div>`;
-  for (const c of allCols()) h += `<button class="opt" data-col="${esc(c.id)}">${ic(c.kind)}<span style="min-width:90px;color:var(--d-ink-2)">${esc(c.name)}</span><span class="cells" style="margin-left:auto">${cellHTML(c, row) || '<span class="muted">Vide</span>'}</span></button>`;
-  h += `<hr><button class="opt" data-a="cmt">${ic("cmt")}<span>Commenter</span></button><button class="opt danger" data-a="del">${ic("trash")}<span>Supprimer</span></button>`;
+  let h = tr`<div class="lbl">Ligne</div>`;
+  for (const c of allCols()) h += `<button class="opt" data-col="${esc(c.id)}">${ic(c.kind)}<span style="min-width:90px;color:var(--d-ink-2)">${esc(c.name)}</span><span class="cells" style="margin-left:auto">${cellHTML(c, row) || tr('<span class="muted">Vide</span>')}</span></button>`;
+  h += tr`<hr><button class="opt" data-a="cmt">${ic("cmt")}<span>Commenter</span></button><button class="opt danger" data-a="del">${ic("trash")}<span>Supprimer</span></button>`;
   openPop(anchor, h, 340);
   pop.querySelectorAll(".opt").forEach((b) => (b.onclick = () => {
     if (b.dataset.a === "cmt") { closePop(); return openBubble(row.id, firstText()?.id); }
-    if (b.dataset.a === "del") { closePop(); return send([{ op: "del", id: row.id }], { text: "Ligne supprimée", ops: [{ op: "put", item: stripItem(row) }] }); }
+    if (b.dataset.a === "del") { closePop(); return send([{ op: "del", id: row.id }], { text: tr("Ligne supprimée"), ops: [{ op: "put", item: stripItem(row) }] }); }
     const col = ITEMS.get(b.dataset.col);
     if (col.kind === "text" || col.kind === "number") {
       const cur = cellOf(row, col) ?? "";
@@ -766,16 +767,16 @@ function openRow(anchor, row) {
 function columnMenu(th, col) {
   const v = view();
   const L = col.list && LISTS.get(col.list);
-  let h = `<div class="row2"><input class="field" value="${esc(col.name)}" aria-label="Nom de la colonne"></div>
-    <div class="lbl"><span>${esc(KIND_FR[col.kind])}${L ? ` · liste « ${esc(L.name)} »` : ""}</span></div>
+  let h = tr`<div class="row2"><input class="field" value="${esc(col.name)}" aria-label="Nom de la colonne"></div>
+    <div class="lbl"><span>${esc(KIND_FR[col.kind])}${L ? tr` · liste « ${esc(L.name)} »` : ""}</span></div>
     <button class="opt" data-a="asc">${ic("sort")}<span>Trier de A à Z</span>${v.sort === col.id && !v.desc ? '<span class="tick">✓</span>' : ""}</button>
     <button class="opt" data-a="desc">${ic("sort")}<span>Trier de Z à A</span>${v.sort === col.id && v.desc ? '<span class="tick">✓</span>' : ""}</button>`;
-  if (isChip(col) || col.kind === "check") h += `<button class="opt" data-a="group">${ic("group")}<span>Grouper par cette colonne</span>${v.group === col.id ? '<span class="tick">✓</span>' : ""}</button>`;
-  if (L) h += `<button class="opt" data-a="list">${ic("tag")}<span>Voir la liste « ${esc(L.name)} »</span></button>`;
-  h += `<button class="opt" data-a="hide">${ic("eyeoff")}<span>Masquer dans cette vue</span></button>`;
-  if (allCols().length > 1) h += `<hr><button class="opt danger" data-a="del">${ic("trash")}<span>Supprimer la colonne</span></button>`;
+  if (isChip(col) || col.kind === "check") h += tr`<button class="opt" data-a="group">${ic("group")}<span>Grouper par cette colonne</span>${v.group === col.id ? '<span class="tick">✓</span>' : ""}</button>`;
+  if (L) h += tr`<button class="opt" data-a="list">${ic("tag")}<span>Voir la liste « ${esc(L.name)} »</span></button>`;
+  h += tr`<button class="opt" data-a="hide">${ic("eyeoff")}<span>Masquer dans cette vue</span></button>`;
+  if (allCols().length > 1) h += tr`<hr><button class="opt danger" data-a="del">${ic("trash")}<span>Supprimer la colonne</span></button>`;
   const hidden = allCols().filter((c) => (v.hidden || []).includes(c.id));
-  if (hidden.length) h += `<hr><div class="lbl">Masquées ici</div>${hidden.map((c) => `<button class="opt" data-show="${esc(c.id)}">${ic(c.kind)}<span>${esc(c.name)}</span><span class="sub">Afficher</span></button>`).join("")}`;
+  if (hidden.length) h += tr`<hr><div class="lbl">Masquées ici</div>${hidden.map((c) => tr`<button class="opt" data-show="${esc(c.id)}">${ic(c.kind)}<span>${esc(c.name)}</span><span class="sub">Afficher</span></button>`).join("")}`;
   openPop(th, h, 270);
   const name = pop.querySelector(".field");
   const rename = () => { const n = name.value.trim(); if (n && n !== col.name) send([{ op: "patch", id: col.id, set: { name: n } }]); };
@@ -788,13 +789,13 @@ function columnMenu(th, col) {
     if (a === "group") return setView({ group: v.group === col.id ? null : col.id });
     if (a === "list") return openPanel("lists", col.list);
     if (a === "hide") return setView({ hidden: [...new Set([...(v.hidden || []), col.id])] });
-    if (a === "del") return send([{ op: "del", id: col.id }], { text: `Colonne « ${col.name} » supprimée`, ops: [{ op: "put", item: stripItem(col) }] });
+    if (a === "del") return send([{ op: "del", id: col.id }], { text: tr`Colonne « ${col.name} » supprimée`, ops: [{ op: "put", item: stripItem(col) }] });
   }));
 }
 function setView(set) { const v = view(); if (!ITEMS.has(v.id)) return; send([{ op: "patch", id: v.id, set }]); }
 function newColumnMenu(anchor) {
   const kinds = ["text", "status", "people", "tags", "date", "link", "number", "check"];
-  openPop(anchor, `<div class="row2"><input class="field" placeholder="Nom de la colonne"></div><div class="lbl">Type</div>${kinds.map((k) => `<button class="opt" data-k="${k}">${ic(k)}<span>${KIND_FR[k]}</span><span class="sub">${KIND_HELP[k]}</span></button>`).join("")}`, 300);
+  openPop(anchor, tr`<div class="row2"><input class="field" placeholder="Nom de la colonne"></div><div class="lbl">Type</div>${kinds.map((k) => `<button class="opt" data-k="${k}">${ic(k)}<span>${KIND_FR[k]}</span><span class="sub">${KIND_HELP[k]}</span></button>`).join("")}`, 300);
   const name = pop.querySelector(".field");
   name.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Escape") closePop(); if (e.key === "Enter") pop.querySelector('[data-k="text"]').click(); };
   pop.querySelectorAll("[data-k]").forEach((b) => (b.onclick = () => {
@@ -807,10 +808,10 @@ function newColumnMenu(anchor) {
 }
 function pickList(anchor, colName) {
   const lists = [...LISTS.values()].filter((l) => l.kind === "tag");
-  openPop(anchor, `<div class="lbl">Les étiquettes de « ${esc(colName)} » viennent d'une liste d'équipe</div>
-    ${lists.map((l) => `<button class="opt" data-l="${esc(l.id)}">${ic("tag")}<span>${esc(l.name)}</span><span class="sub">${tagsOfList(l.id).length} · ${l.folder_id ? "projet" : "équipe"}</span></button>`).join("")}
+  openPop(anchor, tr`<div class="lbl">Les étiquettes de « ${esc(colName)} » viennent d'une liste d'équipe</div>
+    ${lists.map((l) => `<button class="opt" data-l="${esc(l.id)}">${ic("tag")}<span>${esc(l.name)}</span><span class="sub">${tagsOfList(l.id).length} · ${l.folder_id ? tr("projet") : tr("équipe")}</span></button>`).join("")}
     <hr><button class="opt" data-new="team">${ic("plus")}<span>Nouvelle liste « ${esc(colName)} »</span><span class="sub">équipe</span></button>
-    ${BOOT.folder ? `<button class="opt" data-new="project">${ic("plus")}<span>Nouvelle liste « ${esc(colName)} »</span><span class="sub">projet ${esc(BOOT.folder.name)}</span></button>` : ""}`, 320);
+    ${BOOT.folder ? tr`<button class="opt" data-new="project">${ic("plus")}<span>Nouvelle liste « ${esc(colName)} »</span><span class="sub">projet ${esc(BOOT.folder.name)}</span></button>` : ""}`, 320);
   pop.querySelectorAll(".opt").forEach((b) => (b.onclick = async () => {
     let listId = b.dataset.l;
     try {
@@ -836,11 +837,11 @@ $("tabs").addEventListener("dblclick", (e) => {
 $("tabs").addEventListener("contextmenu", (e) => {
   const t = e.target.closest("[data-view]"); if (!t) return; e.preventDefault();
   const v = ITEMS.get(t.dataset.view);
-  openPop(t, `<button class="opt" data-a="ren">${ic("pen")}<span>Renommer</span></button>${views().length > 1 ? `<button class="opt danger" data-a="del">${ic("trash")}<span>Supprimer la vue</span></button>` : ""}`, 220);
-  pop.querySelectorAll(".opt").forEach((b) => (b.onclick = () => { closePop(); if (b.dataset.a === "ren") t.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); if (b.dataset.a === "del") { if (curView === v.id) curView = views().find((x) => x.id !== v.id)?.id; send([{ op: "del", id: v.id }], { text: `Vue « ${v.name} » supprimée`, ops: [{ op: "put", item: stripItem(v) }] }); } }));
+  openPop(t, tr`<button class="opt" data-a="ren">${ic("pen")}<span>Renommer</span></button>${views().length > 1 ? tr`<button class="opt danger" data-a="del">${ic("trash")}<span>Supprimer la vue</span></button>` : ""}`, 220);
+  pop.querySelectorAll(".opt").forEach((b) => (b.onclick = () => { closePop(); if (b.dataset.a === "ren") t.dispatchEvent(new MouseEvent("dblclick", { bubbles: true })); if (b.dataset.a === "del") { if (curView === v.id) curView = views().find((x) => x.id !== v.id)?.id; send([{ op: "del", id: v.id }], { text: tr`Vue « ${v.name} » supprimée`, ops: [{ op: "put", item: stripItem(v) }] }); } }));
 });
 $("addView").onclick = (e) => {
-  openPop(e.currentTarget, `<div class="lbl">Nouvelle vue sur les mêmes lignes</div>${["table", "kanban", "timeline"].map((l) => `<button class="opt" data-l="${l}">${ic(l)}<span>${LAYOUT_FR[l]}</span></button>`).join("")}<div class="note">Clic droit sur un onglet pour le renommer ou le supprimer.</div>`, 240);
+  openPop(e.currentTarget, tr`<div class="lbl">Nouvelle vue sur les mêmes lignes</div>${["table", "kanban", "timeline"].map((l) => `<button class="opt" data-l="${l}">${ic(l)}<span>${LAYOUT_FR[l]}</span></button>`).join("")}<div class="note">Clic droit sur un onglet pour le renommer ou le supprimer.</div>`, 240);
   pop.querySelectorAll("[data-l]").forEach((b) => (b.onclick = () => {
     const l = b.dataset.l, chipCol = allCols().find((c) => c.kind === "status") || allCols().find(isChip), dates = allCols().filter((c) => c.kind === "date");
     const item = { id: uid("v"), type: "view", name: LAYOUT_FR[l], layout: l, order: Math.max(0, ...views().map((v) => Number(v.order) || 0)) + 1 };
@@ -851,10 +852,10 @@ $("addView").onclick = (e) => {
 };
 $("filterBtn").onclick = (e) => {
   const v = view();
-  let h = '<div class="in"><input placeholder="Filtrer par une puce…"></div>';
-  if (v.filter) h += `<button class="opt" data-clear="1">${ic("x")}<span>Tout montrer</span></button><hr>`;
+  let h = tr('<div class="in"><input placeholder="Filtrer par une puce…"></div>');
+  if (v.filter) h += tr`<button class="opt" data-clear="1">${ic("x")}<span>Tout montrer</span></button><hr>`;
   for (const c of allCols()) {
-    if (c.kind === "check") { h += `<div class="lbl">${esc(c.name)}</div><button class="opt" data-c="${esc(c.id)}" data-v="1" data-n="${esc(norm(c.name))} coche"><span class="chip soft">Coché</span></button><button class="opt" data-c="${esc(c.id)}" data-v="0" data-n="${esc(norm(c.name))} vide"><span class="chip soft">Pas coché</span></button>`; continue; }
+    if (c.kind === "check") { h += tr`<div class="lbl">${esc(c.name)}</div><button class="opt" data-c="${esc(c.id)}" data-v="1" data-n="${esc(norm(c.name))} coche"><span class="chip soft">Coché</span></button><button class="opt" data-c="${esc(c.id)}" data-v="0" data-n="${esc(norm(c.name))} vide"><span class="chip soft">Pas coché</span></button>`; continue; }
     if (!isChip(c)) continue;
     const vals = c.kind === "people" ? [...new Set(allRows().flatMap((r) => cellOf(r, c) || []))] : tagsOfList(c.list).map((t) => t.id);
     if (!vals.length) continue;
@@ -873,8 +874,8 @@ $("filterBtn").onclick = (e) => {
 };
 $("sortBtn").onclick = (e) => {
   const v = view();
-  let h = `<div class="lbl">Trier les lignes par</div>`;
-  if (v.sort) h += `<button class="opt" data-clear="1">${ic("x")}<span>Ordre d'origine</span></button>`;
+  let h = tr`<div class="lbl">Trier les lignes par</div>`;
+  if (v.sort) h += tr`<button class="opt" data-clear="1">${ic("x")}<span>Ordre d'origine</span></button>`;
   h += allCols().map((c) => `<button class="opt" data-c="${esc(c.id)}">${ic(c.kind)}<span>${esc(c.name)}</span>${v.sort === c.id ? `<span class="tick">${v.desc ? "↓" : "↑"}</span>` : ""}</button>`).join("");
   openPop(e.currentTarget, h, 240);
   pop.querySelectorAll(".opt").forEach((b) => (b.onclick = () => { closePop(); if (b.dataset.clear) return setView({ sort: null, desc: null }); setView(v.sort === b.dataset.c ? { desc: !v.desc } : { sort: b.dataset.c, desc: null }); }));
@@ -882,16 +883,16 @@ $("sortBtn").onclick = (e) => {
 $("groupBtn").onclick = (e) => {
   const v = view();
   const chipCols = allCols().filter((c) => isChip(c) || c.kind === "check");
-  let h = `<div class="lbl">${v.layout === "kanban" ? "Une colonne par valeur de" : v.layout === "timeline" ? "Une ligne par valeur de" : "Grouper les lignes par"}</div>`;
-  if (v.layout !== "kanban") h += `<button class="opt" data-g="">${ic("x")}<span>Aucun</span>${!v.group ? '<span class="tick">✓</span>' : ""}</button>`;
+  let h = `<div class="lbl">${v.layout === "kanban" ? tr("Une colonne par valeur de") : v.layout === "timeline" ? tr("Une ligne par valeur de") : tr("Grouper les lignes par")}</div>`;
+  if (v.layout !== "kanban") h += tr`<button class="opt" data-g="">${ic("x")}<span>Aucun</span>${!v.group ? '<span class="tick">✓</span>' : ""}</button>`;
   h += chipCols.map((c) => `<button class="opt" data-g="${esc(c.id)}">${ic(c.kind)}<span>${esc(c.name)}</span>${v.group === c.id ? '<span class="tick">✓</span>' : ""}</button>`).join("");
   if (v.layout === "timeline") {
     const dates = allCols().filter((c) => c.kind === "date");
-    h += `<hr><div class="lbl">Début</div>${dates.map((c) => `<button class="opt" data-s="${esc(c.id)}">${ic("date")}<span>${esc(c.name)}</span>${v.start === c.id ? '<span class="tick">✓</span>' : ""}</button>`).join("")}`;
-    h += `<div class="lbl">Fin</div>${dates.map((c) => `<button class="opt" data-e="${esc(c.id)}">${ic("date")}<span>${esc(c.name)}</span>${v.end === c.id ? '<span class="tick">✓</span>' : ""}</button>`).join("")}`;
-    if (!dates.length) h += '<div class="note">Ajoutez une colonne Date pour la Frise.</div>';
+    h += tr`<hr><div class="lbl">Début</div>${dates.map((c) => `<button class="opt" data-s="${esc(c.id)}">${ic("date")}<span>${esc(c.name)}</span>${v.start === c.id ? '<span class="tick">✓</span>' : ""}</button>`).join("")}`;
+    h += tr`<div class="lbl">Fin</div>${dates.map((c) => `<button class="opt" data-e="${esc(c.id)}">${ic("date")}<span>${esc(c.name)}</span>${v.end === c.id ? '<span class="tick">✓</span>' : ""}</button>`).join("")}`;
+    if (!dates.length) h += tr('<div class="note">Ajoutez une colonne Date pour la Frise.</div>');
   }
-  if (!chipCols.length) h += '<div class="note">Ajoutez une colonne Statut, Étiquettes ou Personnes.</div>';
+  if (!chipCols.length) h += tr('<div class="note">Ajoutez une colonne Statut, Étiquettes ou Personnes.</div>');
   openPop(e.currentTarget, h, 260);
   pop.querySelectorAll(".opt").forEach((b) => (b.onclick = () => {
     closePop();
@@ -909,24 +910,24 @@ $("insChip").onclick = () => {
   let c = sel && ITEMS.get(sel.c);
   if (!c || (!isChip(c) && c.kind !== "link" && c.kind !== "date")) c = cols().find(isChip) || cols().find((x) => x.kind === "link" || x.kind === "date");
   const r = sel ? ITEMS.get(sel.r) : visibleRows()[0];
-  if (!c || !r) return toast("Ajoutez d'abord une ligne et une colonne de puces");
+  if (!c || !r) return toast(tr("Ajoutez d'abord une ligne et une colonne de puces"));
   selectCell(r.id, c.id, true);
 };
-$("cmtCell").onclick = () => { if (!sel) return toast("Cliquez d'abord une cellule"); openBubble(sel.r, sel.c); };
+$("cmtCell").onclick = () => { if (!sel) return toast(tr("Cliquez d'abord une cellule")); openBubble(sel.r, sel.c); };
 $("importBtn").onclick = () => $("csvIn").click();
 $("csvIn").onchange = async () => {
   const f = $("csvIn").files[0]; $("csvIn").value = ""; if (!f) return;
   try {
     const rows = parseCsv(await f.text());
-    if (rows.length < 2) return toast("Le fichier est vide");
+    if (rows.length < 2) return toast(tr("Le fichier est vide"));
     const head = rows[0].map((h, i) => h.trim() || `Colonne ${i + 1}`);
     const known = new Map(allCols().map((c) => [norm(c.name), c]));
     const changes = head.filter((h) => !known.has(norm(h))).map((h) => ({ action: "add_column", name: h, kind: "text" }));
     for (const r of rows.slice(1, 5001)) { if (!r.some((x) => x.trim())) continue; const values = {}; head.forEach((h, i) => { if (r[i]?.trim()) values[h] = r[i].trim(); }); changes.push({ action: "add_row", values }); }
-    toast(`Import de ${changes.filter((c) => c.action === "add_row").length} lignes…`);
+    toast(tr`Import de ${changes.filter((c) => c.action === "add_row").length} lignes…`);
     const out = await call("POST", "/edit", { changes });
     absorbItems(out.items); render();
-    toast(`${changes.filter((c) => c.action === "add_row").length} lignes importées${out.warnings?.length ? ` (${out.warnings.length} remarques)` : ""}`);
+    toast(tr`${changes.filter((c) => c.action === "add_row").length} lignes importées${out.warnings?.length ? ` (${out.warnings.length} remarques)` : ""}`);
     await reload();
   } catch (e) { toast(`Import impossible : ${e.message}`); }
 };
@@ -955,9 +956,9 @@ function openBubble(rowId, colId, refresh) {
   const m = comments().find((x) => x.row === rowId && (x.col || null) === (colId || null) && !x.resolved);
   const draft = refresh ? bubble.querySelector("textarea")?.value ?? "" : "";
   const col = ITEMS.get(colId);
-  let h = `<div class="lbl" style="font-size:11.5px;color:var(--d-ink-3);margin-bottom:6px">${esc(rowName(row) || "Ligne")}${col ? ` · ${esc(col.name)}` : ""}</div>`;
+  let h = `<div class="lbl" style="font-size:11.5px;color:var(--d-ink-3);margin-bottom:6px">${esc(rowName(row) || tr("Ligne"))}${col ? ` · ${esc(col.name)}` : ""}</div>`;
   for (const t of m?.thread || []) h += `<div class="msg">${t.agent ? `<span class="av agent">${esc(initials(t.agent))}</span>` : `<span class="av" style="background:${hue(t.name)}">${esc(initials(t.name))}</span>`}<div><span class="who">${esc(t.agent || t.name)}</span><small>${esc(ago(t.at))}</small><p>${esc(t.text)}</p></div></div>`;
-  h += `<textarea placeholder="${m ? "Répondre…" : "Écrire un commentaire…"}"></textarea><div class="row"><label><input type="checkbox" id="toAgent"> Envoyer à l'agent</label><span class="sp"></span>${m ? '<button class="b" id="resolve">Résoudre</button>' : ""}<button class="b primary" id="cmtSend">Envoyer</button></div>`;
+  h += tr`<textarea placeholder="${m ? tr("Répondre…") : tr("Écrire un commentaire…")}"></textarea><div class="row"><label><input type="checkbox" id="toAgent"> Envoyer à l'agent</label><span class="sp"></span>${m ? tr('<button class="b" id="resolve">Résoudre</button>') : ""}<button class="b primary" id="cmtSend">Envoyer</button></div>`;
   bubble.innerHTML = h; bubble.classList.add("open");
   const td = document.querySelector(`tr[data-row="${CSS.escape(rowId)}"] td[data-c="${CSS.escape(colId || "")}"]`) || document.querySelector(`tr[data-row="${CSS.escape(rowId)}"]`);
   const a = (td || $("view")).getBoundingClientRect();
@@ -975,7 +976,7 @@ function openBubble(rowId, colId, refresh) {
     if (toAgent) await askAgent(text, { row: rowId, column: col?.name, row_name: rowName(row) });
     ta.value = ""; openBubble(rowId, colId, true);
   };
-  const rs = $("resolve"); if (rs) rs.onclick = () => { send([{ op: "patch", id: m.id, set: { resolved: true } }], { text: "Commentaire résolu", ops: [{ op: "patch", id: m.id, set: { resolved: null } }] }); closeBubble(); };
+  const rs = $("resolve"); if (rs) rs.onclick = () => { send([{ op: "patch", id: m.id, set: { resolved: true } }], { text: tr("Commentaire résolu"), ops: [{ op: "patch", id: m.id, set: { resolved: null } }] }); closeBubble(); };
 }
 
 /* ---------- side panel: lists, versions, comments ---------- */
@@ -995,18 +996,18 @@ $("cmtBtn").onclick = () => (panelMode === "comments" ? closePanel() : openPanel
 async function renderPanel() {
   const body = $("panelBody");
   if (panelMode === "lists") {
-    $("panelTitle").textContent = "Listes de l'équipe";
-    let h = '<p class="note">Les étiquettes que l\'équipe crée une fois et retrouve dans tous ses Sheets. Renommer une étiquette la renomme partout. Cliquez une étiquette pour la modifier ou voir où elle sert.</p>';
+    $("panelTitle").textContent = tr("Listes de l'équipe");
+    let h = tr('<p class="note">Les étiquettes que l\'équipe crée une fois et retrouve dans tous ses Sheets. Renommer une étiquette la renomme partout. Cliquez une étiquette pour la modifier ou voir où elle sert.</p>');
     const order = { status: 0, tag: 1, contacts: 2 };
     const ppl = PEOPLE.filter((p) => p.kind !== "contact");
-    h += `<div class="lst"><div class="lt">${ic("people")}Équipe et agents<span class="sc">toute faite</span></div><div class="tags">${ppl.map((p) => `<span class="chip person" data-person="${esc(p.ref)}">${avatar(p)}${esc(p.name.split(" ")[0])}</span>`).join("")}</div></div>`;
+    h += tr`<div class="lst"><div class="lt">${ic("people")}Équipe et agents<span class="sc">toute faite</span></div><div class="tags">${ppl.map((p) => `<span class="chip person" data-person="${esc(p.ref)}">${avatar(p)}${esc(p.name.split(" ")[0])}</span>`).join("")}</div></div>`;
     for (const L of [...LISTS.values()].sort((a, b) => order[a.kind] - order[b.kind] || a.name.localeCompare(b.name))) {
       const tags = tagsOfList(L.id);
-      h += `<div class="lst${panelFocus === L.id ? " focus" : ""}" data-list="${esc(L.id)}"><div class="lt">${ic(L.kind === "status" ? "status" : L.kind === "contacts" ? "people" : "tag")}<span>${esc(L.name)}</span><span class="sc">${L.folder_id ? "projet" : "équipe"}</span></div><div class="tags">`;
+      h += `<div class="lst${panelFocus === L.id ? " focus" : ""}" data-list="${esc(L.id)}"><div class="lt">${ic(L.kind === "status" ? "status" : L.kind === "contacts" ? "people" : "tag")}<span>${esc(L.name)}</span><span class="sc">${L.folder_id ? tr("projet") : tr("équipe")}</span></div><div class="tags">`;
       h += tags.map((t) => (L.kind === "contacts" ? `<span class="chip person" data-person="t:${esc(t.id)}" data-tag="${esc(t.id)}">${avatar({ kind: "contact", name: t.name })}${esc(t.name)}</span>` : `<span class="chip c-${esc(t.color)}${L.kind === "status" ? " status" : ""}" data-tag="${esc(t.id)}">${esc(t.name)}</span>`)).join("");
-      h += `<button class="addtag" data-add="${esc(L.id)}">+ ${L.kind === "contacts" ? "Contact" : "Étiquette"}</button></div></div>`;
+      h += `<button class="addtag" data-add="${esc(L.id)}">+ ${L.kind === "contacts" ? "Contact" : tr("Étiquette")}</button></div></div>`;
     }
-    h += `<button class="b wide" id="newList">${ic("plus")}<span>Nouvelle liste</span></button><p class="note" style="margin-top:8px;text-align:center">Par exemple : Clients, Lieux, Costumes, Véhicules.</p>`;
+    h += tr`<button class="b wide" id="newList">${ic("plus")}<span>Nouvelle liste</span></button><p class="note" style="margin-top:8px;text-align:center">Par exemple : Clients, Lieux, Costumes, Véhicules.</p>`;
     body.innerHTML = h;
     body.querySelectorAll("[data-add]").forEach((b) => (b.onclick = () => tagForm(b, LISTS.get(b.dataset.add))));
     body.querySelectorAll("[data-tag]").forEach((b) => (b.onclick = () => tagForm(b, LISTS.get(TAGS.get(b.dataset.tag)?.list_id), TAGS.get(b.dataset.tag))));
@@ -1014,22 +1015,22 @@ async function renderPanel() {
     if (panelFocus) body.querySelector(`[data-list="${CSS.escape(panelFocus)}"]`)?.scrollIntoView({ block: "center" });
   } else if (panelMode === "versions") {
     $("panelTitle").textContent = "Versions";
-    body.innerHTML = '<p class="note">Une version est gardée quand vous la demandez, quand un agent a fini, et toutes les heures pendant le travail. Revenir à une version garde l\'état actuel comme version.</p><button class="b wide" id="saveVer">Enregistrer une version maintenant</button><div id="verList" class="note">Chargement…</div>';
-    $("saveVer").onclick = async () => { try { await call("POST", "/versions", { label: "" }); toast("Version enregistrée"); renderPanel(); } catch (e) { toast(e.message); } };
+    body.innerHTML = tr('<p class="note">Une version est gardée quand vous la demandez, quand un agent a fini, et toutes les heures pendant le travail. Revenir à une version garde l\'état actuel comme version.</p><button class="b wide" id="saveVer">Enregistrer une version maintenant</button><div id="verList" class="note">Chargement…</div>');
+    $("saveVer").onclick = async () => { try { await call("POST", "/versions", { label: "" }); toast(tr("Version enregistrée")); renderPanel(); } catch (e) { toast(e.message); } };
     try {
       const { versions } = await call("GET", "/versions");
       const box = $("verList"); if (!box) return;
       box.className = "";
-      box.innerHTML = versions.length ? versions.map((v) => `<div class="ver"><div class="vt"><b>${esc(v.label)}</b><small>${esc(v.by.agent ? `${v.by.agent} pour ${v.by.name}` : v.by.name)} · ${esc(ago(v.created_at))} · ${v.rows} ligne${v.rows > 1 ? "s" : ""}</small></div><button class="b" data-n="${v.n}">Revenir</button></div>`).join("") : '<p class="note">Pas encore de version.</p>';
+      box.innerHTML = versions.length ? versions.map((v) => tr`<div class="ver"><div class="vt"><b>${esc(v.label)}</b><small>${esc(v.by.agent ? tr`${v.by.agent} pour ${v.by.name}` : v.by.name)} · ${esc(ago(v.created_at))} · ${v.rows} ligne${v.rows > 1 ? "s" : ""}</small></div><button class="b" data-n="${v.n}">Revenir</button></div>`).join("") : tr('<p class="note">Pas encore de version.</p>');
       box.querySelectorAll("[data-n]").forEach((b) => (b.onclick = async () => {
-        if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = "Confirmer"; b.classList.add("primary"); return; }
-        try { await call("POST", `/versions/${b.dataset.n}/restore`, {}); await reload(); toast(`Retour à la version ${b.dataset.n}`); renderPanel(); } catch (e) { toast(e.message); }
+        if (b.dataset.sure !== "1") { b.dataset.sure = "1"; b.textContent = tr("Confirmer"); b.classList.add("primary"); return; }
+        try { await call("POST", `/versions/${b.dataset.n}/restore`, {}); await reload(); toast(tr`Retour à la version ${b.dataset.n}`); renderPanel(); } catch (e) { toast(e.message); }
       }));
     } catch (e) { const box = $("verList"); if (box) box.textContent = e.message; }
   } else if (panelMode === "comments") {
-    $("panelTitle").textContent = "Commentaires";
+    $("panelTitle").textContent = tr("Commentaires");
     const open = comments().filter((m) => !m.resolved && ITEMS.has(m.row));
-    body.innerHTML = open.length ? open.map((m) => { const last = m.thread?.[m.thread.length - 1]; return `<div class="cm" data-row="${esc(m.row)}" data-col="${esc(m.col || "")}"><b>${esc(rowName(ITEMS.get(m.row)) || "Ligne")}</b>${m.col && ITEMS.get(m.col) ? ` · ${esc(ITEMS.get(m.col).name)}` : ""}<br>${esc(last?.agent || last?.name || "")} : ${esc((last?.text || "").slice(0, 140))}<br><small>${m.thread?.length || 0} message${(m.thread?.length || 0) > 1 ? "s" : ""} · ${esc(ago(last?.at || m.updated_at))}</small></div>`; }).join("") : '<p class="note">Aucun commentaire ouvert. Sélectionnez une cellule et appuyez sur C pour commenter.</p>';
+    body.innerHTML = open.length ? open.map((m) => { const last = m.thread?.[m.thread.length - 1]; return `<div class="cm" data-row="${esc(m.row)}" data-col="${esc(m.col || "")}"><b>${esc(rowName(ITEMS.get(m.row)) || tr("Ligne"))}</b>${m.col && ITEMS.get(m.col) ? ` · ${esc(ITEMS.get(m.col).name)}` : ""}<br>${esc(last?.agent || last?.name || "")} : ${esc((last?.text || "").slice(0, 140))}<br><small>${m.thread?.length || 0} message${(m.thread?.length || 0) > 1 ? "s" : ""} · ${esc(ago(last?.at || m.updated_at))}</small></div>`; }).join("") : tr('<p class="note">Aucun commentaire ouvert. Sélectionnez une cellule et appuyez sur C pour commenter.</p>');
     body.querySelectorAll(".cm").forEach((d) => (d.onclick = () => { if (view().layout !== "table") { curView = views().find((v) => v.layout === "table")?.id || curView; render(); } selectCell(d.dataset.row, d.dataset.col || cols()[0].id); openBubble(d.dataset.row, d.dataset.col || null); }));
   }
 }
@@ -1037,11 +1038,11 @@ function tagForm(anchor, L, t) {
   if (!L) return;
   const contact = L.kind === "contacts";
   let color = t?.color || COLORS[(tagsOfList(L.id).length + 4) % COLORS.length];
-  let h = `<div class="row2"><input class="field" id="tfName" placeholder="Nom" value="${esc(t?.name || "")}"></div>`;
-  if (contact) h += `<div class="row2"><input class="field" id="tfRole" placeholder="Rôle" value="${esc(t?.fields?.role || "")}"></div><div class="row2"><input class="field" id="tfMail" placeholder="E-mail" value="${esc(t?.fields?.email || "")}"></div><div class="row2"><input class="field" id="tfTel" placeholder="Téléphone" value="${esc(t?.fields?.phone || "")}"></div>`;
+  let h = tr`<div class="row2"><input class="field" id="tfName" placeholder="Nom" value="${esc(t?.name || "")}"></div>`;
+  if (contact) h += tr`<div class="row2"><input class="field" id="tfRole" placeholder="Rôle" value="${esc(t?.fields?.role || "")}"></div><div class="row2"><input class="field" id="tfMail" placeholder="E-mail" value="${esc(t?.fields?.email || "")}"></div><div class="row2"><input class="field" id="tfTel" placeholder="Téléphone" value="${esc(t?.fields?.phone || "")}"></div>`;
   else h += `<div class="colors">${COLORS.map((c) => `<button class="c-${c}${c === color ? " on" : ""}" data-c="${c}" title="${COLOR_FR[c]}"></button>`).join("")}</div>`;
-  h += `<button class="opt" id="tfOk">${ic(t ? "pen" : "plus")}<span>${t ? "Enregistrer" : "Ajouter"}</span></button>`;
-  if (t) h += `<div class="note" id="tfUses">Recherche des lignes qui l'utilisent…</div><button class="opt danger" id="tfDel">${ic("trash")}<span>Supprimer l'étiquette</span></button>`;
+  h += `<button class="opt" id="tfOk">${ic(t ? "pen" : "plus")}<span>${t ? tr("Enregistrer") : tr("Ajouter")}</span></button>`;
+  if (t) h += tr`<div class="note" id="tfUses">Recherche des lignes qui l'utilisent…</div><button class="opt danger" id="tfDel">${ic("trash")}<span>Supprimer l'étiquette</span></button>`;
   openPop(anchor, h, 270);
   pop.querySelectorAll(".colors button").forEach((b) => (b.onclick = () => { color = b.dataset.c; pop.querySelectorAll(".colors button").forEach((x) => x.classList.toggle("on", x === b)); }));
   const save = async () => {
@@ -1052,7 +1053,7 @@ function tagForm(anchor, L, t) {
       TAGS.set(tag.id, tag);
       if (contact) { const p = PEOPLE.find((x) => x.ref === `t:${tag.id}`); const np = { ref: `t:${tag.id}`, name: tag.name, kind: "contact", role: tag.fields.role, email: tag.fields.email, phone: tag.fields.phone }; p ? Object.assign(p, np) : PEOPLE.push(np); }
       closePop(); renderPanel(); render();
-      toast(t ? `« ${tag.name} » modifiée partout` : `« ${tag.name} » ajoutée à ${L.name}`);
+      toast(t ? tr`« ${tag.name} » modifiée partout` : tr`« ${tag.name} » ajoutée à ${L.name}`);
     } catch (e) { toast(e.message); }
   };
   $("tfOk").onclick = save;
@@ -1060,21 +1061,21 @@ function tagForm(anchor, L, t) {
   if (t) {
     $("tfDel").onclick = async () => {
       const d = $("tfDel");
-      if (d.dataset.sure !== "1") { d.dataset.sure = "1"; d.querySelector("span").textContent = "Confirmer : elle disparaît de toutes les cellules"; return; }
-      try { await call("DELETE", `/tags/${encodeURIComponent(t.id)}`, undefined, "/id/api"); TAGS.delete(t.id); closePop(); renderPanel(); render(); toast(`« ${t.name} » supprimée`); } catch (e) { toast(e.message); }
+      if (d.dataset.sure !== "1") { d.dataset.sure = "1"; d.querySelector("span").textContent = tr("Confirmer : elle disparaît de toutes les cellules"); return; }
+      try { await call("DELETE", `/tags/${encodeURIComponent(t.id)}`, undefined, "/id/api"); TAGS.delete(t.id); closePop(); renderPanel(); render(); toast(tr`« ${t.name} » supprimée`); } catch (e) { toast(e.message); }
     };
     call("GET", `/tags/uses?value=${encodeURIComponent(contact ? `t:${t.id}` : t.id)}`, undefined, "/id/api").then(({ uses }) => {
       const box = $("tfUses"); if (!box) return;
       const here = uses.filter((u) => u.sheet_id === BOOT.id).length, elsewhere = new Set(uses.filter((u) => u.sheet_id !== BOOT.id).map((u) => u.title));
-      box.textContent = uses.length ? `Dans ${here} ligne${here > 1 ? "s" : ""} ici${elsewhere.size ? ` et dans ${[...elsewhere].slice(0, 3).map((x) => `« ${x} »`).join(", ")}` : ""}.` : "Pas encore utilisée.";
+      box.textContent = uses.length ? tr`Dans ${here} ligne${here > 1 ? "s" : ""} ici${elsewhere.size ? tr` et dans ${[...elsewhere].slice(0, 3).map((x) => tr`« ${x} »`).join(", ")}` : ""}.` : tr("Pas encore utilisée.");
     }).catch(() => {});
   }
 }
 function newListForm(anchor) {
-  openPop(anchor, `<div class="row2"><input class="field" id="nlName" placeholder="Nom de la liste (ex. Lieux)"></div><div class="lbl">Pour</div><button class="opt" data-s="team">${ic("people")}<span>Toute l'équipe</span></button>${BOOT.folder ? `<button class="opt" data-s="project">${ic("tag")}<span>Le projet ${esc(BOOT.folder.name)}</span></button>` : ""}`, 280);
+  openPop(anchor, tr`<div class="row2"><input class="field" id="nlName" placeholder="Nom de la liste (ex. Lieux)"></div><div class="lbl">Pour</div><button class="opt" data-s="team">${ic("people")}<span>Toute l'équipe</span></button>${BOOT.folder ? tr`<button class="opt" data-s="project">${ic("tag")}<span>Le projet ${esc(BOOT.folder.name)}</span></button>` : ""}`, 280);
   pop.querySelectorAll("[data-s]").forEach((b) => (b.onclick = async () => {
     const name = $("nlName").value.trim(); if (!name) return $("nlName").focus();
-    try { const { list } = await call("POST", "/tags/lists", { name, ...(b.dataset.s === "project" ? { folder_id: BOOT.folder.id } : {}) }, "/id/api"); LISTS.set(list.id, list); closePop(); panelFocus = list.id; renderPanel(); toast(`Liste « ${list.name} » créée`); } catch (e) { toast(e.message); }
+    try { const { list } = await call("POST", "/tags/lists", { name, ...(b.dataset.s === "project" ? { folder_id: BOOT.folder.id } : {}) }, "/id/api"); LISTS.set(list.id, list); closePop(); panelFocus = list.id; renderPanel(); toast(tr`Liste « ${list.name} » créée`); } catch (e) { toast(e.message); }
   }));
   $("nlName").onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") pop.querySelector("[data-s]").click(); if (e.key === "Escape") closePop(); };
 }
@@ -1090,7 +1091,7 @@ document.addEventListener("mouseover", (e) => {
     const p = person(c.dataset.person); if (!p) return;
     const peopleCols = allCols().filter((x) => x.kind === "people");
     const n = allRows().filter((r) => peopleCols.some((pc) => (cellOf(r, pc) || []).includes(p.ref))).length;
-    hc.innerHTML = `<div class="who">${avatar(p, 36)}<div><div class="nm">${esc(p.name)}</div><div class="rl">${esc(p.role || (p.kind === "contact" ? "Contact extérieur" : ""))}</div></div></div><div class="kv">${p.email ? `<span>E-mail</span><b>${esc(p.email)}</b>` : ""}${p.phone ? `<span>Tél.</span><b>${esc(p.phone)}</b>` : ""}<span>Ici</span><b>${n} ligne${n > 1 ? "s" : ""}</b><span>Liste</span><b>${p.kind === "contact" ? "Contacts" : p.kind === "agent" ? "Agents" : "Équipe"}</b></div>`;
+    hc.innerHTML = tr`<div class="who">${avatar(p, 36)}<div><div class="nm">${esc(p.name)}</div><div class="rl">${esc(p.role || (p.kind === "contact" ? tr("Contact extérieur") : ""))}</div></div></div><div class="kv">${p.email ? `<span>E-mail</span><b>${esc(p.email)}</b>` : ""}${p.phone ? tr`<span>Tél.</span><b>${esc(p.phone)}</b>` : ""}<span>Ici</span><b>${n} ligne${n > 1 ? "s" : ""}</b><span>Liste</span><b>${p.kind === "contact" ? "Contacts" : p.kind === "agent" ? "Agents" : tr("Équipe")}</b></div>`;
     const a = c.getBoundingClientRect();
     hc.style.left = `${Math.min(a.left, innerWidth - 270)}px`; hc.style.top = `${a.bottom + 6 + 150 > innerHeight ? a.top - 160 : a.bottom + 6}px`;
     hc.classList.add("open");
@@ -1103,7 +1104,7 @@ let askCtx = null;
 function openAsk(prefix, ctx) {
   closePop(); askCtx = ctx || null;
   ask.classList.add("open");
-  $("askScope").textContent = ctx?.row ? `Ligne « ${rowName(ITEMS.get(ctx.row)) || ctx.row} »` : `Tout le Sheet · vue ${view().name}`;
+  $("askScope").textContent = ctx?.row ? tr`Ligne « ${rowName(ITEMS.get(ctx.row)) || ctx.row} »` : tr`Tout le Sheet · vue ${view().name}`;
   const t = $("askText"); if (prefix) t.value = prefix; t.focus(); t.setSelectionRange(t.value.length, t.value.length);
   loadAnswers();
 }
@@ -1117,13 +1118,13 @@ async function askAgent(text, extra) {
   try {
     try { await liveCall("POST", "/requests", { text, context }); }
     catch (e) { if (e.status !== 403) throw e; await liveCall("PUT", "/consent", { capabilities: ["agent"] }); await liveCall("POST", "/requests", { text, context }); }
-    toast("Demande envoyée à vos agents"); loadAnswers(); return true;
-  } catch (e) { toast(`Pas envoyé : ${e.message}`); return false; }
+    toast(tr("Demande envoyée à vos agents")); loadAnswers(); return true;
+  } catch (e) { toast(tr`Pas envoyé : ${e.message}`); return false; }
 }
 async function loadAnswers() {
   try {
     const { requests } = await liveCall("GET", "/requests");
-    $("answers").innerHTML = requests.slice(-3).map((r) => `<div class="ans${r.status === "open" ? " wait" : ""}"><b>${esc(r.text.slice(0, 140))}</b><small>${esc(ago(r.created_at))}</small><p>${r.status === "open" ? "En attente d'un agent… (il la verra à sa prochaine vérification)" : `${esc(r.answered_by?.name || "Agent")} : ${esc(r.answer)}`}</p></div>`).join("");
+    $("answers").innerHTML = requests.slice(-3).map((r) => `<div class="ans${r.status === "open" ? " wait" : ""}"><b>${esc(r.text.slice(0, 140))}</b><small>${esc(ago(r.created_at))}</small><p>${r.status === "open" ? tr("En attente d'un agent… (il la verra à sa prochaine vérification)") : `${esc(r.answered_by?.name || tr("Agent"))} : ${esc(r.answer)}`}</p></div>`).join("");
   } catch { $("answers").innerHTML = ""; }
 }
 setInterval(() => { if (ask.classList.contains("open")) loadAnswers(); }, 5000);
@@ -1141,7 +1142,7 @@ paintTitle();
 reload().then(() => {
   const h = location.hash.match(/^#v=(.+)$/);
   if (h && ITEMS.has(h[1])) { curView = h[1]; render(); }
-}).catch((e) => { $("view").innerHTML = emptyView("Ce Sheet n'a pas pu s'ouvrir", e.message); });
+}).catch((e) => { $("view").innerHTML = emptyView(tr("Ce Sheet n'a pas pu s'ouvrir"), e.message); });
 /* ---------- who else is here (here.js) ----------
    A spot is a cell (a line and a column), so it is the same in every view and at any width: the
    cell someone has selected gets a frame in their colour, the cell an agent changes a dashed one.

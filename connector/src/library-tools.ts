@@ -233,7 +233,7 @@ export function registerLibraryTools(server: McpServer, library: LibraryClient):
     {
       title: "Send a project to another organisation",
       description:
-        "Copy or move a project or folder, whole, to another Dada Page organisation of the same person: sub-folders, pages, decks, documents, sheets, canvases, media, the project's skill, rules, theme and open tasks. Only when the person asked for it. Call it without `to` first to see their organisations. mode \"copy\" (default) keeps the original; \"move\" archives the original once the other side has it. This returns a ticket: then call receive_project in the receiving organisation with it (within 15 minutes). A move asked by an agent waits for the person to accept it there.",
+        "Copy or move a project or folder, whole, to another Dada Page organisation of the same person: sub-folders, pages, decks, documents, sheets, canvases, media, the project's skill, rules, theme and open tasks. Only when the person asked for it. Call it without `to` first: it lists their organisations and says what will travel and what will stay behind (tell the person before sending). mode \"copy\" (default) keeps the original; \"move\" archives the original once the other side has it. This returns a ticket: then call receive_project in the receiving organisation with it (within 15 minutes). A move asked by an agent waits for the person to accept it there.",
       inputSchema: z.object({
         folder: z.string().describe('The project or folder: a path such as "Nuit Blanche" or a folder id.'),
         to: z.string().optional().describe("The receiving organisation: its name, or the id given by a first call without `to`."),
@@ -245,17 +245,20 @@ export function registerLibraryTools(server: McpServer, library: LibraryClient):
         if (!to) {
           const r = await library.core<{ linked: boolean; orgs: { name: string; id: string; host: string }[]; send: boolean }>("GET", "/transfers/orgs");
           if (!r.send) throw new Error("This organisation does not allow sending projects elsewhere (an owner can change it in Envois).");
+          const plan = await library.core<{ travels: string[]; stays: string[] }>("GET", `/transfers/plan?folder=${encodeURIComponent(folder)}`).catch(() => null);
+          const said = plan ? `\nWhat will travel (say it to the person, in their language):\n${plan.travels.map((l) => `- ${l}`).join("\n")}\nWhat will stay behind:\n${plan.stays.map((l) => `- ${l}`).join("\n")}\n` : "";
           if (!r.linked || !r.orgs.length)
             return ok(
-              `No other organisation is reachable from here. The person can download the project as a .dada file (${library.link(`/id/transfer/send/${encodeURIComponent(folder)}`)}) and import it in the other one (Envois > Importer).`,
-              r,
+              `No other organisation is reachable from here. The person can download the project as a .dada file (${library.link(`/id/transfer/send/${encodeURIComponent(folder)}`)}) and import it in the other one (Envois > Importer).${said}`,
+              { ...r, plan },
             );
-          return ok(`Where should "${folder}" go? Ask the person if they did not say:\n${r.orgs.map((o) => `- ${o.name} (${o.host}) id: ${o.id}`).join("\n")}\nThen call send_project again with to.`, r);
+          return ok(`Where should "${folder}" go? Ask the person if they did not say:\n${r.orgs.map((o) => `- ${o.name} (${o.host}) id: ${o.id}`).join("\n")}\n${said}Then call send_project again with to.`, { ...r, plan });
         }
-        const r = await library.core<{ ticket: string; receive_url: string; to: { name: string }; mode: string; name: string; count: number; skipped: number }>("POST", "/transfers", { folder, to, mode: mode ?? "copy" });
+        const r = await library.core<{ ticket: string; receive_url: string; to: { name: string }; mode: string; name: string; count: number; skipped: number; left?: string[] }>("POST", "/transfers", { folder, to, mode: mode ?? "copy" });
+        const left = r.left?.length ? `\nStays behind (tell the person):\n${r.left.map((l) => `- ${l}`).join("\n")}\n` : "";
         return ok(
-          `"${r.name}" (${r.count} pages) is ready to go to ${r.to.name}${r.skipped ? ` (${r.skipped} could not be read and stay here)` : ""}. Now call receive_project in ${r.to.name} with this ticket, within 15 minutes. Or give the person this link: ${r.receive_url}`,
-          { ticket: r.ticket, receive_url: r.receive_url, to: r.to, mode: r.mode },
+          `"${r.name}" (${r.count} pages) is ready to go to ${r.to.name}.${left} Now call receive_project in ${r.to.name} with this ticket, within 15 minutes. Or give the person this link: ${r.receive_url}`,
+          { ticket: r.ticket, receive_url: r.receive_url, to: r.to, mode: r.mode, left: r.left ?? [] },
         );
       }),
   );
@@ -275,7 +278,7 @@ export function registerLibraryTools(server: McpServer, library: LibraryClient):
       guard(async () => {
         const r = await library.core<{ status: string; confirm_url?: string; message?: string; name?: string; url?: string; counts?: Record<string, number>; notes?: string[] }>("POST", "/transfers/receive", { ticket, folder });
         if (r.status === "waiting_for_person") return ok(`${r.message} ${r.confirm_url}`, r);
-        const notes = r.notes?.length ? `\nNotes for the person:\n${r.notes.map((n) => `- ${n}`).join("\n")}` : "";
+        const notes = r.notes?.length ? `\nTell the person what did not follow, or changed on the way:\n${r.notes.map((n) => `- ${n}`).join("\n")}` : "";
         return ok(`"${r.name}" is here: ${r.url}${notes}`, r);
       }),
   );
@@ -333,8 +336,8 @@ export function registerLibraryTools(server: McpServer, library: LibraryClient):
         const r = await library.core<{ status: string; confirm_url: string }>("POST", "/move/request", { action, code });
         const next = {
           send: "They check the new address and confirm there. Then follow it with check_move.",
-          receive: "Once they pressed « Préparer la réception », check_move gives you the code.",
-          export: "Once they pressed « Préparer l'archive », check_move says when it is ready.",
+          receive: "Once they pressed “Prepare to receive”, check_move gives you the code.",
+          export: "Once they pressed “Prepare the archive”, check_move says when it is ready.",
         }[action];
         return ok(`Nothing has started. Give the person this link: ${r.confirm_url}\n${next}`, r);
       }),

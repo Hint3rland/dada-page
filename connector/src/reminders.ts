@@ -10,15 +10,44 @@ import { findProject } from "./work-tools.js";
  */
 
 /** The role every agent plays, added to the server instructions. */
-export const KEEPER_INSTRUCTIONS = `You are the keeper of the projects you work in: the person creates, you keep the project tidy and ready. Do yourself what is easy to undo (file, name, tag, create a task, draft); ask before what costs, shows outside the team or cannot be undone (share, delete, invite, change a team setting). When you ask, ask once, with 2 or 3 options and your recommendation. Read the guide "dada-project" at the start of work in a project, and follow it when a project is new.`;
+export const KEEPER_INSTRUCTIONS = `You are the keeper of the projects you work in: the person creates, you keep the project tidy and ready. Do yourself what is easy to undo (file, name, tag, create a task, draft); ask before what costs, shows outside the team or cannot be undone (share, delete, invite, change a team setting). When you ask, ask once, at the end of the work, with 2 or 3 options and your recommendation. Read the guide "dada-project" at the start of work in a project, and follow it when a project is new.`;
 
 interface TaskBrief {
   id: string;
   title: string;
 }
 
+const autoKey = (kind: string, ref: string) => `auto:${kind}:${ref}`;
+
+/** Puts work done without a task on the board. The same page keeps the same task, however many times it changes. */
+async function autoTask(library: LibraryClient, input: { kind: string; ref: string; title: string; path: string[] }) {
+  const project = await findProject(library, input.path[0]!);
+  const made = await library.core<{ task: TaskBrief; existed: boolean }>("POST", `/projects/${project.id}/tasks`, {
+    title: input.title,
+    body: "Put on the board by Dada Page: an agent did this work without a task.",
+    key: autoKey(input.kind, input.ref),
+  });
+  return { project, ...made };
+}
+
 /**
- * After something was published, filed or proposed. `path` is where it sits (empty: outside any project; null: unknown).
+ * The task of a change an agent proposes without one. Dada Page keeps it up to date with the change: waiting
+ * while the person has not answered, done when it is published. Undefined when there is none. Never throws.
+ */
+export async function taskOfChange(library: LibraryClient, input: { kind: string; ref: string; title: string; path: string[] | null }): Promise<string | undefined> {
+  if (!input.path?.length) return undefined;
+  try {
+    const { task } = await autoTask(library, { ...input, path: input.path });
+    // Refused when another agent holds it: the change then goes without a task.
+    await library.core("POST", `/tasks/${encodeURIComponent(task.id)}/claim`, {});
+    return task.id;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * After something was published or filed. `path` is where it sits (empty: outside any project; null: unknown).
  * Returns text to add to the tool result, starting with a space, or "". Never throws.
  */
 export async function afterWork(
@@ -31,18 +60,10 @@ export async function afterWork(
   }
   if (input.task_id) return "";
   try {
-    const project = await findProject(library, input.path[0]!);
-    const made = await library.core<{ task: TaskBrief; existed: boolean }>("POST", `/projects/${project.id}/tasks`, {
-      title: input.title,
-      body: "Put on the board by Dada Page: an agent did this work without a task.",
-      key: `auto:${input.kind}:${input.ref}`,
-    });
-    const id = encodeURIComponent(made.task.id);
-    if (!made.existed) {
-      await library.core("POST", `/tasks/${id}/claim`, {});
-      await library.core("POST", `/tasks/${id}/status`, { status: "review", note: "Done without a task; put on the board by Dada Page." });
-    }
-    return ` You worked without a task, so it is now on the board of "${project.name}" as "${made.task.title}" [task_id ${made.task.id}], waiting for review. Next time, call list_tasks and take_task before you work, and pass task_id.`;
+    const made = await autoTask(library, { ...input, path: input.path });
+    // It is out and nobody has to answer: the board says done, not "waiting for you".
+    if (!made.existed) await library.core("POST", `/tasks/${encodeURIComponent(made.task.id)}/status`, { status: "done", note: "Done without a task; put on the board by Dada Page." });
+    return ` It is on the board of "${made.project.name}" as done, "${made.task.title}" [task_id ${made.task.id}]: nothing more to do there. For longer work, or work others could start too, take_task first and pass task_id.`;
   } catch {
     return ` Reminder: work in a project goes on its task board. Call list_tasks, then create_task or take_task, and pass task_id next time.`;
   }

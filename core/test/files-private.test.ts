@@ -6,7 +6,7 @@ import { loadConfig } from "../src/config.ts";
 import { Store } from "../src/db.ts";
 import { Library } from "../src/library.ts";
 import { LogMailer } from "../src/mail.ts";
-import { MediaAccess, mediaKeySecret, writeKeys } from "../src/media-access.ts";
+import { joinSignatures, MediaAccess, mediaKeySecret, writeKeys } from "../src/media-access.ts";
 import { REFUSED_PER_MINUTE } from "../src/media-routes.ts";
 import { Browser, connectAgent, fakeBridge, signInWithCode } from "./helpers.ts";
 
@@ -154,6 +154,36 @@ describe("private files of a project", () => {
     expect(row.value).not.toContain("~");
     const read = (await call(lea.email, "/id/api/live/pages/art_family/data")).body.items[0].value[0] as string;
     expect((await anyone(read)).status).toBe(200);
+  });
+
+  it("puts private files in a .zip only with the key of each one, or the session of a person who sees them", async () => {
+    const [a, b] = [idOf(photo), idOf(onPage)];
+    const [until, signA] = access.key(a).split(".") as [string, string];
+    const signB = access.key(b).split(".")[1]!;
+    const short = (id: string) => id.slice(4);
+    const zip = (f: string, k = "") => `/id/media/zip/Photos.zip?f=${f}${k ? `&k=${k}` : ""}`;
+    const both = `${until}.${joinSignatures([signA, signB])}`;
+    expect((await anyone(zip(`${short(a)}~0,${short(b)}~0`, both))).status).toBe(200);
+    expect((await anyone(zip(`${short(a)}~0,${short(b)}~1`, `${until}.${signA},${until}.${signB}`))).status).toBe(200);
+    for (const bad of [
+      zip(`${short(a)},${short(b)}`),
+      zip(`${short(a)}~0,${short(b)}~0`, `${until}.${signA}`),
+      zip(`${short(a)}~0,${short(b)}`, `${until}.${signA}`),
+      zip(`${short(a)}~0,${short(a)}~0`, `${until}.${"A".repeat(22)}`),
+      zip(`${short(a)}~0`, `zzzzzzzz.${signA}`),
+      zip(`${short(a)}~0,${short(b)}~0`, "constructor"),
+    ])
+      expect((await anyone(bad)).status, bad).toBe(401);
+    expect(access.openedByJoined(new Map([[a, 0]]), [access.key(a, Date.now() - 24 * 3600_000)]).size).toBe(0);
+    const plain = zip(`${short(a)},${short(b)}`);
+    expect((await browsers.lea!.get(plain)).status).toBe(200);
+    expect((await browsers.nora!.get(plain)).status).toBe(404);
+  });
+
+  it("saves a private file with its key and ?download=1", async () => {
+    const r = await anyone(`${photo.replace(idOf(photo), `${idOf(photo)}~${access.key(idOf(photo))}`)}?download=1`);
+    expect(r.status).toBe(200);
+    expect(r.headers.get("content-disposition")).toContain("attachment");
   });
 
   it("slows down an address that is refused again and again, and never one that opens files", async () => {
