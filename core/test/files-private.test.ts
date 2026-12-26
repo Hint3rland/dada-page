@@ -7,6 +7,7 @@ import { Store } from "../src/db.ts";
 import { Library } from "../src/library.ts";
 import { LogMailer } from "../src/mail.ts";
 import { MediaAccess, mediaKeySecret, writeKeys } from "../src/media-access.ts";
+import { REFUSED_PER_MINUTE } from "../src/media-routes.ts";
 import { Browser, connectAgent, fakeBridge, signInWithCode } from "./helpers.ts";
 
 /**
@@ -154,6 +155,22 @@ describe("private files of a project", () => {
     const read = (await call(lea.email, "/id/api/live/pages/art_family/data")).body.items[0].value[0] as string;
     expect((await anyone(read)).status).toBe(200);
   });
+
+  it("slows down an address that is refused again and again, and never one that opens files", async () => {
+    const keyed = photo.replace(idOf(photo), `${idOf(photo)}~${access.key(idOf(photo))}`);
+    const from = async (ip: string, url: string) => {
+      const r = await fetch(new URL(new URL(url, base).pathname, base), { headers: { "x-forwarded-for": ip } });
+      await r.arrayBuffer();
+      return r.status;
+    };
+    const many = async (ip: string, url: string) => {
+      const seen = new Set<number>();
+      for (let i = 0; i < REFUSED_PER_MINUTE + 50; i += 50) for (const s of await Promise.all(Array.from({ length: 50 }, () => from(ip, url)))) seen.add(s);
+      return [...seen].sort();
+    };
+    expect(await many("192.0.2.1", photo)).toEqual([401, 429]);
+    expect(await many("192.0.2.2", keyed)).toEqual([200]);
+  }, 30_000);
 
   it("opens again with the plain address when the setting is taken off", async () => {
     const keyed = photo.replace(idOf(photo), `${idOf(photo)}~${access.key(idOf(photo))}`);

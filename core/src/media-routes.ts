@@ -1,4 +1,5 @@
 import express, { type Express, type Request, type Response } from "express";
+import { rateLimit } from "express-rate-limit";
 import type { User } from "./db.ts";
 import type { Viewer } from "./library.ts";
 import { type MediaAccess, splitKey } from "./media-access.ts";
@@ -46,11 +47,17 @@ export interface MediaDeps {
   allowPrivateFetch?: boolean;
 }
 
+/** Refused media requests from one address, per minute, before it has to wait. */
+export const REFUSED_PER_MINUTE = 1000;
+
 export function mountMedia(app: Express, deps: MediaDeps): void {
   const { media, access } = deps;
 
   // ---------- serving ----------
-  app.get("/id/media/:id/:name", (req, res) => {
+  // Only refusals (and downloads cut short) count: a page may load hundreds of pictures at once.
+  // No rate headers: these answers are kept by caches.
+  const refused = rateLimit({ windowMs: 60_000, limit: REFUSED_PER_MINUTE, skipSuccessfulRequests: true, standardHeaders: false, legacyHeaders: false, validate: { trustProxy: false } });
+  app.get("/id/media/:id/:name", refused, (req, res) => {
     const { id, key } = splitKey(String(req.params.id));
     const file = media.file(id, String(req.params.name));
     if (!file) {
