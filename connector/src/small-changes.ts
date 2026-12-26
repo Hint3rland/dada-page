@@ -3,7 +3,7 @@
  *
  * Changing one price should not mean sending the whole page again, then asking for a yes. edit_page changes
  * a few words in the page people see. When the person asked for that very change in the chat, and the project
- * allows it, a small one is published at once; "annule" puts the page back (undo_change).
+ * allows it, a small one is published at once; "undo" puts the page back (undo_change).
  *
  * Core decides, never the agent: it compares the page before and after, and looks at who can open it
  * (core/src/small-change.ts). It takes the agent's word on one point only, that the person asked, and keeps
@@ -15,6 +15,7 @@ import { z } from "zod";
 import { extractDeck, type Deck } from "../../deck/src/index.js";
 import type { ArtifactServerClient, PublishResult } from "./artifact-server.js";
 import { publishContent } from "./chat-confirm.js";
+import { fillGalleries } from "./gallery.js";
 import type { LibraryClient } from "./library.js";
 import { workingOn } from "./presence.js";
 import { checkRules, checksField, questionField } from "./rule-checks.js";
@@ -79,7 +80,7 @@ export async function publishAtOnce(
     content: [
       {
         type: "text",
-        text: `Published "${done.name}" (version ${done.versionNumber}): a small change your person asked for, so there is nothing to confirm. Tell them in one short sentence what changed, and that they can write "annule" (undo) if it is not right. If they do, call undo_change. No link and no question.`,
+        text: `Published "${done.name}" (version ${done.versionNumber}): a small change your person asked for, so there is nothing to confirm. Tell them in one short sentence what changed, and that they can write "undo" (in French, "annule") if it is not right. If they do, call undo_change. No link and no question.`,
       },
     ],
     structuredContent: result(done, input.kind),
@@ -169,9 +170,12 @@ export function registerSmallChanges(server: McpServer, client: ArtifactServerCl
       try {
         workingOn(library, page_id, "writing");
         const from = await startingPoint(library, client, page_id, "page");
-        const html = applyEdits(from.content, edits);
+        const edited = applyEdits(from.content, edits);
+        // Galleries are filled only when these edits write one, as in publish_page: changing a word must not redo them.
+        const gallery = edits.some((e) => /<dada-gallery\b/i.test(e.replace)) ? await fillGalleries(edited, library) : { html: edited, note: "" };
+        const html = gallery.html;
         if (html === from.content) throw new Error("These edits change nothing: the page already says that.");
-        const note = await checkRules(library, { moment: "publish", title: from.name, ref: page_id, task_id, checks, question_id });
+        const note = gallery.note + (await checkRules(library, { moment: "publish", title: from.name, ref: page_id, task_id, checks, question_id }));
         const out = await proposeChange(library, { kind: "page", ref: page_id, title: from.name, content: html, summary, task_id }, asked_for ? { asked_for, live: from.live, client, editorBase } : undefined);
         const [first, ...rest] = out.content ?? [];
         return note && first?.type === "text" ? { ...out, content: [{ ...first, text: first.text + note }, ...rest] } : out;
@@ -186,7 +190,7 @@ export function registerSmallChanges(server: McpServer, client: ArtifactServerCl
     {
       title: "Undo your last change",
       description:
-        'The person says your last change to a page or a deck is not right ("annule", "undo", "put it back"): this puts back the version before it, behind the same link. Only for a change you published, and only if nobody changed it since. Never call it on your own.',
+        'The person says your last change to a page or a deck is not right ("undo", "annule", "put it back"): this puts back the version before it, behind the same link. Only for a change you published, and only if nobody changed it since. Never call it on your own.',
       inputSchema: z.object({
         page_id: z.string().describe("The page's or deck's id."),
         their_words: z.string().trim().min(1).max(500).describe("What the person wrote, word for word."),

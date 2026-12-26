@@ -44,7 +44,7 @@ export function normalizeDeck(input: DeckInput): Deck {
     }
     themeData = checkTheme(input.theme_data);
   }
-  const lang = input.lang ?? "fr";
+  const lang = input.lang ?? "en";
   if (!LANGS.includes(lang)) throw new DeckError(`Unknown language "${lang}". Use one of: ${LANGS.join(", ")}.`);
 
   const used = new Set<string>();

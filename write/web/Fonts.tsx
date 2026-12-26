@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { url } from "./base.js";
 import { Icon } from "./icons.js";
+import { tr } from "./lang.js";
 
 /**
  * Fonts of a document: one for the title and headings, one for the text.
@@ -79,7 +80,7 @@ interface Found {
   category: string;
 }
 
-const SAMPLE = { titles: "Note d'intention", body: "Le projet installe une œuvre lumineuse dans la cour." };
+const SAMPLE = { titles: tr("Note d'intention"), body: tr("Le projet installe une œuvre lumineuse dans la cour.") };
 
 export function FontPicker({ fonts, onChange, onClose }: { fonts: DocFonts; onChange: (f: DocFonts) => void; onClose: () => void }) {
   const [tab, setTab] = useState<"titles" | "body">("titles");
@@ -118,18 +119,18 @@ export function FontPicker({ fonts, onChange, onClose }: { fonts: DocFonts; onCh
   return (
     <>
       <div className="menu-backdrop" onClick={onClose} />
-      <div className="dw-fonts" role="dialog" aria-label="Polices du document">
+      <div className="dw-fonts" role="dialog" aria-label={tr("Polices du document")}>
         <div className="dw-fonts__head">
-          <span>Polices du document</span>
-          <button className="icon-btn" onClick={onClose} aria-label="Fermer">
+          <span>{tr("Polices du document")}</span>
+          <button className="icon-btn" onClick={onClose} aria-label={tr("Fermer")}>
             <Icon name="x" />
           </button>
         </div>
         <div className="dw-fonts__tabs" role="tablist">
           {(["titles", "body"] as const).map((t) => (
             <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "on" : ""} onClick={() => setTab(t)}>
-              <span>{t === "titles" ? "Titres" : "Texte"}</span>
-              <small>{fonts[t] ?? "Thème"}</small>
+              <span>{t === "titles" ? tr("Titres") : tr("Texte")}</span>
+              <small>{fonts[t] ?? tr("Thème")}</small>
             </button>
           ))}
         </div>
@@ -141,15 +142,15 @@ export function FontPicker({ fonts, onChange, onClose }: { fonts: DocFonts; onCh
           {!q.trim() && (
             <>
               <button className={`dw-fonts__row ${!current ? "on" : ""}`} onClick={() => pick(undefined)}>
-                <span className="dw-fonts__name">Police du thème</span>
+                <span className="dw-fonts__name">{tr("Police du thème")}</span>
                 <span className="dw-fonts__sample" style={{ fontFamily: tab === "titles" ? "var(--theme-font-titles, var(--d-display))" : "var(--theme-font-body, var(--d-font))" }}>
                   {SAMPLE[tab]}
                 </span>
               </button>
-              <div className="dw-fonts__label">Suggestions</div>
+              <div className="dw-fonts__label">{tr("Suggestions")}</div>
             </>
           )}
-          {q.trim() && !results.length && <div className="dw-fonts__empty">Aucune police ne porte ce nom.</div>}
+          {q.trim() && !results.length && <div className="dw-fonts__empty">{tr("Aucune police ne porte ce nom.")}</div>}
           {list.map((family) => (
             <button key={family} className={`dw-fonts__row ${current === family ? "on" : ""}`} onClick={() => pick(family)}>
               <span className="dw-fonts__name">{family}</span>
@@ -159,7 +160,7 @@ export function FontPicker({ fonts, onChange, onClose }: { fonts: DocFonts; onCh
             </button>
           ))}
         </div>
-        <div className="dw-fonts__foot">Les polices sont copiées sur ton serveur : les lecteurs ne chargent rien depuis Google.</div>
+        <div className="dw-fonts__foot">{tr("Les polices sont copiées sur ton serveur : les lecteurs ne chargent rien depuis Google.")}</div>
       </div>
     </>
   );

@@ -1,4 +1,5 @@
 import { url } from "./base.js";
+import { tr } from "./lang.js";
 
 /**
  * The shared library (projects, folders, pages, decks, documents), served by
@@ -63,9 +64,9 @@ export async function searchTargets(q: string): Promise<MentionTarget[]> {
   const docs: { id: string; title: string }[] = await fetch(url("/api/docs")).then((r) => r.json()).catch(() => []);
   const needle = q.toLowerCase();
   return docs
-    .filter((d) => (d.title || "Sans titre").toLowerCase().includes(needle))
+    .filter((d) => (d.title || tr("Sans titre")).toLowerCase().includes(needle))
     .slice(0, 8)
-    .map((d) => ({ id: `write:${d.id}`, kind: "write", title: d.title || "Sans titre", href: url(`/d/${d.id}`), path: "" }));
+    .map((d) => ({ id: `write:${d.id}`, kind: "write", title: d.title || tr("Sans titre"), href: url(`/d/${d.id}`), path: "" }));
 }
 
 /** Registers this document in the library; returns its library id. */
@@ -75,7 +76,7 @@ export async function registerDocument(docId: string, title: string, folderId?: 
     body: JSON.stringify({
       kind: "write",
       ref: docId,
-      title: title || "Sans titre",
+      title: title || tr("Sans titre"),
       url: `${location.origin}${url(`/d/${docId}`)}`,
       ...(folderId ? { folder_id: folderId } : {}),
     }),

@@ -186,7 +186,7 @@ export function registerAskToPublish(server: McpServer, client: ArtifactServerCl
         return { content: [{ type: "text", text: "The person chose neither. Nothing was published, and it still waits. They may tell you what they want in the chat; do not ask again now." }] };
       }
       if (can.question && !can.card) {
-        const names = asked.length > 1 ? asked.map((d) => `- ${d.proposal.title}${d.proposal.summary ? ` : ${d.proposal.summary}` : ""}`) : [];
+        const names = asked.length > 1 ? asked.map((d) => `- ${d.proposal.title}${d.proposal.summary ? `: ${d.proposal.summary}` : ""}`) : [];
         const text = [question, ...names, ...(seen ? [library.link(seen.proposal.link)] : [])].join("\n");
         return inputRequired({ inputRequests: { [ASK_KEY]: inputRequired.elicit({ message: text, requestedSchema: ASK_SCHEMA }) } }) as unknown as CallToolResult;
       }
@@ -273,11 +273,11 @@ const ASK_SCHEMA = {
   properties: {
     choice: {
       type: "string" as const,
-      title: "Ta réponse",
+      title: "Your answer",
       oneOf: [
-        { const: "keep", title: "Publier" },
-        { const: "refuse", title: "Refuser" },
-        { const: "later", title: "Autre réponse, dans le chat" },
+        { const: "keep", title: "Publish" },
+        { const: "refuse", title: "Refuse" },
+        { const: "later", title: "Another answer, in the chat" },
       ],
     },
   },

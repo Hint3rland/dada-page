@@ -7,6 +7,7 @@ import type { Media } from "./media.ts";
 import { mergeMadeWith, parseJson, type FileInfo, type MadeWith } from "./media-sheet.ts";
 import { cleanWork, ffmpegAvailable, kindOf, makePreviews, sheetOf, WEB_IMAGES, type MediaKind } from "./previews.ts";
 import { norm, type SheetActor, type Sheets, type Tag, type TagList } from "./sheet.ts";
+import { live, tr } from "./lang/index.ts";
 
 /**
  * The media library: photos, videos, sounds and PDFs filed in the projects' folders, found by tags.
@@ -24,13 +25,27 @@ import { norm, type SheetActor, type Sheets, type Tag, type TagList } from "./sh
 export const ORIGIN_KINDS = ["here", "disk", "link", "place", "page"] as const;
 export type OriginKind = (typeof ORIGIN_KINDS)[number];
 
-export const MEDIA_STATUSES: [string, string][] = [
+export const MEDIA_STATUSES: [string, string][] = live([
   ["Brouillon", "gray"],
   ["Référence", "blue"],
   ["Sélection", "green"],
   ["Validé", "purple"],
   ["Livré", "orange"],
-];
+]);
+
+/** What a file of the server is for the library: used to tell a page that it shows heavy originals. */
+export interface FileUse {
+  file_id: string;
+  /** The media it belongs to, null for a file that is not in the library. */
+  media_id: string | null;
+  name: string;
+  kind: MediaKind;
+  bytes: number;
+  role: "original" | "preview" | "thumb";
+  /** The light version, when there is one. */
+  preview_url: string | null;
+  preview_bytes: number | null;
+}
 
 /** Originals up to this size stay on the server unless told otherwise. */
 export const KEEP_ORIGINAL_BYTES = (Number(process.env.DADA_MEDIATHEQUE_KEEP_MB) || 200) * 1024 * 1024;
@@ -68,6 +83,7 @@ export interface MediaItem {
   tags: MediaTag[];
   thumb_url: string | null;
   preview_url: string | null;
+  preview_bytes: number | null;
   /** pending, working, ready, failed, or none (no preview can be made here). */
   preview_state: string;
   preview_error: string | null;
@@ -90,6 +106,8 @@ export interface MediaItem {
 }
 
 export interface ListQuery {
+  /** Only these media, in this order (a gallery made of chosen media). */
+  ids?: string[];
   folder?: string | null;
   /** Include sub-folders (default true). */
   deep?: boolean;
@@ -275,8 +293,12 @@ export class Mediatheque {
     }
     media.places = (viewer) => this.places(viewer);
     db.exec("CREATE INDEX IF NOT EXISTS mediatheque_items_key ON mediatheque_items (workspace_id, ref_key)");
-    // Work cut short by a restart starts again.
-    db.prepare("UPDATE mediatheque_items SET preview_state = 'pending' WHERE preview_state = 'working'").run();
+    // Work cut short by a restart starts again. So does work the disk stopped (full, or not answering):
+    // the file itself was fine.
+    db.prepare(
+      `UPDATE mediatheque_items SET preview_state = 'pending' WHERE preview_state = 'working'
+         OR (preview_state = 'failed' AND source_file IS NOT NULL AND (preview_error LIKE '%Input/output error%' OR preview_error LIKE '%No space left%'))`,
+    ).run();
     if (opts.autoProcess !== false) setTimeout(() => void this.pump(), 1000).unref?.();
   }
 
@@ -516,6 +538,10 @@ export class Mediatheque {
   private query(viewer: Viewer, q: ListQuery): Row[] {
     const where = ["workspace_id = ?", "deleted = 0"];
     const args: (string | number)[] = [viewer.workspaceId];
+    if (q.ids) {
+      where.push(`id IN (${q.ids.map(() => "?").join(",")})`);
+      args.push(...q.ids);
+    }
     if (q.kind && ["image", "video", "audio", "pdf", "other"].includes(q.kind)) {
       where.push("kind = ?");
       args.push(q.kind);
@@ -553,6 +579,10 @@ export class Mediatheque {
         const hay = norm(`${r.name} ${r.origin_label ?? ""} ${r.origin_path ?? ""} ${(tagNames.get(r.id) ?? []).join(" ")}`);
         return words.every((w) => hay.includes(w));
       });
+    }
+    if (q.ids) {
+      const at = new Map(q.ids.map((id, i) => [id, i]));
+      rows.sort((a, b) => at.get(a.id)! - at.get(b.id)!);
     }
     return rows;
   }
@@ -676,19 +706,19 @@ export class Mediatheque {
       const statusTags = sid ? this.sheets.lists(viewer.workspaceId, []).tags.filter((t) => t.list_id === sid) : [];
       const groups = statusTags.map((t) => {
         const items = rows.filter((r) => r.status_tag === t.id);
-        return { tag: { id: t.id, name: t.name, color: t.color, list_id: t.list_id, list: "Statut" }, count: items.length, items: this.view(viewer, items.slice(0, per)) };
+        return { tag: { id: t.id, name: t.name, color: t.color, list_id: t.list_id, list: tr("Statut") }, count: items.length, items: this.view(viewer, items.slice(0, per)) };
       });
       const none = rows.filter((r) => !r.status_tag);
-      return { list: { id: "status", name: "Statut" }, groups: [...groups.filter((g) => g.count), ...(none.length ? [{ tag: null, count: none.length, items: this.view(viewer, none.slice(0, per)) }] : [])] };
+      return { list: { id: "status", name: tr("Statut") }, groups: [...groups.filter((g) => g.count), ...(none.length ? [{ tag: null, count: none.length, items: this.view(viewer, none.slice(0, per)) }] : [])] };
     }
     if (q.list === "folder") {
       const visible = this.library.visibleFolders(viewer);
       const by = new Map<string, Row[]>();
       for (const r of rows) by.set(r.folder_id ?? "", [...(by.get(r.folder_id ?? "") ?? []), r]);
       return {
-        list: { id: "folder", name: "Dossier" },
+        list: { id: "folder", name: tr("Dossier") },
         groups: [...by.entries()].map(([fid, items]) => ({
-          tag: { id: fid, name: fid ? (visible.get(fid)?.name ?? "Dossier") : "À ranger", color: "gray", list_id: "folder", list: "Dossier" },
+          tag: { id: fid, name: fid ? (visible.get(fid)?.name ?? tr("Dossier")) : tr("À ranger"), color: "gray", list_id: "folder", list: tr("Dossier") },
           count: items.length,
           items: this.view(viewer, items.slice(0, per)),
         })),
@@ -887,9 +917,41 @@ export class Mediatheque {
     );
   }
 
-  /** A media sent to the library that holds this very file (an agent's add_file then add_media, then used in a page). */
-  bySourceFile(workspaceId: string, fileId: string): string | null {
-    return (this.db.prepare("SELECT id FROM mediatheque_items WHERE workspace_id = ? AND source_file = ? AND deleted = 0 LIMIT 1").get(workspaceId, fileId) as { id: string } | undefined)?.id ?? null;
+  /**
+   * The media this file belongs to: its original, its light version or its thumbnail. A page that shows
+   * the thumbnail of a media uses that media: the thumbnail is not one more media.
+   */
+  byFile(workspaceId: string, fileId: string): string | null {
+    return this.rowByFile(workspaceId, fileId)?.id ?? null;
+  }
+  private rowByFile(workspaceId: string, fileId: string): Row | undefined {
+    return this.db
+      .prepare(
+        `SELECT * FROM mediatheque_items WHERE workspace_id = ? AND deleted = 0 AND ? IN (source_file, original_file, preview_file, thumb_file)
+         ORDER BY COALESCE(source_file, '') = ?, created_at LIMIT 1`,
+      )
+      .get(workspaceId, fileId, fileId) as Row | undefined;
+  }
+
+  /** What each file of the server is, for a page that shows it. Files the person may not find are left out. */
+  filesOf(viewer: Viewer, fileIds: string[]): FileUse[] {
+    const out: FileUse[] = [];
+    for (const id of [...new Set(fileIds)].slice(0, 2000)) {
+      const row = this.rowByFile(viewer.workspaceId, id);
+      if (row) {
+        if (!this.canSee(viewer, row.folder_id)) continue;
+        const role = id === row.preview_file ? "preview" : id === row.thumb_file ? "thumb" : "original";
+        out.push({ file_id: id, media_id: row.id, name: row.name, kind: row.kind, bytes: this.fileBytes(id) ?? row.bytes, role, preview_url: this.fileUrl(row.preview_file), preview_bytes: this.fileBytes(row.preview_file) });
+        continue;
+      }
+      try {
+        const f = this.media.get(viewer, id);
+        out.push({ file_id: id, media_id: null, name: f.name, kind: kindOf(f.mime), bytes: f.bytes, role: "original", preview_url: null, preview_bytes: null });
+      } catch {
+        /* not theirs to know */
+      }
+    }
+    return out;
   }
 
   /**
@@ -982,7 +1044,7 @@ export class Mediatheque {
   private ensureStatusList(actor: SheetActor): string {
     const id = this.statusListId(actor.workspaceId);
     if (id && this.sheets.list(actor.workspaceId, id)) return id;
-    const list = this.sheets.createList(actor, { name: "Statut des médias", kind: "tag" });
+    const list = this.sheets.createList(actor, { name: tr("Statut des médias"), kind: "tag" });
     for (const [name, color] of MEDIA_STATUSES) this.sheets.saveTag(actor, list.id, { name, color });
     this.db.prepare("INSERT INTO mediatheque_settings (workspace_id, key, value) VALUES (?, 'status_list', ?) ON CONFLICT (workspace_id, key) DO UPDATE SET value = excluded.value").run(actor.workspaceId, list.id);
     return list.id;
@@ -1041,8 +1103,8 @@ export class Mediatheque {
     }
     const found = this.findTagByName(actor.workspaceId, folderId, name);
     if (found) return found;
-    let list = usable.find((l) => norm(l.name) === "etiquettes");
-    if (!list) list = this.sheets.createList(actor, { name: "Étiquettes", kind: "tag", folder_id: this.projectOf(folderId) });
+    let list = usable.find((l) => ["etiquettes", "tags"].includes(norm(l.name)));
+    if (!list) list = this.sheets.createList(actor, { name: tr("Étiquettes"), kind: "tag", folder_id: this.projectOf(folderId) });
     return this.sheets.saveTag(actor, list.id, { name });
   }
 
@@ -1087,6 +1149,9 @@ export class Mediatheque {
     if (!fileId) return null;
     const f = this.db.prepare("SELECT id, name FROM media_files WHERE id = ? AND state = 'complete'").get(fileId) as { id: string; name: string } | undefined;
     return f ? `/id/media/${f.id}/${encodeURIComponent(f.name)}` : null;
+  }
+  private fileBytes(fileId: string | null): number | null {
+    return fileId ? ((this.db.prepare("SELECT bytes FROM media_files WHERE id = ?").get(fileId) as { bytes: number } | undefined)?.bytes ?? null) : null;
   }
   private tagNamesOf(ids: string[]): Map<string, string[]> {
     const out = new Map<string, string[]>();
@@ -1144,7 +1209,7 @@ export class Mediatheque {
       if (!tagId) return null;
       if (!statusCache.has(tagId)) {
         const t = this.sheets.tag(viewer.workspaceId, tagId);
-        statusCache.set(tagId, t ? { id: t.id, name: t.name, color: t.color, list_id: t.list_id, list: "Statut" } : null);
+        statusCache.set(tagId, t ? { id: t.id, name: t.name, color: t.color, list_id: t.list_id, list: tr("Statut") } : null);
       }
       return statusCache.get(tagId)!;
     };
@@ -1174,6 +1239,7 @@ export class Mediatheque {
         tags: tagsOf.get(r.id) ?? [],
         thumb_url: this.fileUrl(r.thumb_file) ?? (r.kind === "image" ? this.fileUrl(r.preview_file) : null),
         preview_url: this.fileUrl(r.preview_file),
+        preview_bytes: this.fileBytes(r.preview_file),
         preview_state: r.preview_state,
         preview_error: r.preview_error,
         original: {

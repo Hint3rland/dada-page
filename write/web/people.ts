@@ -3,6 +3,7 @@
  * the people. In a full install they come from core (same site, under /id);
  * alone, the editor offers a generic agent and the people in the document.
  */
+import { tr } from "./lang.js";
 export interface Taggable {
   name: string;
   kind: "agent" | "person";
@@ -29,8 +30,8 @@ async function load(): Promise<Taggable[]> {
     json<{ people: { id: string; name: string; email?: string; me?: boolean }[] }>("/id/api/mentions/people?q="),
   ]);
   const list: Taggable[] = [];
-  for (const a of agents?.agents ?? []) if (a.status !== "revoked") list.push({ name: a.name, kind: "agent", id: a.id, detail: a.mine ? "Ton agent" : a.label ?? "Agent" });
-  if (!list.some((t) => t.kind === "agent")) list.push({ name: "Agent", kind: "agent", detail: "Ton agent" });
+  for (const a of agents?.agents ?? []) if (a.status !== "revoked") list.push({ name: a.name, kind: "agent", id: a.id, detail: a.mine ? tr("Ton agent") : a.label ?? tr("Agent") });
+  if (!list.some((t) => t.kind === "agent")) list.push({ name: tr("Agent"), kind: "agent", detail: tr("Ton agent") });
   for (const p of people?.people ?? []) if (!p.me) list.push({ name: p.name, kind: "person", id: p.id, detail: p.email });
   cache = { at: Date.now(), list };
   return list;
@@ -41,7 +42,7 @@ const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCas
 /** Matches for what follows "@", agents first. Adds the people present in the document. */
 export async function searchTaggable(q: string, present: string[]): Promise<Taggable[]> {
   const list = [...(await load())];
-  for (const name of present) if (!list.some((t) => t.name === name)) list.push({ name, kind: "person", detail: "Dans le document" });
+  for (const name of present) if (!list.some((t) => t.name === name)) list.push({ name, kind: "person", detail: tr("Dans le document") });
   const f = fold(q);
   return list.filter((t) => fold(t.name).includes(f)).slice(0, 8);
 }

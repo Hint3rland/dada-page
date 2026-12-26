@@ -3,6 +3,7 @@ import type { Config } from "./config.ts";
 import type { Store, User } from "./db.ts";
 import type { HubSide } from "./hub.ts";
 import { errorBox, esc, page, PRODUCT } from "./views.ts";
+import { locale, tr } from "./lang/index.ts";
 
 /**
  * A Dada Page installed elsewhere (self-host), linked to a Dada Page account by its owner.
@@ -140,7 +141,7 @@ export function hubLinkRoutes(
     if (!user) return null;
     const ws = deps.store.firstWorkspace();
     if (!ws || deps.store.membership(ws.id, user.id)?.role !== "owner") {
-      res.status(403).send(page({ title: `Compte ${PRODUCT}`, user, body: `<h1>Compte ${PRODUCT}</h1><p class="lead">Réservé aux propriétaires de cette Dada Page.</p>` }));
+      res.status(403).send(page({ title: tr`Compte ${PRODUCT}`, user, body: tr`<h1>Compte ${PRODUCT}</h1><p class="lead">Réservé aux propriétaires de cette Dada Page.</p>` }));
       return null;
     }
     return { user, name: ws.name };
@@ -163,11 +164,11 @@ export function hubLinkRoutes(
     const code = String(req.query.code ?? "");
     let from = String(req.query.hub ?? "").slice(0, 300);
     while (from.endsWith("/")) from = from.slice(0, -1);
-    if (!link.hubUrl) return res.status(404).send(linkErrorPage(o.user, "Cette Dada Page n'a pas le droit d'être reliée à un compte (réglage du serveur)."));
+    if (!link.hubUrl) return res.status(404).send(linkErrorPage(o.user, tr("Cette Dada Page n'a pas le droit d'être reliée à un compte (réglage du serveur).")));
     if (from && from !== link.hubUrl) {
-      return res.status(400).send(linkErrorPage(o.user, `Cette Dada Page se relie à ${hubHost}, pas à ${from}. Recommencez depuis ${hubHost}.`));
+      return res.status(400).send(linkErrorPage(o.user, tr`Cette Dada Page se relie à ${hubHost}, pas à ${from}. Recommencez depuis ${hubHost}.`));
     }
-    if (!/^dlk_[A-Za-z0-9_-]{16,80}$/.test(code)) return res.status(400).send(linkErrorPage(o.user, "Ce lien est incomplet. Recommencez depuis votre compte."));
+    if (!/^dlk_[A-Za-z0-9_-]{16,80}$/.test(code)) return res.status(400).send(linkErrorPage(o.user, tr("Ce lien est incomplet. Recommencez depuis votre compte.")));
     res.send(confirmPage(o.user, o.name, code, hubHost, Boolean(link.get())));
   });
 
@@ -175,16 +176,16 @@ export function hubLinkRoutes(
     const o = owner(req, res);
     if (!o) return;
     const code = String(req.body?.code ?? "");
-    if (!/^dlk_[A-Za-z0-9_-]{16,80}$/.test(code)) return res.status(400).send(linkErrorPage(o.user, "Ce lien est incomplet. Recommencez depuis votre compte."));
+    if (!/^dlk_[A-Za-z0-9_-]{16,80}$/.test(code)) return res.status(400).send(linkErrorPage(o.user, tr("Ce lien est incomplet. Recommencez depuis votre compte.")));
     const share = req.body?.share === "on";
     const done = await link.claim(code, new URL(deps.config.publicUrl).origin, o.name, share, deps.fetch);
     if (!done.ok) {
       const why =
         done.error === "expired"
-          ? "Le lien a expiré (15 minutes). Recommencez depuis votre compte."
+          ? tr("Le lien a expiré (15 minutes). Recommencez depuis votre compte.")
           : done.error === "check"
-            ? `${hubHost} n'a pas pu joindre cette Dada Page à l'adresse ${deps.config.publicUrl}. Vérifiez qu'elle est bien accessible depuis Internet à cette adresse.`
-            : `${hubHost} ne répond pas. Rien n'a changé ; réessayez dans un instant.`;
+            ? tr`${hubHost} n'a pas pu joindre cette Dada Page à l'adresse ${deps.config.publicUrl}. Vérifiez qu'elle est bien accessible depuis Internet à cette adresse.`
+            : tr`${hubHost} ne répond pas. Rien n'a changé ; réessayez dans un instant.`;
       return res.status(502).send(linkErrorPage(o.user, why));
     }
     await deps.pushNow().catch(() => undefined);
@@ -238,7 +239,7 @@ export function hubLinkRoutes(
   router.get("/id/hub/settings", (req, res) => {
     const o = owner(req, res);
     if (!o) return;
-    res.send(settingsPage(o.user, link, deps.config.publicUrl, req.query.saved ? "C'est enregistré." : req.query.unlinked ? "C'est délié." : undefined));
+    res.send(settingsPage(o.user, link, deps.config.publicUrl, req.query.saved ? tr("C'est enregistré.") : req.query.unlinked ? tr("C'est délié.") : undefined));
   });
   router.post("/id/hub/share", deps.form, deps.sameOrigin, async (req, res) => {
     const o = owner(req, res);
@@ -258,30 +259,30 @@ export function hubLinkRoutes(
   return router;
 }
 
-const SENT_ALWAYS = `<ul>
+const SENT_ALWAYS = () => tr`<ul>
 <li>le nom de l'équipe et l'adresse de cette Dada Page ;</li>
 <li>la version installée, pour savoir si elle est à jour ;</li>
 <li>les e-mails des membres en empreinte (SHA-256, illisibles), pour vous montrer cette Dada Page dans « Vos organisations ».</li>
 </ul>`;
-const SENT_SHARED = `<ul>
+const SENT_SHARED = () => tr`<ul>
 <li>les compteurs d'utilisation des outils par les agents (par famille : Claude, ChatGPT…), avec les erreurs et les temps de réponse ;</li>
 <li>les chiffres de l'installation : personnes, agents, nombre de pages par type, dossiers, disque utilisé ;</li>
 <li>les signalements de bugs des agents (sans nom, sans page, sans contenu).</li>
 </ul>`;
-const NEVER = `<p class="hint">Jamais : le contenu, les titres, les noms de pages, de projets ou de personnes.</p>`;
+const NEVER = () => tr`<p class="hint">Jamais : le contenu, les titres, les noms de pages, de projets ou de personnes.</p>`;
 
-const shareBox = (checked: boolean) => `<label class="share-box" style="display:flex;gap:12px;align-items:flex-start;border:1px solid var(--d-line);border-radius:var(--d-radius-lg);padding:14px;margin:16px 0">
+const shareBox = (checked: boolean) => tr`<label class="share-box" style="display:flex;gap:12px;align-items:flex-start;border:1px solid var(--d-line);border-radius:var(--d-radius-lg);padding:14px;margin:16px 0">
 <input type="checkbox" name="share"${checked ? " checked" : ""} style="margin-top:3px">
-<span><b>Aider à améliorer Dada Page</b><br><span class="hint">Envoie en plus :</span>${SENT_SHARED}<span class="hint">Coupé par défaut. Vous pouvez changer d'avis à tout moment.</span></span></label>`;
+<span><b>Aider à améliorer Dada Page</b><br><span class="hint">Envoie en plus :</span>${SENT_SHARED()}<span class="hint">Coupé par défaut. Vous pouvez changer d'avis à tout moment.</span></span></label>`;
 
 function confirmPage(user: User, name: string, code: string, hubHost: string, already: boolean): string {
   return page({
-    title: `Relier à ${PRODUCT}`,
+    title: tr`Relier à ${PRODUCT}`,
     user,
-    body: `<h1>Relier cette Dada Page à votre compte ?</h1>
+    body: tr`<h1>Relier cette Dada Page à votre compte ?</h1>
 <p class="lead">Votre compte sur <b>${esc(hubHost)}</b> retrouvera <b>${esc(name)}</b> dans « Vos organisations » et dans le sélecteur d'organisations. Ici, la connexion proposera « Continuer avec ${PRODUCT} ». Cette Dada Page garde ses règles : quelqu'un qui n'est pas invité reste dehors.</p>
-${already ? `<div class="note">Cette Dada Page est déjà reliée. Continuer remplace l'ancienne liaison.</div>` : ""}
-<h2>Ce qui part vers ${esc(hubHost)}</h2>${SENT_ALWAYS}${NEVER}
+${already ? tr`<div class="note">Cette Dada Page est déjà reliée. Continuer remplace l'ancienne liaison.</div>` : ""}
+<h2>Ce qui part vers ${esc(hubHost)}</h2>${SENT_ALWAYS()}${NEVER()}
 <form method="post" action="/id/hub/link"><input type="hidden" name="code" value="${esc(code)}">${shareBox(false)}
 <button class="btn primary inline">Relier ${esc(name)}</button> <a class="link" href="/">Annuler</a></form>`,
   });
@@ -292,19 +293,19 @@ function settingsPage(user: User, link: HubLink, publicUrl: string, note?: strin
   const hubHost = link.hubUrl ? new URL(link.hubUrl).host : "";
   if (!l) {
     const body = link.hubUrl
-      ? `<p class="lead">Reliez cette Dada Page à votre compte ${PRODUCT} pour la retrouver dans « Vos organisations », passer d'une organisation à l'autre et vous connecter avec « Continuer avec ${PRODUCT} ».</p>
+      ? tr`<p class="lead">Reliez cette Dada Page à votre compte ${PRODUCT} pour la retrouver dans « Vos organisations », passer d'une organisation à l'autre et vous connecter avec « Continuer avec ${PRODUCT} ».</p>
 <a class="btn primary inline" href="${esc(link.hubUrl)}/id/orgs/link?url=${encodeURIComponent(publicUrl)}">Relier à mon compte ${PRODUCT}</a>
-<h2>Ce qui partira vers ${esc(hubHost)}</h2>${SENT_ALWAYS}${NEVER}<p class="hint">Et seulement si vous l'activez, de quoi aider à améliorer ${PRODUCT}.</p>`
-      : `<p class="lead">Cette Dada Page n'a pas le droit d'être reliée à un compte (réglage du serveur DADA_LINK_HUB=off).</p>`;
-    return page({ title: `Compte ${PRODUCT}`, user, body: `<h1>Compte ${PRODUCT}</h1>${note ? `<div class="note">${esc(note)}</div>` : ""}${body}` });
+<h2>Ce qui partira vers ${esc(hubHost)}</h2>${SENT_ALWAYS()}${NEVER()}<p class="hint">Et seulement si vous l'activez, de quoi aider à améliorer ${PRODUCT}.</p>`
+      : tr`<p class="lead">Cette Dada Page n'a pas le droit d'être reliée à un compte (réglage du serveur DADA_LINK_HUB=off).</p>`;
+    return page({ title: tr`Compte ${PRODUCT}`, user, body: tr`<h1>Compte ${PRODUCT}</h1>${note ? `<div class="note">${esc(note)}</div>` : ""}${body}` });
   }
-  const since = new Date(l.at).toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Paris" });
+  const since = new Date(l.at).toLocaleDateString(locale(), { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Paris" });
   return page({
-    title: `Compte ${PRODUCT}`,
+    title: tr`Compte ${PRODUCT}`,
     user,
-    body: `<h1>Compte ${PRODUCT}</h1>${note ? `<div class="note">${esc(note)}</div>` : ""}
+    body: tr`<h1>Compte ${PRODUCT}</h1>${note ? `<div class="note">${esc(note)}</div>` : ""}
 <p class="lead">Reliée à <b>${esc(new URL(l.url).host)}</b> depuis le ${esc(since)}. <a class="link" href="${esc(l.url)}/id/orgs">Vos organisations</a></p>
-<h2>Ce qui part toujours</h2>${SENT_ALWAYS}${NEVER}
+<h2>Ce qui part toujours</h2>${SENT_ALWAYS()}${NEVER()}
 <form method="post" action="/id/hub/share">${shareBox(link.sharing())}<button class="btn inline">Enregistrer</button></form>
 <h2>Délier</h2><p class="hint">Cette Dada Page disparaît de vos organisations et n'envoie plus rien. Rien n'est effacé ici.</p>
 <form method="post" action="/id/hub/unlink"><button class="ghost">Délier</button></form>`,
@@ -312,5 +313,5 @@ function settingsPage(user: User, link: HubLink, publicUrl: string, note?: strin
 }
 
 function linkErrorPage(user: User, message: string): string {
-  return page({ title: `Relier à ${PRODUCT}`, user, body: `<h1>Relier cette Dada Page</h1>${errorBox(message)}<p><a class="link" href="/id/hub/settings">Compte ${PRODUCT}</a></p>` });
+  return page({ title: tr`Relier à ${PRODUCT}`, user, body: tr`<h1>Relier cette Dada Page</h1>${errorBox(message)}<p><a class="link" href="/id/hub/settings">Compte ${PRODUCT}</a></p>` });
 }

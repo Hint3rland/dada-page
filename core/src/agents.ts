@@ -5,6 +5,7 @@ import type Provider from "oidc-provider";
 import type { Agent, AgentKey, Role, Store, User, Workspace } from "./db.ts";
 import { copyField, esc, page } from "./views.ts";
 import { agentFaceUrl, avatar } from "./viewer.ts";
+import { locale, tr } from "./lang/index.ts";
 
 /**
  * Agents: every Claude, ChatGPT or personal agent a person connects gets its own id (agt_…),
@@ -38,13 +39,13 @@ export function agentKeySection(store: Store, agent: Agent, embed: boolean, fres
   const list = keys
     .map(
       (k) =>
-        `<form method="post" action="/id/agents/${esc(agent.id)}" class="keyrow">${hidden}<input type="hidden" name="key_id" value="${esc(k.id)}"><span>Clé …${esc(k.hint)} · ${k.last_used_at ? `utilisée ${esc(when(k.last_used_at))}` : "pas encore utilisée"}</span><button class="ghost" name="action" value="unkey">Supprimer</button></form>`,
+        tr`<form method="post" action="/id/agents/${esc(agent.id)}" class="keyrow">${hidden}<input type="hidden" name="key_id" value="${esc(k.id)}"><span>Clé …${esc(k.hint)} · ${k.last_used_at ? tr`utilisée ${esc(when(k.last_used_at))}` : tr("pas encore utilisée")}</span><button class="ghost" name="action" value="unkey">Supprimer</button></form>`,
     )
     .join("");
-  return `<style>.agk{border:1px solid var(--d-line);border-radius:12px;padding:16px 18px;margin:18px 0}.agk h2{margin:0 0 4px;font-size:20px}.agk .keyrow{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--d-ink-2);margin-top:6px}.newkey{border:1px solid var(--d-line);border-radius:12px;padding:18px 20px;margin:10px 0 0;background:var(--d-accent-soft)}</style>
+  return tr`<style>.agk{border:1px solid var(--d-line);border-radius:12px;padding:16px 18px;margin:18px 0}.agk h2{margin:0 0 4px;font-size:20px}.agk .keyrow{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--d-ink-2);margin-top:6px}.newkey{border:1px solid var(--d-line);border-radius:12px;padding:18px 20px;margin:10px 0 0;background:var(--d-accent-soft)}</style>
 <section class="agk"><h2>Clé permanente</h2><p class="lead" style="margin:0 0 8px">Avec une clé, ${esc(agent.name)} reste connecté à cette organisation seulement. C'est fait pour un robot ou un script. Ton propre agent peut se connecter une seule fois à toutes tes organisations par <b>mcp.dadapage.com</b>.</p>
 ${fresh ? newKeyBox({ agent, key: fresh, connectorUrl: connectorAddress }) : ""}${list}
-<form method="post" action="/id/agents/${esc(agent.id)}" style="margin-top:10px">${hidden}<button class="btn" name="action" value="key">${keys.length ? "Nouvelle clé" : "Créer une clé permanente"}</button></form></section>`;
+<form method="post" action="/id/agents/${esc(agent.id)}" style="margin-top:10px">${hidden}<button class="btn" name="action" value="key">${keys.length ? tr("Nouvelle clé") : tr("Créer une clé permanente")}</button></form></section>`;
 }
 
 const kindLabel: Record<string, string> = { claude: "Claude", chatgpt: "ChatGPT", other: "Agent" };
@@ -93,9 +94,9 @@ export function mountAgents(app: express.Express, deps: AgentDeps): void {
     if (!user) return;
     const { workspace, role } = currentWorkspace(req, user)!;
     const agent = store.agentById(req.params.id as string);
-    if (!agent || agent.workspace_id !== workspace.id) return res.status(404).send("Agent introuvable");
+    if (!agent || agent.workspace_id !== workspace.id) return res.status(404).send(tr("Agent introuvable"));
     const mine = agent.owner_user_id === user.id;
-    if (!mine && !canManage(role)) return res.status(403).send("Seuls son responsable et les admins peuvent gérer cet agent.");
+    if (!mine && !canManage(role)) return res.status(403).send(tr("Seuls son responsable et les admins peuvent gérer cet agent."));
     const action = String(req.body.action ?? "");
     if (action === "rename") store.renameAgent(agent.id, String(req.body.name ?? ""));
     else if (action === "revoke") {
@@ -123,7 +124,7 @@ export function mountAgents(app: express.Express, deps: AgentDeps): void {
     const user = requireUser(req, res);
     if (!user) return;
     const { workspace, role } = currentWorkspace(req, user)!;
-    const name = String(req.body.name ?? "").trim().slice(0, 60) || "Agent";
+    const name = String(req.body.name ?? "").trim().slice(0, 60) || tr("Agent");
     const agent = store.ensureAgent(workspace.id, user.id, `key-only:${randomBytes(8).toString("hex")}`, name, name, "new");
     showKey(req, res, user, workspace, role, agent, store.createAgentKey(agent).key);
   });
@@ -170,11 +171,11 @@ export function mountAgents(app: express.Express, deps: AgentDeps): void {
     const agent = store.agentById(req.params.id as string);
     if (!agent || agent.workspace_id !== workspace.id) return res.status(404).json({ error: "Agent introuvable." });
     const mine = agent.owner_user_id === user.id;
-    if (!mine && !canManage(role)) return res.status(403).json({ error: "Seuls son responsable et les admins peuvent gérer cet agent." });
+    if (!mine && !canManage(role)) return res.status(403).json({ error: tr("Seuls son responsable et les admins peuvent gérer cet agent.") });
     const action = String(req.body?.action ?? "");
     if (action === "rename") {
       const name = String(req.body?.name ?? "").trim();
-      if (!name) return res.status(400).json({ error: "Donne-lui un nom." });
+      if (!name) return res.status(400).json({ error: tr("Donne-lui un nom.") });
       store.renameAgent(agent.id, name);
       return res.json({ ok: true });
     }
@@ -204,7 +205,7 @@ export function mountAgents(app: express.Express, deps: AgentDeps): void {
     const user = requireUser(req, res);
     if (!user) return;
     const { workspace } = currentWorkspace(req, user)!;
-    const name = String(req.body?.name ?? "").trim().slice(0, 60) || "Agent";
+    const name = String(req.body?.name ?? "").trim().slice(0, 60) || tr("Agent");
     const agent = store.ensureAgent(workspace.id, user.id, `key-only:${randomBytes(8).toString("hex")}`, name, name, "new");
     const made = store.createAgentKey(agent);
     res.json({ ok: true, agent: { id: agent.id, name: agent.name }, key: made.key, key_id: made.id, connector_url: connectorUrl });
@@ -212,9 +213,9 @@ export function mountAgents(app: express.Express, deps: AgentDeps): void {
 }
 
 function when(iso: string | null): string {
-  if (!iso) return "jamais";
+  if (!iso) return tr("jamais");
   const d = new Date(iso);
-  return d.toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" });
+  return d.toLocaleDateString(locale(), { day: "numeric", month: "short", year: "numeric" });
 }
 
 function keysLine(a: Agent, keys: AgentKey[], mine: boolean, emb: boolean): string {
@@ -223,23 +224,23 @@ function keysLine(a: Agent, keys: AgentKey[], mine: boolean, emb: boolean): stri
   const list = keys
     .map(
       (k) =>
-        `<form method="post" action="/id/agents/${esc(a.id)}" class="keyrow">${hidden}<input type="hidden" name="key_id" value="${esc(k.id)}"><span>Clé …${esc(k.hint)} · ${k.last_used_at ? `utilisée ${esc(when(k.last_used_at))}` : "pas encore utilisée"}</span><button class="ghost" name="action" value="unkey">Supprimer</button></form>`,
+        tr`<form method="post" action="/id/agents/${esc(a.id)}" class="keyrow">${hidden}<input type="hidden" name="key_id" value="${esc(k.id)}"><span>Clé …${esc(k.hint)} · ${k.last_used_at ? tr`utilisée ${esc(when(k.last_used_at))}` : tr("pas encore utilisée")}</span><button class="ghost" name="action" value="unkey">Supprimer</button></form>`,
     )
     .join("");
-  return `<div class="keys">${list}<form method="post" action="/id/agents/${esc(a.id)}">${hidden}<button class="ghost" name="action" value="key">${keys.length ? "Nouvelle clé" : "Créer une clé permanente"}</button></form></div>`;
+  return `<div class="keys">${list}<form method="post" action="/id/agents/${esc(a.id)}">${hidden}<button class="ghost" name="action" value="key">${keys.length ? tr("Nouvelle clé") : tr("Créer une clé permanente")}</button></form></div>`;
 }
 
 function agentRow(a: Agent & { owner_name: string }, canAct: boolean, showOwner: boolean, keys = "", emb = false): string {
   const cut = a.status === "revoked";
-  const status = cut ? ` <span class="tag red">Accès coupé</span>` : "";
-  const owner = showOwner ? `<small>pour ${esc(a.owner_name)}</small>` : "";
+  const status = cut ? tr` <span class="tag red">Accès coupé</span>` : "";
+  const owner = showOwner ? tr`<small>pour ${esc(a.owner_name)}</small>` : "";
   const actions = canAct
-    ? `<form method="post" action="/id/agents/${esc(a.id)}" class="inline-form" style="gap:6px;align-items:center">${emb ? `<input type="hidden" name="embed" value="1">` : ""}
+    ? tr`<form method="post" action="/id/agents/${esc(a.id)}" class="inline-form" style="gap:6px;align-items:center">${emb ? `<input type="hidden" name="embed" value="1">` : ""}
 <input type="text" name="name" value="${esc(a.name)}" aria-label="Nom de l'agent" style="height:34px;font-size:14px;max-width:180px">
 <button class="ghost" name="action" value="rename">Renommer</button>
-${cut ? "" : `<button class="ghost" name="action" value="revoke">Couper l'accès</button>`}</form>`
+${cut ? "" : tr`<button class="ghost" name="action" value="revoke">Couper l'accès</button>`}</form>`
     : "";
-  return `<tr><td><span style="display:flex;gap:10px;align-items:flex-start">${avatar({ key: a.id, name: a.name, owner: "" }, 28)}<span><b style="font-weight:500">${esc(a.name)}</b>${status}${owner}<small><code>${esc(a.id)}</code> · ${esc(kindLabel[a.kind] ?? "Agent")}</small></span></span></td>
+  return tr`<tr><td><span style="display:flex;gap:10px;align-items:flex-start">${avatar({ key: a.id, name: a.name, owner: "" }, 28)}<span><b style="font-weight:500">${esc(a.name)}</b>${status}${owner}<small><code>${esc(a.id)}</code> · ${esc(kindLabel[a.kind] ?? tr("Agent"))}</small></span></span></td>
 <td><small>Vu ${esc(when(a.last_seen_at))}</small><small>Ajouté ${esc(when(a.created_at))}</small></td><td>${actions}${keys}</td></tr>`;
 }
 
@@ -247,7 +248,7 @@ function newKeyBox(n: { agent: Agent; key: string; connectorUrl: string }): stri
   const toml = `[mcp_servers.dada-pages]
 url = "${n.connectorUrl}"
 http_headers = { "Authorization" = "Bearer ${n.key}" }`;
-  return `<div class="newkey"><h2 style="margin-top:0">La clé de ${esc(n.agent.name)}</h2>
+  return tr`<div class="newkey"><h2 style="margin-top:0">La clé de ${esc(n.agent.name)}</h2>
 <p class="lead">Copie-la maintenant : elle ne s'affichera plus. Elle ne s'arrête que si tu la supprimes ou coupes l'agent.</p>
 ${copyField("agentkey", n.key)}
 <p class="small" style="text-align:left;margin:14px 0 6px"><b>Codex</b> : dans <code>~/.codex/config.toml</code>, remplace le bloc <code>[mcp_servers.dada-pages]</code> par celui-ci (un seul bloc Dada), puis relance Codex.</p>
@@ -263,18 +264,18 @@ function agentsPage(store: Store, user: User, workspace: Workspace, role: Role, 
   const admin = role === "owner" || role === "admin";
   const note =
     done === "revoke"
-      ? `<div class="note">Accès coupé. Les autres agents ne sont pas touchés. Pour le rebrancher, reconnecte le connecteur depuis l'agent.</div>`
+      ? tr`<div class="note">Accès coupé. Les autres agents ne sont pas touchés. Pour le rebrancher, reconnecte le connecteur depuis l'agent.</div>`
       : done === "rename"
-        ? `<div class="note">Nom enregistré.</div>`
+        ? tr`<div class="note">Nom enregistré.</div>`
         : done === "unkey"
-          ? `<div class="note">Clé supprimée : l'agent qui l'utilisait n'a plus accès.</div>`
+          ? tr`<div class="note">Clé supprimée : l'agent qui l'utilisait n'a plus accès.</div>`
           : "";
-  const table = (rows: string) => `<table><tr><th>Agent</th><th>Activité</th><th></th></tr>${rows}</table>`;
+  const table = (rows: string) => tr`<table><tr><th>Agent</th><th>Activité</th><th></th></tr>${rows}</table>`;
   const minePart = mine.length
     ? table(mine.map((a) => agentRow(a, true, false, keysLine(a, store.agentKeysOf(a.id), true, emb), emb)).join(""))
-    : `<p class="lead">Aucun agent pour l'instant. <a class="link" href="/id/connect">Relie Claude ou ChatGPT</a> : il apparaîtra ici avec son propre identifiant.</p>`;
+    : tr`<p class="lead">Aucun agent pour l'instant. <a class="link" href="/id/connect">Relie Claude ou ChatGPT</a> : il apparaîtra ici avec son propre identifiant.</p>`;
   const teamPart = others.length
-    ? `<h2>Agents de l'équipe</h2><p class="lead">Chaque agent agit pour une personne et n'a jamais plus de droits qu'elle.${admin ? " En tant qu'admin, tu peux couper l'accès de n'importe lequel." : ""}</p>${table(
+    ? tr`<h2>Agents de l'équipe</h2><p class="lead">Chaque agent agit pour une personne et n'a jamais plus de droits qu'elle.${admin ? tr(" En tant qu'admin, tu peux couper l'accès de n'importe lequel.") : ""}</p>${table(
         others.map((a) => agentRow(a, admin, true, "", emb)).join(""),
       )}`
     : "";
@@ -282,8 +283,8 @@ function agentsPage(store: Store, user: User, workspace: Workspace, role: Role, 
     title: "Agents",
     user,
     embed: emb,
-    body: `<style>.keys{display:flex;flex-direction:column;gap:4px;margin-top:6px}.keyrow{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--d-ink-2)}.newkey{border:1px solid var(--d-line);border-radius:12px;padding:18px 20px;margin:10px 0 24px;background:var(--d-accent-soft)}.addkey{display:flex;gap:8px;margin:12px 0 0}.addkey input{max-width:240px}</style>
-<h1>Agents</h1><p class="lead">Chaque agent a son propre identifiant. Ce qu'il fait s'affiche « ${esc("Claude · pour " + (user.name || "toi"))} ».</p>${note}${fresh ? newKeyBox(fresh) : ""}
+    body: tr`<style>.keys{display:flex;flex-direction:column;gap:4px;margin-top:6px}.keyrow{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--d-ink-2)}.newkey{border:1px solid var(--d-line);border-radius:12px;padding:18px 20px;margin:10px 0 24px;background:var(--d-accent-soft)}.addkey{display:flex;gap:8px;margin:12px 0 0}.addkey input{max-width:240px}</style>
+<h1>Agents</h1><p class="lead">Chaque agent a son propre identifiant. Ce qu'il fait s'affiche « ${esc(tr("Claude · pour ") + (user.name || "toi"))} ».</p>${note}${fresh ? newKeyBox(fresh) : ""}
 <h2>Mes agents</h2>${minePart}
 <form method="post" action="/id/agents-new" class="addkey">${emb ? `<input type="hidden" name="embed" value="1">` : ""}<input type="text" name="name" placeholder="Nom (ex. Hermes)" maxlength="60" required><button class="ghost">Ajouter un agent avec une clé</button></form>
 <p class="small" style="text-align:left">Une clé permanente évite de reconnecter l'agent : utile pour Codex, Hermes ou un bot perso.</p>${teamPart}`,

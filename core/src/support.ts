@@ -3,6 +3,7 @@ import express, { type NextFunction, type Request, type Response } from "express
 import type { Config } from "./config.ts";
 import { hashToken, newToken, type Role, type Store, type User, type Workspace } from "./db.ts";
 import { copyField, errorBox, esc, page } from "./views.ts";
+import { live, locale, tr } from "./lang/index.ts";
 
 /**
  * Support access, only with the team's written permission.
@@ -65,7 +66,7 @@ export interface SupportGrant {
 }
 
 export const SUPPORT_HOURS = [1, 24, 168] as const;
-const hoursLabel: Record<number, string> = { 1: "1 heure", 24: "1 jour", 168: "7 jours" };
+const hoursLabel: Record<number, string> = live({ 1: "1 heure", 24: "1 jour", 168: "7 jours" });
 
 export interface SupportBridge {
   admit(workspaceId: string, email: string, displayName: string, role: Role): Promise<void>;
@@ -145,7 +146,7 @@ export class Support {
       this.lastOpen.set(key, now);
       const name = typeof input.name === "string" && input.name.trim() ? input.name.trim().slice(0, 120) : artifact;
       const project = typeof input.project === "string" && input.project.trim() ? ` (${input.project.trim().slice(0, 80)})` : "";
-      this.note(g.id, `Page ouverte : « ${name} »${project}`);
+      this.note(g.id, tr`Page ouverte : « ${name} »${project}`);
       return true;
     }
     return false;
@@ -178,7 +179,7 @@ export class Support {
     this.store.db
       .prepare("INSERT INTO support_grants (id, workspace_id, token_hash, role, reason, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
       .run(grant.id, ws.id, hashToken(token), role, grant.reason, by.id, grant.created_at, grant.expires_at);
-    this.note(grant.id, `Accès donné par ${by.name || by.email} : ${hoursLabel[hours] ?? `${hours} h`}, rôle ${role === "admin" ? "Admin" : "Membre"}`);
+    this.note(grant.id, tr`Accès donné par ${by.name || by.email} : ${hoursLabel[hours] ?? `${hours} h`}, rôle ${role === "admin" ? tr("Admin") : tr("Membre")}`);
     const link = `${this.config.publicUrl}/id/support/enter/${token}`;
     if (this.upstream) {
       try {
@@ -191,7 +192,7 @@ export class Support {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         this.store.db.prepare("UPDATE support_grants SET sent_at = ? WHERE id = ?").run(new Date().toISOString(), grant.id);
         grant.sent_at = new Date().toISOString();
-        this.note(grant.id, "Lien envoyé à l'équipe support Dada Page");
+        this.note(grant.id, tr("Lien envoyé à l'équipe support Dada Page"));
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         this.store.db.prepare("UPDATE support_grants SET send_error = ? WHERE id = ?").run(message, grant.id);
@@ -215,11 +216,11 @@ export class Support {
     this.store.db.prepare("UPDATE support_grants SET used_at = ?, user_id = ? WHERE id = ?").run(new Date().toISOString(), user.id, g.id);
     const sessionToken = newToken();
     this.store.db.prepare("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)").run(hashToken(sessionToken), user.id, g.expires_at);
-    this.note(g.id, "Le support est entré");
+    this.note(g.id, tr("Le support est entré"));
     try {
       await this.bridge.admit(g.workspace_id, user.email, user.name, g.role);
     } catch (error) {
-      this.note(g.id, "Bibliothèque : accès pas encore ouvert");
+      this.note(g.id, tr("Bibliothèque : accès pas encore ouvert"));
       console.error("support admit:", error instanceof Error ? error.message : error);
     }
     return { user, grant: { ...g, used_at: new Date().toISOString(), user_id: user.id }, sessionToken };
@@ -229,7 +230,7 @@ export class Support {
   async end(g: SupportGrant, by: string): Promise<void> {
     if (!g.ended_at) {
       this.store.db.prepare("UPDATE support_grants SET ended_at = ?, ended_by = ? WHERE id = ?").run(new Date().toISOString(), by, g.id);
-      this.note(g.id, by === "time" ? "Accès terminé (durée écoulée)" : `Accès coupé par ${by}`);
+      this.note(g.id, by === "time" ? tr("Accès terminé (durée écoulée)") : tr`Accès coupé par ${by}`);
     }
     if (!g.user_id) return;
     const user = this.store.userById(g.user_id);
@@ -275,7 +276,7 @@ export interface SupportDeps {
   internalOk?: (req: Request) => boolean;
 }
 
-const when = (iso: string) => new Date(iso).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" });
+const when = (iso: string) => new Date(iso).toLocaleString(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" });
 
 /**
  * Journals every request of a support session, and ends the session as soon as its access ends.
@@ -291,7 +292,7 @@ export function supportGuard(support: Support, currentUser: (req: Request) => Us
     if (!support.active(g)) {
       void support.end(g, "time");
       res.clearCookie("dada_session", { path: "/id" });
-      return res.status(403).send(page({ title: "Accès terminé", narrow: true, body: `<h1>Accès terminé</h1><p class="lead">L'accès du support à cet espace est terminé.</p>` }));
+      return res.status(403).send(page({ title: tr("Accès terminé"), narrow: true, body: tr`<h1>Accès terminé</h1><p class="lead">L'accès du support à cet espace est terminé.</p>` }));
     }
     if (!/^\/id\/assets\//.test(req.path)) support.note(g.id, `${req.method} ${req.path.slice(0, 200)}`);
     next();
@@ -312,12 +313,12 @@ export function supportRoutes(deps: SupportDeps, support: Support): express.Rout
     if (!user) return null;
     const { workspace, role } = deps.currentWorkspace(req, user)!;
     if (role !== "owner" && role !== "admin") {
-      res.status(403).send(page({ title: "Accès support", user, body: `<h1>Accès support</h1><p class="lead">Réservé aux propriétaires et aux admins.</p>` }));
+      res.status(403).send(page({ title: tr("Accès support"), user, body: tr`<h1>Accès support</h1><p class="lead">Réservé aux propriétaires et aux admins.</p>` }));
       return null;
     }
     // A support account never gives access to support.
     if (support.grantOfUser(user.id)) {
-      res.status(403).send(page({ title: "Accès support", user, body: `<h1>Accès support</h1><p class="lead">Le support ne peut pas gérer ses propres accès.</p>` }));
+      res.status(403).send(page({ title: tr("Accès support"), user, body: tr`<h1>Accès support</h1><p class="lead">Le support ne peut pas gérer ses propres accès.</p>` }));
       return null;
     }
     return { user, workspace };
@@ -335,8 +336,8 @@ export function supportRoutes(deps: SupportDeps, support: Support): express.Rout
     const hours = Number(req.body.hours);
     const role = req.body.role === "admin" ? "admin" : "member";
     const reason = String(req.body.reason ?? "").trim();
-    if (!SUPPORT_HOURS.includes(hours as 1)) return res.status(400).send(supportPage(support, who.user, who.workspace, { error: "Choisis une durée." }));
-    if (reason.length < 3) return res.status(400).send(supportPage(support, who.user, who.workspace, { error: "Dis en une phrase pourquoi le support doit entrer." }));
+    if (!SUPPORT_HOURS.includes(hours as 1)) return res.status(400).send(supportPage(support, who.user, who.workspace, { error: tr("Choisis une durée.") }));
+    if (reason.length < 3) return res.status(400).send(supportPage(support, who.user, who.workspace, { error: tr("Dis en une phrase pourquoi le support doit entrer.") }));
     const { grant, link } = await support.create(who.workspace, who.user, hours, role, reason);
     res.send(supportPage(support, who.user, who.workspace, { link, grant }));
   });
@@ -353,7 +354,7 @@ export function supportRoutes(deps: SupportDeps, support: Support): express.Rout
   router.get("/id/support/enter/:token", async (req, res) => {
     const entered = await support.enter(String(req.params.token));
     if (!entered) {
-      return res.status(404).send(page({ title: "Lien expiré", narrow: true, body: `<h1>Ce lien ne marche plus</h1><p class="lead">Il a déjà servi, ou l'accès est terminé. Demande un nouvel accès à l'équipe.</p>` }));
+      return res.status(404).send(page({ title: tr("Lien expiré"), narrow: true, body: tr`<h1>Ce lien ne marche plus</h1><p class="lead">Il a déjà servi, ou l'accès est terminé. Demande un nouvel accès à l'équipe.</p>` }));
     }
     deps.setSessionToken(res, entered.sessionToken, new Date(entered.grant.expires_at));
     res.cookie("dada_ws", entered.grant.workspace_id, { httpOnly: true, secure: deps.config.publicUrl.startsWith("https://"), sameSite: "lax", path: "/id" });
@@ -369,38 +370,38 @@ function supportPage(support: Support, user: User, ws: Workspace, opts: { link?:
   const state = (g: SupportGrant) =>
     support.active(g, now)
       ? g.used_at
-        ? `<span class="tag">En cours, jusqu'au ${esc(when(g.expires_at))}</span>`
-        : `<span class="tag">Lien pas encore utilisé</span>`
-      : `<span class="tag red">Terminé</span>`;
+        ? tr`<span class="tag">En cours, jusqu'au ${esc(when(g.expires_at))}</span>`
+        : tr`<span class="tag">Lien pas encore utilisé</span>`
+      : tr`<span class="tag red">${tr("Terminé|support")}</span>`;
   const rows = grants
     .map((g) => {
       const by = support.store.userById(g.created_by);
       const journal = support.log(g.id);
       const cut = support.active(g, now)
-        ? `<form method="post" action="/id/support/grants/${esc(g.id)}/end"><button class="btn inline">Couper l'accès</button></form>`
+        ? tr`<form method="post" action="/id/support/grants/${esc(g.id)}/end"><button class="btn inline">Couper l'accès</button></form>`
         : "";
-      return `<div class="card" style="display:block;margin:0 0 12px"><div style="display:flex;justify-content:space-between;gap:12px;align-items:center"><div><b>${esc(g.reason)}</b><br><small>Donné par ${esc(by?.name || by?.email || "?")} le ${esc(when(g.created_at))} · ${g.role === "admin" ? "Admin" : "Membre"}</small></div><div style="display:flex;gap:8px;align-items:center">${state(g)}${cut}</div></div>
+      return tr`<div class="card" style="display:block;margin:0 0 12px"><div style="display:flex;justify-content:space-between;gap:12px;align-items:center"><div><b>${esc(g.reason)}</b><br><small>Donné par ${esc(by?.name || by?.email || "?")} le ${esc(when(g.created_at))} · ${g.role === "admin" ? tr("Admin") : tr("Membre")}</small></div><div style="display:flex;gap:8px;align-items:center">${state(g)}${cut}</div></div>
 <details${opts.grant?.id === g.id ? " open" : ""}><summary>Journal (${journal.length})</summary><table>${journal.map((l) => `<tr><td style="white-space:nowrap">${esc(when(l.at))}</td><td><code>${esc(l.what)}</code></td></tr>`).join("")}</table></details></div>`;
     })
     .join("");
   const made = opts.link
-    ? `<div class="note"><b>Accès créé.</b> ${
+    ? tr`<div class="note"><b>Accès créé.</b> ${
         opts.grant?.sent_at
-          ? "Le lien a été envoyé à l'équipe support Dada Page. Le voici aussi, il ne sert qu'une fois :"
+          ? tr("Le lien a été envoyé à l'équipe support Dada Page. Le voici aussi, il ne sert qu'une fois :")
           : opts.grant?.send_error
-            ? `L'envoi au support n'a pas marché (${esc(opts.grant.send_error)}). Envoie ce lien toi-même, il ne sert qu'une fois :`
-            : "Envoie ce lien à la personne du support. Il ne sert qu'une fois :"
+            ? tr`L'envoi au support n'a pas marché (${esc(opts.grant.send_error)}). Envoie ce lien toi-même, il ne sert qu'une fois :`
+            : tr("Envoie ce lien à la personne du support. Il ne sert qu'une fois :")
       }${copyField("support-link", opts.link)}</div>`
     : "";
   return page({
-    title: "Accès support",
+    title: tr("Accès support"),
     user,
-    body: `<h1>Accès support</h1><p class="lead">Personne de l'équipe Dada Page ne peut entrer dans votre espace sans votre accord. Ici, vous donnez un accès limité dans le temps. Tout ce que fait le support est noté dans le journal, et vous pouvez couper l'accès à tout moment.</p>${errorBox(opts.error)}${made}
+    body: tr`<h1>Accès support</h1><p class="lead">Personne de l'équipe Dada Page ne peut entrer dans votre espace sans votre accord. Ici, vous donnez un accès limité dans le temps. Tout ce que fait le support est noté dans le journal, et vous pouvez couper l'accès à tout moment.</p>${errorBox(opts.error)}${made}
 <h2>Donner un accès</h2><form method="post" action="/id/support/grants" class="inline-form">
 <div><label>Pourquoi ?</label><input name="reason" required maxlength="500" placeholder="Ex. : un deck ne s'ouvre plus"></div>
 <div class="shrink"><label>Durée</label><select name="hours">${SUPPORT_HOURS.map((h) => `<option value="${h}"${h === 24 ? " selected" : ""}>${hoursLabel[h]}</option>`).join("")}</select></div>
 <div class="shrink"><label>Rôle</label><select name="role"><option value="member">Membre</option><option value="admin">Admin</option></select></div>
 <div class="shrink"><button class="btn primary inline">Donner l'accès</button></div></form>
-<h2>Accès donnés</h2>${rows || `<p class="lead">Aucun pour l'instant.</p>`}`,
+<h2>Accès donnés</h2>${rows || tr`<p class="lead">Aucun pour l'instant.</p>`}`,
   });
 }

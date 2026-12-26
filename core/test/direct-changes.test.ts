@@ -133,21 +133,21 @@ describe("small changes without a question", () => {
   });
 
   it("asks, and says why, when the change is not small or others see the page", async () => {
-    expect(await why(quote("270 €", `<p>${"Encore du texte. ".repeat(40)}</p>`))).toBe("beaucoup de texte change");
-    expect(await why("<h1>Devis</h1>")).toBe("une partie disparaît");
-    expect(await why(quote("270 €"), { live: { public: true, sha256: sha256(live) } })).toBe("le lien est public");
+    expect(await why(quote("270 €", `<p>${"Encore du texte. ".repeat(40)}</p>`))).toBe("text");
+    expect(await why("<h1>Devis</h1>")).toBe("removed");
+    expect(await why(quote("270 €"), { live: { public: true, sha256: sha256(live) } })).toBe("public");
     // The connector does not know who can open it, or sends nothing: a question.
-    expect(await why(quote("270 €"), { live: { sha256: sha256(live) } })).toBe("le lien est public");
+    expect(await why(quote("270 €"), { live: { sha256: sha256(live) } })).toBe("public");
     // The page was put back to an older version in Dada Page: core does not know that one.
-    expect(await why(quote("270 €"), { live: { public: false, sha256: sha256("<h1>Autre</h1>") } })).toBe("quelqu'un l'a changé entre-temps");
+    expect(await why(quote("270 €"), { live: { public: false, sha256: sha256("<h1>Autre</h1>") } })).toBe("moved");
     // A client joins the project.
     const access = new Library(store.db).access;
     access.setMember(projectId, clientId, "client", clientId);
-    expect(await why(quote("270 €"))).toBe("un client ou un invité y a accès");
+    expect(await why(quote("270 €"))).toBe("guests");
     access.removeMember(projectId, clientId);
     // The project wants a yes for everything, people included.
     work.setRules(projectId, { publish: "proposal" });
-    expect(await why(quote("270 €"))).toBe("ici, tout passe par une confirmation");
+    expect(await why(quote("270 €"))).toBe("everything");
     work.setRules(projectId, { publish: "direct" });
   });
 
@@ -156,7 +156,7 @@ describe("small changes without a question", () => {
     const own = await json<Made>(call("/id/api/proposals", { kind: "page", ref: "art_devis", content: quote("270 €") }));
     expect(own).toMatchObject({ proposal: { status: "open", asked: null, why_ask: null } });
     // A draft already waits: the change joins it instead of jumping over it.
-    expect(await why(quote("280 €"))).toBe("un autre changement attend déjà");
+    expect(await why(quote("280 €"))).toBe("waiting");
     // Only leads confirm: Nora's agent asks like before.
     work.setRules(projectId, { confirm: "leads" });
     const forNora = await connectAgent(base, nora, resource, "Claude Nora");

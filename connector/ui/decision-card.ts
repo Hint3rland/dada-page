@@ -1,5 +1,7 @@
 import { App, applyDocumentTheme, applyHostFonts, applyHostStyleVariables, type McpUiHostContext } from "@modelcontextprotocol/ext-apps";
 import "./decision-card.css";
+import { WHY_ASK } from "../src/why-ask.js";
+import { say, setLang } from "./lang.js";
 
 /**
  * One question, two answers. The page is drawn above only when there is something to see.
@@ -11,7 +13,7 @@ import "./decision-card.css";
  */
 interface Asked {
   question: string;
-  /** `draft`: which draft the question is about. */
+  /** `draft`: which draft the question is about. `why`: a key of WHY_ASK. */
   changes: { proposal_id: string; draft: string; name: string; summary?: string; why?: string; review_link: string }[];
   look_at?: string;
 }
@@ -58,6 +60,8 @@ let organisation: string | null = null;
 const app = new App({ name: "Dada Page decision card", version: "0.1.0" });
 
 const applyHost = (ctx: McpUiHostContext) => {
+  setLang(ctx, { open: ["See the detail", "Voir le détail"], refuse: ["Refuse", "Refuser"], keep: ["Publish", "Publier"] });
+  frame.title = say("Preview of the change", "Aperçu du changement");
   if (ctx.theme) applyDocumentTheme(ctx.theme);
   if (ctx.styles?.variables) applyHostStyleVariables(ctx.styles.variables);
   if (ctx.styles?.css?.fonts) applyHostFonts(ctx.styles.css.fonts);
@@ -65,6 +69,8 @@ const applyHost = (ctx: McpUiHostContext) => {
 app.onhostcontextchanged = applyHost;
 
 const call = (name: string, args: Record<string, unknown>) => app.callServerTool({ name, arguments: { ...args, ...(organisation ? { organisation } : {}) } });
+/** Why this one is asked, when they had asked for it: "le lien est public". */
+const reason = ({ why }: Asked["changes"][number]) => (why && Object.hasOwn(WHY_ASK, why) ? say(...WHY_ASK[why]!) : "");
 const words = (result: { content?: unknown[] }) => (result.content ?? []).map((c) => (c as { text?: string }).text ?? "").join(" ").trim();
 
 function setLink(url: string | undefined, label: string) {
@@ -113,12 +119,11 @@ function start(given: unknown) {
   const several = changes.length > 1;
   questionEl.textContent = asked.question;
   about = changes.map((c) => c.name).join(", ");
-  // Why this one is asked, when they had asked for it: "Devis · le lien est public".
-  aboutEl.textContent = several ? "" : [about, changes[0]!.why].filter(Boolean).join(" · ");
+  aboutEl.textContent = several ? "" : [about, reason(changes[0]!)].filter(Boolean).join(" · ");
   card.classList.toggle("several", several);
   if (several) drawList();
-  else setLink(changes[0]!.review_link, "Voir le détail");
-  refuseBtn.textContent = several ? "Tout refuser" : "Refuser";
+  else setLink(changes[0]!.review_link, say("See the detail", "Voir le détail"));
+  refuseBtn.textContent = several ? say("Refuse all", "Tout refuser") : say("Refuse", "Refuser");
   keepBtn.disabled = refuseBtn.disabled = true;
   buttons.hidden = false;
   drawChoice();
@@ -146,7 +151,7 @@ async function open() {
     if (tickets.length < changes.length) throw new Error("not theirs to decide");
     if (now.preview_html) {
       frame.srcdoc = now.preview_html;
-      if (changes.length === 1) openEl.textContent = "Voir en grand";
+      if (changes.length === 1) openEl.textContent = say("See it larger", "Voir en grand");
     } else preview.hidden = true;
     keepBtn.disabled = refuseBtn.disabled = false;
     drawChoice();
@@ -155,7 +160,7 @@ async function open() {
     console.warn(error);
     // No buttons that would not work. A word in the chat always does.
     preview.hidden = buttons.hidden = listEl.hidden = true;
-    hintEl.textContent = "Réponds dans le chat : oui, non, ou ce qu'il faut changer.";
+    hintEl.textContent = say("Answer in the chat: yes, no, or what to change.", "Réponds dans le chat : oui, non, ou ce qu'il faut changer.");
     hintEl.hidden = false;
   }
 }
@@ -168,14 +173,14 @@ function settle(now: Now): boolean {
   const left = named("waiting", "changed");
   if (left.length === changes.length) {
     if (!named("changed").length) return false;
-    fold(asked!.question, "Cette question n'est plus à jour. Le changement se décide dans le chat.");
+    fold(asked!.question, say("This question is out of date. Decide about the change in the chat.", "Cette question n'est plus à jour. Le changement se décide dans le chat."));
     return true;
   }
-  const rest = [left.length ? waiting(left) : "", out.length && refused.length ? `Refusé : ${refused.join(", ")}.` : ""].filter(Boolean).join(" ");
-  const said = out.length ? "Publié" : "Refusé, rien n'a changé";
+  const rest = [left.length ? waiting(left) : "", out.length && refused.length ? say(`Refused: ${refused.join(", ")}.`, `Refusé : ${refused.join(", ")}.`) : ""].filter(Boolean).join(" ");
+  const said = out.length ? say("Published", "Publié") : say("Refused, nothing changed", "Refusé, rien n'a changé");
   const n = out.length || refused.length;
-  fold(n < changes.length ? `${said} : ${n} sur ${changes.length}` : said, rest || about);
-  if (changes.length === 1 && out.length) setLink(now.changes[0]!.open_link, "Ouvrir");
+  fold(n < changes.length ? say(`${said}: ${n} of ${changes.length}`, `${said} : ${n} sur ${changes.length}`) : said, rest || about);
+  if (changes.length === 1 && out.length) setLink(now.changes[0]!.open_link, say("Open", "Ouvrir"));
   return true;
 }
 
@@ -207,10 +212,10 @@ function drawList(all = changes.length <= SHOWN) {
       const label = document.createElement("label");
       const tick = Object.assign(document.createElement("input"), { type: "checkbox", checked: !aside.has(c.proposal_id) });
       const text = Object.assign(document.createElement("span"), { className: "text" });
-      text.append(Object.assign(document.createElement("span"), { textContent: c.name }), Object.assign(document.createElement("span"), { className: "what", textContent: [c.summary, c.why].filter(Boolean).join(" · ") }));
+      text.append(Object.assign(document.createElement("span"), { textContent: c.name }), Object.assign(document.createElement("span"), { className: "what", textContent: [c.summary, reason(c)].filter(Boolean).join(" · ") }));
       label.append(tick, text);
-      const detail = Object.assign(document.createElement("a"), { href: c.review_link, textContent: "Détail" });
-      detail.setAttribute("aria-label", `Détail : ${c.name}`);
+      const detail = Object.assign(document.createElement("a"), { href: c.review_link, textContent: say("Detail", "Détail") });
+      detail.setAttribute("aria-label", say(`Detail: ${c.name}`, `Détail : ${c.name}`));
       detail.addEventListener("click", (event) => {
         event.preventDefault();
         app.openLink({ url: c.review_link });
@@ -228,7 +233,7 @@ function drawList(all = changes.length <= SHOWN) {
   );
   if (!all) {
     const row = Object.assign(document.createElement("li"), { className: "more" });
-    const more = Object.assign(document.createElement("button"), { className: "more", textContent: `Voir les ${changes.length} changements` });
+    const more = Object.assign(document.createElement("button"), { className: "more", textContent: say(`See all ${changes.length} changes`, `Voir les ${changes.length} changements`) });
     more.addEventListener("click", () => drawList(true));
     row.append(more);
     listEl.append(row);
@@ -236,19 +241,23 @@ function drawList(all = changes.length <= SHOWN) {
   listEl.hidden = false;
 }
 
-const waiting = (names: string[]) => `${names.join(", ")} ${names.length > 1 ? "restent" : "reste"} en attente. Dis dans le chat ce qu'il faut changer.`;
+const waiting = (names: string[]) =>
+  say(
+    `${names.join(", ")} still ${names.length > 1 ? "wait" : "waits"}. Say in the chat what to change.`,
+    `${names.join(", ")} ${names.length > 1 ? "restent" : "reste"} en attente. Dis dans le chat ce qu'il faut changer.`,
+  );
 
 /** The buttons always say what a press will do. */
 function drawChoice() {
   const total = changes.length;
   if (total < 2) return;
   const kept = total - aside.size;
-  keepBtn.textContent = kept === total ? "Tout publier" : kept ? `Publier ${kept} sur ${total}` : "Publier";
+  keepBtn.textContent = kept === total ? say("Publish all", "Tout publier") : kept ? say(`Publish ${kept} of ${total}`, `Publier ${kept} sur ${total}`) : say("Publish", "Publier");
   keepBtn.disabled = !tickets.length || kept === 0;
   // Part of them ticked: "refuse all" would no longer be what is on screen.
   refuseBtn.hidden = kept > 0 && kept < total;
   hintEl.textContent =
-    kept === total ? "Décoche ce qui n'est pas prêt, ou réponds dans le chat." : kept ? waiting(changes.filter((c) => aside.has(c.proposal_id)).map((c) => c.name)) : "Dis dans le chat ce qu'il faut changer.";
+    kept === total ? say("Untick what is not ready, or answer in the chat.", "Décoche ce qui n'est pas prêt, ou réponds dans le chat.") : kept ? waiting(changes.filter((c) => aside.has(c.proposal_id)).map((c) => c.name)) : say("Say in the chat what to change.", "Dis dans le chat ce qu'il faut changer.");
   hintEl.hidden = false;
 }
 
@@ -271,7 +280,7 @@ async function answer(decision: "keep" | "refuse") {
   busy = true;
   const pressed = decision === "keep" ? keepBtn : refuseBtn;
   const label = pressed.textContent;
-  pressed.textContent = decision === "keep" ? "Publication…" : "Refus…";
+  pressed.textContent = decision === "keep" ? say("Publishing…", "Publication…") : say("Refusing…", "Refus…");
   card.inert = true;
   try {
     // Refusing is for all of them; publishing, for the ones still ticked.
@@ -286,10 +295,10 @@ async function answer(decision: "keep" | "refuse") {
     if (!done.length) throw new Error(results.map((r) => r.error).join(" ") || words(res));
     const one = changes.length === 1 ? results[0]! : null;
     const failed = results.filter((r) => r.status === "failed").map((r) => changes.find((c) => c.proposal_id === r.proposal_id)?.name ?? "");
-    const said = decision === "keep" ? (one ? `Publié, version ${one.version_number}` : "Publié") : "Refusé, rien n'a changé";
-    const after = [left.length ? waiting(left.map((c) => c.name)) : "", failed.length ? `Pas pu : ${failed.join(", ")}. L'agent te dira pourquoi.` : ""].filter(Boolean).join(" ");
-    fold(done.length < changes.length ? `${said} : ${done.length} sur ${changes.length}` : said, after || (decision === "refuse" ? `${about}. Dis dans le chat ce qu'il faut changer.` : about));
-    if (one && decision === "keep") setLink(one.review_link, "Ouvrir");
+    const said = decision === "keep" ? (one ? say(`Published, version ${one.version_number}`, `Publié, version ${one.version_number}`) : say("Published", "Publié")) : say("Refused, nothing changed", "Refusé, rien n'a changé");
+    const after = [left.length ? waiting(left.map((c) => c.name)) : "", failed.length ? say(`Could not do: ${failed.join(", ")}. The agent will tell you why.`, `Pas pu : ${failed.join(", ")}. L'agent te dira pourquoi.`) : ""].filter(Boolean).join(" ");
+    fold(done.length < changes.length ? say(`${said}: ${done.length} of ${changes.length}`, `${said} : ${done.length} sur ${changes.length}`) : said, after || (decision === "refuse" ? say(`${about}. Say in the chat what to change.`, `${about}. Dis dans le chat ce qu'il faut changer.`) : about));
+    if (one && decision === "keep") setLink(one.review_link, say("Open", "Ouvrir"));
     // The agent learns it at its next turn, without a new message from the person.
     app.updateModelContext({ content: [{ type: "text", text: words(res) }] }).catch(() => {});
   } catch (error) {
@@ -298,7 +307,7 @@ async function answer(decision: "keep" | "refuse") {
     // A newer draft, or answered elsewhere meanwhile: say which. Otherwise, a word in the chat always works.
     const now = await where(true).catch(() => null);
     if (!now || !settle(now)) {
-      const line = "Cela n'a pas marché. Un « oui » dans le chat fait la même chose.";
+      const line = say("That did not work. A “yes” in the chat does the same.", "Cela n'a pas marché. Un « oui » dans le chat fait la même chose.");
       if (changes.length > 1) hintEl.textContent = line;
       else aboutEl.textContent = line;
     }

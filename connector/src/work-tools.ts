@@ -3,6 +3,7 @@ import { z } from "zod";
 import { publishConfirmed, registerAnswerProposal } from "./chat-confirm.js";
 import { publishAtOnce, type AskedFor } from "./small-changes.js";
 import type { ArtifactServerClient } from "./artifact-server.js";
+import { WHY_ASK } from "./why-ask.js";
 import type { LibraryClient } from "./library.js";
 import { pathOf, SKILL_NUDGE, taskOfChange } from "./reminders.js";
 import { checkRules, checksField, questionField } from "./rule-checks.js";
@@ -18,7 +19,7 @@ Stay out of the person's way. Tasks, filing, tags, drafts and checks are your ow
 Before longer work in a project, or work others could start too, call list_tasks (it also says what the project lacks for someone else to take it over; check_project gives the details): if a task already covers it, take_task it (only one worker holds a task; if someone holds it, do not do the same work). If none does, create_task then take_task. Pass the task_id when you publish or edit.
 A task can be for someone (a person or an agent): do not take a task that is for someone else. Tasks marked "for you" are yours to do.
 To change a page or deck, always work on the one that exists: publish_page with its page_id, or edit_deck. Never publish a new page to change an old one (only when the person asks for a separate copy: new_page: true). Your change is a draft until the person says yes. When all the work is done, call ask_to_publish once for all the changes together: one question, two answers. Add look_at only when they must see a change to judge it. If they answer in words, a simple "yes" is enough: call answer_proposal with those words. Never send someone to a page to confirm something they cannot see there. Publishing again with the same page_id updates your draft. If check_proposals shows one confirmed but not published, call push_proposal.
-For a few words, a price, an image or a line in a page, use edit_page: never send the whole page again. When the person asked for that very change in this chat, pass asked_for with their words (edit_page, edit_deck): if the project allows it, it goes out with no question. If they write "annule", call undo_change.
+For a few words, a price, an image or a line in a page, use edit_page: never send the whole page again. When the person asked for that very change in this chat, pass asked_for with their words (edit_page, edit_deck): if the project allows it, it goes out with no question. If they write "undo" ("annule"), call undo_change.
 When you finish, update_task to "review" (waiting for a person) or "done".
 Work done in a project without a task_id is put on its board by Dada Page.`;
 
@@ -117,8 +118,9 @@ export async function proposeChange(
     r.can_say_yes === false
       ? `Your person cannot confirm this one: someone in charge of the project does it here: ${link}`
       : `Do not ask the person yet if you still have work to do. When everything is ready, call ask_to_publish once, with all the proposals that wait; if they answer in words, answer_proposal passes them on. Never answer for them.`;
+  const why = WHY_ASK[r.proposal.why_ask ?? ""];
   return ok(
-    `${r.revised ? "Updated your open proposal" : "Proposed the change"} to "${r.proposal.title}" (proposal_id ${r.proposal.id}). It is not published yet; people who have the page open see your draft live. ${r.proposal.why_ask ? `Your person asked for it, but it needs their yes: ${r.proposal.why_ask}. ` : ""}${next} Publishing again with the same page_id updates this draft.${board}`,
+    `${r.revised ? "Updated your open proposal" : "Proposed the change"} to "${r.proposal.title}" (proposal_id ${r.proposal.id}). It is not published yet; people who have the page open see your draft live. ${why ? `Your person asked for it, but it needs their yes: ${why[0]}. ` : ""}${next} Publishing again with the same page_id updates this draft.${board}`,
     { proposal_id: r.proposal.id, page_id: input.ref, name: r.proposal.title, status: r.proposal.status, review_link: link, summary: r.proposal.summary || input.summary || "", kind: input.kind },
   );
 }

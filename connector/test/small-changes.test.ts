@@ -10,6 +10,8 @@ import { mountDeckEditor } from "../src/deck-editor.js";
 import type { LibraryClient } from "../src/library.js";
 import { createServer } from "../src/server.js";
 import { applyEdits } from "../src/small-changes.js";
+import { WHY_ASK } from "../src/why-ask.js";
+import { WHY_ASK as REASONS } from "../../core/src/small-change.js";
 
 const sha256 = (s: string) => createHash("sha256").update(s).digest("hex");
 const text = (r: unknown) => (r as { content: { text: string }[] }).content[0]!.text;
@@ -42,7 +44,7 @@ function fakeCore(letsOut: boolean, draft: string | null = null) {
     call: async () => ({}),
     core: async (method: string, path: string, body?: Record<string, unknown>) => {
       if (!path.startsWith("/presence") && !path.startsWith("/rules")) calls.push({ method, path, body });
-      const proposal = { id: "prp_1", kind: body?.kind, ref: "art_1", title: "Devis", summary: "", status: "open", status_label: "À confirmer", decided_by: null, why_ask: body?.asked_for ? "le lien est public" : null, link: "/id/proposals/prp_1" };
+      const proposal = { id: "prp_1", kind: body?.kind, ref: "art_1", title: "Devis", summary: "", status: "open", status_label: "À confirmer", decided_by: null, why_ask: body?.asked_for ? "public" : null, link: "/id/proposals/prp_1" };
       if (path === "/proposals" && method === "POST") return body?.asked_for && body.ask !== true ? (letsOut ? { direct: true, proposal } : { direct: false }) : { proposal, revised: draft !== null };
       if (path.startsWith("/proposals?mine=1&status=open")) return { proposals: draft === null ? [] : [{ id: "prp_0" }] };
       if (path === "/proposals/prp_0") return { proposal, content: draft };
@@ -101,8 +103,13 @@ describe("changing a few words of a page", () => {
     expect(page.html).toBe(PAGE);
     expect(core.sent().map((b) => [b.ask, (b.live as { public: boolean }).public])).toEqual([[undefined, true], [true, true]]);
     expect(text(r)).toContain("ask_to_publish once");
-    expect(text(r)).toContain("needs their yes: le lien est public");
+    expect(text(r)).toContain("needs their yes: the link is public");
     expect(r.structuredContent).toMatchObject({ proposal_id: "prp_1", status: "open" });
+  });
+
+  it("has words, in both languages, for every reason core gives", () => {
+    expect(Object.keys(WHY_ASK)).toEqual([...REASONS]);
+    expect(Object.values(WHY_ASK).flat().filter((w) => !w.trim())).toEqual([]);
   });
 
   it("does not claim the person asked when they did not", async () => {
@@ -136,6 +143,16 @@ describe("changing a few words of a page", () => {
     expect(text(r)).toContain("Nothing was published");
     expect(page.html).toBe(PAGE);
     expect(core.calls.at(-1)).toMatchObject({ path: "/proposals/prp_1/cancel" });
+  });
+
+  it("fills a gallery it adds, and leaves the ones already there alone", async () => {
+    const { page, client } = fakePages(`${PAGE}<dada-gallery media="mit_a" name="un" data-at="hier"><figure>A</figure></dada-gallery>`);
+    const before = page.html;
+    const call = await connect(client, fakeCore(true).lib);
+    await call("edit_page", { page_id: "art_1", edits: [{ find: "Total", replace: "Somme" }], asked_for: "écris somme" });
+    expect(page.html).toBe(before.replace("Total", "Somme"));
+    // Not closed: said at once, so an empty gallery never goes out.
+    expect(text(await call("edit_page", { page_id: "art_1", edits: [{ find: "Somme", replace: 'Somme<dada-gallery folder="Film">' }] }))).toContain("is not closed");
   });
 
   it("says so when an edit changes nothing, or when the item is a deck", async () => {

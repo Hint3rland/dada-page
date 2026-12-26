@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { tr } from "./lang/index.ts";
 
 /**
  * A project's setup: where its things live and what is reachable now.
@@ -49,6 +50,8 @@ export interface Place {
   why: string | null;
   /** Its machine went quiet, but nothing checks it on its own there: we only don't know. */
   stale: boolean;
+  /** Its machine went quiet, and a check runs there: it is off, or away. */
+  silent: boolean;
   /** Where its copy lives ("NAS de l'équipe", "Backblaze", "Copie Dropbox"); null: only one copy. */
   backup: string | null;
   backup_at: string | null;
@@ -278,12 +281,12 @@ export class Setup {
       // Only the check script reports on its own; a silent machine without it is not "off", just unchecked.
       const stale = reported && !!m && !m.present && m.app !== CHECK_APP;
       if (!online) {
-        if (stale) why = `Personne n'a vérifié ${p.name} depuis ${ago(m!.last_seen_at, now)} : aucune vérification automatique ne tourne sur ${m!.name}.`;
-        else if (m && !m.present) why = `${m.name} ne répond plus depuis ${ago(m.last_seen_at, now)}.`;
-        else if (p.last_seen_at) why = `${p.name} n'est pas branché${m ? ` sur ${m.name}` : ""}${p.last_online_at ? ` (vu pour la dernière fois il y a ${ago(p.last_online_at, now)})` : ""}.`;
-        else why = `Personne n'a encore dit si ${p.name} est joignable.`;
+        if (stale) why = tr`Personne n'a vérifié ${p.name} depuis ${ago(m!.last_seen_at, now)} : aucune vérification automatique ne tourne sur ${m!.name}.`;
+        else if (m && !m.present) why = tr`${m.name} ne répond plus depuis ${ago(m.last_seen_at, now)}.`;
+        else if (p.last_seen_at) why = tr`${p.name} n'est pas branché${m ? tr` sur ${m.name}` : ""}${p.last_online_at ? tr` (vu pour la dernière fois il y a ${ago(p.last_online_at, now)})` : ""}.`;
+        else why = tr`Personne n'a encore dit si ${p.name} est joignable.`;
       }
-      return { ...p, online, reported_online: reported, machine_name: m?.name ?? null, why, stale, is_default: !!p.is_default };
+      return { ...p, online, reported_online: reported, machine_name: m?.name ?? null, why, stale, silent: !online && !stale && !!m && !m.present, is_default: !!p.is_default };
     });
   }
 
@@ -334,9 +337,9 @@ export class Setup {
 /** "il y a 5 min", "il y a 3 h", "il y a 2 jours". */
 export function ago(iso: string, now = new Date()): string {
   const s = Math.max(0, Math.round((now.getTime() - Date.parse(iso)) / 1000));
-  if (s < 60) return "moins d'une minute";
-  if (s < 3600) return `${Math.round(s / 60)} min`;
+  if (s < 60) return tr("moins d'une minute");
+  if (s < 3600) return tr`${Math.round(s / 60)} min`;
   if (s < 86400) return `${Math.round(s / 3600)} h`;
   const d = Math.round(s / 86400);
-  return `${d} jour${d > 1 ? "s" : ""}`;
+  return tr`${d} jour${d > 1 ? "s" : ""}`;
 }

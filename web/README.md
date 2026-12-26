@@ -109,3 +109,11 @@ Always rebuild `dist/web` before deploying.
 - Folders and projects keep their tilted sheets; each sheet shows a picture from inside when there is one (up to three). « Nouvelle page » also offers « Dossier » inside a project.
 - « Changer la couverture » on every card (pictures of the page, a sent picture, a view of the page, back to automatic). Agents: `set_cover` in the connector.
 - Numbered 0102 so it applies after 0100 (it changes review-frame.tsx after it). Styles in `dada/covers.css`.
+
+## Patch 0142 (23 Dec): English by default
+
+- The interface opens in English. French stays one click away: Settings > Profile > Appearance > Language. A choice already made on a device is kept.
+- French is still written in the code and English comes from `dada/i18n.ts`. Every new text goes through `t()` and needs its English line there.
+- The other screens (core, Médias, Sheet, Canvas, Docs, the Deck editor) follow the same choice. The interface keeps it on the device (`dada-lang` in localStorage) and in a cookie of the same name, which the server reads. No choice means English.
+- In those screens too, French is written in the code, through `tr`, and English comes from `core/src/lang/en.json`, `en-apps.json`, `en-scripts.json` and `write/web/en.ts`. A new text without its English line fails `core/test/lang.test.ts`. Names, comments and content written by people are never translated.
+- Agents read English: tool descriptions and the cards in Claude or ChatGPT (French when the agent app is in French).

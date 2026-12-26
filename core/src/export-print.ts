@@ -6,6 +6,7 @@
  * These pages are always sent with a sandbox policy (see PRINT_HEADERS): they run with no
  * access to the person's session, even when they carry a page or a deck made by an agent.
  */
+import { lang, tr } from "./lang/index.ts";
 
 export function escapeHtml(s: unknown): string {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -49,8 +50,8 @@ hr{border:0;border-top:1px solid #E3E2DE;margin:20px 0}
 
 export function printPage(input: { title: string; body: string; css?: string; landscape?: boolean; hint?: boolean }): string {
   const page = input.landscape ? `@page{size:A4 landscape;margin:12mm}` : "";
-  const hint = input.hint === false ? "" : `<p class="hint">La fenêtre d'impression s'ouvre. Choisissez « Enregistrer au format PDF ».</p>`;
-  return `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>${escapeHtml(input.title)}</title><meta name="viewport" content="width=device-width,initial-scale=1"><style>${BASE_CSS}${page}${input.css ?? ""}</style></head><body><div class="sheet">${hint}${input.body}</div>${PRINT_SCRIPT}</body></html>`;
+  const hint = input.hint === false ? "" : tr`<p class="hint">La fenêtre d'impression s'ouvre. Choisissez « Enregistrer au format PDF ».</p>`;
+  return `<!doctype html><html lang="${lang()}"><head><meta charset="utf-8"><title>${escapeHtml(input.title)}</title><meta name="viewport" content="width=device-width,initial-scale=1"><style>${BASE_CSS}${page}${input.css ?? ""}</style></head><body><div class="sheet">${hint}${input.body}</div>${PRINT_SCRIPT}</body></html>`;
 }
 
 /**

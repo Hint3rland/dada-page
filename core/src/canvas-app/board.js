@@ -41,10 +41,10 @@ const hue = (s) => HUES[[...String(s)].reduce((a, c) => a + c.charCodeAt(0), 0) 
 function avatar(name, agent) { return agent ? `<span class="av agent" title="${esc(agent)}">${esc(initials(agent))}</span>` : `<span class="av p" style="background:${hue(name)}" title="${esc(name)}">${esc(initials(name))}</span>`; }
 function ago(iso) {
   const s = (Date.now() - Date.parse(iso)) / 1000;
-  if (s < 50) return "à l'instant";
-  if (s < 3600) return `il y a ${Math.round(s / 60)} min`;
-  if (s < 86400) return `il y a ${Math.round(s / 3600)} h`;
-  return new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  if (s < 50) return tr("à l'instant");
+  if (s < 3600) return tr`il y a ${Math.round(s / 60)} min`;
+  if (s < 86400) return tr`il y a ${Math.round(s / 3600)} h`;
+  return new Date(iso).toLocaleDateString(LOCALE, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 const uid = (p) => `${p}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
@@ -71,7 +71,7 @@ async function call(method, path, body, raw) {
   });
   const data = await res.json().catch(() => ({}));
   if (res.status === 401) { location.href = `/id/login?next=${encodeURIComponent(location.pathname)}`; throw new Error("signed out"); }
-  if (!res.ok) throw Object.assign(new Error(data.error || `Erreur ${res.status}`), { status: res.status });
+  if (!res.ok) throw Object.assign(new Error(data.error || tr`Erreur ${res.status}`), { status: res.status });
   return data;
 }
 function absorb(nodes) {
@@ -92,8 +92,8 @@ async function send(ops) {
     markWhen();
     syncDot.className = "sync"; delete syncDot.dataset.tip;
   } catch (e) {
-    syncDot.className = "sync err"; syncDot.dataset.tip = `Pas enregistré : ${e.message}`;
-    toast(`Pas enregistré : ${e.message}`, false);
+    syncDot.className = "sync err"; syncDot.dataset.tip = tr`Pas enregistré : ${e.message}`;
+    toast(tr`Pas enregistré : ${e.message}`, false);
     await reload();
   } finally { inflight--; }
 }
@@ -130,7 +130,7 @@ function snapshot(ids) { return ids.map((id) => { const n = byId(id); return n ?
 function clean(n) { const o = { ...n }; delete o.seq; delete o.updated_by; delete o.updated_at; return o; }
 function undo() {
   const before = UNDO.pop();
-  if (!before) return toast("Rien à annuler", false);
+  if (!before) return toast(tr("Rien à annuler"), false);
   const ops = [];
   // pages first, arrows last
   const order = (x) => (x.node?.type === "page" ? 0 : x.node?.type === "arrow" ? 2 : 1);
@@ -197,7 +197,7 @@ function animateView(to) {
 
 /* ---------- render (keyed: frames keep their page loaded) ---------- */
 const DOM = new Map(); // id → {el, sig}
-const STATUS = { ok: '<span class="st ok">✓ Retenue</span>', no: '<span class="st no">Écartée</span>', new: '<span class="st new">Nouveau</span>' };
+const STATUS = { ok: '<span class="st ok">✓ Retenue</span>', no: tr('<span class="st no">Écartée</span>'), new: tr('<span class="st new">Nouveau</span>') };
 function sigOf(e) { const o = { ...e }; for (const k of ["x", "y", "w", "h", "seq", "updated_at", "updated_by"]) delete o[k]; return JSON.stringify(o); }
 function build(e) {
   const d = document.createElement("div"); d.className = "el"; d.dataset.id = e.id;
@@ -205,13 +205,13 @@ function build(e) {
   else if (e.type === "text") { d.classList.add("txt"); if (e.size === "h" || e.size === "lead") d.classList.add(e.size); d.innerHTML = `<div class="tx">${esc(e.text || "")}</div>`; }
   else if (e.type === "sticky") { d.classList.add("sticky", ["yellow", "pink", "blue", "green"].includes(e.color) ? e.color : "yellow"); d.innerHTML = `<div class="tx">${esc(e.text || "")}</div>${e.by ? `<div class="by">${avatar(e.by, e.by_agent)}${esc(e.by_agent || e.by)}</div>` : ""}${Array.isArray(e.votes) && e.votes.length ? `<div class="votes">${e.votes.map((v) => avatar(v)).join("")}</div>` : ""}`; }
   else if (e.type === "shape") { d.classList.add("shape"); d.innerHTML = `<div class="tx">${esc(e.text || "")}</div>`; }
-  else if (e.type === "card") { d.classList.add("card"); d.innerHTML = `${kindIcon(e.kind)}<div><a href="${esc(e.url || "#")}" target="_top" data-open>${esc(e.title || "Sans titre")}</a><small>${esc(e.sub || (KIND[e.kind] || KIND.page)[2])}</small></div>`; }
+  else if (e.type === "card") { d.classList.add("card"); d.innerHTML = `${kindIcon(e.kind)}<div><a href="${esc(e.url || "#")}" target="_top" data-open>${esc(e.title || tr("Sans titre"))}</a><small>${esc(e.sub || (KIND[e.kind] || KIND.page)[2])}</small></div>`; }
   else if (e.type === "image") { d.classList.add("img"); d.innerHTML = `${/^(\/id\/canvas-files\/|https:\/\/)/.test(e.src || "") ? `<img src="${esc(e.src)}" alt="${esc(e.cap || "")}" draggable="false">` : ""}${e.cap ? `<div class="cap">${esc(e.cap)}</div>` : ""}`; }
   else if (e.type === "frame") {
     d.classList.add("frame"); if (e.device === "desktop") d.classList.add("desk"); if (e.status === "no") d.classList.add("refused");
-    d.innerHTML = `<div class="fh" data-drag>${kindIcon(e.kind === "deck" ? "deck" : "page")}<span class="nm">${esc(e.name || "Page")}</span><span class="sz">${Math.round(e.w)} × ${Math.round(e.h)}</span>${STATUS[e.status] || ""}<span class="sp"></span><button class="more" aria-label="Options de la page">⋯</button></div><div class="screen">${e.ref ? `<iframe sandbox="allow-scripts allow-forms allow-popups" loading="lazy" title="${esc(e.name || "Page")}" src="/id/canvas-frame/${encodeURIComponent(e.ref)}"></iframe>` : `<div class="blank">Cadre vide<br><small>⋯ → Choisir une page</small></div>`}</div><div class="live-tag">Page utilisable · Échap pour sortir</div>`;
+    d.innerHTML = tr`<div class="fh" data-drag>${kindIcon(e.kind === "deck" ? "deck" : "page")}<span class="nm">${esc(e.name || "Page")}</span><span class="sz">${Math.round(e.w)} × ${Math.round(e.h)}</span>${STATUS[e.status] || ""}<span class="sp"></span><button class="more" aria-label="Options de la page">⋯</button></div><div class="screen">${e.ref ? `<iframe sandbox="allow-scripts allow-forms allow-popups" loading="lazy" title="${esc(e.name || "Page")}" src="/id/canvas-frame/${encodeURIComponent(e.ref)}"></iframe>` : tr`<div class="blank">Cadre vide<br><small>⋯ → Choisir une page</small></div>`}</div><div class="live-tag">Page utilisable · Échap pour sortir</div>`;
   }
-  else if (e.type === "claim") { d.classList.add("claim"); d.innerHTML = `<div class="tag">${avatar(e.by_name, e.by_name)}${esc(e.by_name || "Un agent")} travaille ici${e.note ? ` · ${esc(e.note)}` : ""}<i></i></div>`; }
+  else if (e.type === "claim") { d.classList.add("claim"); d.innerHTML = tr`<div class="tag">${avatar(e.by_name, e.by_name)}${esc(e.by_name || tr("Un agent"))} travaille ici${e.note ? ` · ${esc(e.note)}` : ""}<i></i></div>`; }
   if (["section", "frame", "sticky", "shape", "image", "text"].includes(e.type)) d.insertAdjacentHTML("beforeend", '<div class="handle" data-resize></div>');
   paintIcons(d);
   return d;
@@ -269,13 +269,13 @@ function drawLinks() {
 const SECOPEN = {};
 function layerOf(e) {
   const ic = (n) => `<span class="ic">${svgI(n)}</span>`;
-  if (e.type === "frame") return { ic: `<span class="ic k canvas">${svgI(e.kind === "deck" ? "deck" : "code")}</span>`, nm: e.name || "Page", st: e.status === "ok" ? '<span class="st ok">retenue</span>' : e.status === "no" ? '<span class="st">écartée</span>' : e.status === "new" ? '<span class="st">nouveau</span>' : "" };
+  if (e.type === "frame") return { ic: `<span class="ic k canvas">${svgI(e.kind === "deck" ? "deck" : "code")}</span>`, nm: e.name || "Page", st: e.status === "ok" ? tr('<span class="st ok">retenue</span>') : e.status === "no" ? tr('<span class="st">écartée</span>') : e.status === "new" ? tr('<span class="st">nouveau</span>') : "" };
   if (e.type === "sticky") { const c = { yellow: "#f6d860", pink: "#f5b3c6", blue: "#a9cdf5", green: "#b4e0b0" }[e.color] || "#f6d860"; return { ic: `<span class="ic"><span class="sw" style="background:${c}"></span></span>`, nm: e.text || "Post-it" }; }
-  if (e.type === "card") { const m = KIND[e.kind] || KIND.page; return { ic: `<span class="ic k ${m[1]}">${svgI(m[0])}</span>`, nm: e.title || "Lien" }; }
+  if (e.type === "card") { const m = KIND[e.kind] || KIND.page; return { ic: `<span class="ic k ${m[1]}">${svgI(m[0])}</span>`, nm: e.title || tr("Lien") }; }
   if (e.type === "image") return { ic: ic("image"), nm: e.cap || "Image" };
-  if (e.type === "shape") return { ic: '<span class="ic"><span class="sq"></span></span>', nm: (e.text || "Forme").replace(/\n/g, " ") };
-  if (e.type === "text") return { ic: '<span class="ic" style="font:600 12px var(--d-display);color:var(--d-ink-3)">T</span>', nm: e.text || "Texte" };
-  if (e.type === "claim") return { ic: ic("pen"), nm: `${e.by_name || "Agent"} travaille ici` };
+  if (e.type === "shape") return { ic: '<span class="ic"><span class="sq"></span></span>', nm: (e.text || tr("Forme")).replace(/\n/g, " ") };
+  if (e.type === "text") return { ic: '<span class="ic" style="font:600 12px var(--d-display);color:var(--d-ink-3)">T</span>', nm: e.text || tr("Texte") };
+  if (e.type === "claim") return { ic: ic("pen"), nm: tr`${e.by_name || tr("Agent")} travaille ici` };
   return { ic: ic("dots"), nm: e.text || e.type };
 }
 function inside(o, s) { return o.x >= s.x && o.y >= s.y && o.x + (o.w || 0) <= s.x + s.w && o.y + (o.h || 60) <= s.y + s.h; }
@@ -290,9 +290,9 @@ function outline() {
     if (op) h += kids.map((k) => row(k, true)).join("");
   }
   const loose = list.filter((e) => e.type !== "section" && !used.has(e.id));
-  if (loose.length) h += `${secs.length ? '<div class="sh4" style="margin-top:10px">Hors section</div>' : ""}${loose.map((e) => row(e, false)).join("")}`;
+  if (loose.length) h += `${secs.length ? tr('<div class="sh4" style="margin-top:10px">Hors section</div>') : ""}${loose.map((e) => row(e, false)).join("")}`;
   $("outline").innerHTML = h;
-  $("layCount").textContent = `${list.length} élément${list.length > 1 ? "s" : ""}`;
+  $("layCount").textContent = tr`${list.length} élément${list.length > 1 ? "s" : ""}`;
 }
 let editingPg = null;
 function renderPages() {
@@ -300,7 +300,7 @@ function renderPages() {
   const ps = pages();
   $("pageList").innerHTML = ps.map((p) => {
     const n = onPage(p.id).filter((e) => e.type === "frame").length;
-    return `<button class="ly pg${p.id === curPg ? " cur" : ""}" data-pg="${esc(p.id)}"><span class="nm">${esc(p.name)}</span><span class="pgc">${n ? `${n} Web` : ""}</span>${ps.length > 1 ? `<span class="del" data-delpg="${esc(p.id)}" title="Supprimer la page">${svgI("x")}</span>` : ""}</button>`;
+    return `<button class="ly pg${p.id === curPg ? " cur" : ""}" data-pg="${esc(p.id)}"><span class="nm">${esc(p.name)}</span><span class="pgc">${n ? `${n} Web` : ""}</span>${ps.length > 1 ? tr`<span class="del" data-delpg="${esc(p.id)}" title="Supprimer la page">${svgI("x")}</span>` : ""}</button>`;
   }).join("");
   const cur = byId(curPg); $("curPage").textContent = cur ? cur.name : "";
 }
@@ -308,7 +308,7 @@ function paintTitle() { if (document.activeElement !== $("title")) $("title").te
 function markWhen() {
   let last = null;
   for (const n of NODES.values()) if (n.updated_at && (!last || n.updated_at > last.updated_at)) last = n;
-  $("when").textContent = last?.updated_by ? `Modifié par ${last.updated_by.agent ? `${last.updated_by.agent} · pour ${last.updated_by.name}` : last.updated_by.name} ${ago(last.updated_at)}` : "";
+  $("when").textContent = last?.updated_by ? tr`Modifié par ${last.updated_by.agent ? tr`${last.updated_by.agent} · pour ${last.updated_by.name}` : last.updated_by.name} ${ago(last.updated_at)}` : "";
 }
 function goPage(id) {
   if (!byId(id) || id === curPg) return;
@@ -319,7 +319,7 @@ function goPage(id) {
 }
 $("pageList").onclick = (ev) => {
   const d = ev.target.closest("[data-delpg]");
-  if (d) { ev.stopPropagation(); const p = byId(d.dataset.delpg); const count = onPage(p.id).length; if (curPg === p.id) goPage(pages().find((x) => x.id !== p.id).id); change([{ op: "del", id: p.id }], `Page « ${p.name} » supprimée${count ? ` avec ${count} élément${count > 1 ? "s" : ""}` : ""}`); return; }
+  if (d) { ev.stopPropagation(); const p = byId(d.dataset.delpg); const count = onPage(p.id).length; if (curPg === p.id) goPage(pages().find((x) => x.id !== p.id).id); change([{ op: "del", id: p.id }], tr`Page « ${p.name} » supprimée${count ? tr` avec ${count} élément${count > 1 ? "s" : ""}` : ""}`); return; }
   const b = ev.target.closest("[data-pg]"); if (b && !ev.target.isContentEditable) goPage(b.dataset.pg);
 };
 $("pageList").ondblclick = (ev) => {
@@ -380,8 +380,8 @@ stage.addEventListener("pointerdown", (ev) => {
   const arrowHit = ev.target.closest("[data-arrow]");
   if (tool === "arrow") {
     if (!node) return; const id = node.dataset.id;
-    if (!arrowFrom) { arrowFrom = id; sel = new Set([id]); markSel(); toast("Cliquez sur ce que la flèche doit relier", false); return; }
-    if (id !== arrowFrom) change([{ op: "put", node: { id: uid("a"), type: "arrow", page: curPg, from: arrowFrom, to: id } }], "Flèche ajoutée");
+    if (!arrowFrom) { arrowFrom = id; sel = new Set([id]); markSel(); toast(tr("Cliquez sur ce que la flèche doit relier"), false); return; }
+    if (id !== arrowFrom) change([{ op: "put", node: { id: uid("a"), type: "arrow", page: curPg, from: arrowFrom, to: id } }], tr("Flèche ajoutée"));
     arrowFrom = null; setTool("select"); return;
   }
   if (arrowHit) { sel = new Set([arrowHit.dataset.arrow]); markSel(); return; }
@@ -460,7 +460,7 @@ function create(t, p) {
   if (t === "sticky") e = { type: "sticky", color: "yellow", x: p.x - 120, y: p.y - 100, w: 240, h: 200, text: "", by: BOOT.me.name };
   if (t === "text") e = { type: "text", x: p.x, y: p.y - 16, w: 500, text: "" };
   if (t === "shape") e = { type: "shape", x: p.x - 140, y: p.y - 80, w: 280, h: 160, text: "" };
-  if (t === "section") e = { type: "section", x: p.x - 400, y: p.y - 300, w: 800, h: 600, text: "Nouvelle section" };
+  if (t === "section") e = { type: "section", x: p.x - 400, y: p.y - 300, w: 800, h: 600, text: tr("Nouvelle section") };
   e.id = uid(t[0]); e.page = curPg;
   change([{ op: "put", node: e }]);
   sel = new Set([e.id]); markSel(); setTool("select");
@@ -483,7 +483,7 @@ document.addEventListener("keydown", (ev) => {
   if (ev.key === "Escape") { exitLive(); closeMenus(); closePicker(); setTool("select"); sel.clear(); markSel(); return; }
   if ((ev.key === "Backspace" || ev.key === "Delete") && sel.size) {
     const ids = [...sel].filter((id) => byId(id)); sel.clear();
-    change(ids.map((id) => ({ op: "del", id })), ids.length > 1 ? `${ids.length} éléments supprimés` : "Élément supprimé"); return;
+    change(ids.map((id) => ({ op: "del", id })), ids.length > 1 ? tr`${ids.length} éléments supprimés` : tr("Élément supprimé")); return;
   }
   if ((ev.metaKey || ev.ctrlKey) && ev.key.toLowerCase() === "d" && sel.size) { ev.preventDefault(); duplicate(); return; }
   if (ev.shiftKey && (ev.key === "!" || ev.code === "Digit1")) { fit(null, true); return; }
@@ -499,19 +499,19 @@ function duplicate() {
   const map = {}; const ops = [];
   for (const id of sel) { const o = byId(id); if (!o || o.type === "arrow" || o.type === "claim") continue; const n = clean(o); n.id = uid(o.type[0]); n.x += 40; n.y += 40; map[id] = n.id; ops.push({ op: "put", node: n }); }
   if (!ops.length) return;
-  change(ops, "Dupliqué"); sel = new Set(Object.values(map)); markSel();
+  change(ops, tr("Dupliqué")); sel = new Set(Object.values(map)); markSel();
 }
 
 /* ---------- paste and drop images ---------- */
 async function upload(file, at) {
-  if (!file || !/^image\//.test(file.type)) return toast("Seules les images peuvent être déposées ici.", false);
+  if (!file || !/^image\//.test(file.type)) return toast(tr("Seules les images peuvent être déposées ici."), false);
   try {
-    toast("Envoi de l'image…", false);
+    toast(tr("Envoi de l'image…"), false);
     const { url } = await call("POST", "/files", file, file.type);
     const img = await new Promise((res) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => res(null); i.src = url; });
     const w0 = img ? img.naturalWidth : 600, h0 = img ? img.naturalHeight : 400, k = Math.min(1, 800 / Math.max(w0, 1));
     const p = at || toWorld(innerWidth / 2, innerHeight / 2);
-    change([{ op: "put", node: { id: uid("i"), type: "image", page: curPg, x: Math.round(p.x - (w0 * k) / 2), y: Math.round(p.y - (h0 * k) / 2), w: Math.round(w0 * k), h: Math.round(h0 * k), src: url, cap: file.name.replace(/\.[a-z0-9]+$/i, "") } }], "Image ajoutée");
+    change([{ op: "put", node: { id: uid("i"), type: "image", page: curPg, x: Math.round(p.x - (w0 * k) / 2), y: Math.round(p.y - (h0 * k) / 2), w: Math.round(w0 * k), h: Math.round(h0 * k), src: url, cap: file.name.replace(/\.[a-z0-9]+$/i, "") } }], tr("Image ajoutée"));
   } catch (e) { toast(e.message, false); }
 }
 $("fileIn").onchange = (ev) => { const f = ev.target.files[0]; ev.target.value = ""; upload(f); };
@@ -538,26 +538,26 @@ function openMenu(html, btn, onClick) {
   menu.onclick = (ev) => { const a = ev.target.closest("[data-a]"); if (!a) return; closeMenus(); onClick(a.dataset.a, a); };
 }
 function openFrameMenu(e, btn) {
-  openMenu(`<button data-a="big">Ouvrir en grand</button><button data-a="use">Utiliser la page ici<small>double-clic</small></button><button data-a="pick">Changer de page…</button>
+  openMenu(tr`<button data-a="big">Ouvrir en grand</button><button data-a="use">Utiliser la page ici<small>double-clic</small></button><button data-a="pick">Changer de page…</button>
   <hr><button data-a="phone">Taille téléphone<small>390 × 844</small></button><button data-a="desktop">Taille bureau<small>1280 × 800</small></button>
   <hr><button data-a="ok">✓ Marquer comme retenue</button><button data-a="no">Marquer comme écartée</button><button data-a="none">Sans statut</button>
-  <hr>${e.ref ? '<button data-a="lib">Ouvrir dans la bibliothèque</button><button data-a="link">Copier le lien de la page</button>' : ""}<button data-a="agent">Demander à l'agent sur cette page</button>`, btn, (a) => {
+  <hr>${e.ref ? tr('<button data-a="lib">Ouvrir dans la bibliothèque</button><button data-a="link">Copier le lien de la page</button>') : ""}<button data-a="agent">Demander à l'agent sur cette page</button>`, btn, (a) => {
     if (a === "big" && e.ref) { const box = $("big").querySelector(".box"); box.classList.toggle("wide", e.device === "desktop" || e.w > 700); $("bigFrame").src = `/id/canvas-frame/${encodeURIComponent(e.ref)}`; $("big").classList.add("open"); }
     if (a === "use") { exitLive(); live = e.id; DOM.get(e.id)?.el.classList.add("live"); }
     if (a === "pick") openPicker(e);
     if (a === "phone") change([{ op: "patch", id: e.id, set: { w: 390, h: 844, device: "phone" } }]);
     if (a === "desktop") change([{ op: "patch", id: e.id, set: { w: 1280, h: 800, device: "desktop" } }]);
-    if (a === "ok" || a === "no") change([{ op: "patch", id: e.id, set: { status: a } }], a === "ok" ? "Page marquée comme retenue" : "Page marquée comme écartée");
+    if (a === "ok" || a === "no") change([{ op: "patch", id: e.id, set: { status: a } }], a === "ok" ? tr("Page marquée comme retenue") : tr("Page marquée comme écartée"));
     if (a === "none") change([{ op: "patch", id: e.id, set: { status: null } }]);
     if (a === "lib") window.open(`/review?artifact=${encodeURIComponent(e.ref)}`, "_blank");
-    if (a === "link") copy(`${location.origin}/review?artifact=${encodeURIComponent(e.ref)}`, "Lien de la page copié");
-    if (a === "agent") openAsk(`À propos de « ${e.name} » : `);
+    if (a === "link") copy(`${location.origin}/review?artifact=${encodeURIComponent(e.ref)}`, tr("Lien de la page copié"));
+    if (a === "agent") openAsk(tr`À propos de « ${e.name} » : `);
   });
 }
 $("bigClose").onclick = () => { $("big").classList.remove("open"); $("bigFrame").src = "about:blank"; };
 $("big").onclick = (ev) => { if (ev.target.id === "big") $("bigClose").onclick(); };
 function copy(text, msg) { navigator.clipboard?.writeText(text).then(() => toast(msg, false), () => toast(text, false)); }
-$("shareBtn").onclick = () => copy(`${location.origin}${location.pathname}`, "Lien du canvas copié. Les membres qui voient ce projet peuvent l'ouvrir.");
+$("shareBtn").onclick = () => copy(`${location.origin}${location.pathname}`, tr("Lien du canvas copié. Les membres qui voient ce projet peuvent l'ouvrir."));
 
 /* ---------- versions ---------- */
 if (BOOT.item_id) { $("exportBtn").dataset.export = BOOT.item_id; if (BOOT.folder) $("exportBtn").dataset.exportProject = BOOT.folder.id; } else $("exportBtn").hidden = true;
@@ -565,34 +565,34 @@ $("verBtn").onclick = async (ev) => {
   ev.stopPropagation(); const btn = ev.currentTarget;
   let list = [];
   try { list = (await call("GET", "/versions")).versions; } catch (e) { return toast(e.message, false); }
-  openMenu(`<div class="mh">Versions du canvas</div>${list.length ? list.slice(0, 12).map((v) => `<button class="ver" data-a="v${v.n}">${avatar(v.by.name, v.by.agent)}<div>${esc(v.label)}<small>${esc(v.by.agent ? `${v.by.agent} · pour ${v.by.name}` : v.by.name)} · ${esc(ago(v.created_at))}</small></div></button>`).join("") : '<div class="mh">Aucune version pour l\'instant. Une version se fait toute seule toutes les heures quand le canvas change, et quand un agent finit son travail.</div>'}<hr><button data-a="save">Enregistrer une version maintenant</button>`, btn, async (a) => {
-    if (a === "save") { try { await call("POST", "/versions", { label: "Version enregistrée" }); toast("Version enregistrée", false); } catch (e) { toast(e.message, false); } return; }
+  openMenu(tr`<div class="mh">Versions du canvas</div>${list.length ? list.slice(0, 12).map((v) => `<button class="ver" data-a="v${v.n}">${avatar(v.by.name, v.by.agent)}<div>${esc(v.label)}<small>${esc(v.by.agent ? tr`${v.by.agent} · pour ${v.by.name}` : v.by.name)} · ${esc(ago(v.created_at))}</small></div></button>`).join("") : tr('<div class="mh">Aucune version pour l\'instant. Une version se fait toute seule toutes les heures quand le canvas change, et quand un agent finit son travail.</div>')}<hr><button data-a="save">Enregistrer une version maintenant</button>`, btn, async (a) => {
+    if (a === "save") { try { await call("POST", "/versions", { label: tr("Version enregistrée") }); toast(tr("Version enregistrée"), false); } catch (e) { toast(e.message, false); } return; }
     const n = Number(a.slice(1)); const v = list.find((x) => x.n === n);
-    openMenu(`<div class="mh">${esc(v.label)} · ${esc(ago(v.created_at))} · ${v.nodes} éléments</div><button data-a="restore">Revenir à cette version</button><small class="mh">L'état actuel est gardé comme version avant le retour.</small>`, btn, async (b) => {
+    openMenu(tr`<div class="mh">${esc(v.label)} · ${esc(ago(v.created_at))} · ${v.nodes} éléments</div><button data-a="restore">Revenir à cette version</button><small class="mh">L'état actuel est gardé comme version avant le retour.</small>`, btn, async (b) => {
       if (b !== "restore") return;
-      try { const out = await call("POST", `/versions/${n}/restore`, {}); NODES.clear(); absorb(out.nodes); seq = out.canvas.seq; if (!NODES.has(curPg)) curPg = pages()[0].id; renderAll(); toast(`Retour à « ${v.label} »`, false); } catch (e) { toast(e.message, false); }
+      try { const out = await call("POST", `/versions/${n}/restore`, {}); NODES.clear(); absorb(out.nodes); seq = out.canvas.seq; if (!NODES.has(curPg)) curPg = pages()[0].id; renderAll(); toast(tr`Retour à « ${v.label} »`, false); } catch (e) { toast(e.message, false); }
     });
   });
 };
 let showIdx = -1;
-$("playBtn").onclick = () => { const secs = EL().filter((e) => e.type === "section").sort((a, b) => a.y - b.y || a.x - b.x); if (!secs.length) return toast("Ajoutez des sections (S) pour présenter le canvas section par section.", false); showIdx = (showIdx + 1) % secs.length; const s = secs[showIdx]; fit({ x: s.x, y: s.y - 60, w: s.w, h: s.h + 60 }, true); toast(`Section ${showIdx + 1} sur ${secs.length} · ${s.text || ""}`, false); };
+$("playBtn").onclick = () => { const secs = EL().filter((e) => e.type === "section").sort((a, b) => a.y - b.y || a.x - b.x); if (!secs.length) return toast(tr("Ajoutez des sections (S) pour présenter le canvas section par section."), false); showIdx = (showIdx + 1) % secs.length; const s = secs[showIdx]; fit({ x: s.x, y: s.y - 60, w: s.w, h: s.h + 60 }, true); toast(tr`Section ${showIdx + 1} sur ${secs.length} · ${s.text || ""}`, false); };
 
 /* ---------- pick a page from the library ---------- */
 let pickFor = null, pickItems = [], pickIdx = 0;
 async function openPicker(frame) {
-  pickFor = frame; $("picker").classList.add("open"); $("pickQ").value = ""; $("pickQ").focus(); $("pickList").innerHTML = '<div class="none">Chargement…</div>';
+  pickFor = frame; $("picker").classList.add("open"); $("pickQ").value = ""; $("pickQ").focus(); $("pickList").innerHTML = tr('<div class="none">Chargement…</div>');
   try {
     const r = await fetch("/id/api/library/tree", { credentials: "same-origin" }); const tree = await r.json();
     const folders = new Map((tree.folders || []).map((f) => [f.id, f.title]));
     pickItems = (tree.items || []).filter((i) => !(i.kind === "board" && i.ref === BOOT.id)).filter((i) => !frame || i.kind === "page" || i.kind === "deck").map((i) => ({ ...i, where: folders.get(i.folder_id) || "" }));
     pickIdx = 0; paintPicker();
-  } catch { $("pickList").innerHTML = '<div class="none">La bibliothèque n\'a pas pu s\'ouvrir.</div>'; }
+  } catch { $("pickList").innerHTML = tr('<div class="none">La bibliothèque n\'a pas pu s\'ouvrir.</div>'); }
 }
 function paintPicker() {
   const q = $("pickQ").value.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
   const list = pickItems.filter((i) => (i.title + " " + i.where).toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").includes(q)).slice(0, 60);
   pickIdx = Math.min(pickIdx, Math.max(0, list.length - 1));
-  $("pickList").innerHTML = list.length ? list.map((i, k) => `<button data-k="${k}" class="${k === pickIdx ? "on" : ""}">${kindIcon(i.kind)}<span>${esc(i.title || "Sans titre")}</span><small>${esc((KIND[i.kind] || KIND.page)[2])}${i.where ? ` · ${esc(i.where)}` : ""}</small></button>`).join("") : '<div class="none">Rien dans la bibliothèque ne correspond.</div>';
+  $("pickList").innerHTML = list.length ? list.map((i, k) => `<button data-k="${k}" class="${k === pickIdx ? "on" : ""}">${kindIcon(i.kind)}<span>${esc(i.title || tr("Sans titre"))}</span><small>${esc((KIND[i.kind] || KIND.page)[2])}${i.where ? ` · ${esc(i.where)}` : ""}</small></button>`).join("") : tr('<div class="none">Rien dans la bibliothèque ne correspond.</div>');
   paintIcons($("pickList")); $("pickList")._list = list;
 }
 function closePicker() { $("picker").classList.remove("open"); pickFor = null; }
@@ -609,14 +609,14 @@ $("pickQ").onkeydown = (ev) => {
 $("pickList").onclick = (ev) => { const b = ev.target.closest("[data-k]"); if (b) place($("pickList")._list[Number(b.dataset.k)]); };
 function place(item) {
   const frame = pickFor; closePicker();
-  if (frame) { change([{ op: "patch", id: frame.id, set: { ref: item.ref, kind: item.kind, name: item.title } }], `« ${item.title} » posée`); return; }
+  if (frame) { change([{ op: "patch", id: frame.id, set: { ref: item.ref, kind: item.kind, name: item.title } }], tr`« ${item.title} » posée`); return; }
   const isFrame = item.kind === "page" || item.kind === "deck", desk = item.kind === "deck";
   const w = isFrame ? (desk ? 1280 : 390) : 420, h = isFrame ? (desk ? 720 : 844) : 84;
   const at = freeSpot(w, h);
   const node = isFrame
     ? { id: uid("f"), type: "frame", page: curPg, x: at.x, y: at.y, w, h, ref: item.ref, kind: item.kind, name: item.title, device: desk ? "desktop" : "phone" }
     : { id: uid("k"), type: "card", page: curPg, x: at.x, y: at.y, w, h, kind: item.kind, title: item.title, url: `/id/library/go/${item.id}`, item_id: item.id };
-  change([{ op: "put", node }], `« ${item.title} » posée sur le canvas`); sel = new Set([node.id]); markSel();
+  change([{ op: "put", node }], tr`« ${item.title} » posée sur le canvas`); sel = new Set([node.id]); markSel();
   const r = stage.getBoundingClientRect(); if (node.w * view.z > r.width * 0.9 || node.h * view.z > r.height * 0.9) fit({ x: node.x - 60, y: node.y - 80, w: node.w + 120, h: node.h + 140 }, true);
 }
 
@@ -635,7 +635,7 @@ function freeSpot(w, h) {
 const bubble = $("bubble"); let bubbleFor = null;
 $("cmtBtn").onclick = () => {
   const pins = onPage().filter((n) => n.type === "pin" && !n.resolved);
-  if (!pins.length) { setTool("comment"); toast("Cliquez sur le canvas pour commenter à cet endroit", false); return; }
+  if (!pins.length) { setTool("comment"); toast(tr("Cliquez sur le canvas pour commenter à cet endroit"), false); return; }
   const p = pins[0]; fit({ x: p.x - 500, y: p.y - 300, w: 1000, h: 700 }, true); setTimeout(() => openBubble(p), 450);
 };
 function openBubble(p, isNew, keep) {
@@ -643,8 +643,8 @@ function openBubble(p, isNew, keep) {
   bubbleFor = p.id;
   const r = stage.getBoundingClientRect(), sx = r.left + view.x + p.x * view.z, sy = r.top + view.y + p.y * view.z;
   const draft = keep ? bubble.querySelector("#cmtIn")?.value ?? "" : "";
-  bubble.innerHTML = `${p.thread?.length ? `<div class="tools2"><span class="sp"></span><button class="b" data-c="resolve" style="height:26px;font-size:12.5px">${p.resolved ? "Rouvrir" : "✓ Résoudre"}</button><button class="b icon" data-c="del" title="Supprimer le fil" style="height:26px;width:26px">${svgI("x")}</button></div>` : ""}<div class="msgs">${(p.thread || []).map((m) => `<div class="msg">${avatar(m.name, m.agent)}<div><b>${esc(m.agent ? `${m.agent}` : m.name)}</b><small>${esc(ago(m.at))}</small><p>${esc(m.text)}</p></div></div>`).join("")}</div>
-   <input id="cmtIn" placeholder="${isNew ? "Écrire un commentaire…" : "Répondre…"}"><div class="send"><label><input type="checkbox" id="toAgent"> Envoyer à l'agent</label><span class="sp"></span><button class="b primary" id="cmtSend" style="height:28px">Envoyer</button></div>`;
+  bubble.innerHTML = tr`${p.thread?.length ? tr`<div class="tools2"><span class="sp"></span><button class="b" data-c="resolve" style="height:26px;font-size:12.5px">${p.resolved ? tr("Rouvrir") : tr("✓ Résoudre")}</button><button class="b icon" data-c="del" title="Supprimer le fil" style="height:26px;width:26px">${svgI("x")}</button></div>` : ""}<div class="msgs">${(p.thread || []).map((m) => `<div class="msg">${avatar(m.name, m.agent)}<div><b>${esc(m.agent ? `${m.agent}` : m.name)}</b><small>${esc(ago(m.at))}</small><p>${esc(m.text)}</p></div></div>`).join("")}</div>
+   <input id="cmtIn" placeholder="${isNew ? tr("Écrire un commentaire…") : tr("Répondre…")}"><div class="send"><label><input type="checkbox" id="toAgent"> Envoyer à l'agent</label><span class="sp"></span><button class="b primary" id="cmtSend" style="height:28px">Envoyer</button></div>`;
   bubble.style.left = `${Math.min(sx + 22, innerWidth - 340)}px`; bubble.style.top = `${Math.max(60, Math.min(sy - 20, innerHeight - 300))}px`; bubble.classList.add("open");
   const inp = bubble.querySelector("#cmtIn"); inp.value = draft; if (!keep) inp.focus();
   const sendIt = () => {
@@ -660,13 +660,13 @@ function openBubble(p, isNew, keep) {
   bubble.onclick = (ev) => {
     const c = ev.target.closest("[data-c]")?.dataset.c; if (!c) return;
     if (c === "resolve") { change([{ op: "patch", id: p.id, set: { resolved: !p.resolved } }]); closeMenus(); }
-    if (c === "del") { closeMenus(); change([{ op: "del", id: p.id }], "Fil supprimé"); }
+    if (c === "del") { closeMenus(); change([{ op: "del", id: p.id }], tr("Fil supprimé")); }
   };
 }
 
 /* ---------- ask the agent (living-page requests, answered through the connector) ---------- */
 const ask = $("ask"); const LIVE = `/id/api/live/pages/${encodeURIComponent(BOOT.id)}`;
-function scopeLabel() { const s = EL().find((e) => sel.has(e.id)); const pg = byId(curPg); return s ? `${layerOf(s).nm}` : pg ? `Page « ${pg.name} »` : ""; }
+function scopeLabel() { const s = EL().find((e) => sel.has(e.id)); const pg = byId(curPg); return s ? `${layerOf(s).nm}` : pg ? tr`Page « ${pg.name} »` : ""; }
 function openAsk(prefix) { closeMenus(); ask.classList.add("open"); $("askScope").textContent = scopeLabel(); const t = $("askText"); if (prefix) t.value = prefix; t.focus(); t.setSelectionRange(t.value.length, t.value.length); loadAnswers(); }
 $("askBtn").onclick = () => (ask.classList.contains("open") ? ask.classList.remove("open") : openAsk());
 $("askCancel").onclick = () => ask.classList.remove("open");
@@ -674,7 +674,7 @@ $("askText").onkeydown = (k) => { if (k.key === "Enter" && (k.metaKey || k.ctrlK
 $("askSend").onclick = async () => { const v = $("askText").value.trim(); if (!v) return; if (await askAgent(v)) $("askText").value = ""; };
 async function liveCall(method, path, body) {
   const res = await fetch(`${LIVE}${path}`, { method, credentials: "same-origin", headers: body ? { "content-type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
-  const data = await res.json().catch(() => ({})); if (!res.ok) throw Object.assign(new Error(data.error || `Erreur ${res.status}`), { status: res.status }); return data;
+  const data = await res.json().catch(() => ({})); if (!res.ok) throw Object.assign(new Error(data.error || tr`Erreur ${res.status}`), { status: res.status }); return data;
 }
 async function askAgent(text, extra) {
   const pg = byId(curPg);
@@ -682,30 +682,30 @@ async function askAgent(text, extra) {
   try {
     try { await liveCall("POST", "/requests", { text, context }); }
     catch (e) { if (e.status !== 403) throw e; await liveCall("PUT", "/consent", { capabilities: ["agent"] }); await liveCall("POST", "/requests", { text, context }); }
-    toast("Demande envoyée à vos agents", false); loadAnswers(); return true;
-  } catch (e) { toast(`Pas envoyée : ${e.message}`, false); return false; }
+    toast(tr("Demande envoyée à vos agents"), false); loadAnswers(); return true;
+  } catch (e) { toast(tr`Pas envoyée : ${e.message}`, false); return false; }
 }
 async function loadAnswers() {
   try {
     const { requests } = await liveCall("GET", "/requests");
-    $("answers").innerHTML = requests.slice(-4).map((r) => `<div class="ans${r.status === "open" ? " wait" : ""}"><b>${esc(r.text.slice(0, 140))}</b><small>${esc(ago(r.created_at))}</small><p>${r.status === "open" ? "En attente d'un agent… (il la verra à sa prochaine vérification)" : `${esc(r.answered_by?.name || "Agent")} : ${esc(r.answer)}`}</p></div>`).join("");
+    $("answers").innerHTML = requests.slice(-4).map((r) => `<div class="ans${r.status === "open" ? " wait" : ""}"><b>${esc(r.text.slice(0, 140))}</b><small>${esc(ago(r.created_at))}</small><p>${r.status === "open" ? tr("En attente d'un agent… (il la verra à sa prochaine vérification)") : `${esc(r.answered_by?.name || tr("Agent"))} : ${esc(r.answer)}`}</p></div>`).join("");
   } catch { /* no answers yet */ }
 }
 setInterval(() => { if (ask.classList.contains("open")) loadAnswers(); }, 5000);
 
 /* ---------- toast ---------- */
 let toastTimer;
-function toast(text, undoable, fn) { const t = $("toast"); $("toastText").textContent = text; const u = $("toastUndo"); u.style.display = undoable && fn ? "" : "none"; u.onclick = () => { fn && fn(); t.classList.remove("show"); }; t.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), undoable ? 5000 : 2800); }
+function toast(text, undoable, fn) { const t = $("toast"); $("toastText").textContent = text; const u = $("toastUndo"); u.textContent = tr("Annuler|undo"); u.style.display = undoable && fn ? "" : "none"; u.onclick = () => { fn && fn(); t.classList.remove("show"); }; t.classList.add("show"); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), undoable ? 5000 : 2800); }
 
 /* ---------- start ---------- */
 paintIcons();
 setTimeout(() => ($("hint").style.opacity = 0), 7000);
 (async () => {
-  try { await reload(); } catch (e) { toast(`Le canvas n'a pas pu s'ouvrir : ${e.message}`, false); return; }
+  try { await reload(); } catch (e) { toast(tr`Le canvas n'a pas pu s'ouvrir : ${e.message}`, false); return; }
   const want = decodeURIComponent(location.hash.slice(1));
   curPg = byId(want)?.type === "page" ? want : pages()[0]?.id;
   renderAll(); requestAnimationFrame(() => fit(null, false));
-  $("folder").textContent = BOOT.folder ? BOOT.folder.name : "Hors projet";
+  $("folder").textContent = BOOT.folder ? BOOT.folder.name : tr("Hors projet");
 })();
 addEventListener("resize", () => applyView());
 /* ---------- who else is here (here.js) ----------

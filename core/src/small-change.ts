@@ -6,28 +6,12 @@
  * would call "a small change", so it looks at the work itself and never at what the agent says about it.
  * Anything else is asked, and the reason is shown with the question.
  *
- * Every version stays in the history, so a wrong "yes" here costs one word: "annule".
+ * Every version stays in the history, so a wrong "yes" here costs one word: "undo".
  */
 
-/** Why a change is asked instead of published at once. The words are shown to the person. */
-export const WHY_ASK = {
-  whole: "presque tout change",
-  places: "plusieurs endroits changent",
-  removed: "une partie disparaît",
-  text: "beaucoup de texte change",
-  look: "la mise en page change",
-  code: "le code de la page change",
-  theme: "le thème change",
-  slide_removed: "une slide disparaît",
-  slide_added: "une slide s'ajoute",
-  slide_order: "l'ordre des slides change",
-  public: "le lien est public",
-  guests: "un client ou un invité y a accès",
-  moved: "quelqu'un l'a changé entre-temps",
-  waiting: "un autre changement attend déjà",
-  everything: "ici, tout passe par une confirmation",
-} as const;
-export type WhyAsk = keyof typeof WHY_ASK;
+/** Why a change is asked instead of published at once. The connector has the words the person reads (connector/src/why-ask.ts). */
+export const WHY_ASK = ["whole", "places", "removed", "text", "look", "code", "theme", "slide_removed", "slide_added", "slide_order", "public", "guests", "moved", "waiting", "everything"] as const;
+export type WhyAsk = (typeof WHY_ASK)[number];
 
 /** At most this many places, and this much text in each. */
 const PLACES = 3;

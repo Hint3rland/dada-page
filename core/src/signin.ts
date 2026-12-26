@@ -9,6 +9,7 @@ import { signInMail, type Mailer } from "./mail.ts";
 import { teamRank } from "./project-access.ts";
 import { finishSocial, SocialError, startSocial, type SocialProvider } from "./social.ts";
 import { authPage, errorBox, esc, icons, PRODUCT } from "./views.ts";
+import { tr } from "./lang/index.ts";
 
 /**
  * Signing in:
@@ -114,14 +115,14 @@ export function signInRoutes(deps: SignInDeps): SignIn {
   const refusal = (req: Request, email: string): string | null => {
     if (store.userByEmail(email)) return null;
     if (firstRun()) {
-      if (!setupOk(req)) return "Cette installation n'a pas encore de propriétaire. Ouvre le lien de premier accès affiché dans les journaux du serveur.";
-      if (config.ownerEmail && normalizeEmail(email) !== config.ownerEmail) return "Cette installation attend l'adresse de son propriétaire (DADA_OWNER_EMAIL).";
+      if (!setupOk(req)) return tr("Cette installation n'a pas encore de propriétaire. Ouvre le lien de premier accès affiché dans les journaux du serveur.");
+      if (config.ownerEmail && normalizeEmail(email) !== config.ownerEmail) return tr("Cette installation attend l'adresse de son propriétaire (DADA_OWNER_EMAIL).");
       return null;
     }
     if (config.mode === "hosted") return null;
     if (store.invitesForEmail(email).length) return null;
     if (store.workspacesForDomain(emailDomain(email)).length) return null;
-    return "Cette adresse n'a pas encore accès. Demande un lien d'invitation à ton équipe.";
+    return tr("Cette adresse n'a pas encore accès. Demande un lien d'invitation à ton équipe.");
   };
 
   /** Teams open to this person's domain, and team invitations sent to this very address: join them. */
@@ -199,22 +200,22 @@ export function signInRoutes(deps: SignInDeps): SignIn {
 
   const socialButtons = (next: string) =>
     social
-      .map((p) => `<a class="btn" href="/id/oauth/${p.id}?next=${encodeURIComponent(next)}">${icons[p.id]}Continuer avec ${esc(p.label)}</a>`)
+      .map((p) => tr`<a class="btn" href="/id/oauth/${p.id}?next=${encodeURIComponent(next)}">${icons[p.id]}Continuer avec ${esc(p.label)}</a>`)
       .join("");
 
-  const passwordForm = (next: string, email = "") => `<form method="post" action="/id/login/password"><input type="hidden" name="next" value="${esc(next)}">
+  const passwordForm = (next: string, email = "") => tr`<form method="post" action="/id/login/password"><input type="hidden" name="next" value="${esc(next)}">
 <label for="email">Adresse e-mail</label><input class="in" id="email" name="email" type="email" autocomplete="username" required value="${esc(email)}">
 <label for="password">Mot de passe</label><input class="in" id="password" name="password" type="password" autocomplete="current-password" required>
 <button class="btn primary">Se connecter</button></form>`;
 
-  const emailForm = (next: string, email = "", cta = "Recevoir un code par e-mail", withPassword = false) =>
+  const emailForm = (next: string, email = "", cta = tr("Recevoir un code par e-mail"), withPassword = false) =>
     withPassword
       ? passwordForm(next, email)
       : mailer
-      ? `<form method="post" action="/id/login/email"><input type="hidden" name="next" value="${esc(next)}">
-<label for="email">Adresse e-mail</label><input class="in" id="email" name="email" type="email" autocomplete="email" required placeholder="toi@entreprise.com" value="${esc(email)}">
+      ? tr`<form method="post" action="/id/login/email"><input type="hidden" name="next" value="${esc(next)}">
+<label for="email">Adresse e-mail</label><input class="in" id="email" name="email" type="email" autocomplete="email" required placeholder="you@company.com" value="${esc(email)}">
 <button class="btn primary">${esc(cta)}</button></form>`
-      : `<form method="post" action="/id/login/password"><input type="hidden" name="next" value="${esc(next)}">
+      : tr`<form method="post" action="/id/login/password"><input type="hidden" name="next" value="${esc(next)}">
 <label for="email">Adresse e-mail</label><input class="in" id="email" name="email" type="email" autocomplete="username" required value="${esc(email)}">
 <label for="password">Mot de passe</label><input class="in" id="password" name="password" type="password" autocomplete="current-password" required>
 <button class="btn primary">Se connecter</button></form>`;
@@ -222,18 +223,18 @@ export function signInRoutes(deps: SignInDeps): SignIn {
   const page = (req: Request, opts: { next: string; clientName?: string; error?: string; email?: string; password?: boolean }) => {
     if (firstRun() && !setupOk(req)) return setupWaitPage();
     const owner = firstRun();
-    const title = owner ? "Crée le compte propriétaire" : `Bienvenue sur ${PRODUCT}`;
+    const title = owner ? tr("Crée le compte propriétaire") : tr`Bienvenue sur ${PRODUCT}`;
     const lead = owner
-      ? "C'est la première connexion de cette installation. Ton adresse devient celle du propriétaire."
+      ? tr("C'est la première connexion de cette installation. Ton adresse devient celle du propriétaire.")
       : opts.clientName
-        ? `Connecte-toi pour relier <b>${esc(opts.clientName)}</b>.`
-        : "Les pages que tu fais avec Claude ou ChatGPT, au même endroit.";
+        ? tr`Connecte-toi pour relier <b>${esc(opts.clientName)}</b>.`
+        : tr("Les pages que tu fais avec Claude ou ChatGPT, au même endroit.");
     const buttons = (deps.extraButtons?.(opts.next) ?? "") + socialButtons(opts.next);
-    const legal = mailer ? "Pas de mot de passe. Tu restes connecté 30 jours sur cet appareil." : "Tu restes connecté 30 jours sur cet appareil.";
+    const legal = mailer ? tr("Pas de mot de passe. Tu restes connecté 30 jours sur cet appareil.") : tr("Tu restes connecté 30 jours sur cet appareil.");
     return authPage({
-      title: "Connexion",
-      body: `<h1>${title}</h1><p class="lead">${lead}</p>${errorBox(opts.error)}${buttons}${buttons ? `<div class="or">ou</div>` : ""}${emailForm(opts.next, opts.email, undefined, Boolean(opts.password) && passwordAccounts.size > 0)}
-<p class="legal">${legal}</p>${mailer && passwordAccounts.size > 0 && !opts.password ? `<p class="legal"><a class="link" href="/id/login?password=1&amp;next=${encodeURIComponent(opts.next)}">Se connecter avec un mot de passe</a></p>` : ""}`,
+      title: tr("Connexion"),
+      body: `<h1>${title}</h1><p class="lead">${lead}</p>${errorBox(opts.error)}${buttons}${buttons ? tr`<div class="or">ou</div>` : ""}${emailForm(opts.next, opts.email, undefined, Boolean(opts.password) && passwordAccounts.size > 0)}
+<p class="legal">${legal}</p>${mailer && passwordAccounts.size > 0 && !opts.password ? tr`<p class="legal"><a class="link" href="/id/login?password=1&amp;next=${encodeURIComponent(opts.next)}">Se connecter avec un mot de passe</a></p>` : ""}`,
     });
   };
 
@@ -242,24 +243,24 @@ export function signInRoutes(deps: SignInDeps): SignIn {
     const hub = process.env["DADA_HUB_URL"]?.trim().replace(/\/+$/, "");
     if (hub && /^https?:\/\//.test(hub)) {
       return authPage({
-        title: "Premier accès",
-        body: `<h1>Presque prêt</h1><p class="lead">La première entrée dans cette organisation se fait depuis votre compte ${PRODUCT}.</p>
+        title: tr("Premier accès"),
+        body: tr`<h1>Presque prêt</h1><p class="lead">La première entrée dans cette organisation se fait depuis votre compte ${PRODUCT}.</p>
 <a class="btn primary" href="${esc(hub)}/id/orgs">Ouvrir mes organisations</a>`,
       });
     }
     return authPage({
-      title: "Premier accès",
-      body: `<h1>Presque prêt</h1><p class="lead">Pour créer le compte propriétaire, ouvre le <b>lien de premier accès</b> affiché dans les journaux du serveur.</p>
+      title: tr("Premier accès"),
+      body: tr`<h1>Presque prêt</h1><p class="lead">Pour créer le compte propriétaire, ouvre le <b>lien de premier accès</b> affiché dans les journaux du serveur.</p>
 <div class="note">Sur le serveur : <code>docker compose logs core | grep "Premier accès"</code></div>`,
     });
   };
 
   const codePage = (flowId: string, email: string, error?: string) =>
     authPage({
-      title: "Code reçu",
-      body: `<div class="ok">${icons.mail}</div><h1>Regarde tes e-mails</h1><p class="lead">On a envoyé un code à 6 chiffres à <b>${esc(email)}</b>. Il marche 10 minutes.</p>${errorBox(error)}
+      title: tr("Code reçu"),
+      body: tr`<div class="ok">${icons.mail}</div><h1>Regarde tes e-mails</h1><p class="lead">On a envoyé un code à 6 chiffres à <b>${esc(email)}</b>. Il marche 10 minutes.</p>${errorBox(error)}
 <form method="post" action="/id/login/code"><input type="hidden" name="flow" value="${esc(flowId)}">
-<div class="code">${[1, 2, 3, 4, 5, 6].map((n) => `<input name="d${n}" inputmode="numeric" autocomplete="${n === 1 ? "one-time-code" : "off"}" maxlength="6" aria-label="Chiffre ${n}" required${n === 1 ? " autofocus" : ""}>`).join("")}</div>
+<div class="code">${[1, 2, 3, 4, 5, 6].map((n) => tr`<input name="d${n}" inputmode="numeric" autocomplete="${n === 1 ? "one-time-code" : "off"}" maxlength="6" aria-label="Chiffre ${n}" required${n === 1 ? " autofocus" : ""}>`).join("")}</div>
 <button class="btn primary">Continuer</button></form>
 <form method="post" action="/id/login/resend" class="small" style="display:block"><input type="hidden" name="flow" value="${esc(flowId)}">Pas reçu ? <button class="link">Renvoyer le code</button> · <a href="/id/login">Changer d'adresse</a></form>
 <p class="legal">Le même e-mail contient aussi un bouton « Se connecter » si tu préfères cliquer.</p>`,
@@ -287,15 +288,15 @@ export function signInRoutes(deps: SignInDeps): SignIn {
     const next = safeNext(req.body.next);
     const email = String(req.body.email ?? "").trim();
     if (!mailer) return res.redirect(303, `/id/login?next=${encodeURIComponent(next)}`);
-    if (!validEmail(email)) return res.status(400).send(page(req, { next, email, error: "Cette adresse e-mail n'a pas l'air valide." }));
+    if (!validEmail(email)) return res.status(400).send(page(req, { next, email, error: tr("Cette adresse e-mail n'a pas l'air valide.") }));
     const why = refusal(req, email);
     if (why) return res.status(403).send(page(req, { next, email, error: why }));
-    if (store.loginThrottled(email)) return res.status(429).send(page(req, { next, email, error: "Trop de codes demandés. Attends quelques minutes." }));
+    if (store.loginThrottled(email)) return res.status(429).send(page(req, { next, email, error: tr("Trop de codes demandés. Attends quelques minutes.") }));
     try {
       await sendCode(req, res, email, next);
     } catch (error) {
       console.error("mail:", error);
-      res.status(502).send(page(req, { next, email, error: "L'e-mail n'a pas pu partir. Réessaie dans un instant." }));
+      res.status(502).send(page(req, { next, email, error: tr("L'e-mail n'a pas pu partir. Réessaie dans un instant.") }));
     }
   });
 
@@ -308,13 +309,13 @@ export function signInRoutes(deps: SignInDeps): SignIn {
   router.post("/id/login/code", form, sameOrigin, async (req, res) => {
     const id = String(req.body.flow ?? "");
     const open = store.loginFlow(id);
-    if (!open || open.kind !== "email") return res.status(400).send(page(req, { next: "/id", error: "Ce code a expiré. Demande-en un nouveau." }));
-    if (cookies(req)[FLOW_COOKIE] !== id) return res.status(400).send(page(req, { next: open.next, email: open.email!, error: "Termine la connexion dans le navigateur où tu as demandé le code." }));
+    if (!open || open.kind !== "email") return res.status(400).send(page(req, { next: "/id", error: tr("Ce code a expiré. Demande-en un nouveau.") }));
+    if (cookies(req)[FLOW_COOKIE] !== id) return res.status(400).send(page(req, { next: open.next, email: open.email!, error: tr("Termine la connexion dans le navigateur où tu as demandé le code.") }));
     const typed = [1, 2, 3, 4, 5, 6].map((n) => String(req.body[`d${n}`] ?? "")).join("") || String(req.body.code ?? "");
     const { flow, attemptsLeft } = store.checkLoginCode(id, typed);
     if (!flow) {
-      if (attemptsLeft <= 0) return res.status(400).send(page(req, { next: open.next, email: open.email!, error: "Trop d'essais. Demande un nouveau code." }));
-      return res.status(400).send(codePage(id, open.email!, `Ce n'est pas le bon code. Encore ${attemptsLeft} essai${attemptsLeft > 1 ? "s" : ""}.`));
+      if (attemptsLeft <= 0) return res.status(400).send(page(req, { next: open.next, email: open.email!, error: tr("Trop d'essais. Demande un nouveau code.") }));
+      return res.status(400).send(codePage(id, open.email!, tr`Ce n'est pas le bon code. Encore ${attemptsLeft} essai${attemptsLeft > 1 ? "s" : ""}.`));
     }
     await finish(req, res, flow.email!, flow.next);
   });
@@ -322,13 +323,13 @@ export function signInRoutes(deps: SignInDeps): SignIn {
   router.post("/id/login/resend", form, sameOrigin, async (req, res) => {
     const flow = store.loginFlow(String(req.body.flow ?? ""));
     if (!flow || !flow.email || !mailer) return res.redirect(303, "/id/login");
-    if (store.loginThrottled(flow.email)) return res.status(429).send(codePage(flow.id, flow.email, "Trop de codes demandés. Attends quelques minutes."));
+    if (store.loginThrottled(flow.email)) return res.status(429).send(codePage(flow.id, flow.email, tr("Trop de codes demandés. Attends quelques minutes.")));
     store.useLoginFlow(flow.id);
     try {
       await sendCode(req, res, flow.email, flow.next);
     } catch (error) {
       console.error("mail:", error);
-      res.status(502).send(codePage(flow.id, flow.email, "L'e-mail n'a pas pu partir. Réessaie dans un instant."));
+      res.status(502).send(codePage(flow.id, flow.email, tr("L'e-mail n'a pas pu partir. Réessaie dans un instant.")));
     }
   });
 
@@ -336,17 +337,17 @@ export function signInRoutes(deps: SignInDeps): SignIn {
   // and a forwarded link can't sign someone else in.
   router.get("/id/login/link/:token", async (req, res) => {
     const peek = store.peekLoginLink(req.params.token);
-    if (!peek) return res.status(400).send(page(req, { next: "/id", error: "Ce lien a expiré ou a déjà servi. Demande un nouveau code." }));
+    if (!peek) return res.status(400).send(page(req, { next: "/id", error: tr("Ce lien a expiré ou a déjà servi. Demande un nouveau code.") }));
     if (cookies(req)[FLOW_COOKIE] !== peek.id) {
       return res.send(
         authPage({
-          title: "Connexion",
-          body: `<h1>Ouvre le lien sur le bon appareil</h1><p class="lead">Ce lien marche dans le navigateur où tu as demandé le code. Sinon, tape le code à 6 chiffres de l'e-mail.</p>`,
+          title: tr("Connexion"),
+          body: tr`<h1>Ouvre le lien sur le bon appareil</h1><p class="lead">Ce lien marche dans le navigateur où tu as demandé le code. Sinon, tape le code à 6 chiffres de l'e-mail.</p>`,
         }),
       );
     }
     const flow = store.useLoginLink(req.params.token);
-    if (!flow) return res.status(400).send(page(req, { next: "/id", error: "Ce lien a expiré. Demande un nouveau code." }));
+    if (!flow) return res.status(400).send(page(req, { next: "/id", error: tr("Ce lien a expiré. Demande un nouveau code.") }));
     await finish(req, res, flow.email!, flow.next);
   });
 
@@ -361,18 +362,18 @@ export function signInRoutes(deps: SignInDeps): SignIn {
     const email = String(req.body.email ?? "");
     const key = email.trim().toLowerCase();
     if (!passwords && !passwordAccounts.has(key)) {
-      return res.status(401).send(page(req, { next, email, password: passwordAccounts.size > 0, error: "Adresse ou mot de passe incorrect." }));
+      return res.status(401).send(page(req, { next, email, password: passwordAccounts.size > 0, error: tr("Adresse ou mot de passe incorrect.") }));
     }
     const now = Date.now();
     for (const [k, f] of passwordFails) if (now - f.since > PASSWORD_LOCK_MS) passwordFails.delete(k);
     const fails = passwordFails.get(key);
     if (fails && fails.count >= PASSWORD_MAX_FAILS) {
-      return res.status(429).send(page(req, { next, email, password: !passwords, error: "Trop d'essais. Réessaie dans 15 minutes." }));
+      return res.status(429).send(page(req, { next, email, password: !passwords, error: tr("Trop d'essais. Réessaie dans 15 minutes.") }));
     }
     const user = store.checkPassword(email, String(req.body.password ?? ""));
     if (!user) {
       passwordFails.set(key, { count: (fails?.count ?? 0) + 1, since: fails?.since ?? now });
-      return res.status(401).send(page(req, { next, email, password: !passwords, error: "Adresse ou mot de passe incorrect." }));
+      return res.status(401).send(page(req, { next, email, password: !passwords, error: tr("Adresse ou mot de passe incorrect.") }));
     }
     passwordFails.delete(key);
     setSession(res, user);
@@ -400,19 +401,19 @@ export function signInRoutes(deps: SignInDeps): SignIn {
     const state = String(req.query.state ?? "");
     const flow = store.loginFlow(state);
     if (!p || !flow || flow.kind !== "oauth" || cookies(req)[FLOW_COOKIE] !== state) {
-      return res.status(400).send(page(req, { next: "/id", error: "La connexion a expiré. Réessaie." }));
+      return res.status(400).send(page(req, { next: "/id", error: tr("La connexion a expiré. Réessaie.") }));
     }
     store.useLoginFlow(state);
     const extra = JSON.parse(flow.extra ?? "{}") as { provider?: string; verifier?: string; nonce?: string };
     if (extra.provider !== p.id || req.query.error || !req.query.code) {
-      return res.status(400).send(page(req, { next: flow.next, error: `${p.label} n'a pas confirmé la connexion.` }));
+      return res.status(400).send(page(req, { next: flow.next, error: tr`${p.label} n'a pas confirmé la connexion.` }));
     }
     try {
       const who = await finishSocial(p, config.publicUrl, String(req.query.code), extra.verifier!, extra.nonce!);
       await finish(req, res, who.email, flow.next, who.name);
     } catch (error) {
       console.error(`oauth ${p.id}:`, error instanceof Error ? error.message : error);
-      const message = error instanceof SocialError ? error.forPerson : "La connexion n'a pas abouti. Réessaie.";
+      const message = error instanceof SocialError ? error.forPerson : tr("La connexion n'a pas abouti. Réessaie.");
       res.status(400).send(page(req, { next: flow.next, error: message }));
     }
   });
@@ -435,8 +436,8 @@ export function signInRoutes(deps: SignInDeps): SignIn {
 
   const ownerPasswordPage = (error?: string, values: Record<string, string> = {}) =>
     authPage({
-      title: "Compte propriétaire",
-      body: `<h1>Crée le compte propriétaire</h1><p class="lead">C'est la première connexion de cette installation.</p>${errorBox(error)}
+      title: tr("Compte propriétaire"),
+      body: tr`<h1>Crée le compte propriétaire</h1><p class="lead">C'est la première connexion de cette installation.</p>${errorBox(error)}
 <form method="post" action="/id/setup/owner">
 <label for="name">Ton nom</label><input class="in" id="name" name="name" required value="${esc(values.name ?? "")}">
 <label for="email">Adresse e-mail</label><input class="in" id="email" name="email" type="email" autocomplete="username" required value="${esc(values.email ?? config.ownerEmail ?? "")}">
@@ -448,11 +449,11 @@ export function signInRoutes(deps: SignInDeps): SignIn {
     if (!firstRun() || !setupOk(req) || !passwords) return res.redirect(303, "/id");
     const { name = "", email = "", password = "" } = req.body as Record<string, string>;
     const problem = !name.trim()
-      ? "Indique ton nom."
+      ? tr("Indique ton nom.")
       : !validEmail(email)
-        ? "Cette adresse e-mail n'a pas l'air valide."
+        ? tr("Cette adresse e-mail n'a pas l'air valide.")
         : password.length < 10
-          ? "Le mot de passe doit faire au moins 10 caractères."
+          ? tr("Le mot de passe doit faire au moins 10 caractères.")
           : refusal(req, email);
     if (problem) return res.status(400).send(ownerPasswordPage(problem, { name, email }));
     const user = store.createUser(email, name, password);
@@ -472,7 +473,7 @@ export function signInRoutes(deps: SignInDeps): SignIn {
     if (!user) return res.redirect(303, "/id/login");
     const next = safeNext(req.body.next);
     const name = String(req.body.name ?? "").trim().slice(0, 80);
-    if (!name) return res.status(400).send(welcomePage(next, "", "Indique ton nom."));
+    if (!name) return res.status(400).send(welcomePage(next, "", tr("Indique ton nom.")));
     store.setName(user.id, name);
     const named = store.userById(user.id)!;
     await autoJoin(named);
@@ -496,7 +497,7 @@ export function signInRoutes(deps: SignInDeps): SignIn {
     if (!mayCreateSpace()) return res.redirect(303, "/id");
     const next = safeNext(req.body.next, "/id/ready");
     const name = String(req.body.workspace ?? "").trim().slice(0, 80);
-    if (!name) return res.status(400).send(spacePage(user, next, "Donne un nom à ton espace."));
+    if (!name) return res.status(400).send(spacePage(user, next, tr("Donne un nom à ton espace.")));
     const ws = store.createWorkspace(name, config.mode === "selfhost" ? "selfhost" : "free");
     store.addMember(ws.id, user.id, "owner");
     const domain = emailDomain(user.email);
@@ -516,9 +517,9 @@ export function signInRoutes(deps: SignInDeps): SignIn {
     if (!user) return res.redirect("/id/login");
     res.send(
       authPage({
-        title: "C'est prêt",
+        title: tr("C'est prêt"),
         signedIn: true,
-        body: `<div class="ok">${icons.check}</div><h1>C'est prêt</h1><p class="lead">Dernière étape : relie Claude ou ChatGPT, pour qu'ils publient ici.</p>
+        body: tr`<div class="ok">${icons.check}</div><h1>C'est prêt</h1><p class="lead">Dernière étape : relie Claude ou ChatGPT, pour qu'ils publient ici.</p>
 <a class="btn primary" href="/id/connect#claude">Relier Claude</a><a class="btn" href="/id/connect#chatgpt">Relier ChatGPT</a><a class="btn quiet" href="/">Plus tard, voir la bibliothèque</a>`,
       }),
     );
@@ -534,9 +535,9 @@ export function signInRoutes(deps: SignInDeps): SignIn {
     if (store.membershipsOf(user.id).length) return res.redirect("/id");
     res.send(
       authPage({
-        title: "Pas encore d'accès",
+        title: tr("Pas encore d'accès"),
         signedIn: true,
-        body: `<h1>Pas encore d'accès</h1><p class="lead">Tu es connecté avec <b>${esc(user.email)}</b>, mais cette adresse ne fait partie d'aucun espace. Demande un lien d'invitation à ton équipe.</p>
+        body: tr`<h1>Pas encore d'accès</h1><p class="lead">Tu es connecté avec <b>${esc(user.email)}</b>, mais cette adresse ne fait partie d'aucun espace. Demande un lien d'invitation à ton équipe.</p>
 <a class="btn" href="/id/logout">Changer d'adresse</a>`,
       }),
     );
@@ -544,9 +545,9 @@ export function signInRoutes(deps: SignInDeps): SignIn {
 
   const welcomePage = (next: string, name: string, error?: string) =>
     authPage({
-      title: "Ton nom",
+      title: tr("Ton nom"),
       signedIn: true,
-      body: `<h1>Comment t'appelles-tu ?</h1><p class="lead">C'est le nom que ton équipe verra sur tes pages et tes commentaires.</p>${errorBox(error)}
+      body: tr`<h1>Comment t'appelles-tu ?</h1><p class="lead">C'est le nom que ton équipe verra sur tes pages et tes commentaires.</p>${errorBox(error)}
 <form method="post" action="/id/welcome"><input type="hidden" name="next" value="${esc(next)}">
 <label for="name">Ton nom</label><input class="in" id="name" name="name" autocomplete="name" required autofocus value="${esc(name)}">
 <button class="btn primary">Continuer</button></form>`,
@@ -556,12 +557,12 @@ export function signInRoutes(deps: SignInDeps): SignIn {
     const domain = emailDomain(user.email);
     const open =
       domain && !isPublicDomain(domain)
-        ? `<label class="row" style="margin:6px 0 0;color:inherit;font-size:inherit"><div>Ouvrir à toute l'équipe<small>Toute personne avec une adresse @${esc(domain)} peut entrer sans invitation.</small></div><input type="checkbox" class="sw" name="open" checked aria-label="Ouvrir à toute l'équipe"></label>`
+        ? tr`<label class="row" style="margin:6px 0 0;color:inherit;font-size:inherit"><div>Ouvrir à toute l'équipe<small>Toute personne avec une adresse @${esc(domain)} peut entrer sans invitation.</small></div><input type="checkbox" class="sw" name="open" checked aria-label="Ouvrir à toute l'équipe"></label>`
         : "";
     return authPage({
-      title: "Ton espace",
+      title: tr("Ton espace"),
       signedIn: true,
-      body: `<h1>Crée ton espace</h1><p class="lead">Un espace, c'est ton équipe et ses pages. Tu pourras inviter du monde après.</p>${errorBox(error)}
+      body: tr`<h1>Crée ton espace</h1><p class="lead">Un espace, c'est ton équipe et ses pages. Tu pourras inviter du monde après.</p>${errorBox(error)}
 <form method="post" action="/id/space"><input type="hidden" name="next" value="${esc(next)}">
 <label for="ws">Nom de l'espace</label><input class="in" id="ws" name="workspace" required autofocus>
 ${open}<button class="btn primary">Créer l'espace</button></form>

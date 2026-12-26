@@ -22,8 +22,8 @@ Find the closest kind, take its order, then adapt it. The blocks named here are 
 
 - **Order**: the intent in one sentence, then the images, in groups with a name.
 - **Phone**: one or two columns, captions under the images.
-- **Computer**: 3 to 5 columns. A few images bigger than the others give a rhythm.
-- **Blocks**: gallery, cards, filters if there are more than 20 images.
+- **Computer**: rows of the same height, each image with its own proportions. `--row` makes them bigger or smaller.
+- **Blocks**: gallery (`<dada-gallery>`, one for each group, filled from the media library), cards.
 - **Avoid**: text over images, captions that show only on hover, cropping a frame that matters (use `object-fit: contain`).
 
 ## The mockup of an app
