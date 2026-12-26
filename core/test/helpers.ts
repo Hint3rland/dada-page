@@ -54,7 +54,7 @@ export async function signInWithCode(b: Browser, mailer: LogMailer, email: strin
   if (start.status !== 303) return { status: start.status, text: await start.text(), path: "" };
   const flow = new URL(start.headers.get("location")!, "http://x").searchParams.get("f")!;
   const mail = mailer.sent.at(-1)!;
-  const code = /code de connexion : (\d{3}) (\d{3})/.exec(mail.text)!;
+  const code = /(?:code de connexion : |sign-in code: )(\d{3}) (\d{3})/.exec(mail.text)!;
   const res = await b.post("/id/login/code", { flow, code: code[1]! + code[2]! });
   return { status: res.status, text: "", path: res.headers.get("location") ?? "" };
 }

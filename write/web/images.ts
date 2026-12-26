@@ -1,4 +1,5 @@
 import { url } from "./base.js";
+import { tr } from "./lang.js";
 
 /**
  * Images added to a document: by the "Importer" tab, by a drop, by a paste.
@@ -68,7 +69,7 @@ async function canvasBlob(source: CanvasImageSource, w: number, h: number, type:
   }
   ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
   const blob = await new Promise<Blob | null>((ok) => canvas.toBlob(ok, type, 0.9));
-  if (!blob) throw new ImageError("L'image n'a pas pu être convertie.");
+  if (!blob) throw new ImageError(tr("L'image n'a pas pu être convertie."));
   return blob;
 }
 
@@ -100,7 +101,7 @@ async function tiffToImage(file: File): Promise<Blob> {
   const UTIF = (await import("utif")).default;
   const buffer = await file.arrayBuffer();
   const ifds = UTIF.decode(buffer);
-  if (!ifds.length) throw new ImageError("Ce fichier TIFF est vide.");
+  if (!ifds.length) throw new ImageError(tr("Ce fichier TIFF est vide."));
   // The biggest picture in the file (some keep a small preview first).
   const page = ifds.reduce((a, b) => (Number(b.width) * Number(b.height) > Number(a.width) * Number(a.height) ? b : a));
   UTIF.decodeImage(buffer, page, ifds);
@@ -118,14 +119,14 @@ async function tiffToImage(file: File): Promise<Blob> {
 export async function prepareImage(file: File): Promise<File> {
   const type = imageType(file);
   if (KEPT.has(type)) return type === file.type ? file : new File([file], file.name, { type });
-  if (!type.startsWith("image/")) throw new ImageError("Ce fichier n'est pas une image.");
+  if (!type.startsWith("image/")) throw new ImageError(tr("Ce fichier n'est pas une image."));
 
   const photo = type === "image/heic" || type === "image/heif" || type === "image/tiff";
   const target = photo ? "image/jpeg" : "image/png";
   let blob = await viaBrowser(file, target);
   if (!blob && (type === "image/heic" || type === "image/heif")) blob = await heicToJpeg(file).catch(() => null);
   if (!blob && type === "image/tiff") blob = await tiffToImage(file).catch(() => null);
-  if (!blob) throw new ImageError(`Le format ${extension(file.name).toUpperCase() || type} n'a pas pu être converti.`);
+  if (!blob) throw new ImageError(tr`Le format ${extension(file.name).toUpperCase() || type} n'a pas pu être converti.`);
   const ext = blob.type === "image/jpeg" ? "jpg" : blob.type.split("/")[1] ?? "png";
   return new File([blob], renamed(file.name, ext), { type: blob.type });
 }
@@ -145,8 +146,8 @@ async function send(docId: string, file: File): Promise<string> {
     body: file,
   });
   const out = (await r.json().catch(() => ({}))) as { url?: string; error?: string };
-  if (r.status === 403) throw new ImageError("Ton rôle dans ce projet ne permet pas d'ajouter une image ici.");
-  if (!r.ok || !out.url) throw new ImageError(out.error ?? `${file.name} n'a pas pu être envoyé.`);
+  if (r.status === 403) throw new ImageError(tr("Ton rôle dans ce projet ne permet pas d'ajouter une image ici."));
+  if (!r.ok || !out.url) throw new ImageError(out.error ?? tr`${file.name} n'a pas pu être envoyé.`);
   return out.url;
 }
 

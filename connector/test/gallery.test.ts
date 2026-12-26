@@ -56,7 +56,7 @@ describe("the gallery tag", () => {
       media("mit_link", { original: { where: "link", label: null, url: "https://files.example.org/o.jpg", download_url: null } }),
       media("mit_none", { preview_url: null, original: { where: "disk", label: "Disque 4 To", url: null, download_url: null } }),
     ]);
-    const { html } = await fillGalleries('<dada-gallery folder="Le Lac"></dada-gallery>', lib, 0);
+    const { html } = await fillGalleries('<html lang="fr"><dada-gallery folder="Le Lac"></dada-gallery>', lib, 0);
     const box = (id: string) => new RegExp(`<figure class="dg-item" data-id="${id}"[\\s\\S]*?</figure>`).exec(html)![0];
     expect(box("mit_a")).toContain('href="https://pages.example.com/id/media/p_mit_a/p.jpg?download=1" target="_blank" rel="noopener">Version légère<small>1600 × 900 · 310 Ko</small></a>');
     expect(box("mit_a")).toContain('href="https://pages.example.com/id/media/o_mit_a/o.jpg?download=1" target="_blank" rel="noopener">Pleine résolution<small>1600 × 900 · 4,2 Mo</small></a>');
@@ -98,7 +98,7 @@ describe("the gallery tag", () => {
       media("mit_film", { kind: "video", name: "<b>A&B</b>.mov", thumb_url: null, preview_url: null, preview_state: "pending", width: null }),
       media("mit_disk", { original: { where: "disk", label: "Disque 4 To", url: "javascript:alert(1)", download_url: null } }),
     ]);
-    const { html, note } = await fillGalleries('<dada-gallery folder="Le Lac"></dada-gallery>', lib, 0);
+    const { html, note } = await fillGalleries('<html lang="fr"><dada-gallery folder="Le Lac"></dada-gallery>', lib, 0);
     const box = (id: string) => new RegExp(`<figure class="dg-item" data-id="${id}"[\\s\\S]*?</figure>`).exec(html)![0];
     expect(box("mit_big")).toContain('<span class="dg-none">mit_big</span>');
     expect(box("mit_big")).toContain('class="dg-box" href="https://pages.example.com/id/media/o_x/o.jpg"');

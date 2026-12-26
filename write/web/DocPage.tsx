@@ -1,4 +1,4 @@
-import { fr } from "@blocknote/core/locales";
+import { en, fr } from "@blocknote/core/locales";
 import { withCollaboration } from "@blocknote/core/yjs";
 import { BlockNoteView } from "@blocknote/mantine";
 import { FloatingComposerController, FloatingThreadController, SuggestionMenuController, getDefaultReactSlashMenuItems, useCreateBlockNote, usePrefersColorScheme, type DefaultReactSuggestionItem } from "@blocknote/react";
@@ -26,6 +26,10 @@ import { TopMenu } from "./TopMenu.js";
 import { currentPageId, type PageInfo } from "./pages.js";
 import { backlinks, goUrl, libraryAvailable, registerDocument, saveLinks, searchTargets, type LibraryEntry } from "./library.js";
 import { KIND_LABELS, kindIcon, schema } from "../shared/schema.js";
+import { LANG, LOCALE, tr } from "./lang.js";
+
+/** The editor's own menus, in the person's language. */
+const menus = LANG === "fr" ? fr : en;
 
 /** Formats a Doc exports to (Dada Page core, /id/export/<doc id>/<format>). */
 const EXPORTS = [
@@ -37,18 +41,18 @@ const EXPORTS = [
 /** Must match fragmentName() in server/doc-ops.ts. */
 // "Télécharger" reads as "download" to most people: say "Importer", and that a drop works too.
 const FILE_PANEL = {
-  ...fr.file_panel,
+  ...menus.file_panel,
   upload: {
-    title: "Importer",
+    title: tr("Importer"),
     file_placeholder: {
-      image: "Choisir une image (ou la glisser ici)",
-      video: "Choisir une vidéo (ou la glisser ici)",
-      audio: "Choisir un son (ou le glisser ici)",
-      file: "Choisir un fichier (ou le glisser ici)",
+      image: tr("Choisir une image (ou la glisser ici)"),
+      video: tr("Choisir une vidéo (ou la glisser ici)"),
+      audio: tr("Choisir un son (ou le glisser ici)"),
+      file: tr("Choisir un fichier (ou le glisser ici)"),
     },
-    upload_error: "L'envoi n'a pas marché. Réessayez.",
+    upload_error: tr("L'envoi n'a pas marché. Réessayez."),
   },
-  embed: { ...fr.file_panel.embed, title: "Lien", url_placeholder: "Coller l'adresse (https://…)" },
+  embed: { ...menus.file_panel.embed, title: tr("Lien"), url_placeholder: tr("Coller l'adresse (https://…)") },
 };
 
 // Levels 4 to 6 exist for documents written elsewhere; the menu offers the three a page needs.
@@ -56,47 +60,47 @@ const HIDDEN_SLASH = new Set(["heading_4", "heading_5", "heading_6"]);
 
 const FILE_BLOCKS = {
   add_button_text: {
-    image: "Ajouter une image : cliquer ou glisser un fichier ici",
-    video: "Ajouter une vidéo : cliquer ou glisser un fichier ici",
-    audio: "Ajouter un son : cliquer ou glisser un fichier ici",
-    file: "Ajouter un fichier : cliquer ou glisser ici",
+    image: tr("Ajouter une image : cliquer ou glisser un fichier ici"),
+    video: tr("Ajouter une vidéo : cliquer ou glisser un fichier ici"),
+    audio: tr("Ajouter un son : cliquer ou glisser un fichier ici"),
+    file: tr("Ajouter un fichier : cliquer ou glisser ici"),
   },
 };
 
 // BlockNote's French mixes words ("Liste repliable", "Basculer", "Diviseur"): use the toolbar's words.
 const PLACEHOLDERS = {
-  ...fr.placeholders,
-  default: "Écrire, ou « / » pour insérer un bloc",
-  heading: "Titre",
-  toggleListItem: "Titre de la liste dépliable",
-  bulletListItem: "Liste",
-  numberedListItem: "Liste",
-  checkListItem: "À faire",
-  new_comment: "Écrire un commentaire…",
-  edit_comment: "Modifier le commentaire…",
-  comment_reply: "Répondre…",
+  ...menus.placeholders,
+  default: tr("Écrire, ou « / » pour insérer un bloc"),
+  heading: tr("Titre|heading"),
+  toggleListItem: tr("Titre de la liste dépliable"),
+  bulletListItem: tr("Liste"),
+  numberedListItem: tr("Liste"),
+  checkListItem: tr("À faire"),
+  new_comment: tr("Écrire un commentaire…"),
+  edit_comment: tr("Modifier le commentaire…"),
+  comment_reply: tr("Répondre…"),
 };
 const SLASH_MENU = {
-  ...fr.slash_menu,
-  heading: { ...fr.slash_menu.heading, subtext: "Grand titre de partie" },
-  heading_2: { ...fr.slash_menu.heading_2, subtext: "Titre de section" },
-  heading_3: { ...fr.slash_menu.heading_3, subtext: "Petit titre" },
-  toggle_heading: { ...fr.slash_menu.toggle_heading, title: "Titre dépliable 1" },
-  toggle_heading_2: { ...fr.slash_menu.toggle_heading_2, title: "Titre dépliable 2" },
-  toggle_heading_3: { ...fr.slash_menu.toggle_heading_3, title: "Titre dépliable 3" },
-  numbered_list: { ...fr.slash_menu.numbered_list, title: "Liste numérotée", subtext: "1, 2, 3…" },
-  bullet_list: { ...fr.slash_menu.bullet_list, subtext: "Une liste simple" },
-  check_list: { ...fr.slash_menu.check_list, title: "Cases à cocher", subtext: "Une liste de choses à faire" },
-  toggle_list: { ...fr.slash_menu.toggle_list, title: "Liste dépliable", subtext: "Du contenu qu'on ouvre et ferme" },
-  paragraph: { ...fr.slash_menu.paragraph, title: "Texte", subtext: "Un paragraphe" },
-  table: { ...fr.slash_menu.table, subtext: "Lignes et colonnes" },
-  image: { ...fr.slash_menu.image, group: "Médias", subtext: "Importer, glisser ou coller une image" },
-  video: { ...fr.slash_menu.video, group: "Médias", subtext: "Importer ou glisser une vidéo" },
-  audio: { ...fr.slash_menu.audio, group: "Médias", title: "Son", subtext: "Importer ou glisser un son" },
-  file: { ...fr.slash_menu.file, group: "Médias", subtext: "Importer ou glisser un fichier (PDF…)" },
-  emoji: { ...fr.slash_menu.emoji, subtext: "Insérer un emoji" },
-  code_block: { ...fr.slash_menu.code_block, subtext: "Du code, en police à chasse fixe" },
-  divider: { ...fr.slash_menu.divider, title: "Séparateur", subtext: "Une ligne entre deux parties" },
+  ...menus.slash_menu,
+  heading: { ...menus.slash_menu.heading, subtext: tr("Grand titre de partie") },
+  heading_2: { ...menus.slash_menu.heading_2, subtext: tr("Titre de section") },
+  heading_3: { ...menus.slash_menu.heading_3, subtext: tr("Petit titre") },
+  toggle_heading: { ...menus.slash_menu.toggle_heading, title: tr("Titre dépliable 1") },
+  toggle_heading_2: { ...menus.slash_menu.toggle_heading_2, title: tr("Titre dépliable 2") },
+  toggle_heading_3: { ...menus.slash_menu.toggle_heading_3, title: tr("Titre dépliable 3") },
+  numbered_list: { ...menus.slash_menu.numbered_list, title: tr("Liste numérotée"), subtext: "1, 2, 3…" },
+  bullet_list: { ...menus.slash_menu.bullet_list, subtext: tr("Une liste simple") },
+  check_list: { ...menus.slash_menu.check_list, title: tr("Cases à cocher"), subtext: tr("Une liste de choses à faire") },
+  toggle_list: { ...menus.slash_menu.toggle_list, title: tr("Liste dépliable"), subtext: tr("Du contenu qu'on ouvre et ferme") },
+  paragraph: { ...menus.slash_menu.paragraph, title: tr("Texte"), subtext: tr("Un paragraphe") },
+  table: { ...menus.slash_menu.table, subtext: tr("Lignes et colonnes") },
+  image: { ...menus.slash_menu.image, group: tr("Médias"), subtext: tr("Importer, glisser ou coller une image") },
+  video: { ...menus.slash_menu.video, group: tr("Médias"), subtext: tr("Importer ou glisser une vidéo") },
+  audio: { ...menus.slash_menu.audio, group: tr("Médias"), title: tr("Son"), subtext: tr("Importer ou glisser un son") },
+  file: { ...menus.slash_menu.file, group: tr("Médias"), subtext: tr("Importer ou glisser un fichier (PDF…)") },
+  emoji: { ...menus.slash_menu.emoji, subtext: tr("Insérer un emoji") },
+  code_block: { ...menus.slash_menu.code_block, subtext: tr("Du code, en police à chasse fixe") },
+  divider: { ...menus.slash_menu.divider, title: tr("Séparateur"), subtext: tr("Une ligne entre deux parties") },
 };
 
 const FIRST_PAGE = "main";
@@ -181,7 +185,7 @@ export function DocPage({ id }: { id: string }) {
       const arr = pagesArray(doc);
       const i = arr.toArray().findIndex((p) => p.id === pid);
       if (i < 0 || arr.length < 2) return;
-      if (!confirm(`Supprimer la page « ${arr.get(i).title} » et tout son contenu ?`)) return;
+      if (!confirm(tr`Supprimer la page « ${arr.get(i).title} » et tout son contenu ?`)) return;
       doc.transact(() => {
         arr.delete(i, 1);
         const f = doc.getXmlFragment(fragmentName(pid));
@@ -396,22 +400,22 @@ export function DocPage({ id }: { id: string }) {
         <div className="crumbs">
           {libraryAvailable() ? (
             // Back to the folder that holds this document, like every other brick.
-            <a className="icon-btn" data-dada-nav-extra="" href={`/id/library/back?kind=write&ref=${encodeURIComponent(id)}`} title="Retour" aria-label="Retour au dossier">
+            <a className="icon-btn" data-dada-nav-extra="" href={`/id/library/back?kind=write&ref=${encodeURIComponent(id)}`} title={tr("Retour")} aria-label={tr("Retour au dossier")}>
               <Icon name="back" />
             </a>
           ) : (
-            <a className="icon-btn" data-dada-nav-extra="" href={url("/")} title="Accueil" aria-label="Accueil" onClick={(e) => (e.preventDefault(), navigate("/"))}>
+            <a className="icon-btn" data-dada-nav-extra="" href={url("/")} title={tr("Accueil")} aria-label={tr("Accueil")} onClick={(e) => (e.preventDefault(), navigate("/"))}>
               <Icon name="home" />
             </a>
           )}
           <span className="crumb-icon" data-dada-nav-title="">
             <Icon name="doc" />
           </span>
-          <span className="crumb-title" data-dada-nav-title="">{title || "Sans titre"}</span>
+          <span className="crumb-title" data-dada-nav-title="">{title || tr("Sans titre")}</span>
           {/* The tabs of the set this document belongs to (core's /id/nav.js draws them here). */}
           <div data-dada-nav-slot="" />
-          <button className={`status ${synced ? "ok" : ""}`} data-dada-nav-extra={synced && !reading && !refused ? "" : undefined} onClick={() => setHistoryOpen(true)} data-tip="Voir l'historique des versions">
-            {refused ? "Accès retiré" : reading ? "Lecture seule" : synced ? "Enregistré" : "Connexion…"}
+          <button className={`status ${synced ? "ok" : ""}`} data-dada-nav-extra={synced && !reading && !refused ? "" : undefined} onClick={() => setHistoryOpen(true)} data-tip={tr("Voir l'historique des versions")}>
+            {refused ? tr("Accès retiré") : reading ? tr("Lecture seule") : synced ? tr("Enregistré") : tr("Connexion…")}
           </button>
         </div>
         <div className="actions">
@@ -423,16 +427,16 @@ export function DocPage({ id }: { id: string }) {
               </span>
               {activityElsewhere && (
                 <button className="live-chip__go" onClick={() => goTo(activityElsewhere.id)}>
-                  Voir
+                  {tr("Voir")}
                 </button>
               )}
             </span>
           )}
           <TopMenu
             className="who-menu"
-            label="Qui est là"
+            label={tr("Qui est là")}
             button={(open, toggle) => (
-              <button className="presence" onClick={toggle} aria-label="Qui est là" aria-expanded={open} type="button">
+              <button className="presence" onClick={toggle} aria-label={tr("Qui est là")} aria-expanded={open} type="button">
                 {[others.filter((p) => !p.agent), others.filter((p) => p.agent)].map((group, i) => group.length > 0 && (
                   <span className="presence__group" key={i}>
                     {(group.length > 4 ? group.slice(0, 3) : group).map((p) => (
@@ -448,7 +452,7 @@ export function DocPage({ id }: { id: string }) {
           >
             {() => (
               <>
-                <div className="who-head">Dans le document · {people.length}</div>
+                <div className="who-head">{tr("Dans le document · ")}{people.length}</div>
                 {people.map((p) => (
                   <div key={p.key} className="who-row">
                     <span className={`avatar ${p.agent ? "agent" : ""}`} style={{ background: p.agent ? undefined : p.color }}>
@@ -456,24 +460,24 @@ export function DocPage({ id }: { id: string }) {
                     </span>
                     <span className="who-name">
                       {p.name}
-                      {p.me && <span className="who-me"> (toi)</span>}
+                      {p.me && <span className="who-me">{tr(" (toi)")}</span>}
                     </span>
-                    <span className={`who-kind ${p.agent ? "is-agent" : ""}`}>{p.agent ? "Agent" : "Personne"}</span>
+                    <span className={`who-kind ${p.agent ? "is-agent" : ""}`}>{p.agent ? tr("Agent") : tr("Personne")}</span>
                     <span className="who-since">{p.me ? "" : sinceLabel(p.since)}</span>
                   </div>
                 ))}
               </>
             )}
           </TopMenu>
-          <button className="ghost share" title="Partager" onClick={share}>
-            <Icon name="share" /> {copied ? "Lien copié" : "Partager"}
+          <button className="ghost share" title={tr("Partager")} onClick={share}>
+            <Icon name="share" /> {copied ? tr("Lien copié") : tr("Partager")}
           </button>
           {/* Always the last button on the right: everything that can be done with this document. */}
           <TopMenu
             className="docs-menu"
-            label="Menu du document"
+            label={tr("Menu du document")}
             button={(open, toggle) => (
-              <button className={`icon-btn ${open ? "on" : ""}`} onClick={toggle} title="Menu du document" aria-label="Menu du document" aria-expanded={open} type="button">
+              <button className={`icon-btn ${open ? "on" : ""}`} onClick={toggle} title={tr("Menu du document")} aria-label={tr("Menu du document")} aria-expanded={open} type="button">
                 <Icon name="dots" />
               </button>
             )}
@@ -482,16 +486,16 @@ export function DocPage({ id }: { id: string }) {
               <>
                 <button className="menu-item" onClick={() => (close(), setPanel("agent"))}>
                   <Icon name="link" />
-                  <span>Inviter un agent</span>
+                  <span>{tr("Inviter un agent")}</span>
                 </button>
                 <button className="menu-item" onClick={() => (close(), setHistoryOpen(true))}>
                   <Icon name="history" />
-                  <span>Historique des versions</span>
+                  <span>{tr("Historique des versions")}</span>
                 </button>
                 {libraryAvailable() && (
                   <>
                     <div className="menu-sep" />
-                    <div className="dw-menu__head">Exporter</div>
+                    <div className="dw-menu__head">{tr("Exporter")}</div>
                     {EXPORTS.map((f) => (
                       <a
                         key={f.format}
@@ -509,7 +513,7 @@ export function DocPage({ id }: { id: string }) {
                 )}
                 <button className="menu-item" onClick={() => (close(), dispatchEvent(new CustomEvent("dw-shortcuts")))}>
                   <Icon name="text" />
-                  <span>Raccourcis clavier</span>
+                  <span>{tr("Raccourcis clavier")}</span>
                   <kbd>⌘/</kbd>
                 </button>
               </>
@@ -522,23 +526,23 @@ export function DocPage({ id }: { id: string }) {
         <>
         {/* A click beside the panel closes it, like the menus. */}
         <div className="menu-backdrop" onClick={() => setPanel(null)} />
-        <div className="panel" role="dialog" aria-label="Inviter un agent">
-          <div className="panel-title">Faire écrire ton agent dans ce document</div>
+        <div className="panel" role="dialog" aria-label={tr("Inviter un agent")}>
+          <div className="panel-title">{tr("Faire écrire ton agent dans ce document")}</div>
           <ol>
             <li>
-              Ajoute Dada Write comme connecteur, avec cette adresse :
+              {tr("Ajoute Dada Write comme connecteur, avec cette adresse :")}
               <span className="panel-copy">
                 <code>{agentUrl}</code>
-                <button type="button" className="link" onClick={(e) => { void navigator.clipboard?.writeText(agentUrl); e.currentTarget.textContent = "Copié"; }}>
-                  Copier
+                <button type="button" className="link" onClick={(e) => { void navigator.clipboard?.writeText(agentUrl); e.currentTarget.textContent = tr("Copié"); }}>
+                  {tr("Copier")}
                 </button>
               </span>
             </li>
-            <li>Dans la conversation, demande par exemple : « Relis le document {title ? `“${title}”` : ""} et propose une conclusion ».</li>
-            <li>Ses modifications apparaissent ici en direct, avec son nom.</li>
+            <li>{tr("Dans la conversation, demande par exemple : « Relis le document ")}{title ? `“${title}”` : ""}{tr(" et propose une conclusion ».")}</li>
+            <li>{tr("Ses modifications apparaissent ici en direct, avec son nom.")}</li>
           </ol>
           <button className="link" onClick={() => setPanel(null)}>
-            Fermer
+            {tr("Fermer")}
           </button>
         </div>
         </>
@@ -551,7 +555,7 @@ export function DocPage({ id }: { id: string }) {
           ref={titleRef}
           className="title"
           rows={1}
-          placeholder="Sans titre"
+          placeholder={tr("Sans titre")}
           value={title}
           readOnly={reading || refused}
           onChange={(e) => changeTitle(e.target.value)}
@@ -565,22 +569,22 @@ export function DocPage({ id }: { id: string }) {
         <div className="meta-pills">
           <span className="pill">
             <Icon name="clock" />
-            {new Date(meta.createdAt ?? Date.now()).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" })}
+            {new Date(meta.createdAt ?? Date.now()).toLocaleDateString(LOCALE, { day: "numeric", month: "short", year: "numeric" })}
           </span>
           {meta.createdBy && <span className="pill">{meta.createdBy}</span>}
         </div>
-        <PageEditor key={pageId} doc={doc} docId={id} provider={provider} pageId={pageId} title={title} focusRef={focusEditor} mode={mode} reading={reading || refused} onMode={setMode} onFonts={() => setFontsOpen(true)} fontLabel={fonts.body ?? "Thème"} />
+        <PageEditor key={pageId} doc={doc} docId={id} provider={provider} pageId={pageId} title={title} focusRef={focusEditor} mode={mode} reading={reading || refused} onMode={setMode} onFonts={() => setFontsOpen(true)} fontLabel={fonts.body ?? tr("Thème")} />
         {incoming && (
           <section className="backlinks">
-            <div className="backlinks-title">Liens vers cette page</div>
+            <div className="backlinks-title">{tr("Liens vers cette page")}</div>
             {incoming.length === 0 ? (
-              <div className="backlinks-empty">Aucun pour l'instant. Tapez @ dans un autre document pour lier celui-ci.</div>
+              <div className="backlinks-empty">{tr("Aucun pour l'instant. Tapez @ dans un autre document pour lier celui-ci.")}</div>
             ) : (
               incoming.map((l) => (
                 <a key={l.id} className="backlink" href={goUrl(l.id)}>
                   <span className="mention-menu-icon">{kindIcon(l.kind)}</span>
                   <span>{l.title}</span>
-                  <span className="muted">{[KIND_LABELS[l.kind], (l.path ?? []).join(" / ")].filter(Boolean).join(" · ")}</span>
+                  <span className="muted">{[tr(KIND_LABELS[l.kind] ?? ""), (l.path ?? []).join(" / ")].filter(Boolean).join(" · ")}</span>
                 </a>
               ))
             )}
@@ -611,19 +615,19 @@ export function DocPage({ id }: { id: string }) {
 
 const MOD = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
 const SHORTCUTS: [string, [string, string][]][] = [
-  ["Général", [["Annuler", `${MOD}Z`], ["Rétablir", `${MOD}⇧Z`], ["Raccourcis clavier", `${MOD}/`], ["Passer du titre au texte", "Entrée"]]],
-  ["Texte", [["Gras", `${MOD}B`], ["Italique", `${MOD}I`], ["Souligné", `${MOD}U`], ["Barré", `${MOD}⇧S`], ["Code", `${MOD}E`], ["Lien", `${MOD}K`]]],
-  ["Blocs", [["Texte", `${MOD}⌥0`], ["Titre 1, 2, 3", `${MOD}⌥1 · 2 · 3`], ["Liste à puces", "- espace"], ["Liste numérotée", "1. espace"], ["Case à cocher", "[] espace"], ["Citation", "> espace"], ["Bloc de code", "``` espace"], ["Séparateur", "---"]]],
-  ["Insertion", [["Insérer un bloc", "/"], ["Lier une page, un dossier, un document", "@"], ["Note de bas de page", `${MOD}⌥F`], ["Monter ou descendre un bloc", `${MOD}⇧↑ ↓`], ["Augmenter le retrait", "Tab"], ["Diminuer le retrait", "⇧Tab"]]],
+  [tr("Général"), [[tr("Annuler|undo"), `${MOD}Z`], [tr("Rétablir"), `${MOD}⇧Z`], [tr("Raccourcis clavier"), `${MOD}/`], [tr("Passer du titre au texte"), tr("Entrée")]]],
+  [tr("Texte"), [[tr("Gras"), `${MOD}B`], [tr("Italique"), `${MOD}I`], [tr("Souligné"), `${MOD}U`], [tr("Barré"), `${MOD}⇧S`], [tr("Code"), `${MOD}E`], [tr("Lien"), `${MOD}K`]]],
+  [tr("Blocs"), [[tr("Texte"), `${MOD}⌥0`], [tr("Titre 1, 2, 3"), `${MOD}⌥1 · 2 · 3`], [tr("Liste à puces"), tr("- espace")], [tr("Liste numérotée"), tr("1. espace")], [tr("Case à cocher"), tr("[] espace")], [tr("Citation"), tr("> espace")], [tr("Bloc de code"), "``` espace"], [tr("Séparateur"), "---"]]],
+  [tr("Insertion"), [[tr("Insérer un bloc"), "/"], [tr("Lier une page, un dossier, un document"), "@"], [tr("Note de bas de page"), `${MOD}⌥F`], [tr("Monter ou descendre un bloc"), `${MOD}⇧↑ ↓`], [tr("Augmenter le retrait"), tr("Tab")], [tr("Diminuer le retrait"), "⇧Tab"]]],
 ];
 
 function Shortcuts({ onClose }: { onClose: () => void }) {
   return (
     <div className="modal" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog keys" role="dialog" aria-label="Raccourcis clavier">
+      <div className="dialog keys" role="dialog" aria-label={tr("Raccourcis clavier")}>
         <div className="dialog-head">
-          <h2>Raccourcis clavier</h2>
-          <button className="icon-btn" onClick={onClose} aria-label="Fermer">
+          <h2>{tr("Raccourcis clavier")}</h2>
+          <button className="icon-btn" onClick={onClose} aria-label={tr("Fermer")}>
             <Icon name="x" />
           </button>
         </div>
@@ -726,7 +730,7 @@ function Tabs({
           {editing === p.id ? (
             <input
               className="tab-rename"
-              aria-label="Nom de la page"
+              aria-label={tr("Nom de la page")}
               defaultValue={p.title}
               autoFocus
               onFocus={(e) => e.currentTarget.select()}
@@ -742,11 +746,11 @@ function Tabs({
             <span className="doc-title">{p.title}</span>
           )}
           <span className="page-tools">
-            <button title="Renommer" aria-label="Renommer" onClick={(e) => (e.stopPropagation(), setEditing(p.id))}>
+            <button title={tr("Renommer")} aria-label={tr("Renommer")} onClick={(e) => (e.stopPropagation(), setEditing(p.id))}>
               ✎
             </button>
             {pages.length > 1 && (
-              <button title="Supprimer" aria-label="Supprimer" onClick={(e) => (e.stopPropagation(), actions.remove(p.id))}>
+              <button title={tr("Supprimer")} aria-label={tr("Supprimer")} onClick={(e) => (e.stopPropagation(), actions.remove(p.id))}>
                 ×
               </button>
             )}
@@ -759,12 +763,12 @@ function Tabs({
   if (pinned) {
     return (
       <nav className="tabs-column">
-        <button className="tabs-head" onClick={() => onPin(false)} title="Replier les pages">
+        <button className="tabs-head" onClick={() => onPin(false)} title={tr("Replier les pages")}>
           <LinesIcon /> Pages <Chevron />
         </button>
         {list()}
         <button className="tab-item add" onClick={addPage}>
-          <span className="tab-mark">＋</span> Nouvelle page
+          <span className="tab-mark">＋</span>{tr(" Nouvelle page")}
         </button>
       </nav>
     );
@@ -784,11 +788,11 @@ function Tabs({
           <div className="menu tabs-menu">
             {list(() => setOpen(false))}
             <button className="tab-item add muted-item" onClick={addPage}>
-              <span className="tab-mark" /> Nouvelle page
+              <span className="tab-mark" />{tr(" Nouvelle page")}
             </button>
             <div className="menu-sep" />
             <label className="menu-item toggle-row">
-              Afficher sur la page
+              {tr("Afficher sur la page")}
               <input type="checkbox" className="switch" checked={pinned} onChange={(e) => (onPin(e.target.checked), setOpen(false))} />
             </label>
           </div>
@@ -841,14 +845,14 @@ function PageEditor({
   const sendFile = async (file: File): Promise<string | Record<string, unknown>> => {
     const image = isImageFile(file);
     uploadsRef.current += 1;
-    setUploadNote({ text: image ? "Envoi de l'image…" : `Envoi de ${file.name}…`, busy: true });
+    setUploadNote({ text: image ? tr("Envoi de l'image…") : tr`Envoi de ${file.name}…`, busy: true });
     try {
       if (!image) return await uploadAny(docId, file);
       const address = await uploadImage(docId, file);
       // A HEIC or TIFF dropped in Chrome lands as a plain file block: show it as an image.
       return { type: "image", props: { url: address, name: file.name } };
     } catch (error) {
-      setUploadNote({ text: `« ${file.name} » : ${error instanceof ImageError ? error.message : "l'envoi n'a pas marché. Réessayez."}`, busy: false });
+      setUploadNote({ text: tr`« ${file.name} » : ${error instanceof ImageError ? error.message : tr("l'envoi n'a pas marché. Réessayez.")}`, busy: false });
       setTimeout(() => setUploadNote((n) => (n && !n.busy ? null : n)), 5000);
       uploadsRef.current -= 1;
       throw error;
@@ -868,7 +872,7 @@ function PageEditor({
   const editor = useCreateBlockNote(
     withCollaboration({
       schema,
-      dictionary: { ...fr, placeholders: PLACEHOLDERS, slash_menu: SLASH_MENU, comments: { ...fr.comments, save_button_text: "Envoyer" }, file_panel: FILE_PANEL, file_blocks: FILE_BLOCKS },
+      dictionary: { ...menus, placeholders: PLACEHOLDERS, slash_menu: SLASH_MENU, comments: { ...menus.comments, save_button_text: tr("Envoyer") }, file_panel: FILE_PANEL, file_blocks: FILE_BLOCKS },
       // Tables like Claude's documents: header row and column, merged cells, cell colours.
       tables: { splitCells: true, cellBackgroundColor: true, cellTextColor: true, headers: true },
       // Pictures and files: the "Téléverser" tab, a drop or a paste (see images.ts).
@@ -1031,7 +1035,7 @@ function PageEditor({
     const targets = await searchTargets(query);
     return targets.map((t) => ({
       title: t.title,
-      subtext: [KIND_LABELS[t.kind] ?? "", t.path].filter(Boolean).join(" · "),
+      subtext: [tr(KIND_LABELS[t.kind] ?? ""), t.path].filter(Boolean).join(" · "),
       icon: <span className={`mention-menu-icon mention-${t.kind}`}>{kindIcon(t.kind)}</span>,
       onItemClick: () => {
         editor.insertInlineContent([{ type: "mention", props: { id: t.id, kind: t.kind, title: t.title, href: t.href } }, " "]);
@@ -1044,26 +1048,26 @@ function PageEditor({
     const base = getDefaultReactSlashMenuItems(editor).filter((i) => !HIDDEN_SLASH.has((i as { key?: string }).key ?? ""));
     const extra: DefaultReactSuggestionItem[] = [
       {
-        title: "Date du jour",
-        subtext: "Écrit la date d'aujourd'hui",
-        aliases: ["date", "aujourd'hui", "jour"],
-        group: "Insérer",
+        title: tr("Date du jour"),
+        subtext: tr("Écrit la date d'aujourd'hui"),
+        aliases: ["date", tr("aujourd'hui"), "jour"],
+        group: tr("Insérer"),
         icon: <Icon name="clock" size={18} />,
-        onItemClick: () => editor.insertInlineContent(new Date().toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: "numeric" }) + " "),
+        onItemClick: () => editor.insertInlineContent(new Date().toLocaleDateString(LOCALE, { day: "numeric", month: "long", year: "numeric" }) + " "),
       },
       {
-        title: "Note de bas de page",
-        subtext: "Une précision en bas de la page",
-        aliases: ["note", "footnote", "bas de page"],
-        group: "Insérer",
+        title: tr("Note de bas de page"),
+        subtext: tr("Une précision en bas de la page"),
+        aliases: ["note", "footnote", tr("bas de page")],
+        group: tr("Insérer"),
         icon: <Icon name="footnote" size={18} />,
         onItemClick: () => insertFootnote(editor),
       },
       {
-        title: "Lien vers une page",
-        subtext: "Un document, un projet ou un dossier (ou tapez @)",
+        title: tr("Lien vers une page"),
+        subtext: tr("Un document, un projet ou un dossier (ou tapez @)"),
         aliases: ["lien", "mention", "page", "@"],
-        group: "Insérer",
+        group: tr("Insérer"),
         icon: <Icon name="link" size={18} />,
         onItemClick: () => {
           const ext = editor.getExtension("suggestionMenu") as { openSuggestionMenu?: (c: string) => void } | undefined;
@@ -1107,11 +1111,11 @@ function PageEditor({
               <Dropdown
                 icon="suggest"
                 label={String(suggestionCount)}
-                title="Suggestions"
-                header={`${suggestionCount} suggestion${suggestionCount > 1 ? "s" : ""} sur cette page`}
+                title={tr("Suggestions")}
+                header={tr`${suggestionCount} suggestion${suggestionCount > 1 ? "s" : ""} sur cette page`}
                 choices={[
-                  { id: "accept", label: "Tout accepter", icon: "check" },
-                  { id: "reject", label: "Tout refuser", icon: "x" },
+                  { id: "accept", label: tr("Tout accepter"), icon: "check" },
+                  { id: "reject", label: tr("Tout refuser"), icon: "x" },
                 ]}
                 onPick={(id) => resolveSuggestion(editor, doc, id === "accept")}
               />
@@ -1133,7 +1137,7 @@ function commentText(body: unknown): string {
 
 function sinceLabel(t: number) {
   const m = Math.round((Date.now() - t) / 60000);
-  return m < 1 ? "à l'instant" : m < 60 ? `depuis ${m} min` : `depuis ${Math.round(m / 60)} h`;
+  return m < 1 ? tr("à l'instant") : m < 60 ? tr`depuis ${m} min` : tr`depuis ${Math.round(m / 60)} h`;
 }
 
 function isAgentName(name: string) {

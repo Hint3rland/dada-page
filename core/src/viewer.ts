@@ -8,6 +8,7 @@ import { parseSkill, skillHtml } from "./skill-format.ts";
 import * as botttsNeutral from "@dicebear/bottts-neutral";
 import { esc } from "./views.ts";
 import { lineDiff } from "./work-routes.ts";
+import { locale, tr } from "./lang/index.ts";
 
 /** Calm colours, one per person or agent, stable for a given key. */
 const PALETTE = ["#2f6fdf", "#d9480f", "#2b8a3e", "#9c36b5", "#c2255c", "#0b7285", "#e67700", "#5f3dc4"];
@@ -52,15 +53,15 @@ export const agentFaceUrl = (agentId: string) => `/id/avatars/${encodeURICompone
 export function avatar(who: Who, size = 26): string {
   const color = colorOf(who.key);
   if (who.owner !== null && who.key.startsWith("agt_"))
-    return `<img class="av agent face" src="${agentFaceUrl(who.key)}" width="${size}" height="${size}" style="width:${size}px;height:${size}px" alt="" title="${esc(`${who.name} · agent de ${who.owner}`)}">`;
+    return `<img class="av agent face" src="${agentFaceUrl(who.key)}" width="${size}" height="${size}" style="width:${size}px;height:${size}px" alt="" title="${esc(tr`${who.name} · agent de ${who.owner}`)}">`;
   const style = `--c:${color};width:${size}px;height:${size}px;font-size:${Math.round(size * 0.4)}px`;
   return who.owner !== null
-    ? `<span class="av agent" style="${style}" title="${esc(`${who.name} · agent de ${who.owner}`)}">${esc((who.name.trim()[0] ?? "A").toUpperCase())}</span>`
+    ? `<span class="av agent" style="${style}" title="${esc(tr`${who.name} · agent de ${who.owner}`)}">${esc((who.name.trim()[0] ?? "A").toUpperCase())}</span>`
     : `<span class="av" style="${style}" title="${esc(who.name)}">${esc(initials(who.name))}</span>`;
 }
 
 export function whoLine(who: Who): string {
-  return who.owner !== null ? `<b>${esc(who.name)}</b><span class="for"> pour ${esc(who.owner)}</span>` : `<b>${esc(who.name)}</b>`;
+  return who.owner !== null ? tr`<b>${esc(who.name)}</b><span class="for"> pour ${esc(who.owner)}</span>` : `<b>${esc(who.name)}</b>`;
 }
 
 /** Day heading in French: Aujourd'hui, Hier, or "10 décembre". */
@@ -68,13 +69,13 @@ export function dayLabel(iso: string, now = new Date()): string {
   const d = new Date(iso);
   const start = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const diff = Math.round((start(now) - start(d)) / 86_400_000);
-  if (diff === 0) return "Aujourd'hui";
-  if (diff === 1) return "Hier";
-  return d.toLocaleDateString("fr-FR", { day: "numeric", month: "long", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" });
+  if (diff === 0) return tr("Aujourd'hui");
+  if (diff === 1) return tr("Hier");
+  return d.toLocaleDateString(locale(), { day: "numeric", month: "long", year: d.getFullYear() === now.getFullYear() ? undefined : "numeric" });
 }
 
 export function timeOf(iso: string): string {
-  return new Date(iso).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  return new Date(iso).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
 }
 
 /** The words a reader sees, one line per block, for pages, decks and documents. */
@@ -133,9 +134,9 @@ export function changeList(kind: string, before: string, after: string, max = 14
     }
     i = e;
   }
-  if (!rows.length) return `<p class="vw-muted">Le texte ne change pas (seule la mise en forme change).</p>`;
+  if (!rows.length) return tr`<p class="vw-muted">Le texte ne change pas (seule la mise en forme change).</p>`;
   const shown = rows.slice(0, max);
-  return `<ul class="chg">${shown.map((r) => `<li class="${r.kind}">${esc(r.text)}</li>`).join("")}</ul>${rows.length > max ? `<p class="vw-muted">et ${rows.length - max} autres lignes.</p>` : ""}`;
+  return `<ul class="chg">${shown.map((r) => `<li class="${r.kind}">${esc(r.text)}</li>`).join("")}</ul>${rows.length > max ? tr`<p class="vw-muted">et ${rows.length - max} autres lignes.</p>` : ""}`;
 }
 
 /** A preview of one version: the page itself, or its text for decks and documents. */

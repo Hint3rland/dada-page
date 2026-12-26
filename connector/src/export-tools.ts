@@ -50,7 +50,7 @@ export function registerExportTools(server: McpServer, library: LibraryClient, t
     },
     async ({ id, format }, ctx): Promise<CallToolResult> =>
       runLong(ctx, tasks, async (report, signal) => {
-        await report(0, 3, "Préparation de l'export");
+        await report(0, 3, "Preparing the export");
         const info = await library.core<ExportInfo>("GET", `/export/${encodeURIComponent(id)}`);
         const allowed = info.formats.map((f) => f.format);
         if (!allowed.includes(format)) {
@@ -72,14 +72,14 @@ export function registerExportTools(server: McpServer, library: LibraryClient, t
             // A report every half megabyte is enough for a progress bar.
             if (total && got - last > 512 * 1024) {
               last = got;
-              await report(2 + got / total, 3, "Téléchargement");
+              await report(2 + got / total, 3, "Downloading");
             }
           }
         }
         const bytes = Buffer.concat(chunks);
         const mimeType = (res.headers.get("content-type") ?? "application/octet-stream").split(";")[0]!.trim();
         const name = fileName(res.headers.get("content-disposition"), `${info.title}.${format}`);
-        await report(3, 3, "Prêt");
+        await report(3, 3, "Ready");
         // pdf: core answers with a page that prints itself in the browser, not a PDF file.
         const printPage = format === "pdf";
         const isText = !printPage && /^text\/|json|svg|markdown|csv/.test(mimeType);

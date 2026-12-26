@@ -6,6 +6,7 @@
  * - "file info": what the file itself says (camera, lens, exposure, software, colours, codec), read
  *   with ffprobe. Where a photo was taken (GPS) is never kept: a team page is not the place for it.
  */
+import { tr } from "./lang/index.ts";
 export interface MadeWith {
   /** e.g. "Photo", "Image générée", "Rendu 3D", "Montage". */
   technique?: string;
@@ -147,7 +148,7 @@ export function readSheet(p: Probed, kind: string): { info: FileInfo; made: Made
     const rate = Number(v.bit_rate ?? p.format?.bit_rate);
     put("video", [`${v.codec_name ?? ""}`.toUpperCase() + (v.profile && !/^(unknown|-?\d+)$/i.test(v.profile) ? ` ${v.profile}` : ""), fps ? `${short(fps, 3)} i/s` : "", rate > 0 ? `${short(rate / 1e6)} Mbit/s` : ""].filter(Boolean).join(" · "));
   }
-  if (a) put("audio", [`${a.codec_name ?? ""}`.toUpperCase(), Number(a.sample_rate) ? `${short(Number(a.sample_rate) / 1000)} kHz` : "", a.channels === 1 ? "mono" : a.channels === 2 ? "stéréo" : a.channels ? `${a.channels} pistes` : ""].filter(Boolean).join(" · "));
+  if (a) put("audio", [`${a.codec_name ?? ""}`.toUpperCase(), Number(a.sample_rate) ? `${short(Number(a.sample_rate) / 1000)} kHz` : "", a.channels === 1 ? "mono" : a.channels === 2 ? tr("stéréo") : a.channels ? `${a.channels} pistes` : ""].filter(Boolean).join(" · "));
   if (v) {
     const known = (s?: string) => (s && !/^(unknown|reserved|unspecified)$/.test(s) ? s : "");
     const bits = /(?:p|le|be|gray)(10|12|14|16)(?:le|be)?$/.exec(v.pix_fmt ?? "")?.[1] ?? (/48|64/.test(v.pix_fmt ?? "") ? "16" : "8");
@@ -161,13 +162,13 @@ export function readSheet(p: Probed, kind: string): { info: FileInfo; made: Made
     const cut = recipe.search(/(^|\n)\s*(Negative prompt:|Steps: \d+)/);
     const pick = (name: string) => new RegExp(`(?:^|[,\\n]) *${name}: *([^,\\n]+)`).exec(recipe)?.[1];
     made = mergeMadeWith(null, {
-      technique: "Image générée",
+      technique: tr("Image générée"),
       model: pick("Model"),
       prompt: cut > 0 ? recipe.slice(0, cut) : cut < 0 ? recipe : "",
       context: [
-        { name: "Consigne négative", value: /Negative prompt: *([\s\S]*?)(?:\nSteps:|$)/.exec(recipe)?.[1] },
+        { name: tr("Consigne négative"), value: /Negative prompt: *([\s\S]*?)(?:\nSteps:|$)/.exec(recipe)?.[1] },
         { name: "Seed", value: pick("Seed") },
-        { name: "Étapes", value: pick("Steps") },
+        { name: tr("Étapes"), value: pick("Steps") },
         { name: "Sampler", value: pick("Sampler") },
       ],
     });

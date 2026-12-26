@@ -12,6 +12,7 @@ import type { Themes } from "./themes.ts";
 import type { VersionStore } from "./versions.ts";
 import type { Work } from "./work.ts";
 import type { Actor } from "./work-routes.ts";
+import { lang, tr, withLang } from "./lang/index.ts";
 
 /**
  * Sending a project or a folder to another organisation, whole.
@@ -209,13 +210,14 @@ const viewerOf = (a: Actor): Viewer => ({ userId: a.user.id, workspaceId: a.work
 const sheetActor = (a: Actor) => ({ userId: a.user.id, userName: a.user.name || a.user.email, workspaceId: a.workspaceId, agent: a.agent?.name ?? null });
 const MEDIA_RE = /\/id\/media\/(med_[a-f0-9]{32})\/([^"'\s)<>?#\\]+)/g;
 const LIBRARY_RE = /\/id\/mediatheque\/m\/(mit_[a-f0-9]{20})/g;
-const ALWAYS_STAYS = "Les anciennes versions, les commentaires des pages Web et des decks, et les clés d'agents.";
+const ALWAYS_STAYS = () => tr("Les anciennes versions, les commentaires des pages Web et des decks, et les clés d'agents.");
 export const sizeFr = (bytes: number): string =>
-  bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1).replace(".", ",")} Go` : `${Math.max(1, Math.round(bytes / 1024 ** 2))} Mo`;
+  bytes >= 1024 ** 3 ? tr`${(bytes / 1024 ** 3).toFixed(1).replace(".", lang() === "fr" ? "," : ".")} Go` : tr`${Math.max(1, Math.round(bytes / 1024 ** 2))} Mo`;
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n > 1 ? many : one}`;
 const CANVAS_FILE_RE = /\/id\/canvas-files\/([a-f0-9]{16,64})\.[a-z0-9]+/g;
 const THEME_FILE_RE = /\/id\/theme-files\/([a-f0-9]{40}\.(?:svg|png|jpg|webp|woff2))/g;
 const KIND_FR: Record<string, string> = { page: "page Web", deck: "deck", write: "doc", sheet: "sheet", board: "canvas" };
+const kindName = (kind: string): string => tr(KIND_FR[kind] ?? kind);
 
 /** Replaces every key of `map` found in `s` by its value. Longest keys first, so an address wins over the id inside it. */
 export function replaceAll(s: string, map: Map<string, string>): string {
@@ -295,17 +297,17 @@ export function unpackBundle(zip: Uint8Array): Bundle {
   try {
     files = unzipSync(zip);
   } catch {
-    throw new TransferError(400, "Ce fichier n'est pas un projet Dada Page (.dada).");
+    throw new TransferError(400, tr("Ce fichier n'est pas un projet Dada Page (.dada)."));
   }
   const raw = files["manifest.json"];
-  if (!raw) throw new TransferError(400, "Ce fichier n'est pas un projet Dada Page (.dada) : il n'a pas de sommaire.");
+  if (!raw) throw new TransferError(400, tr("Ce fichier n'est pas un projet Dada Page (.dada) : il n'a pas de sommaire."));
   let manifest: BundleManifest;
   try {
     manifest = JSON.parse(strFromU8(raw)) as BundleManifest;
   } catch {
-    throw new TransferError(400, "Le sommaire du fichier est illisible.");
+    throw new TransferError(400, tr("Le sommaire du fichier est illisible."));
   }
-  if (manifest.format !== BUNDLE_FORMAT) throw new TransferError(400, `Ce fichier vient d'une version de Dada Page que celle-ci ne lit pas (${String(manifest.format)}).`);
+  if (manifest.format !== BUNDLE_FORMAT) throw new TransferError(400, tr`Ce fichier vient d'une version de Dada Page que celle-ci ne lit pas (${String(manifest.format)}).`);
   delete files["manifest.json"];
   return { manifest, files };
 }
@@ -324,8 +326,8 @@ export class Transfers {
     const { library } = this.d;
     const viewer = viewerOf(a);
     const root = library.folder(folderId);
-    if (!root || root.workspace_id !== a.workspaceId || !library.canSeeFolder(viewer, root.id)) throw new TransferError(404, "Projet introuvable, ou vous n'y avez pas accès.");
-    if (!this.canSend(a, root)) throw new TransferError(403, "Seuls les propriétaires, les admins et les responsables du projet peuvent l'envoyer ailleurs.");
+    if (!root || root.workspace_id !== a.workspaceId || !library.canSeeFolder(viewer, root.id)) throw new TransferError(404, tr("Projet introuvable, ou vous n'y avez pas accès."));
+    if (!this.canSend(a, root)) throw new TransferError(403, tr("Seuls les propriétaires, les admins et les responsables du projet peuvent l'envoyer ailleurs."));
 
     const tree = library.tree(viewer);
     const children = new Map<string, Folder[]>();
@@ -386,7 +388,7 @@ export class Transfers {
     // The media library's files in these folders, and those the pages link to: what is left of the budget.
     const left: string[] = [];
     const libraryMedia = this.libraryMedia(a, inside, texts, MEDIA_LIMIT - mediaBytes, files, left);
-    if (mediaLeft) left.push(`${plural(mediaLeft, "média des pages", "médias des pages")} au-delà de la limite de ${sizeFr(MEDIA_LIMIT)} par envoi : ils restent lus depuis l'organisation de départ.`);
+    if (mediaLeft) left.push(tr`${plural(mediaLeft, tr("média des pages"), tr("médias des pages"))} au-delà de la limite de ${sizeFr(MEDIA_LIMIT)} par envoi : ils restent lus depuis l'organisation de départ.`);
 
     // Canvas pictures (kept by content hash).
     const canvasFiles = new Set<string>();
@@ -597,9 +599,9 @@ export class Transfers {
         origin: item.original.where === "here" ? null : { kind: item.original.where, label: item.original.label, path: item.original.path, url: item.original.url },
       });
     }
-    if (heavy) left.push(`${plural(heavy, "original", "originaux")} de la médiathèque (${sizeFr(heavyBytes)}) au-delà de la limite de ${sizeFr(MEDIA_LIMIT)} par envoi : seul leur aperçu est parti, les originaux restent dans l'organisation de départ.`);
-    if (onDrive) left.push(`${plural(onDrive, "original", "originaux")} de la médiathèque ${onDrive > 1 ? "sont" : "est"} rangé${onDrive > 1 ? "s" : ""} ailleurs (un Drive, un disque) : seul l'aperçu et le lien vers l'original sont partis.`);
-    if (lost) left.push(`${plural(lost, "média", "médias")} de la médiathèque sans fichier ici ni aperçu : seule leur fiche est partie.`);
+    if (heavy) left.push(tr`${plural(heavy, tr("original"), tr("originaux"))} de la médiathèque (${sizeFr(heavyBytes)}) au-delà de la limite de ${sizeFr(MEDIA_LIMIT)} par envoi : seul leur aperçu est parti, les originaux restent dans l'organisation de départ.`);
+    if (onDrive) left.push(tr`${plural(onDrive, tr("original"), tr("originaux"))} de la médiathèque ${onDrive > 1 ? tr("sont") : tr("est")} rangé${onDrive > 1 ? "s" : ""} ailleurs (un Drive, un disque) : seul l'aperçu et le lien vers l'original sont partis.`);
+    if (lost) left.push(tr`${plural(lost, tr("média"), tr("médias"))} de la médiathèque sans fichier ici ni aperçu : seule leur fiche est partie.`);
     return out;
   }
 
@@ -608,7 +610,7 @@ export class Transfers {
     const { library } = this.d;
     const viewer = viewerOf(a);
     const root = library.folder(folderId);
-    if (!root || root.workspace_id !== a.workspaceId || !library.canSeeFolder(viewer, root.id)) throw new TransferError(404, "Projet introuvable, ou vous n'y avez pas accès.");
+    if (!root || root.workspace_id !== a.workspaceId || !library.canSeeFolder(viewer, root.id)) throw new TransferError(404, tr("Projet introuvable, ou vous n'y avez pas accès."));
     const tree = library.tree(viewer);
     const children = new Map<string, Folder[]>();
     for (const f of tree.folders) if (f.parent_id) children.set(f.parent_id, [...(children.get(f.parent_id) ?? []), f]);
@@ -638,27 +640,27 @@ export class Transfers {
         heavyBytes += row.bytes;
       } else budget -= row.bytes;
     }
-    const what = root.parent_id ? "dossier" : "projet";
+    const what = root.parent_id ? tr("dossier") : tr("projet");
     const parts = [
-      counts.folders ? plural(counts.folders, "sous-dossier") : "",
-      counts.page ? plural(counts.page!, "page Web", "pages Web") : "",
+      counts.folders ? plural(counts.folders, tr("sous-dossier")) : "",
+      counts.page ? plural(counts.page!, tr("page Web"), tr("pages Web")) : "",
       counts.deck ? plural(counts.deck!, "deck") : "",
       counts.write ? plural(counts.write!, "doc") : "",
       counts.sheet ? plural(counts.sheet!, "sheet") : "",
       counts.board ? plural(counts.board!, "canvas", "canvas") : "",
     ].filter(Boolean);
     const travels = [
-      parts.length ? `${parts.join(", ")}.` : `Le ${what} est vide.`,
-      files ? `${plural(files, "média", "médias")} de la médiathèque (${sizeFr(bytes)}), avec leurs tags et leur statut, et les images des pages.` : "Les images des pages.",
-      root.parent_id ? "Le thème et les liens entre les pages." : "La skill, les règles, le thème, les tâches ouvertes et les liens entre les pages.",
+      parts.length ? `${parts.join(", ")}.` : tr`Le ${what} est vide.`,
+      files ? tr`${plural(files, tr("média"), tr("médias"))} de la médiathèque (${sizeFr(bytes)}), avec leurs tags et leur statut, et les images des pages.` : tr("Les images des pages."),
+      root.parent_id ? tr("Le thème et les liens entre les pages.") : tr("La skill, les règles, le thème, les tâches ouvertes et les liens entre les pages."),
       access.open
-        ? `Le ${what} est ouvert à toute l'équipe : il le sera aussi à l'arrivée.`
-        : `Le ${what} est privé : il le restera à l'arrivée, avec les personnes nommées qui sont aussi dans l'autre organisation.`,
+        ? tr`Le ${what} est ouvert à toute l'équipe : il le sera aussi à l'arrivée.`
+        : tr`Le ${what} est privé : il le restera à l'arrivée, avec les personnes nommées qui sont aussi dans l'autre organisation.`,
     ];
-    const stays = [ALWAYS_STAYS];
-    if (heavy) stays.push(`${plural(heavy, "original", "originaux")} de la médiathèque (${sizeFr(heavyBytes)}) dépassent la limite de ${sizeFr(MEDIA_LIMIT)} par envoi : seul leur aperçu partira. Pour tout emporter, envoyez plutôt les sous-dossiers un par un.`);
-    if (onDrive) stays.push(`${plural(onDrive, "original", "originaux")} de la médiathèque ${onDrive > 1 ? "sont rangés" : "est rangé"} ailleurs (un Drive, un disque) : seul l'aperçu et le lien vers l'original partiront.`);
-    if (budget < MEDIA_LIMIT * 0.1) stays.push("Les images des pages comptent aussi dans la limite : celles qui ne tiendront plus resteront lues depuis cette organisation.");
+    const stays = [ALWAYS_STAYS()];
+    if (heavy) stays.push(tr`${plural(heavy, tr("original"), tr("originaux"))} de la médiathèque (${sizeFr(heavyBytes)}) dépassent la limite de ${sizeFr(MEDIA_LIMIT)} par envoi : seul leur aperçu partira. Pour tout emporter, envoyez plutôt les sous-dossiers un par un.`);
+    if (onDrive) stays.push(tr`${plural(onDrive, tr("original"), tr("originaux"))} de la médiathèque ${onDrive > 1 ? "sont rangés" : "est rangé"} ailleurs (un Drive, un disque) : seul l'aperçu et le lien vers l'original partiront.`);
+    if (budget < MEDIA_LIMIT * 0.1) stays.push(tr("Les images des pages comptent aussi dans la limite : celles qui ne tiendront plus resteront lues depuis cette organisation."));
     return { name: root.name, kind: root.parent_id ? "folder" : "project", private: !access.open, counts, library: { files, bytes, heavy, on_drive: onDrive }, limit_bytes: MEDIA_LIMIT, travels, stays };
   }
 
@@ -674,7 +676,7 @@ export class Transfers {
       case "page": {
         const live = await source?.page(a, item.ref).catch(() => null);
         const html = live?.html ?? (await versions.readAt(a.workspaceId, "page", item.ref, "index.html", "main").catch(() => null));
-        if (!html) throw new Error("la page n'a pas pu être lue");
+        if (!html) throw new Error(tr("la page n'a pas pu être lue"));
         return put({ html });
       }
       case "deck": {
@@ -684,7 +686,7 @@ export class Transfers {
           const saved = await versions.readAt(a.workspaceId, "deck", item.ref, "deck.json", "main").catch(() => null);
           if (saved) deck = JSON.parse(saved);
         }
-        if (!deck) throw new Error("le deck n'a pas pu être lu");
+        if (!deck) throw new Error(tr("le deck n'a pas pu être lu"));
         return put({ deck });
       }
       case "write": {
@@ -697,7 +699,7 @@ export class Transfers {
         }
         const md = (await source?.writeMarkdown(a, item.ref).catch(() => null)) ?? null;
         const saved = md ?? (await versions.readAt(a.workspaceId, "write", item.ref, "doc.md", "main").then((m) => (m ? { title: item.title, markdown: m } : null)).catch(() => null));
-        if (!saved) throw new Error("le doc n'a pas pu être lu");
+        if (!saved) throw new Error(tr("le doc n'a pas pu être lu"));
         return put({ title: saved.title, markdown: saved.markdown });
       }
       case "sheet": {
@@ -712,7 +714,7 @@ export class Transfers {
         return put({ title: canvas.title, nodes: clean });
       }
     }
-    throw new Error("type inconnu");
+    throw new Error(tr("type inconnu"));
   }
 
   // ======================= receiving side =======================
@@ -729,8 +731,8 @@ export class Transfers {
     const { manifest: m, files } = bundle;
     const viewer = viewerOf(a);
     const parentId = opts.parentId || null;
-    if (parentId && !library.canSeeFolder(viewer, parentId)) throw new TransferError(404, "Dossier d'arrivée introuvable.");
-    if (!this.canReceive(a, parentId)) throw new TransferError(403, "Votre rôle ne permet pas d'ajouter un projet ici.");
+    if (parentId && !library.canSeeFolder(viewer, parentId)) throw new TransferError(404, tr("Dossier d'arrivée introuvable."));
+    if (!this.canReceive(a, parentId)) throw new TransferError(403, tr("Votre rôle ne permet pas d'ajouter un projet ici."));
     const notes: string[] = [];
     const counts: Record<string, number> = { folders: 0, page: 0, deck: 0, write: 0, sheet: 0, board: 0, media: 0, tasks: 0 };
     const map = new Map<string, string>();
@@ -740,7 +742,7 @@ export class Transfers {
     // 1. Folders: the root gets a name that is free here ("Nom (2)"), never merged into an existing one.
     const folderMap = new Map<string, string>();
     const rootSrc = m.folders.find((f) => f.id === m.root);
-    if (!rootSrc) throw new TransferError(400, "Le fichier ne contient pas son dossier de départ.");
+    if (!rootSrc) throw new TransferError(400, tr("Le fichier ne contient pas son dossier de départ."));
     const taken = new Set(library.allFolders(a.workspaceId).filter((f) => f.parent_id === parentId).map((f) => f.name.toLowerCase()));
     let rootName = rootSrc.name;
     for (let n = 2; taken.has(rootName.toLowerCase()); n++) rootName = `${rootSrc.name} (${n})`;
@@ -783,11 +785,11 @@ export class Transfers {
         map.set(md.id, newPath.split("/")[3]!);
         counts.media!++;
       } catch (error) {
-        notes.push(`Le média « ${md.name} » n'a pas été copié (${error instanceof Error ? error.message : error}) : il reste lu depuis l'organisation de départ.`);
+        notes.push(tr`Le média « ${md.name} » n'a pas été copié (${error instanceof Error ? error.message : error}) : il reste lu depuis l'organisation de départ.`);
       }
     }
     // Bundles made before 23 Dec 2026 say it only by a count.
-    if (m.media_left && !m.left) notes.push(`${m.media_left} média${m.media_left > 1 ? "s" : ""} trop lourd${m.media_left > 1 ? "s" : ""} pour le voyage : ${m.media_left > 1 ? "ils restent lus" : "il reste lu"} depuis l'organisation de départ.`);
+    if (m.media_left && !m.left) notes.push(tr`${m.media_left} média${m.media_left > 1 ? "s" : ""} trop lourd${m.media_left > 1 ? "s" : ""} pour le voyage : ${m.media_left > 1 ? "ils restent lus" : "il reste lu"} depuis l'organisation de départ.`);
     await this.importLibrary(a, m, files, folderMap, newRoot.id, map, counts, notes);
     for (const hash of m.canvas_files) {
       const raw = files[`canvas-files/${hash}`];
@@ -822,7 +824,7 @@ export class Transfers {
       if (u && member) map.set(`"${p.ref}"`, `"u:${u.id}"`);
       else unknownPeople++;
     }
-    if (unknownPeople) notes.push(`${unknownPeople} personne${unknownPeople > 1 ? "s" : ""} citée${unknownPeople > 1 ? "s" : ""} dans les sheets ne ${unknownPeople > 1 ? "sont" : "est"} pas dans cette équipe : leur nom n'apparaît plus.`);
+    if (unknownPeople) notes.push(tr`${unknownPeople} personne${unknownPeople > 1 ? "s" : ""} citée${unknownPeople > 1 ? "s" : ""} dans les sheets ne ${unknownPeople > 1 ? tr("sont") : tr("est")} pas dans cette équipe : leur nom n'apparaît plus.`);
 
     // 4. Ids known before anything is made: Docs (chosen here), Sheets and Canvases (made empty).
     const made = new Map<string, { ref: string; url: string; title: string }>();
@@ -831,7 +833,7 @@ export class Transfers {
         const id = randomUUID().slice(0, 13);
         made.set(it.id, { ref: id, url: `${here}/id/write/d/${id}`, title: it.title });
       } else if (it.kind === "sheet") {
-        const s = this.d.sheets.create(actor, { title: it.title, columns: [{ name: "Nom", kind: "text" }] });
+        const s = this.d.sheets.create(actor, { title: it.title, columns: [{ name: tr("Nom"), kind: "text" }] });
         made.set(it.id, { ref: s.sheet.id, url: `/id/sheet/${s.sheet.id}`, title: s.sheet.title });
       } else if (it.kind === "board") {
         const c = this.d.canvases.create(actor, { title: it.title });
@@ -843,7 +845,7 @@ export class Transfers {
     for (const it of m.items) {
       if (it.kind !== "page" && it.kind !== "deck") continue;
       if (!sink) {
-        notes.push(`« ${it.title} » (${KIND_FR[it.kind]}) n'a pas été recréé : les pages ne sont pas branchées sur ce serveur.`);
+        notes.push(tr`« ${it.title} » (${kindName(it.kind)}) n'a pas été recréé : les pages ne sont pas branchées sur ce serveur.`);
         continue;
       }
       try {
@@ -852,7 +854,7 @@ export class Transfers {
         made.set(it.id, r);
         needsFix.push(it);
       } catch (error) {
-        notes.push(`« ${it.title} » (${KIND_FR[it.kind]}) n'a pas été recréé : ${error instanceof Error ? error.message : error}.`);
+        notes.push(tr`« ${it.title} » (${kindName(it.kind)}) n'a pas été recréé : ${error instanceof Error ? error.message : error}.`);
       }
     }
 
@@ -883,7 +885,7 @@ export class Transfers {
       try {
         const data = JSON.parse(strFromU8(files[`items/${it.id}.json`]!)) as Record<string, unknown>;
         if (it.kind === "write") {
-          if (!sink) throw new Error("les docs ne sont pas branchés sur ce serveur");
+          if (!sink) throw new Error(tr("les docs ne sont pas branchés sur ce serveur"));
           const state = files[`items/${it.id}.ydoc`];
           await sink.write(a, {
             id: r.ref,
@@ -893,7 +895,7 @@ export class Transfers {
             replace: Object.fromEntries(map),
             rehost: { from: there, to: here, ids: [...ids] },
           });
-          if (!state) notes.push(`« ${it.title} » (doc) est arrivé en texte seul : ses commentaires sont restés dans l'organisation de départ.`);
+          if (!state) notes.push(tr`« ${it.title} » (doc) est arrivé en texte seul : ses commentaires sont restés dans l'organisation de départ.`);
         } else if (it.kind === "sheet") {
           const items = rwJson(data.items as { id: string; type: string }[]);
           const current = this.d.sheets.read({ workspaceId: a.workspaceId }, r.ref).items;
@@ -915,7 +917,7 @@ export class Transfers {
         }
         counts[it.kind] = (counts[it.kind] ?? 0) + 1;
       } catch (error) {
-        notes.push(`« ${it.title} » (${KIND_FR[it.kind]}) est arrivé incomplet : ${error instanceof Error ? error.message : error}.`);
+        notes.push(tr`« ${it.title} » (${kindName(it.kind)}) est arrivé incomplet : ${error instanceof Error ? error.message : error}.`);
         counts[it.kind] = (counts[it.kind] ?? 0) + 1;
       }
     }
@@ -959,7 +961,7 @@ export class Transfers {
         person: a.user,
         agent: null,
       });
-    } else if (m.skill) notes.push("La skill du projet n'a pas été reprise : le dossier est arrivé dans un autre projet, qui garde la sienne.");
+    } else if (m.skill) notes.push(tr("La skill du projet n'a pas été reprise : le dossier est arrivé dans un autre projet, qui garde la sienne."));
     if (m.rules && isNewProject) this.d.work.setRules(newRoot.id, { publish: m.rules.publish as never, confirm: m.rules.confirm as never });
     if (m.tasks.length && isNewProject) {
       const taskMap = new Map<string, string>();
@@ -975,7 +977,7 @@ export class Transfers {
         // A task "to review" or "in progress" stays so ("to do" is how a new task starts).
         if (t.status === "review" || t.status === "doing") {
           try {
-            this.d.work.setStatus(task.id, t.status, { id: a.user.id, name: a.user.name || a.user.email }, "à l'arrivée");
+            this.d.work.setStatus(task.id, t.status, { id: a.user.id, name: a.user.name || a.user.email }, tr("à l'arrivée"));
           } catch {
             /* it stays "to do" */
           }
@@ -1003,13 +1005,13 @@ export class Transfers {
         if (a.role === "owner" || a.role === "admin") {
           if (!t.builtin) this.d.themes.approve(viewer, ref);
           this.d.themes.assign(viewer, folderId, ref);
-        } else notes.push(`Le thème « ${t.name} » est arrivé en brouillon : un admin de l'équipe doit l'approuver puis le choisir pour le projet.`);
+        } else notes.push(tr`Le thème « ${t.name} » est arrivé en brouillon : un admin de l'équipe doit l'approuver puis le choisir pour le projet.`);
       } catch (error) {
-        notes.push(`Le thème « ${t.name} » n'a pas été repris (${error instanceof Error ? error.message : error}).`);
+        notes.push(tr`Le thème « ${t.name} » n'a pas été repris (${error instanceof Error ? error.message : error}).`);
       }
     }
 
-    for (const s of m.skipped) notes.push(`« ${s.title} » (${KIND_FR[s.kind] ?? s.kind}) n'a pas pu être lu au départ : ${s.reason}.`);
+    for (const s of m.skipped) notes.push(tr`« ${s.title} » (${kindName(s.kind)}) n'a pas pu être lu au départ : ${s.reason}.`);
     for (const line of m.left ?? []) notes.push(line);
     return { project_id: projectId, folder_id: newRoot.id, name: newRoot.name, url: `${here}/id/library/go/${newRoot.id}`, counts, notes };
   }
@@ -1031,7 +1033,7 @@ export class Transfers {
           return u?.id;
         })
         .filter((id): id is string => !!id);
-    const what = m.kind === "folder" ? "dossier" : "projet";
+    const what = m.kind === "folder" ? tr("dossier") : tr("projet");
     if (m.access && !m.access.open) {
       try {
         if (newRoot.parent_id === null) {
@@ -1047,9 +1049,9 @@ export class Transfers {
             library.access.setMember(newRoot.id, u.id, role, a.user.id);
           }
         } else library.setAccess(viewer, newRoot.id, { restricted: true, userIds: ids(m.access.members.map((p) => p.email)) });
-        notes.push(`Le ${what} était privé : il l'est resté ici. Seules les personnes nommées qui sont dans cette équipe y ont accès, avec les propriétaires et les admins.`);
+        notes.push(tr`Le ${what} était privé : il l'est resté ici. Seules les personnes nommées qui sont dans cette équipe y ont accès, avec les propriétaires et les admins.`);
       } catch (error) {
-        notes.push(`Attention : le ${what} était privé, mais son accès n'a pas pu être fermé ici (${error instanceof Error ? error.message : error}). Rendez-le privé dans ses réglages avant d'inviter d'autres personnes.`);
+        notes.push(tr`Attention : le ${what} était privé, mais son accès n'a pas pu être fermé ici (${error instanceof Error ? error.message : error}). Rendez-le privé dans ses réglages avant d'inviter d'autres personnes.`);
       }
     }
     for (const f of m.folders) {
@@ -1059,10 +1061,10 @@ export class Transfers {
       try {
         library.setAccess(viewer, id, { restricted: true, userIds: ids(f.access ?? []) });
       } catch {
-        notes.push(`Le dossier « ${f.name} » était réservé à quelques personnes, mais n'a pas pu l'être ici : vérifiez son accès.`);
+        notes.push(tr`Le dossier « ${f.name} » était réservé à quelques personnes, mais n'a pas pu l'être ici : vérifiez son accès.`);
       }
     }
-    if (missing.size) notes.push(`${plural(missing.size, "personne nommée", "personnes nommées")} dans le ${what} ${missing.size > 1 ? "ne sont" : "n'est"} pas dans cette équipe : invitez-${missing.size > 1 ? "les" : "la"} pour leur rendre l'accès.`);
+    if (missing.size) notes.push(tr`${plural(missing.size, tr("personne nommée"), tr("personnes nommées"))} dans le ${what} ${missing.size > 1 ? "ne sont" : "n'est"} pas dans cette équipe : invitez-${missing.size > 1 ? "les" : "la"} pour leur rendre l'accès.`);
   }
 
   /** The media library's files: stored here, filed in the new folders, with their tags and status. */
@@ -1080,7 +1082,7 @@ export class Transfers {
     if (!list.length) return;
     const mt = this.d.mediatheque;
     if (!mt) {
-      notes.push(`${plural(list.length, "média", "médias")} de la médiathèque n'${list.length > 1 ? "ont" : "a"} pas été repris : la médiathèque n'est pas branchée sur ce serveur.`);
+      notes.push(tr`${plural(list.length, tr("média"), tr("médias"))} de la médiathèque n'${list.length > 1 ? "ont" : "a"} pas été repris : la médiathèque n'est pas branchée sur ce serveur.`);
       return;
     }
     const viewer = viewerOf(a);
@@ -1091,7 +1093,7 @@ export class Transfers {
       const bytes = files[`mediatheque/${md.id}`];
       if (!bytes || !md.carried) continue; // said by the sender (m.left)
       try {
-        const name = md.carried === "preview" ? `${md.name.replace(/\.[^.]+$/, "")} (aperçu).jpg` : md.name;
+        const name = md.carried === "preview" ? tr`${md.name.replace(/\.[^.]+$/, "")} (aperçu).jpg` : md.name;
         const file = await this.d.media.put(viewer, { name, mime: md.mime, bytes });
         const input = {
           file_id: file.id,
@@ -1116,7 +1118,7 @@ export class Transfers {
         failed++;
       }
     }
-    if (failed) notes.push(`${plural(failed, "média", "médias")} de la médiathèque n'${failed > 1 ? "ont" : "a"} pas pu être enregistré${failed > 1 ? "s" : ""} ici : ${failed > 1 ? "ils restent" : "il reste"} dans l'organisation de départ.`);
+    if (failed) notes.push(tr`${plural(failed, tr("média"), tr("médias"))} de la médiathèque n'${failed > 1 ? "ont" : "a"} pas pu être enregistré${failed > 1 ? "s" : ""} ici : ${failed > 1 ? "ils restent" : "il reste"} dans l'organisation de départ.`);
   }
 
   // ======================= moving: what happens to the original =======================
@@ -1128,18 +1130,18 @@ export class Transfers {
   retireOriginal(a: Actor, folderId: string, note: string): { archived: string } {
     const { library } = this.d;
     const folder = library.folder(folderId);
-    if (!folder || folder.workspace_id !== a.workspaceId) throw new TransferError(404, "L'original est introuvable.");
+    if (!folder || folder.workspace_id !== a.workspaceId) throw new TransferError(404, tr("L'original est introuvable."));
     const now = new Date().toISOString();
     if (!folder.parent_id) {
       library.db.prepare("UPDATE lib_folders SET archived_at = ?, description = ? WHERE id = ?").run(now, [folder.description, note].filter(Boolean).join("\n"), folder.id);
       return { archived: folder.id };
     }
-    let shelf = library.allFolders(a.workspaceId).find((f) => f.parent_id === null && f.name === SHELF);
+    let shelf = library.allFolders(a.workspaceId).find((f) => f.parent_id === null && (f.name === SHELF || f.name === withLang("en", () => tr(SHELF))));
     if (!shelf) {
       const id = `fld_${randomUUID()}`;
       library.db
         .prepare("INSERT INTO lib_folders (id, workspace_id, parent_id, name, icon, description, restricted, created_by, created_at, archived_at) VALUES (?, ?, NULL, ?, NULL, ?, 0, ?, ?, ?)")
-        .run(id, a.workspaceId, SHELF, "Dossiers envoyés vers une autre organisation. Rien n'est effacé : déplacez-en un pour le reprendre.", a.user.id, now, now);
+        .run(id, a.workspaceId, tr(SHELF), tr("Dossiers envoyés vers une autre organisation. Rien n'est effacé : déplacez-en un pour le reprendre."), a.user.id, now, now);
       shelf = library.folder(id)!;
     }
     library.db.prepare("UPDATE lib_folders SET parent_id = ?, description = ? WHERE id = ?").run(shelf.id, [folder.description, note].filter(Boolean).join("\n"), folder.id);

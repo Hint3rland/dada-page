@@ -3,6 +3,7 @@ import express, { type Express, type Request, type Response } from "express";
 import type { Role, Store, User } from "./db.ts";
 import type { Library, Viewer } from "./library.ts";
 import { CAPABILITIES, checkScope, Live, LiveError, type Capability, type LiveActor } from "./live.ts";
+import { tr } from "./lang/index.ts";
 
 /**
  * HTTP for living pages, under /id/api/live. See live.ts for the model.
@@ -105,7 +106,7 @@ class RateLimit {
 
 export function mountLive(app: Express, deps: LiveDeps): Live {
   const { store, library } = deps;
-  const live = new Live(store.db, (id) => store.userById(id)?.name ?? "Quelqu'un");
+  const live = new Live(store.db, (id) => store.userById(id)?.name ?? tr("Quelqu'un"));
   const json = express.json({ limit: "256kb" });
   const writes = new RateLimit(240, 60_000);
   const asks = new RateLimit(30, 3_600_000);

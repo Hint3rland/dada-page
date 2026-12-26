@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { url, localPath } from "./base.js";
 import { DocPage } from "./DocPage.js";
 import { me, setMyName } from "./identity.js";
+import { LOCALE, tr } from "./lang.js";
 
 export interface DocSummary {
   id: string;
@@ -51,13 +52,13 @@ export function App() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ title: "" }),
     });
-    if (!r.ok) return alert("Ton rôle ne permet pas de créer un document ici.");
+    if (!r.ok) return alert(tr("Ton rôle ne permet pas de créer un document ici."));
     const { id } = await r.json();
     navigate(`/d/${id}`);
   };
 
   const rename = () => {
-    const next = prompt("Votre nom, tel que les autres le voient :", name);
+    const next = prompt(tr("Votre nom, tel que les autres le voient :"), name);
     if (next?.trim()) {
       setMyName(next.trim());
       setName(next.trim());
@@ -77,7 +78,7 @@ export function App() {
           </a>
         </div>
         <button className="new-doc" onClick={createDoc}>
-          <span>＋</span> Nouveau document
+          <span>＋</span>{tr(" Nouveau document")}
         </button>
         <div className="sidebar-label">Documents</div>
         <nav className="doc-list">
@@ -89,11 +90,11 @@ export function App() {
               onClick={(e) => (e.preventDefault(), navigate(`/d/${d.id}`))}
             >
               <span className="doc-icon">▤</span>
-              <span className="doc-title">{d.title || "Sans titre"}</span>
+              <span className="doc-title">{d.title || tr("Sans titre")}</span>
             </a>
           ))}
         </nav>
-        <button className="me" onClick={rename} disabled={!!me().id} title={me().id ? undefined : "Changer de nom"}>
+        <button className="me" onClick={rename} disabled={!!me().id} title={me().id ? undefined : tr("Changer de nom")}>
           <span className="avatar" style={{ background: me().color }}>
             {initials(name)}
           </span>
@@ -115,20 +116,19 @@ export function App() {
 function Home({ docs, onCreate }: { docs: DocSummary[]; onCreate: () => void }) {
   return (
     <div className="home">
-      <h1>Écrire ensemble, avec vos agents</h1>
+      <h1>{tr("Écrire ensemble, avec vos agents")}</h1>
       <p className="lede">
-        Un document partagé où vous, votre équipe et Claude ou ChatGPT écrivez en même temps. Chaque modification apparaît en
-        direct.
+        {tr("Un document partagé où vous, votre équipe et Claude ou ChatGPT écrivez en même temps. Chaque modification apparaît en direct.")}
       </p>
       <div className="cards">
         <button className="card card-new" onClick={onCreate}>
           <span className="plus">＋</span>
-          Nouveau document
+          {tr("Nouveau document")}
         </button>
         {docs.map((d) => (
           <a key={d.id} className="card" href={url(`/d/${d.id}`)} onClick={(e) => (e.preventDefault(), navigate(`/d/${d.id}`))}>
-            <span className="card-title">{d.title || "Sans titre"}</span>
-            <span className="card-date">Modifié {relative(d.updatedAt)}</span>
+            <span className="card-title">{d.title || tr("Sans titre")}</span>
+            <span className="card-date">{tr("Modifié ")}{relative(d.updatedAt)}</span>
           </a>
         ))}
       </div>
@@ -147,8 +147,8 @@ export function initials(name: string): string {
 
 export function relative(iso: string): string {
   const s = (Date.now() - new Date(iso).getTime()) / 1000;
-  if (s < 60) return "à l'instant";
-  if (s < 3600) return `il y a ${Math.floor(s / 60)} min`;
-  if (s < 86400) return `il y a ${Math.floor(s / 3600)} h`;
-  return new Date(iso).toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+  if (s < 60) return tr("à l'instant");
+  if (s < 3600) return tr`il y a ${Math.floor(s / 60)} min`;
+  if (s < 86400) return tr`il y a ${Math.floor(s / 3600)} h`;
+  return new Date(iso).toLocaleDateString(LOCALE, { day: "numeric", month: "short" });
 }

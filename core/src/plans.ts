@@ -1,5 +1,6 @@
 import type { Config } from "./config.ts";
 import type { Store, Workspace } from "./db.ts";
+import { tr } from "./lang/index.ts";
 
 /**
  * Plan names and the free plan's member limit.
@@ -31,6 +32,6 @@ export function memberLimitMessage(config: Config, store: Store, ws: Workspace):
   const fromSite = parseInt(store.getSetting("cell.max_members") ?? "", 10);
   const limit = Number.isFinite(fromSite) && fromSite > 0 ? fromSite : freeMemberLimit();
   if (store.seatCount(ws.id) < limit) return null;
-  const where = config.mode === "hosted" ? "Passe à l’abonnement" : "Passe à l’abonnement depuis « Vos organisations »";
-  return `Le plan gratuit permet ${limit} personnes (invitations en attente comprises). ${where} pour inviter plus de monde.`;
+  const where = config.mode === "hosted" ? tr("Passe à l’abonnement") : tr("Passe à l’abonnement depuis « Vos organisations »");
+  return tr`Le plan gratuit permet ${limit} personnes (invitations en attente comprises). ${where} pour inviter plus de monde.`;
 }

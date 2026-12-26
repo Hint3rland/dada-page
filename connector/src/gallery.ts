@@ -254,7 +254,7 @@ export async function fillGalleries(html: string, library: LibraryClient | undef
   const found = slots(html);
   if (/<dada-gallery\b/i.test(html.replace(TAGS, " "))) throw new Error('A <dada-gallery> is not closed. Write <dada-gallery folder="Project/Folder"></dada-gallery>.');
   if (!found.length || !library) return { html, note: "" };
-  const lang: Lang = /^(?!fr)/i.test(/<html\b[^>]*\blang\s*=\s*["']?([a-z-]+)/i.exec(html)?.[1] ?? "fr") ? "en" : "fr";
+  const lang: Lang = /^(?!fr)/i.test(/<html\b[^>]*\blang\s*=\s*["']?([a-z-]+)/i.exec(html)?.[1] ?? "en") ? "en" : "fr";
   const until = Date.now() + waitMs;
   const at = new Date().toISOString();
   const notes: string[] = [];

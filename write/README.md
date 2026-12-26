@@ -10,7 +10,7 @@ One Node process serves three things on one port:
 
 | Part | Built with | Path |
 | --- | --- | --- |
-| The editor (blocks, slash menu, tables, checklists, French interface) | [BlockNote](https://www.blocknotejs.org) + React | `/`, `/d/<id>` |
+| The editor (blocks, slash menu, tables, checklists, interface in English and French) | [BlockNote](https://www.blocknotejs.org) + React | `/`, `/d/<id>` |
 | Live collaboration and presence | [Yjs](https://yjs.dev) + [Hocuspocus](https://tiptap.dev/docs/hocuspocus) | websocket `/collab` |
 | The agent connector (remote MCP server, for Claude and ChatGPT) | MCP TypeScript SDK | `/mcp` |
 
