@@ -218,6 +218,8 @@ export function normalizeEmail(email: string): string {
 /** All storage for core. One SQLite file; small enough to back up by copying the data folder. */
 export class Store {
   readonly db: DatabaseSync;
+  /** Called after someone joins, leaves or comes back (app.ts tells the hub, see usage.ts). */
+  onMembersChanged: (() => void) | null = null;
 
   constructor(dataDir: string) {
     if (dataDir !== ":memory:") mkdirSync(dataDir, { recursive: true });
@@ -551,6 +553,7 @@ export class Store {
         "INSERT INTO memberships (workspace_id, user_id, role, status) VALUES (?, ?, ?, 'active') ON CONFLICT(workspace_id, user_id) DO UPDATE SET role = excluded.role, status = 'active'",
       )
       .run(workspaceId, userId, role);
+    this.onMembersChanged?.();
   }
   membership(workspaceId: string, userId: string): Membership | null {
     return (
@@ -575,6 +578,7 @@ export class Store {
   setMemberStatus(workspaceId: string, userId: string, status: "active" | "disabled"): void {
     this.db.prepare("UPDATE memberships SET status = ? WHERE workspace_id = ? AND user_id = ?").run(status, workspaceId, userId);
     if (status === "disabled") this.db.prepare("DELETE FROM sessions WHERE user_id = ?").run(userId);
+    this.onMembersChanged?.();
   }
 
   // ---- invites ----
