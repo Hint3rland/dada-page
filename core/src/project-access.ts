@@ -176,6 +176,10 @@ CREATE TABLE IF NOT EXISTS project_open (
   project_id TEXT PRIMARY KEY,
   open INTEGER NOT NULL DEFAULT 1
 );
+-- Projects whose files open only for the people of the project (see media-access.ts).
+CREATE TABLE IF NOT EXISTS project_files_private (
+  project_id TEXT PRIMARY KEY
+);
 CREATE TABLE IF NOT EXISTS role_sets (
   workspace_id TEXT NOT NULL,
   scope TEXT NOT NULL,
@@ -260,6 +264,17 @@ export class ProjectAccess {
     this.db
       .prepare("INSERT INTO project_open (project_id, open) VALUES (?, ?) ON CONFLICT(project_id) DO UPDATE SET open = excluded.open")
       .run(projectId, open ? 1 : 0);
+  }
+
+  /** Whether the project's photos, videos and PDFs open only for its people, and no longer for whoever has their address. */
+  filesPrivate(projectId: string): boolean {
+    return !!this.db.prepare("SELECT 1 FROM project_files_private WHERE project_id = ?").get(projectId);
+  }
+  anyFilesPrivate(): boolean {
+    return !!this.db.prepare("SELECT 1 FROM project_files_private LIMIT 1").get();
+  }
+  setFilesPrivate(projectId: string, on: boolean): void {
+    this.db.prepare(on ? "INSERT OR IGNORE INTO project_files_private (project_id) VALUES (?)" : "DELETE FROM project_files_private WHERE project_id = ?").run(projectId);
   }
 
   members(projectId: string): ProjectMember[] {

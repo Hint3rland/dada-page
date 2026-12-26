@@ -1,0 +1,398 @@
+From ae75ed3ea0463725f1f5d911146e04a2042c1b0a Mon Sep 17 00:00:00 2001
+From: christophedbr <88616489+christophedbr@users.noreply.github.com>
+Date: Sat, 26 Dec 2026 22:54:49 +0000
+Subject: [PATCH] =?UTF-8?q?Dada:=20les=20fichiers=20priv=C3=A9s=20d'un=20p?=
+ =?UTF-8?q?rojet=20s'affichent=20dans=20ses=20pages?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- Before a page is shown, its private photos, videos and PDFs get a key that opens them for a few hours.
+- The stored page never changes, and nothing changes in a project whose files are not private.
+---
+ apps/web/src/dada/covers.ts               |   5 +-
+ apps/web/src/dada/media-keys.ts           |  32 +++++++
+ apps/web/src/dada/text-edit.tsx           |  14 ++-
+ apps/web/src/dada/thumb.tsx               |   3 +-
+ apps/web/src/review/review-preview.tsx    |   3 +-
+ src/http/create-http-app.ts               |  18 ++++
+ src/http/dada-media-keys.ts               |  57 ++++++++++++
+ tests/conformance/dada-media-keys.test.ts | 100 ++++++++++++++++++++++
+ 8 files changed, 224 insertions(+), 8 deletions(-)
+ create mode 100644 apps/web/src/dada/media-keys.ts
+ create mode 100644 src/http/dada-media-keys.ts
+ create mode 100644 tests/conformance/dada-media-keys.test.ts
+
+diff --git a/apps/web/src/dada/covers.ts b/apps/web/src/dada/covers.ts
+index 0bb6432..8d27ce1 100644
+--- a/apps/web/src/dada/covers.ts
++++ b/apps/web/src/dada/covers.ts
+@@ -4,6 +4,7 @@ import { api } from "@/api/client";
+ import { reviewProtocolVersion } from "@/review-frame/protocol";
+ import { coverImageOf, type CoverMedia, type ResolveAsset } from "./cover-find.ts";
+ import { t } from "./i18n.ts";
++import { withMediaKeys, writeMediaKeys } from "./media-keys.ts";
+ 
+ /**
+  * Card covers, kept by Dada core (/id/api/library/covers) so the whole team sees them at once.
+@@ -256,7 +257,7 @@ export function probePage(html: string, entryPath: string, mode: "auto" | "snaps
+       const result = data.payload.result;
+       if (result === null || result === undefined) return done(null);
+       if ((result.kind === "image" || result.kind === "snapshot") && typeof result.image === "string" && result.image.startsWith("data:image/")) return done({ image: result.image, kind: result.kind });
+-      if (result.kind === "image" && typeof result.url === "string" && result.url.startsWith("https:")) return done({ kind: "image", url: result.url });
++      if (result.kind === "image" && typeof result.url === "string" && result.url.startsWith("https:")) return done({ kind: "image", url: writeMediaKeys(result.url, {}) });
+       done(null);
+     };
+     const timeout = window.setTimeout(() => done(null), 25000);
+@@ -362,7 +363,7 @@ async function findForPage(task: Extract<CoverTask, { kind: "page" | "deck" }>):
+     }
+   }
+   // A deck shows its first slide; a page with no picture in its HTML is drawn to find one.
+-  return probePage(html, entry, task.kind === "deck" ? "snapshot" : "auto");
++  return probePage(await withMediaKeys(html), entry, task.kind === "deck" ? "snapshot" : "auto");
+ }
+ 
+ async function getJson<T>(url: string): Promise<T | null> {
+diff --git a/apps/web/src/dada/media-keys.ts b/apps/web/src/dada/media-keys.ts
+new file mode 100644
+index 0000000..79a0987
+--- /dev/null
++++ b/apps/web/src/dada/media-keys.ts
+@@ -0,0 +1,32 @@
++/**
++ * A project can keep its photos, videos and PDFs private: their address then needs a session or a key.
++ * A page runs in a sandbox with no session, so the app asks core for the keys of the files this person may
++ * open and writes them in the page's text just before showing it. They are never saved with the page.
++ */
++import { z } from "zod";
++
++const ADDRESS = /(\\?\/id\\?\/media\\?\/)(med_[a-f0-9]{32})(?:~[0-9a-z]+\.[\w-]{22})?(?=\\?\/)/gu;
++const answerSchema = z.object({ keys: z.record(z.string(), z.string()) });
++
++/** Writes the keys in the addresses of a text; without keys, takes out the ones it holds. */
++export function writeMediaKeys(text: string, keys: Readonly<Record<string, string>>): string {
++  return text.replace(ADDRESS, (_all, start: string, id: string) => `${start}${id}${keys[id] === undefined ? "" : `~${keys[id]}`}`);
++}
++
++/** The page's text, ready to be shown to this person. */
++export async function withMediaKeys(text: string): Promise<string> {
++  const ids = [...new Set([...text.matchAll(ADDRESS)].map((match) => match[2] ?? ""))];
++  if (ids.length === 0) return text;
++  try {
++    const response = await fetch("/id/api/media/keys", {
++      body: JSON.stringify({ ids }),
++      credentials: "same-origin",
++      headers: { accept: "application/json", "content-type": "application/json" },
++      method: "POST",
++    });
++    // An older core does not know this address: nothing is private there.
++    return response.ok ? writeMediaKeys(text, answerSchema.parse(await response.json()).keys) : text;
++  } catch {
++    return text;
++  }
++}
+diff --git a/apps/web/src/dada/text-edit.tsx b/apps/web/src/dada/text-edit.tsx
+index 6ff7deb..b546dea 100644
+--- a/apps/web/src/dada/text-edit.tsx
++++ b/apps/web/src/dada/text-edit.tsx
+@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
+ import { api, type ArtifactVersion } from "@/api/client";
+ import { applyEdits } from "./edit-text.ts";
+ import { Icon } from "./icons.tsx";
++import { withMediaKeys, writeMediaKeys } from "./media-keys.ts";
+ import { parseNote } from "./note-editor.tsx";
+ import { type Published, publishFiles, utf8 } from "./publish.ts";
+ import { t } from "./i18n.ts";
+@@ -31,6 +32,8 @@ export function TextEditMode({
+ }) {
+   const frameRef = useRef<HTMLIFrameElement>(null);
+   const [source, setSource] = useState<string | null>(null);
++  // What the frame shows: the same page, with the keys of its private pictures (never saved).
++  const [shown, setShown] = useState<string | null>(null);
+   const [baseHref, setBaseHref] = useState<string | null>(null);
+   const [frameReady, setFrameReady] = useState(false);
+   const [edits, setEdits] = useState<ReadonlyMap<number, string>>(new Map());
+@@ -57,8 +60,10 @@ export function TextEditMode({
+           const entryUrl = new URL(entryPath.split("/").map(encodeURIComponent).join("/"), lease.baseUrl);
+           base = new URL(".", entryUrl).toString();
+         }
++        const display = await withMediaKeys(html);
+         if (!current) return;
+         setBaseHref(base);
++        setShown(display);
+         setSource(html);
+       } catch {
+         if (current) setError(t("La page n'a pas pu être ouverte en modification."));
+@@ -74,7 +79,8 @@ export function TextEditMode({
+       const data = event.data as { type?: string; i?: number; html?: string; count?: number } | null;
+       if (data?.type === "as-review-ready") setFrameReady(true);
+       if (data?.type === "dada-edit-change" && typeof data.i === "number" && typeof data.html === "string") {
+-        const { i, html } = data;
++        const { i } = data;
++        const html = writeMediaKeys(data.html, {});
+         setEdits((current) => new Map(current).set(i, html));
+       }
+       if (data?.type === "dada-edit-loaded") setEmpty(data.count === 0);
+@@ -85,9 +91,9 @@ export function TextEditMode({
+   }, []);
+ 
+   useEffect(() => {
+-    if (!frameReady || source === null) return;
+-    frameRef.current?.contentWindow?.postMessage({ baseHref, html: source, type: "dada-edit-init" }, window.location.origin);
+-  }, [baseHref, frameReady, source]);
++    if (!frameReady || shown === null) return;
++    frameRef.current?.contentWindow?.postMessage({ baseHref, html: shown, type: "dada-edit-init" }, window.location.origin);
++  }, [baseHref, frameReady, shown]);
+ 
+   const save = async (): Promise<void> => {
+     if (source === null || edits.size === 0 || busy) return;
+diff --git a/apps/web/src/dada/thumb.tsx b/apps/web/src/dada/thumb.tsx
+index a8e8fae..d46dff5 100644
+--- a/apps/web/src/dada/thumb.tsx
++++ b/apps/web/src/dada/thumb.tsx
+@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
+ import { api } from "@/api/client";
+ import { reviewProtocolVersion } from "@/review-frame/protocol";
+ import { Icon, type IconName } from "./icons.tsx";
++import { withMediaKeys } from "./media-keys.ts";
+ import { t } from "./i18n.ts";
+ import { coverImageOf, type CoverMedia, type ResolveAsset } from "./cover-find.ts";
+ import { type Cover, useCovers, wantCover } from "./covers.ts";
+@@ -145,7 +146,7 @@ export function Thumb({
+         if (!isHtml) throw new Error("not html");
+         // No preview lease: each lease opens a new content subdomain (and, on a
+         // self-hosted server, a new certificate). Pages are self-contained.
+-        const html = await api.versionFile(projectId, artifactId, versionId, entry);
++        const html = await withMediaKeys(await api.versionFile(projectId, artifactId, versionId, entry));
+         const base = null;
+         const next = JSON.stringify({ base, entry, html });
+         if (docCache.size >= MAX_CACHED) docCache.delete(docCache.keys().next().value as string);
+diff --git a/apps/web/src/review/review-preview.tsx b/apps/web/src/review/review-preview.tsx
+index d38e0a8..3374e4d 100644
+--- a/apps/web/src/review/review-preview.tsx
++++ b/apps/web/src/review/review-preview.tsx
+@@ -16,6 +16,7 @@ import {
+ } from "@/review-frame/protocol";
+ import { LiveConsentCard, useLivePage } from "@/dada/live-consent";
+ import { useHereRelay } from "@/dada/here";
++import { withMediaKeys } from "@/dada/media-keys";
+ 
+ interface PreviewDocument {
+   readonly baseHref: string;
+@@ -253,7 +254,7 @@ function HtmlPreview({
+             artifactId,
+             version.version.id,
+             entry.path,
+-          ),
++          ).then(withMediaKeys),
+           api.previewLease(projectId, artifactId, version.version.id).then(
+             (lease) => {
+               if (lease.versionId !== version.version.id) {
+diff --git a/src/http/create-http-app.ts b/src/http/create-http-app.ts
+index 115321d..a14ba3b 100644
+--- a/src/http/create-http-app.ts
++++ b/src/http/create-http-app.ts
+@@ -155,6 +155,7 @@ import {
+ } from "./artifact-http-links.js";
+ import {artifactServerFailureResponse} from "./artifact-http-failure.js";
+ import {attachmentContentDisposition} from "./content-disposition.js";
++import {mayHoldMediaAddresses, withMediaKeys} from "./dada-media-keys.js";
+ import {observeHttpRequest} from "../observability/application-observability.js";
+ import {
+   createVersionArchive,
+@@ -3659,6 +3660,23 @@ async function serveStoredVersionContent(
+     headers.set("Referrer-Policy", "no-referrer");
+   }
+ 
++  // Dada Page: a page that shows private files of its project leaves with their keys, and is not kept.
++  if (mayHoldMediaAddresses(content.entry.mediaType, content.entry.size)) {
++    const stored = await dependencies.blobs.open(content.entry.sha256);
++    const keyed = await withMediaKeys(
++      await new Response(stored.body).text(),
++      content.artifactId,
++    );
++    if (keyed !== null) {
++      const bytes = new TextEncoder().encode(keyed);
++      headers.delete("Accept-Ranges");
++      headers.delete("ETag");
++      headers.set("Cache-Control", "private, no-store");
++      headers.set("Content-Length", String(bytes.byteLength));
++      return new Response(context.req.method === "HEAD" ? null : bytes, {headers, status: 200});
++    }
++  }
++
+   const strongEtag = `"${content.entry.sha256}"`;
+   if (etagMatches(context.req.header("if-none-match"), strongEtag)) {
+     headers.delete("Content-Length");
+diff --git a/src/http/dada-media-keys.ts b/src/http/dada-media-keys.ts
+new file mode 100644
+index 0000000..956bc54
+--- /dev/null
++++ b/src/http/dada-media-keys.ts
+@@ -0,0 +1,57 @@
++import {z} from "zod";
++
++/**
++ * Dada Page: a project can keep its photos, videos and PDFs private. Their address (/id/media/<id>/<name>)
++ * then opens only with a session or a key. Pages shown here, on the content domain, have no session: before
++ * a page leaves, this asks core, on the private network, for the keys of the files that belong to the page's
++ * own project, and writes them in the addresses. The stored page never changes.
++ *
++ * On only in a Dada install (DADA_OPEN_LOG_URL and DADA_INTERNAL_SECRET). Core does not answer: the page is
++ * served as it is, and its private pictures stay closed.
++ */
++const address = /(\\?\/id\\?\/media\\?\/)(med_[a-f0-9]{32})(?:~[0-9a-z]+\.[\w-]{22})?(?=\\?\/)/gu;
++const textTypes = new Set([
++  "application/javascript",
++  "application/json",
++  "text/css",
++  "text/html",
++  "text/javascript",
++]);
++const maximumTextBytes = 32 * 1024 * 1024;
++const answerSchema = z.object({keys: z.record(z.string(), z.string())});
++
++/** Whether a stored file may hold addresses of media. */
++export function mayHoldMediaAddresses(mediaType: string, size: number): boolean {
++  const essence = mediaType.split(";", 1)[0]?.trim().toLowerCase() ?? "";
++  return textTypes.has(essence) && size <= maximumTextBytes &&
++    Boolean(process.env["DADA_OPEN_LOG_URL"]?.trim()) &&
++    Boolean(process.env["DADA_INTERNAL_SECRET"]?.trim());
++}
++
++/** The text with its keys, or null when no private file is in it. */
++export async function withMediaKeys(
++  text: string,
++  artifactId: string,
++): Promise<string | null> {
++  const ids = [...new Set([...text.matchAll(address)].map((match) => match[2] ?? ""))];
++  const core = process.env["DADA_OPEN_LOG_URL"]?.trim();
++  const secret = process.env["DADA_INTERNAL_SECRET"]?.trim();
++  if (ids.length === 0 || !core || !secret) return null;
++  try {
++    const response = await fetch(new URL("/id/internal/media/keys", core), {
++      body: JSON.stringify({ids, page: artifactId}),
++      headers: {"content-type": "application/json", "x-dada-internal-secret": secret},
++      method: "POST",
++      signal: AbortSignal.timeout(5_000),
++    });
++    if (!response.ok) return null;
++    const {keys} = answerSchema.parse(await response.json());
++    if (Object.keys(keys).length === 0) return null;
++    return text.replace(address, (_all, start: string, id: string) => {
++      const key = keys[id];
++      return key === undefined ? `${start}${id}` : `${start}${id}~${key}`;
++    });
++  } catch {
++    return null;
++  }
++}
+diff --git a/tests/conformance/dada-media-keys.test.ts b/tests/conformance/dada-media-keys.test.ts
+new file mode 100644
+index 0000000..600aa29
+--- /dev/null
++++ b/tests/conformance/dada-media-keys.test.ts
+@@ -0,0 +1,100 @@
++import {createServer, type Server} from "node:http";
++import type {AddressInfo} from "node:net";
++
++import {afterEach, beforeEach, describe, expect, test} from "vitest";
++import {z} from "zod";
++
++import {publishNew} from "../support/publishing.js";
++import {
++  createTestInstallation,
++  fetchVersion,
++  removeTestInstallation,
++  startTestServer,
++  type RunningTestServer,
++  type TestInstallation,
++} from "../support/runtime-harness.js";
++
++const closed = `med_${"a".repeat(32)}`;
++const open = `med_${"b".repeat(32)}`;
++const key = "mk3.0123456789012345678901";
++const page = `<!doctype html><title>Famille</title><img src="https://pages.example.test/id/media/${closed}/photo%20(1).jpg"><img src="/id/media/${open}/b.jpg">`;
++const asked = z.object({ids: z.array(z.string()), page: z.string()});
++
++describe("Dada Page: private files in the pages of their project", () => {
++  let installation: TestInstallation;
++  let server: RunningTestServer;
++  let core: Server;
++  let calls: {readonly ids: readonly string[]; readonly page: string; readonly secret: unknown}[];
++  let answers: boolean;
++
++  beforeEach(async () => {
++    calls = [];
++    answers = true;
++    core = createServer((request, response) => {
++      let body = "";
++      request.on("data", (chunk: Buffer) => { body += chunk.toString(); });
++      request.on("end", () => {
++        if (request.url !== "/id/internal/media/keys") {
++          response.end("{}");
++          return;
++        }
++        calls.push({...asked.parse(JSON.parse(body)), secret: request.headers["x-dada-internal-secret"]});
++        response.statusCode = answers ? 200 : 500;
++        response.end(JSON.stringify({keys: {[closed]: key}}));
++      });
++    });
++    await new Promise<void>((done) => { core.listen(0, "127.0.0.1", done); });
++    // SAFETY: a server listening on TCP has an AddressInfo.
++    const {port} = core.address() as AddressInfo;
++    process.env["DADA_OPEN_LOG_URL"] = `http://127.0.0.1:${port}/id/internal/library/opened`;
++    process.env["DADA_INTERNAL_SECRET"] = "shared";
++    installation = await createTestInstallation();
++    server = await startTestServer(installation);
++  });
++
++  afterEach(async () => {
++    delete process.env["DADA_OPEN_LOG_URL"];
++    delete process.env["DADA_INTERNAL_SECRET"];
++    await server.stop();
++    core.close();
++    await removeTestInstallation(installation);
++  });
++
++  test("a public page leaves with the keys of its private pictures, and nothing keeps it", async () => {
++    const published = await publishNew(server, installation, {
++      accessSetting: "public_link",
++      content: page,
++      idempotencyKey: "dada-media-keys-public",
++    });
++    const shown = await fetchVersion(server, published.body.links.version);
++    expect(shown.status).toBe(200);
++    const text = await shown.text();
++    expect(text).toContain(`/id/media/${closed}~${key}/photo%20(1).jpg`);
++    expect(text).toContain(`/id/media/${open}/b.jpg`);
++    expect(shown.headers.get("cache-control")).toBe("private, no-store");
++    expect(shown.headers.get("etag")).toBeNull();
++    expect(calls).toEqual([{ids: [closed, open], page: published.body.artifact.id, secret: "shared"}]);
++  });
++
++  test("without an answer from core the page is served as it is stored", async () => {
++    answers = false;
++    const published = await publishNew(server, installation, {
++      accessSetting: "public_link",
++      content: page,
++      idempotencyKey: "dada-media-keys-silent",
++    });
++    const shown = await fetchVersion(server, published.body.links.version);
++    expect(await shown.text()).toBe(page);
++    expect(shown.headers.get("etag")).not.toBeNull();
++  });
++
++  test("a page with no media never asks core", async () => {
++    const published = await publishNew(server, installation, {
++      accessSetting: "public_link",
++      content: "<!doctype html><title>Texte</title>",
++      idempotencyKey: "dada-media-keys-none",
++    });
++    expect((await fetchVersion(server, published.body.links.version)).status).toBe(200);
++    expect(calls).toEqual([]);
++  });
++});
+-- 
+2.43.0
+

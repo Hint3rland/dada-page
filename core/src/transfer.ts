@@ -101,6 +101,8 @@ export interface BundleManifest {
   skipped: { title: string; kind: string; reason: string }[];
   /** Media left where they are, over MEDIA_LIMIT. */
   media_left: number;
+  /** The files of the project open only for its people (see media-access.ts). */
+  files_private?: boolean;
 }
 
 export interface Bundle {
@@ -162,7 +164,7 @@ export class TransferError extends Error {
 
 const viewerOf = (a: Actor): Viewer => ({ userId: a.user.id, workspaceId: a.workspaceId, role: a.role });
 const sheetActor = (a: Actor) => ({ userId: a.user.id, userName: a.user.name || a.user.email, workspaceId: a.workspaceId, agent: a.agent?.name ?? null });
-const MEDIA_RE = /\/id\/media\/(med_[a-f0-9]{32})\/([^"'\s)<>?#\\]+)/g;
+const MEDIA_RE = /\/id\/media\/(med_[a-f0-9]{32})(?:~[\w.-]+)?\/([^"'\s)<>?#\\]+)/g;
 const CANVAS_FILE_RE = /\/id\/canvas-files\/([a-f0-9]{16,64})\.[a-z0-9]+/g;
 const THEME_FILE_RE = /\/id\/theme-files\/([a-f0-9]{40}\.(?:svg|png|jpg|webp|woff2))/g;
 const KIND_FR: Record<string, string> = { page: "page Web", deck: "deck", write: "doc", sheet: "sheet", board: "canvas" };
@@ -370,6 +372,7 @@ export class Transfers {
       name: root.name,
       kind: root.parent_id ? "folder" : "project",
       root: root.id,
+      ...(library.access.filesPrivate(library.projectIdOf(root.id)!) ? { files_private: true } : {}),
       folders: folders.map((f) => ({ id: f.id, parent_id: f.id === root.id ? null : f.parent_id, name: f.name, icon: f.icon, description: f.description })),
       items: kept,
       sets,
@@ -492,6 +495,10 @@ export class Transfers {
     }
     const newRoot = library.folder(folderMap.get(rootSrc.id)!)!;
     const projectId = library.pathOf(newRoot.id)[0]!.id;
+    if (m.files_private && !library.access.filesPrivate(projectId)) {
+      if (!newRoot.parent_id) library.access.setFilesPrivate(projectId, true);
+      else notes.push("Attention : les fichiers étaient privés au départ. Ici, ils suivent le réglage du projet d'arrivée et s'ouvrent avec leur lien.");
+    }
 
     // 2. Media and canvas pictures: stored here first, so the pages point at them.
     for (const md of m.media) {

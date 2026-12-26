@@ -1,6 +1,7 @@
 import express, { type Express, type Request, type Response } from "express";
 import type { User } from "./db.ts";
 import type { Viewer } from "./library.ts";
+import { type MediaAccess, splitKey } from "./media-access.ts";
 import { Media, MediaError, PART_BYTES, cleanName, mediaType } from "./media.ts";
 import { createReadStream } from "node:fs";
 import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
@@ -21,6 +22,11 @@ import { join } from "node:path";
  * Without signing in:
  *   PUT  /id/media-upload/<id>?t=<token>&offset=<n>  one part of the bytes (raw body), parts in order
  *   GET  /id/media/<id>/<name>                       the file, with Range support for video
+ *
+ * In a project whose files are private (see media-access.ts), that last address needs the person's
+ * session or a key: /id/media/<id>~<key>/<name>. Keys come from
+ *   POST /id/api/media/keys       {ids}        for the person (the page view adds them before showing a page)
+ *   POST /id/internal/media/keys  {page, ids}  for a page shown on the pages' domain (artifact-server)
  */
 
 export interface MediaDeps {
@@ -28,6 +34,12 @@ export interface MediaDeps {
   currentUser: (req: Request) => User | null;
   currentWorkspace: (user: User, req: Request) => { workspace: { id: string; name: string }; role: Viewer["role"] } | null;
   bearerUser: (req: Request) => Promise<User | null>;
+  /** Projects whose files are private. Left out (tests): every file opens by its address. */
+  access?: MediaAccess;
+  /** The app's address, where people sign in. */
+  publicUrl?: string;
+  /** A call from another Dada service, with the internal secret. */
+  internalOk?: (req: Request) => boolean;
   /** Refuses a new file when the organisation's storage is full (hosted only). */
   checkRoom?: (bytes: number) => void;
   /** Lets tests fetch from addresses a real server would refuse. */
@@ -35,26 +47,41 @@ export interface MediaDeps {
 }
 
 export function mountMedia(app: Express, deps: MediaDeps): void {
-  const { media } = deps;
+  const { media, access } = deps;
 
   // ---------- serving ----------
   app.get("/id/media/:id/:name", (req, res) => {
-    const id = String(req.params.id);
+    const { id, key } = splitKey(String(req.params.id));
     const file = media.file(id, String(req.params.name));
     if (!file) {
       if (media.uploading(id)) return res.status(404).set("Retry-After", "30").send("This file is still being uploaded.");
       return res.status(404).send("Not found");
     }
+    const closed = access?.isPrivate(id) ?? false;
+    const keyed = closed && access!.validKey(id, key);
+    if (closed && !keyed) {
+      res.set("Cache-Control", "private, no-store");
+      const user = deps.currentUser(req);
+      if (!user) {
+        // Someone who opens the address itself may sign in; a picture in a page just stays empty.
+        if (req.get("sec-fetch-dest") !== "document") return res.status(401).send("Sign in first.");
+        const here = `/id/media/${id}/${encodeURIComponent(file.name)}`;
+        return res.redirect(`${deps.publicUrl ?? ""}/id/login?next=${encodeURIComponent(here)}`);
+      }
+      if (!access!.personMayOpen(user.id, id)) return res.status(404).send("Not found");
+    }
+    // Opened with the person's session: for the app only, checked again each time.
+    const session = closed && !keyed;
     res.set({
-      "Access-Control-Allow-Origin": "*",
-      "Cross-Origin-Resource-Policy": "cross-origin",
-      "Cache-Control": "public, max-age=31536000, immutable",
+      ...(session ? {} : { "Access-Control-Allow-Origin": "*" }),
+      "Cross-Origin-Resource-Policy": session ? "same-origin" : "cross-origin",
+      "Cache-Control": session ? "private, no-cache" : keyed ? "private, max-age=21600" : "public, max-age=31536000, immutable",
       "X-Content-Type-Options": "nosniff",
       "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
       "Content-Type": file.mime,
     });
     // sendFile answers Range requests (video seeking) and conditional requests itself.
-    res.sendFile(file.path, { headers: { "Content-Type": file.mime }, etag: true, lastModified: true, dotfiles: "allow" }, (error) => {
+    res.sendFile(file.path, { headers: { "Content-Type": file.mime }, etag: true, lastModified: true, cacheControl: false, dotfiles: "allow" }, (error) => {
       if (error && !res.headersSent) res.status(500).send("Could not read the file.");
     });
   });
@@ -76,6 +103,7 @@ export function mountMedia(app: Express, deps: MediaDeps): void {
   api.use(async (req, res, next) => {
     try {
       let user = await deps.bearerUser(req);
+      const agent = !!user;
       if (!user) {
         user = deps.currentUser(req);
         if (user && req.method !== "GET") {
@@ -86,6 +114,7 @@ export function mountMedia(app: Express, deps: MediaDeps): void {
       const ws = user ? deps.currentWorkspace(user, req) : null;
       if (!user || !ws) return res.status(401).json({ error: "Sign in first." });
       res.locals.viewer = { userId: user.id, workspaceId: ws.workspace.id, role: ws.role } satisfies Viewer;
+      res.locals.agent = agent;
       next();
     } catch (error) {
       next(error);
@@ -95,12 +124,19 @@ export function mountMedia(app: Express, deps: MediaDeps): void {
   const handle = (fn: (req: Request, res: Response) => unknown) => async (req: Request, res: Response) => {
     try {
       const out = await fn(req, res);
-      if (!res.headersSent) res.json(out);
+      // An agent has no session: the addresses it gets carry their key.
+      if (!res.headersSent) res.json(res.locals.agent && access ? access.sealJson(v(res), out) : out);
     } catch (error) {
       reply(res, error);
     }
   };
 
+  const idsOf = (req: Request) => (Array.isArray(req.body?.ids) ? (req.body.ids as unknown[]).map(String) : []);
+  api.post("/keys", handle((req, res) => ({ keys: access?.keysFor(v(res), idsOf(req)) ?? {} })));
+  app.post("/id/internal/media/keys", express.json({ limit: "1mb" }), (req, res) => {
+    if (!deps.internalOk?.(req)) return res.status(401).json({ error: "unauthorized" });
+    res.json({ keys: access?.keysForPage(String(req.body?.page ?? ""), idsOf(req)) ?? {} });
+  });
   api.get("/", handle((req, res) => ({ files: media.list(v(res), Number(req.query.limit ?? 50)) })));
   api.get("/:id", handle((req, res) => media.get(v(res), String(req.params.id))));
   api.post(

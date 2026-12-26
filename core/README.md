@@ -105,6 +105,20 @@ and calls `/id/api/live` with the person's session.
   `DADA_AI_PER_HOUR` per person, default 60). Off by default: it costs money on that key.
 - A page filed in a project the person cannot see is refused (404), like the project itself.
 
+## Private files
+
+A media file (`/id/media/<id>/<name>`) opens for whoever has its address: pages live on another domain,
+which has no session. A project can close them (Membres > Photos, vidéos et PDF; `files_private` in
+`/id/api/projects/:id/members`, changed by a person, never by an agent). See `src/media-access.ts`.
+
+- A file is private when its folder, or a page that shows it, is in such a project. It then needs the
+  session of someone who sees it there, or a key: `/id/media/<id>~<key>/<name>`, good for 6 to 12 hours.
+- Keys are added when a page is shown, never saved: by core and the app for the person looking, by
+  artifact-server for a page on the pages' domain (`POST /id/internal/media/keys`), public links included.
+  A page only shows the private files of its own project. Agents get addresses with a key.
+- Files copied by a browser or a shared cache before the change are out of reach.
+- An address built piece by piece in a page's script gets no key: write it whole.
+
 ## Media library
 
 Photos, videos and sounds filed in the projects' folders (`src/mediatheque.ts`), browsed at

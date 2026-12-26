@@ -30,7 +30,7 @@ const SOURCES: Record<string, string> = { page: "index.html", deck: "deck.json",
 const MEDIA_EXT = "jpe?g|png|gif|webp|avif|heic|svg|mp4|webm|mov|m4v|mp3|wav|m4a|aac|ogg";
 /** A web address that ends with a media extension (query string allowed). */
 const WEB_RE = new RegExp(`https://[^\\s"'()<>\\\\]+?\\.(?:${MEDIA_EXT})(?:\\?[^\\s"'()<>\\\\]*)?(?=[\\s"'()<>\\\\]|$)`, "gi");
-const OWN_RE = /\/id\/media\/(med_[a-f0-9]{32})\//g;
+const OWN_RE = /\/id\/media\/(med_[a-f0-9]{32})(?:~[\w.-]+)?\//g;
 const CANVAS_RE = /\/id\/canvas-files\/([a-f0-9]{16,128})\.[a-z0-9]+/g;
 const DATA_RE = /data:((?:image|video|audio)\/[a-z0-9.+-]+);base64,([A-Za-z0-9+/=]+)/g;
 /** Pasted media smaller than this are icons and dots, not media. */
@@ -52,7 +52,8 @@ export interface FoundRef {
 export function findMedia(content: string, publicHosts: string[] = []): FoundRef[] {
   const out = new Map<string, FoundRef>();
   const add = (r: FoundRef) => {
-    if (out.size < MAX_REFS && !out.has(r.key)) out.set(r.key, r);
+    // Files of this server cost nothing to list, and a project may keep them private: all of them count.
+    if ((r.type === "own" || out.size < MAX_REFS) && !out.has(r.key)) out.set(r.key, r);
   };
   for (const m of content.matchAll(OWN_RE)) add({ key: `media:${m[1]}`, type: "own", value: m[1]! });
   for (const m of content.matchAll(CANVAS_RE)) add({ key: `canvas:${m[1]}`, type: "canvas", value: m[1]! });

@@ -61,6 +61,8 @@ export interface WorkDeps {
   themes?: Themes;
   /** Invites someone into a project by e-mail (adds a team member right away; anyone else gets a link). */
   invite?: (a: Actor, project: Folder, email: string, role: string) => Promise<ProjectInviteResult>;
+  /** Adds the keys of private files to a page shown to this person (see media-access.ts). */
+  seal?: (a: Actor, html: string) => string;
   /** The project's Google Drive block, at the top of Réglages du projet > Stockage (connections-routes.ts). */
   cloud?: (a: Actor, project: Folder, req: Request) => string;
 }
@@ -291,6 +293,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
   const skills = skillRules({ store, library, versions, work, notifier });
 
   const viewerOf = (a: Actor): Viewer => ({ userId: a.user.id, workspaceId: a.workspaceId, role: a.role });
+  const seal = (a: Actor, html: string) => deps.seal?.(a, html) ?? html;
   /** The person's role in a project (an agent acts with its person's role). */
   const roleIn = (a: Actor, project: Folder | null): string | null => library.roleAt(viewerOf(a), project?.id ?? null);
   /** The person's rights in a project (an agent has its person's). */
@@ -485,7 +488,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
         const a = await deps.actor(req);
         if (!a) return res.redirect(`/id/login?next=${encodeURIComponent(req.originalUrl)}`);
         const out = await fn(a, req, res);
-        if (typeof out === "string" && !res.headersSent) res.send(out);
+        if (typeof out === "string" && !res.headersSent) res.send(seal(a, out));
       } catch (error) {
         const status = error instanceof WorkError ? error.status : 500;
         if (!(error instanceof WorkError)) console.error(error);
@@ -716,7 +719,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
       if (body === null) return res.status(404).type("text/plain").send("No draft to show.");
       res.setHeader("Content-Security-Policy", "sandbox allow-scripts allow-popups allow-modals allow-forms; default-src 'none'; img-src data: blob: https:; media-src data: blob: https:; font-src data: https:; style-src 'unsafe-inline' data: https:; script-src 'unsafe-inline' data: blob:; connect-src 'none'; frame-ancestors 'self'");
       res.setHeader("Cache-Control", "no-store");
-      res.type("html").send(body);
+      res.type("html").send(seal(a, body));
     } catch (error) {
       // Plain text: an error message is never read as HTML.
       if (!(error instanceof WorkError)) console.error(error);
@@ -773,7 +776,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
     const d = liveDrafts.get(a.workspaceId, ref);
     if (!d) return { draft: null };
     const since = Number(req.query.since ?? 0);
-    return { draft: { seq: d.seq, by: d.by, done: d.done, at: new Date(d.at).toISOString(), ...(d.seq > since ? { html: d.html } : {}) } };
+    return { draft: { seq: d.seq, by: d.by, done: d.done, at: new Date(d.at).toISOString(), ...(d.seq > since ? { html: seal(a, d.html) } : {}) } };
   }));
   app.get("/id/drafts/stream-frame", (_req: Request, res: Response) => {
     res.setHeader("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; img-src data: blob: https:; media-src data: blob: https:; font-src data: https:; style-src 'unsafe-inline' data: https:; script-src 'unsafe-inline'; frame-ancestors 'self'");
@@ -1503,6 +1506,7 @@ ${machines.length ? mrows : `<div class="sempty"><span>Aucune machine n'a encore
 
   const SH_TEAM = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><circle cx="6" cy="5.5" r="2.3"/><path d="M1.8 13c.5-2.3 2.2-3.6 4.2-3.6s3.7 1.3 4.2 3.6"/><circle cx="11.2" cy="6" r="1.8"/><path d="M11 9.5c1.7 0 2.9 1.1 3.3 3"/></svg>`;
   const SH_LOCK = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7"/></svg>`;
+  const SH_LINK = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><path d="M6.8 9.2a2.6 2.6 0 0 0 3.7 0l2-2a2.6 2.6 0 0 0-3.7-3.7l-.8.8"/><path d="M9.2 6.8a2.6 2.6 0 0 0-3.7 0l-2 2a2.6 2.6 0 0 0 3.7 3.7l.8-.8"/></svg>`;
   const membersBody = (a: Actor, p: Folder, req: Request, notes: { results?: ProjectInviteResult[]; error?: string } = {}) => {
     // Laid out like the share dialog of Google Docs or Figma: invite at the top, one list, general access at the bottom.
     const lead = has(a, p, "members") && !a.agent;
@@ -1564,6 +1568,19 @@ ${machines.length ? mrows : `<div class="sempty"><span>Aucune machine n'a encore
           "sh-row",
         )
       : `<div class="sh-row"><span class="sh-gic">${open ? SH_TEAM : SH_LOCK}</span><div class="sh-who"><b>${open ? `Toute l'équipe ${esc(team)}` : "Seulement les personnes ajoutées"}</b><small>${open ? "Chaque membre de l'équipe peut ouvrir et modifier le projet." : "Privé."}</small></div>${open ? `<span class="sh-rtxt">${esc(label(teamRole))}</span>` : ""}</div>`;
+    const closed = library.access.filesPrivate(p.id);
+    const fileLabel = closed ? "Seulement les personnes du projet" : "Toute personne qui a le lien du fichier";
+    const fileNote = closed
+      ? "Le lien direct d'un fichier demande de se connecter. Une page du projet partagée par lien public montre encore ses images."
+      : "Le lien direct d'un fichier s'ouvre sans connexion.";
+    const fileText = (label: string) => `<span class="sh-gic">${closed ? SH_LOCK : SH_LINK}</span><div class="sh-who">${label}<small class="sh-wrap">${esc(fileNote)}</small></div>`;
+    const fileAccess = settings
+      ? post(
+          "files",
+          `${fileText(`<label class="sh-pick"><b>${fileLabel}</b><select name="private" onchange="this.form.submit()" aria-label="Qui ouvre les fichiers"><option value="0"${closed ? "" : " selected"}>Toute personne qui a le lien du fichier</option><option value="1"${closed ? " selected" : ""}>Seulement les personnes du projet</option></select></label>`)}<noscript><button class="btn sm">OK</button></noscript>`,
+          "sh-row",
+        )
+      : `<div class="sh-row">${fileText(`<b>${fileLabel}</b>`)}</div>`;
     const legend = `<details class="roles"><summary>Ce que chaque rôle peut faire</summary><dl>${roles.map((r) => `<dt>${esc(r.label)}</dt><dd>${esc(r.description || r.can.map((c) => capLabel[c]).join(", "))}</dd>`).join("")}</dl><p>Un agent a toujours le rôle de sa personne, jamais plus, et ne confirme jamais. <a class="link" href="/id/projects/${esc(p.id)}/roles${q(req)}">${settings ? "Modifier les rôles" : "Voir le détail des rôles"}</a></p></details>`;
     const style = `<style>
 /* Compact, like the share dialog of Google Docs (owner, 18 Dec): one column, roles aligned on the right. */
@@ -1584,6 +1601,7 @@ ${machines.length ? mrows : `<div class="sempty"><span>Aucune machine n'a encore
 .share .sh-who{flex:1;min-width:0}
 .share .sh-who>b{display:block;margin:0;font-weight:500;font-size:14px;line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .share .sh-who>small{display:block;margin:1px 0 0;font-size:12.5px;line-height:1.35;color:var(--d-ink-3,#a6a5a1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.share .sh-who>small.sh-wrap{white-space:normal}
 .share .sh-you{font-weight:400;color:var(--d-ink-3,#a6a5a1)}
 .share form{margin:0}.share li>form{margin-left:auto;flex:none}.share form.sh-row{display:flex}.share .sh-row>.sh-who{flex:1}
 /* One look for every role on the right: same size, same right edge, a small chevron when it can change. */
@@ -1618,7 +1636,8 @@ ${machines.length ? mrows : `<div class="sempty"><span>Aucune machine n'a encore
 </style><script>document.addEventListener("click",(e)=>{const b=e.target.closest("[data-copy-text]");if(!b)return;navigator.clipboard.writeText(b.dataset.copyText).then(()=>{b.textContent="Copié";setTimeout(()=>b.textContent="Copier le lien",1500)})});</script>`;
     return `${projectHeader(a, p, "members", req)}${style}<div class="share">${inviteForm}
 <h3>Personnes avec accès · ${list.length}</h3><ul>${rows}${pendingRows}</ul>
-<h3>Accès général</h3>${general}${legend}</div>`;
+<h3>Accès général</h3>${general}
+<h3>Photos, vidéos et PDF</h3>${fileAccess}${legend}</div>`;
   };
   const copyLink = (id: string, value: string) =>
     `<div class="copy"><input id="${esc(id)}" class="in" readonly value="${esc(value)}"><button type="button" class="btn" data-copy="${esc(id)}">Copier</button></div>`;
@@ -1628,8 +1647,8 @@ ${machines.length ? mrows : `<div class="sempty"><span>Aucune machine n'a encore
     return page({ title: `${p.name} · Membres`, user: a.user, up: `/id/projects/${p.id}${q(req)}`, full: true, embed: embedded(req), body: membersBody(a, p, req) });
   }));
   /** People with the right do it; their agents too, except invitations (an e-mail goes out) which stay a person's act. */
-  const mayManage = (a: Actor, p: Folder, cap: "members" | "settings", personOnly = false) => {
-    if (personOnly && a.agent) throw new WorkError(403, "Only a person sends invitations.");
+  const mayManage = (a: Actor, p: Folder, cap: "members" | "settings", personOnly?: string) => {
+    if (personOnly && a.agent) throw new WorkError(403, personOnly);
     if (!has(a, p, cap)) throw new WorkError(403, cap === "members" ? "Ton rôle dans ce projet ne permet pas de gérer ses membres." : "Ton rôle dans ce projet ne permet pas de changer ses réglages.");
   };
   const knownRole = (a: Actor, p: Folder, id: unknown): string => {
@@ -1654,7 +1673,7 @@ ${machines.length ? mrows : `<div class="sempty"><span>Aucune machine n'a encore
   };
   app.post("/id/projects/:id/members/invite", form, sameOrigin, html(async (a, req) => {
     const p = project(a, String(req.params.id));
-    mayManage(a, p, "members", true);
+    mayManage(a, p, "members", "Only a person sends invitations.");
     const results = await inviteAll(a, p, req.body.email, req.body.role);
     return page({ title: `${p.name} · Membres`, user: a.user, up: `/id/projects/${p.id}${q(req)}`, full: true, embed: embedded(req), body: membersBody(a, p, req, { results }) });
   }));
@@ -1662,6 +1681,12 @@ ${machines.length ? mrows : `<div class="sempty"><span>Aucune machine n'a encore
     const p = project(a, String(req.params.id));
     mayManage(a, p, "settings");
     library.access.setOpen(p.id, String(req.body.open) === "1");
+    res.redirect(`/id/projects/${p.id}/members${q(req)}`);
+  }));
+  app.post("/id/projects/:id/members/files", form, sameOrigin, html((a, req, res) => {
+    const p = project(a, String(req.params.id));
+    mayManage(a, p, "settings", "Only a person changes who opens the files.");
+    library.access.setFilesPrivate(p.id, String(req.body.private) === "1");
     res.redirect(`/id/projects/${p.id}/members${q(req)}`);
   }));
   const memberTarget = (a: Actor, p: Folder, userId: unknown) => {
@@ -1702,6 +1727,7 @@ ${machines.length ? mrows : `<div class="sempty"><span>Aucune machine n'a encore
     return {
       project: { id: p.id, name: p.name },
       open: library.access.isOpen(p),
+      files_private: library.access.filesPrivate(p.id),
       team_role: teamRole,
       your_role: roleIn(a, p),
       your_rights: [...capsIn(a, p)],
@@ -1717,15 +1743,19 @@ ${machines.length ? mrows : `<div class="sempty"><span>Aucune machine n'a encore
       mayManage(a, p, "settings");
       library.access.setOpen(p.id, b.open);
     }
+    if (typeof b.files_private === "boolean") {
+      mayManage(a, p, "settings", "Only a person changes who opens the files.");
+      library.access.setFilesPrivate(p.id, b.files_private);
+    }
     if (b.user !== undefined) {
       mayManage(a, p, "members");
       const target = memberTarget(a, p, b.user);
       if (b.role === null || b.role === "") library.access.removeMember(p.id, target.id);
       else library.access.setMember(p.id, target.id, knownRole(a, p, b.role), a.user.id);
     }
-    if (b.email !== undefined) mayManage(a, p, "members", true);
+    if (b.email !== undefined) mayManage(a, p, "members", "Only a person sends invitations.");
     const results = b.email !== undefined ? await inviteAll(a, p, b.email, b.role) : [];
-    return { ok: true, open: library.access.isOpen(p), results };
+    return { ok: true, open: library.access.isOpen(p), files_private: library.access.filesPrivate(p.id), results };
   }));
 
   // ---------- Roles: the team's and each project's, as data people and agents can change ----------

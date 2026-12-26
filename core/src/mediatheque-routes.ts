@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import express, { type Express, type Request, type Response } from "express";
 import type { Library, Viewer } from "./library.ts";
+import type { MediaAccess } from "./media-access.ts";
 import { Mediatheque, MediathequeError, KEEP_ORIGINAL_BYTES, type ListQuery } from "./mediatheque.ts";
 import { PART_BYTES } from "./media.ts";
 import type { SheetActor } from "./sheet.ts";
@@ -31,6 +32,8 @@ export interface MediathequeDeps {
   mediatheque: Mediatheque;
   library: Library;
   actor: (req: Request) => Promise<Actor | null>;
+  /** Adds the keys of private files to the addresses an agent gets (see media-access.ts). */
+  access?: MediaAccess;
   /** Room used and allowed for files (hosted organisations), shown as a gauge. */
   storage?: () => { used: number; limit: number | null; more?: string };
   /** The team or project theme as CSS, empty for the default look. */
@@ -57,7 +60,8 @@ export function mountMediatheque(app: Express, deps: MediathequeDeps): void {
     if (!a) return res.status(401).json({ error: "Sign in first." });
     try {
       const out = await fn(a, req, res);
-      if (!res.headersSent) res.json(out);
+      const session = !req.get("authorization") && !req.get("x-dada-internal-secret");
+      if (!res.headersSent) res.json(session || !deps.access ? out : deps.access.sealJson(viewer(a), out));
     } catch (error) {
       if (error instanceof MediathequeError) return res.status(error.status).json({ error: error.message });
       if (error instanceof Error && "status" in error && typeof (error as { status: unknown }).status === "number") {
