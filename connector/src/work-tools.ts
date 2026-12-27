@@ -1,7 +1,9 @@
 import type { CallToolResult, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { publishConfirmed, registerAnswerProposal } from "./chat-confirm.js";
+import { publishAtOnce, type AskedFor } from "./small-changes.js";
 import type { ArtifactServerClient } from "./artifact-server.js";
+import { WHY_ASK } from "./why-ask.js";
 import type { LibraryClient } from "./library.js";
 import { pathOf, SKILL_NUDGE, taskOfChange } from "./reminders.js";
 import { checkRules, checksField, questionField } from "./rule-checks.js";
@@ -9,13 +11,15 @@ import { checkRules, checksField, questionField } from "./rule-checks.js";
 /**
  * Projects, tasks and proposals: how agents work together without stepping on each other.
  * Rules: take a task before working on it (one holder at a time; it frees itself after 30 minutes of
- * silence), never change a published page or deck directly (propose; a person confirms; then push).
+ * silence), never change a published page or deck directly (propose; a person confirms; then push), except a
+ * small change the person asked for, where the project allows it (small-changes.ts).
  */
 export const WORK_INSTRUCTIONS = `Teams work in projects. Each project has a task board shared by people and agents.
 Stay out of the person's way. Tasks, filing, tags, drafts and checks are your own bookkeeping: do them quietly, never list them in your answers, never ask about them. For a small change someone just asked you for, make no task call at all: Dada Page puts it on the board and closes it by itself. For longer work, two are enough: take it, then hand it back. Interrupt the person only for a real decision, and only once, at the end of the work: one question that covers everything waiting.
 Before longer work in a project, or work others could start too, call list_tasks (it also says what the project lacks for someone else to take it over; check_project gives the details): if a task already covers it, take_task it (only one worker holds a task; if someone holds it, do not do the same work). If none does, create_task then take_task. Pass the task_id when you publish or edit.
 A task can be for someone (a person or an agent): do not take a task that is for someone else. Tasks marked "for you" are yours to do.
 To change a page or deck, always work on the one that exists: publish_page with its page_id, or edit_deck. Never publish a new page to change an old one (only when the person asks for a separate copy: new_page: true). Your change is a draft until the person says yes. When all the work is done, call ask_to_publish once for all the changes together: one question, two answers. Add look_at only when they must see a change to judge it. If they answer in words, a simple "yes" is enough: call answer_proposal with those words. Never send someone to a page to confirm something they cannot see there. Publishing again with the same page_id updates your draft. If check_proposals shows one confirmed but not published, call push_proposal.
+For a few words, a price, an image or a line in a page, use edit_page: never send the whole page again. When the person asked for that very change in this chat, pass asked_for with their words (edit_page, edit_deck): if the project allows it, it goes out with no question. If they write "undo" ("annule"), call undo_change.
 When you finish, update_task to "review" (waiting for a person) or "done".
 Work done in a project without a task_id is put on its board by Dada Page.`;
 
@@ -46,6 +50,8 @@ interface ProposalJson {
   status_label: string;
   by: string;
   decided_by: string | null;
+  /** Why a change the person asked for still needs their yes. */
+  why_ask?: string | null;
   link: string;
 }
 
@@ -94,11 +100,17 @@ const taskLine = (t: TaskJson, you?: Who) =>
 export async function proposeChange(
   library: LibraryClient,
   input: { kind: "page" | "deck"; ref: string; title: string; content: string; summary?: string; task_id?: string; render?: string; focus?: string },
+  asked?: AskedFor,
 ): Promise<CallToolResult> {
+  // A small change the person asked for goes out now, when the project allows it.
+  if (asked) {
+    const out = await publishAtOnce(library, input, asked);
+    if (out) return out;
+  }
   // Without a task, the change gets one by itself: it follows the change, so nobody has to close it.
   const path = await pathOf(library, input.ref);
   const task_id = input.task_id ?? (await taskOfChange(library, { kind: input.kind, ref: input.ref, title: input.title, path }));
-  const r = await library.core<{ proposal: ProposalJson; revised: boolean; can_say_yes?: boolean }>("POST", "/proposals", { ...input, task_id });
+  const r = await library.core<{ proposal: ProposalJson; revised: boolean; can_say_yes?: boolean }>("POST", "/proposals", { ...input, task_id, ...(asked ? { asked_for: asked.asked_for, live: asked.live, ask: true } : {}) });
   const link = library.link(r.proposal.link);
   const board = !r.revised && path && !path.length ? " Reminder: it sits outside any project. If it belongs to one, file it with move_to_folder." : "";
   // The person answers in the chat, once for all the changes, unless someone else has to confirm.
@@ -106,8 +118,9 @@ export async function proposeChange(
     r.can_say_yes === false
       ? `Your person cannot confirm this one: someone in charge of the project does it here: ${link}`
       : `Do not ask the person yet if you still have work to do. When everything is ready, call ask_to_publish once, with all the proposals that wait; if they answer in words, answer_proposal passes them on. Never answer for them.`;
+  const why = WHY_ASK[r.proposal.why_ask ?? ""];
   return ok(
-    `${r.revised ? "Updated your open proposal" : "Proposed the change"} to "${r.proposal.title}" (proposal_id ${r.proposal.id}). It is not published yet; people who have the page open see your draft live. ${next} Publishing again with the same page_id updates this draft.${board}`,
+    `${r.revised ? "Updated your open proposal" : "Proposed the change"} to "${r.proposal.title}" (proposal_id ${r.proposal.id}). It is not published yet; people who have the page open see your draft live. ${why ? `Your person asked for it, but it needs their yes: ${why[0]}. ` : ""}${next} Publishing again with the same page_id updates this draft.${board}`,
     { proposal_id: r.proposal.id, page_id: input.ref, name: r.proposal.title, status: r.proposal.status, review_link: link, summary: r.proposal.summary || input.summary || "", kind: input.kind },
   );
 }

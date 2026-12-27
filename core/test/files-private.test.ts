@@ -180,6 +180,14 @@ describe("private files of a project", () => {
     expect((await browsers.nora!.get(plain)).status).toBe(404);
   });
 
+  it("gives a Doc shared by link the keys of its own project's files, and no other", () => {
+    lib.upsertItem(owner, { kind: "write", ref: "doc_family", title: "Notes", folderId: family });
+    lib.upsertItem(owner, { kind: "write", ref: "doc_open", title: "Autres notes", folderId: open });
+    expect(access.sealForLink("write", "doc_family", `<img src="${photo}">`)).toContain(`${idOf(photo)}~`);
+    expect(access.sealForLink("write", "doc_open", `<img src="${photo}">`)).toBe(`<img src="${photo}">`);
+    expect(access.sealForLink("sheet", "doc_family", photo)).toBe(photo);
+  });
+
   it("saves a private file with its key and ?download=1", async () => {
     const r = await anyone(`${photo.replace(idOf(photo), `${idOf(photo)}~${access.key(idOf(photo))}`)}?download=1`);
     expect(r.status).toBe(200);

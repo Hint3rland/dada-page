@@ -26,7 +26,7 @@ Images must be `https://` or `data:image/` URLs. Use `image_alt` to describe the
    - `insert_slide` with `after` (a slide id, `null` for the start),
    - `delete_slide`, `move_slide`, `set_deck` (title, theme, lang, author).
 3. Send the whole deck again only for a full rewrite.
-4. Each edit publishes a new version behind the same link. Tell the person what changed, slide by slide.
+4. The change waits for the person's yes, behind the same link; more edits add to it. A small one they asked for in this chat can go out at once: pass `asked_for` with their words (see "Small changes" in dada-pages).
 
 When a comment says something general ("too long", "more punch"), apply it to the slide it is pinned on. When it is pinned on the whole deck, apply it everywhere it fits.
 

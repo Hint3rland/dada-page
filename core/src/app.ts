@@ -20,7 +20,7 @@ import { Library, type Folder } from "./library.ts";
 import { mountLibrary } from "./library-routes.ts";
 import { agentLabel, mountAgents } from "./agents.ts";
 import { mountVersions, VersionStore } from "./versions.ts";
-import { Work } from "./work.ts";
+import { Work, WorkError } from "./work.ts";
 import { mountWork, type Actor, type ProjectInviteResult } from "./work-routes.ts";
 import { Comments, mountComments } from "./comments.ts";
 import { Inbox } from "./inbox.ts";
@@ -1117,7 +1117,13 @@ export async function createApp(
   // Who is on a page now, and where: avatars and cursors of people and agents (here.ts).
   const here = new Here();
   mountHere(app, { here, library, actor });
-  mountWork(app, { here, live, seal, store, library, work, versions, actor, keyActor, publicUrl: config.publicUrl, form, sameOrigin, notifier, setup: new Setup(store.db), themes, invite: inviteToProject, cloud: (a, p, req) => cloudBlock?.(a, p, req) ?? "" });
+  /** Publishes a page's or a deck's content as this person, unless the page people see has changed since. */
+  const putBack = async (a: Actor, item: { kind: string; ref: string; title: string; content: string; live: string }) => {
+    const r = await toConnector(`/internal/item/${encodeURIComponent(item.ref)}/put-back`, a.user, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(item) });
+    const out = (await r.json().catch(() => ({}))) as { error?: string };
+    if (!r.ok) throw new WorkError(r.status === 409 ? 409 : 502, r.status === 409 ? tr("Quelqu'un a changé la page depuis. Ouvre ses versions pour choisir laquelle rétablir.") : tr`Rien n'a changé : ${out.error ?? tr`erreur ${r.status}`}`);
+  };
+  mountWork(app, { here, live, seal, ...(config.internalSecret ? { putBack } : {}), store, library, work, versions, actor, keyActor, publicUrl: config.publicUrl, form, sameOrigin, notifier, setup: new Setup(store.db), themes, invite: inviteToProject, cloud: (a, p, req) => cloudBlock?.(a, p, req) ?? "" });
   // Comment statuses, intents, priorities, roles and the event feed (artifact-server keeps the comments).
   mountComments(app, { comments: new Comments(store.db), library, actor, notifier });
   mountInbox(app, { store, notifier, actor, form, sameOrigin });

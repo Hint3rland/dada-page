@@ -89,10 +89,13 @@ export class MediaAccess {
     return this.keys(fileIds, (id) => this.mayOpen(viewer, id));
   }
 
-  /** Keys for the private files among these that belong to the project this page is filed in. */
-  keysForPage(ref: string, fileIds: string[]): Record<string, string> {
+  /**
+   * Keys for the private files among these that belong to the project this item is filed in, for people
+   * who open it without an account. The caller has checked that the item is shared by link.
+   */
+  keysForPage(ref: string, fileIds: string[], kinds: string[] = ["page", "deck"]): Record<string, string> {
     if (!this.library.access.anyFilesPrivate()) return {};
-    const rows = this.db.prepare("SELECT workspace_id, folder_id FROM lib_items WHERE ref = ? AND kind IN ('page', 'deck') AND folder_id IS NOT NULL").all(ref) as { workspace_id: string; folder_id: string }[];
+    const rows = this.db.prepare(`SELECT workspace_id, folder_id FROM lib_items WHERE ref = ? AND kind IN (${kinds.map(() => "?").join(", ")}) AND folder_id IS NOT NULL`).all(ref, ...kinds) as { workspace_id: string; folder_id: string }[];
     const projects = new Set(rows.map((r) => `${r.workspace_id} ${this.library.projectIdOf(r.folder_id)}`));
     return this.keys(fileIds, (id) => {
       const workspaceId = this.workspaceOf(id);
@@ -100,6 +103,11 @@ export class MediaAccess {
     });
   }
 
+  /** The content of a Doc, a Sheet or a Canvas shared by link (the kind as in lib_items), with the keys of the files of its project. */
+  sealForLink(kind: string, ref: string, text: string): string {
+    const ids = mediaIds(text);
+    return ids.length ? writeKeys(text, this.keysForPage(ref, ids, [kind])) : text;
+  }
   /** A text shown to this person (a page, a deck, data), with the keys of the files they may open. */
   sealFor(viewer: Viewer, text: string): string {
     const ids = mediaIds(text);

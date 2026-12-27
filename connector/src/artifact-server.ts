@@ -119,6 +119,8 @@ export class ArtifactServerClient {
     title: string;
     pageId?: string;
     shareByLink?: boolean;
+    /** With pageId: publish only if this is still the version people see (refused otherwise). */
+    onVersion?: string;
   }): Promise<PublishResult> {
     const bytes = typeof input.html === "string" ? Buffer.from(input.html, "utf8") : input.html;
     const sha256 = createHash("sha256").update(bytes).digest("hex");
@@ -144,8 +146,8 @@ export class ArtifactServerClient {
 
     let target: Record<string, unknown>;
     if (input.pageId) {
-      const current = await this.callTool("artifact_get", { artifactId: input.pageId });
-      const currentVersionId = current.artifact?.currentVersionId ?? current.currentVersionId;
+      const current = input.onVersion ? null : await this.callTool("artifact_get", { artifactId: input.pageId });
+      const currentVersionId = input.onVersion ?? current.artifact?.currentVersionId ?? current.currentVersionId;
       target = { kind: "new_version", artifactId: input.pageId, expectedCurrentVersionId: currentVersionId };
     } else {
       target = {
@@ -245,7 +247,7 @@ export class ArtifactServerClient {
   async readPage(
     pageId: string,
     path = "index.html",
-  ): Promise<{ versionId: string; name: string; text: string; reviewLink?: string; tags: unknown[] }> {
+  ): Promise<{ versionId: string; name: string; text: string; reviewLink?: string; tags: unknown[]; access?: string }> {
     const current = await this.callTool("artifact_get", { artifactId: pageId });
     const artifact = current.artifact ?? current;
     const versionId: string = artifact.currentVersionId;
@@ -256,7 +258,7 @@ export class ArtifactServerClient {
     url.searchParams.set("path", path);
     const res = await fetch(url, { headers: { Authorization: `Bearer ${this.config.fileToken ?? this.config.token}` } });
     if (!res.ok) throw new ArtifactServerError(`reading ${path} of ${pageId} failed with ${res.status}`);
-    return { versionId, name: artifact.name, text: await res.text(), reviewLink: current.links?.review ?? current.current?.links?.review, tags: artifact.tags ?? [] };
+    return { versionId, name: artifact.name, text: await res.text(), reviewLink: current.links?.review ?? current.current?.links?.review, tags: artifact.tags ?? [], access: artifact.accessSetting };
   }
 
   /** Adds one tag to a page (keeps the others). The library and the page view use tags to know what a page is. */

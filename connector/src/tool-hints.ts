@@ -25,6 +25,8 @@ const D: Hint = { kind: "destroys" };
 export const TOOL_HINTS: Record<string, Hint> = {
   // Pages (Web) and decks
   publish_page: W,
+  edit_page: W,
+  undo_change: W, // puts the version before back, as a new version
   list_pages: R,
   read_comments: R,
   create_deck: W,
