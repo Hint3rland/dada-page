@@ -200,7 +200,7 @@ export class MediaIndexer {
     const ids: string[] = [];
     for (const [n, r] of findMedia(content, [host]).entries()) {
       try {
-        const id = await this.fileOne(workspaceId, owner, folderId, item?.title ?? ref, r, n + 1, agent);
+        const id = await this.fileOne(workspaceId, owner, folderId, item?.title ?? ref, r, n + 1, agent, { kind, ref });
         if (id) ids.push(id);
       } catch (e) {
         // One broken link never stops the others.
@@ -211,7 +211,7 @@ export class MediaIndexer {
     return ids.length;
   }
 
-  private async fileOne(workspaceId: string, userId: string, folderId: string | null, title: string, r: FoundRef, n: number, agent: string | null): Promise<string | null> {
+  private async fileOne(workspaceId: string, userId: string, folderId: string | null, title: string, r: FoundRef, n: number, agent: string | null, found: { kind: string; ref: string }): Promise<string | null> {
     const { mediatheque, media } = this.deps;
     // Already in the library: its original, its light version or its thumbnail. Record that the page uses it.
     const sent = r.type === "own" ? mediatheque.byFile(workspaceId, r.value) : null;
@@ -226,7 +226,7 @@ export class MediaIndexer {
     if (r.type === "own") {
       if (!media.localPath(workspaceId, r.value)) return null;
       const name = (this.deps.db.prepare("SELECT name FROM media_files WHERE id = ?").get(r.value) as { name: string } | undefined)?.name ?? "media";
-      return mediatheque.addFound({ workspaceId, userId, agent, fileId: r.value, folderId, name, key: r.key, ownsSource: false, keepOriginal: true, origin: { kind: "here" } });
+      return mediatheque.addFound({ found, workspaceId, userId, agent, fileId: r.value, folderId, name, key: r.key, ownsSource: false, keepOriginal: true, origin: { kind: "here" } });
     }
     const work = join(media.scratchDir(), `idx_${randomBytes(6).toString("hex")}`);
     mkdirSync(work, { recursive: true });
@@ -237,7 +237,7 @@ export class MediaIndexer {
         const path = join(work, `canvas.${MIME_EXT[f.contentType] ?? "bin"}`);
         writeFileSync(path, f.bytes);
         const file = await media.adopt(viewer, path, { name: `${title} · image ${n}.${MIME_EXT[f.contentType] ?? "png"}`, mime: f.contentType });
-        return mediatheque.addFound({ workspaceId, userId, agent, fileId: file.id, folderId, name: file.name, key: r.key, ownsSource: true, keepOriginal: false, origin: { kind: "page", label: title } });
+        return mediatheque.addFound({ found, workspaceId, userId, agent, fileId: file.id, folderId, name: file.name, key: r.key, ownsSource: true, keepOriginal: false, origin: { kind: "page", label: title } });
       }
       if (r.type === "data") {
         const bytes = Buffer.from(r.data!, "base64");
@@ -245,7 +245,7 @@ export class MediaIndexer {
         const path = join(work, `pasted.${ext}`);
         writeFileSync(path, bytes);
         const file = await media.adopt(viewer, path, { name: `${title} · ${r.value.startsWith("video") ? tr("vidéo") : r.value.startsWith("audio") ? "son" : "image"} ${n}.${ext}`, mime: r.value });
-        return mediatheque.addFound({ workspaceId, userId, agent, fileId: file.id, folderId, name: file.name, key: r.key, ownsSource: true, keepOriginal: false, origin: { kind: "page", label: title } });
+        return mediatheque.addFound({ found, workspaceId, userId, agent, fileId: file.id, folderId, name: file.name, key: r.key, ownsSource: true, keepOriginal: false, origin: { kind: "page", label: title } });
       }
       // From the web: download once for the previews, keep only the address.
       const got = await this.download(r.value, join(work, "web"));
@@ -258,7 +258,7 @@ export class MediaIndexer {
       } catch {
         /* kept empty */
       }
-      return mediatheque.addFound({ workspaceId, userId, agent, fileId: file.id, folderId, name, key: r.key, ownsSource: true, keepOriginal: false, origin: { kind: "link", label, url: r.value } });
+      return mediatheque.addFound({ found, workspaceId, userId, agent, fileId: file.id, folderId, name, key: r.key, ownsSource: true, keepOriginal: false, origin: { kind: "link", label, url: r.value } });
     } finally {
       rmSync(work, { recursive: true, force: true });
     }

@@ -271,6 +271,8 @@ const clean = (v: unknown, max = 200) =>
     .slice(0, max);
 
 export class Mediatheque {
+  /** Whether a person may file this file elsewhere: not one a private project keeps from them (see media-access.ts). */
+  mayTake: (viewer: Viewer, fileId: string) => boolean = () => true;
   private busy = false;
   private stopped = false;
 
@@ -290,6 +292,13 @@ export class Mediatheque {
       } catch {
         /* already there */
       }
+    }
+    // 27 Dec 2026: the page a media was found in, which says where it belongs (see media-access.ts).
+    if (!(db.prepare("PRAGMA table_info(mediatheque_items)").all() as { name: string }[]).some((c) => c.name === "found_ref")) {
+      db.exec("ALTER TABLE mediatheque_items ADD COLUMN found_kind TEXT");
+      db.exec("ALTER TABLE mediatheque_items ADD COLUMN found_ref TEXT");
+      const first = (col: string) => `(SELECT u.${col} FROM mediatheque_uses u WHERE u.item_id = mediatheque_items.id ORDER BY u.rowid LIMIT 1)`;
+      db.exec(`UPDATE mediatheque_items SET found_kind = ${first("src_kind")}, found_ref = ${first("src_ref")} WHERE source_kind = 'page'`);
     }
     media.places = (viewer) => this.places(viewer);
     for (const col of ["source_file", "original_file", "thumb_file", "preview_file"]) db.exec(`CREATE INDEX IF NOT EXISTS mediatheque_items_${col} ON mediatheque_items (${col})`);
@@ -340,6 +349,7 @@ export class Mediatheque {
     const folderId = input.folder_id ? String(input.folder_id) : null;
     this.mustEdit(viewer, folderId);
     const file = this.media.get(viewer, String(input.file_id ?? ""));
+    if (!this.mayTake(viewer, file.id)) throw new MediathequeError(404, `No file ${file.id}.`);
     if (file.state !== "complete") throw new MediathequeError(409, "This file is still uploading. Add it once the upload is done.");
     if (this.db.prepare("SELECT 1 FROM mediatheque_items WHERE source_file = ? AND deleted = 0").get(file.id)) throw new MediathequeError(409, "This file is already in the media library.");
     const origin = this.origin(input.origin);
@@ -770,6 +780,7 @@ export class Mediatheque {
     if (patch.folder_id !== undefined) {
       folderId = patch.folder_id ? String(patch.folder_id) : null;
       this.mustEdit(viewer, folderId);
+      if (row.source_file && !this.mayTake(viewer, row.source_file)) throw new MediathequeError(404, `No media ${id}.`);
       sets.push("folder_id = ?");
       args.push(folderId);
     }
@@ -970,6 +981,8 @@ export class Mediatheque {
     keepOriginal: boolean;
     origin: { kind: OriginKind; label?: string | null; url?: string | null };
     agent?: string | null;
+    /** The page, deck, doc or canvas it was found in. */
+    found: { kind: string; ref: string };
   }): string {
     const file = this.media.file(input.fileId, this.fileName(input.fileId) ?? "");
     if (!file) throw new MediathequeError(404, `No file ${input.fileId}.`);
@@ -978,8 +991,8 @@ export class Mediatheque {
     this.db
       .prepare(
         `INSERT INTO mediatheque_items (id, workspace_id, folder_id, name, kind, mime, bytes, sha256, source_file, original_file, keep_original,
-           origin_kind, origin_label, origin_url, preview_state, source_kind, owns_source, ref_key, created_by, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'page', ?, ?, ?, ?, ?)`,
+           origin_kind, origin_label, origin_url, preview_state, source_kind, owns_source, ref_key, created_by, created_at, updated_at, found_kind, found_ref)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 'page', ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         id,
@@ -1001,6 +1014,8 @@ export class Mediatheque {
         input.userId,
         t,
         t,
+        input.found.kind,
+        input.found.ref,
       );
     if (input.agent) this.db.prepare("UPDATE mediatheque_items SET agent = ? WHERE id = ?").run(clean(input.agent, 120), id);
     this.markDuplicate(input.workspaceId, id, file.sha256 || null);

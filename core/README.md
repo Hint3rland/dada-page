@@ -111,8 +111,10 @@ A media file (`/id/media/<id>/<name>`) opens for whoever has its address: pages 
 which has no session. A project can close them (Membres > Photos, vidéos et PDF; `files_private` in
 `/id/api/projects/:id/members`, changed by a person, never by an agent). See `src/media-access.ts`.
 
-- A file is private when its folder, or a page that shows it, is in such a project. It then needs the
-  session of someone who sees it there, or a key: `/id/media/<id>~<key>/<name>`, good for 6 to 12 hours.
+- A file belongs to the folder it is filed in and, when it was found in a page, to that first page's folder.
+  It is private when one of them is in such a project. It then needs the session of someone who sees it
+  there, or a key: `/id/media/<id>~<key>/<name>`, good for 6 to 12 hours. Pasting its address in a page of
+  another project never opens it there: file a copy in that project.
 - Keys are added when a page is shown, never saved: by core and the app for the person looking, by
   artifact-server for a page on the pages' domain (`POST /id/internal/media/keys`), public links included.
   A page only shows the private files of its own project. Agents get addresses with a key.
