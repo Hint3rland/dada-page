@@ -86,9 +86,9 @@ describe("private files in a page shared by link", () => {
     file.shown = await add("toit.png");
     file.theirs = await add("arbre.png", family);
     file.both = await add("deux.png");
-    // As the indexer records them: every file is shown by the Doc of Film, two of them by Famille as well.
-    for (const url of Object.values(file)) shows(url, "doc_film");
+    // As the indexer records them: two files are shown by Famille first, then every one by the Doc of Film.
     for (const url of [file.theirs, file.both]) shows(url, "doc_family");
+    for (const url of Object.values(file)) shows(url, "doc_film");
     setPrivate(film, true);
     setPrivate(family, true);
 
@@ -113,7 +113,7 @@ describe("private files in a page shared by link", () => {
   it("keeps the pictures of another private project closed, even pasted in the Doc", async () => {
     const { html } = await visit(link.doc!);
     expect(await opens(html, file.theirs)).toBe(401);
-    // Filed nowhere and shown by both projects: the other one keeps it private.
+    // Filed nowhere: it belongs to the first page that showed it, in the other project.
     expect(await opens(html, file.both)).toBe(401);
     // The other project opens its files again: nothing to protect there any more, Film still shows it.
     setPrivate(family, false);

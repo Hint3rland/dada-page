@@ -17,7 +17,8 @@ import type { Library, Viewer } from "./library.ts";
  *   (`keysForPage`). So a public page still shows its pictures, and a page of another project does not;
  * - to a visitor of a Doc or a Canvas shared by link, once its lock is open (`sealForLink`).
  *
- * A file is private when its folder, or a page that shows it, is in a project whose files are private.
+ * A file is private when a place it belongs to is in a project whose files are private. See `places`: a page
+ * that shows a file of another project gives no right on it.
  */
 
 /** The start of a media address in a page, a deck or data, with a key left from an earlier display. */
@@ -29,8 +30,6 @@ interface Place {
   folder_id: string;
   project_id: string;
   private: boolean;
-  /** The folder the file is filed in (true), or one that holds a page showing it. */
-  home: boolean;
 }
 
 /** Splits "med_…~key" from an address. */
@@ -70,12 +69,16 @@ export class MediaAccess {
     return this.library.access.anyFilesPrivate() && this.places(fileId).some((p) => p.private);
   }
 
+  /** Whether this person may take a file along: file it in another folder, or send it to another organisation. */
+  mayTake(viewer: Viewer, fileId: string): boolean {
+    return !this.isPrivate(fileId) || this.mayOpen(viewer, fileId);
+  }
+
   /** Whether this person sees the file in one of its places. Only asked for private files. */
   mayOpen(viewer: Viewer, fileId: string): boolean {
     if (this.workspaceOf(fileId) !== viewer.workspaceId) return false;
     if (viewer.role === "owner" || viewer.role === "admin") return true;
-    // A page of an open project that shows the file gives no right on it.
-    return this.places(fileId).some((p) => (p.home || p.private) && this.library.canSeeFolder(viewer, p.folder_id));
+    return this.places(fileId).some((p) => this.library.canSeeFolder(viewer, p.folder_id));
   }
 
   /** The same, for a person known by their id: their place in the team that owns the file counts. */
@@ -90,37 +93,25 @@ export class MediaAccess {
     return this.keys(fileIds, (id) => this.mayOpen(viewer, id));
   }
 
-  /**
-   * Keys for the private files among these that belong to the project this page is filed in, for people
-   * who open it without an account. The caller has checked that the page is shared by link.
-   */
+  /** Keys for the private files among these that belong to the project this page or deck is filed in, for people who open it without an account. */
   keysForPage(ref: string, fileIds: string[]): Record<string, string> {
-    if (!this.library.access.anyFilesPrivate()) return {};
     const rows = this.db.prepare("SELECT workspace_id, folder_id FROM lib_items WHERE ref = ? AND kind IN ('page', 'deck') AND folder_id IS NOT NULL").all(ref) as { workspace_id: string; folder_id: string }[];
-    const projects = new Set(rows.map((r) => `${r.workspace_id} ${this.library.projectIdOf(r.folder_id)}`));
-    return this.keys(fileIds, (id) => {
-      const workspaceId = this.workspaceOf(id);
-      return this.places(id).some((p) => (p.home || p.private) && projects.has(`${workspaceId} ${p.project_id}`));
-    });
+    return Object.assign({}, ...rows.map((r) => this.keysForProject(r, fileIds)));
   }
 
   /**
-   * A Doc or a Canvas shown to someone who has its link. Stricter than for a page: a file filed in another
-   * private project stays closed, even when this Doc shows it. Otherwise pasting its address here would open it.
+   * A Doc, a Sheet or a Canvas shown to someone who has its link, with the keys of the private files of its project.
+   * The caller has checked the link and its lock.
    */
   sealForLink(item: { workspace_id: string; folder_id: string | null }, text: string): string {
     const ids = mediaIds(text);
-    if (!ids.length) return text;
-    const project = item.folder_id && (this.library.projectIdOf(item.folder_id) ?? item.folder_id);
-    const may = (id: string): boolean => {
-      if (!project || this.workspaceOf(id) !== item.workspace_id) return false;
-      const places = this.places(id);
-      const here = places.filter((p) => p.project_id === project);
-      if (here.some((p) => p.home)) return true;
-      // Only shown here: fine unless another project keeps it private.
-      return here.some((p) => p.private) && places.every((p) => p.project_id === project || !p.private);
-    };
-    return writeKeys(text, this.keys(ids, may));
+    return ids.length ? writeKeys(text, this.keysForProject(item, ids)) : text;
+  }
+
+  private keysForProject(item: { workspace_id: string; folder_id: string | null }, fileIds: string[]): Record<string, string> {
+    const project = item.folder_id && this.library.projectIdOf(item.folder_id);
+    if (!project) return {};
+    return this.keys(fileIds, (id) => this.workspaceOf(id) === item.workspace_id && this.places(id).some((p) => p.project_id === project));
   }
 
   /** A text shown to this person (a page, a deck, data), with the keys of the files they may open. */
@@ -175,26 +166,38 @@ export class MediaAccess {
     return (this.db.prepare("SELECT workspace_id FROM media_files WHERE id = ?").get(fileId) as { workspace_id: string } | undefined)?.workspace_id ?? "";
   }
 
-  /** Where a file is: the folder it is filed in, and the folders of the pages that show it. */
+  /**
+   * The places a file belongs to. Showing a file never makes it belong: else, pasting its address in a page of
+   * another project would open it there.
+   * - The folder it is filed in.
+   * - For a file found in a page, the folder of that first page, wherever the page is now.
+   * - For a file with neither, the first page that shows it.
+   */
   private places(fileId: string): Place[] {
     const workspaceId = this.workspaceOf(fileId);
     if (!workspaceId) return [];
     // Taken out of the library too (deleted = 1): a page may still show it.
     const items = this.db
-      .prepare("SELECT id, folder_id FROM mediatheque_items WHERE workspace_id = ? AND (source_file = ? OR original_file = ? OR thumb_file = ? OR preview_file = ? OR ref_key = ?)")
-      .all(workspaceId, fileId, fileId, fileId, fileId, `media:${fileId}`) as { id: string; folder_id: string | null }[];
-    const folders = new Map<string, boolean>();
-    for (const it of items) {
-      if (it.folder_id) folders.set(it.folder_id, true);
-      const pages = this.db
-        .prepare("SELECT DISTINCT l.folder_id FROM mediatheque_uses u JOIN lib_items l ON l.workspace_id = u.workspace_id AND l.ref = u.src_ref WHERE u.item_id = ? AND l.folder_id IS NOT NULL")
-        .all(it.id) as { folder_id: string }[];
-      for (const p of pages) if (!folders.has(p.folder_id)) folders.set(p.folder_id, false);
+      .prepare(
+        `SELECT i.id, i.folder_id, l.folder_id AS found_folder FROM mediatheque_items i
+         LEFT JOIN lib_items l ON l.workspace_id = i.workspace_id AND l.kind = i.found_kind AND l.ref = i.found_ref
+         WHERE i.workspace_id = ? AND (i.source_file = ? OR i.original_file = ? OR i.thumb_file = ? OR i.preview_file = ? OR i.ref_key = ?)`,
+      )
+      .all(workspaceId, fileId, fileId, fileId, fileId, `media:${fileId}`) as { id: string; folder_id: string | null; found_folder: string | null }[];
+    const folders = new Set<string>();
+    for (const it of items) for (const f of [it.folder_id, it.found_folder]) if (f) folders.add(f);
+    if (!folders.size) {
+      for (const it of items) {
+        const first = this.db
+          .prepare("SELECT l.folder_id FROM mediatheque_uses u JOIN lib_items l ON l.workspace_id = u.workspace_id AND l.kind = u.src_kind AND l.ref = u.src_ref WHERE u.item_id = ? AND l.folder_id IS NOT NULL ORDER BY u.rowid LIMIT 1")
+          .get(it.id) as { folder_id: string } | undefined;
+        if (first) folders.add(first.folder_id);
+      }
     }
-    return [...folders].map(([folder_id, home]) => {
+    return [...folders].map((folder_id) => {
       // A deleted folder has no project any more: it answers for itself (see Library.deleteFolder).
       const project_id = this.library.projectIdOf(folder_id) ?? folder_id;
-      return { folder_id, project_id, private: this.library.access.filesPrivate(project_id), home };
+      return { folder_id, project_id, private: this.library.access.filesPrivate(project_id) };
     });
   }
 }

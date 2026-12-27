@@ -1145,6 +1145,7 @@ export async function createApp(
   });
   // The media library: photos, videos and sounds in the projects' folders, with light previews (see mediatheque.ts).
   const mediatheque = new Mediatheque(store.db, media, library, sheets, { autoProcess: process.env.DADA_MEDIATHEQUE_PREVIEWS !== "off" });
+  mediatheque.mayTake = (viewer, fileId) => mediaAccess.mayTake(viewer, fileId);
   // The media in pages, decks, documents and canvases join the media library by themselves (see media-index.ts).
   const mediaIndex = process.env.DADA_MEDIA_INDEX === "off" ? null : new MediaIndexer({ db: store.db, media, mediatheque, library, versions, canvases, publicUrl: config.publicUrl });
   if (mediaIndex) {
