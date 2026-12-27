@@ -119,10 +119,11 @@ export function newPassword(): string {
   return `${word()}-${word()}-${word()}-${randomInt(10, 100)}`;
 }
 
-/** Same time whatever was typed. NFC: an accent can be typed in two ways. */
+/** Same time whatever was typed: both are laid in blocks of one size. NFC: an accent can be typed in two ways. */
 function same(a: string, b: string): boolean {
-  const h = (s: string) => createHash("sha256").update(s.normalize("NFC")).digest();
-  return timingSafeEqual(h(a), h(b));
+  const [x, y] = [a, b].map((s) => Buffer.from(s.normalize("NFC"))) as [Buffer, Buffer];
+  const block = (s: Buffer) => Buffer.concat([s, Buffer.alloc(2048)], 2048);
+  return timingSafeEqual(block(x), block(y)) && x.length === y.length;
 }
 
 const ended = (at: string | null, now: number) => at !== null && !(Date.parse(at) > now);
