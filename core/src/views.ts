@@ -16,7 +16,7 @@ export function esc(value: unknown): string {
 export const PRODUCT = process.env.DADA_PRODUCT_NAME?.trim() || "Dada Page";
 
 // The subset of design/tokens.css these pages use. Keep in step with that file.
-const TOKENS = `
+export const TOKENS = `
 :root{color-scheme:light dark;
 --d-bg:light-dark(#ffffff,#191919);--d-bg-side:light-dark(#f7f7f5,#202020);--d-bg-soft:light-dark(#f1f1ef,#262626);
 --d-hover:light-dark(rgba(55,53,47,.06),rgba(255,255,255,.055));
@@ -517,7 +517,7 @@ main.col table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
 `;
 
 // Fonts are served by core itself (OFL, from @fontsource): no call to a font service, nothing to block.
-const FONTS = `<style>@font-face{font-family:Inter;font-style:normal;font-weight:100 900;font-display:swap;src:url(/id/assets/inter.woff2) format("woff2")}
+export const FONTS = `<style>@font-face{font-family:Inter;font-style:normal;font-weight:100 900;font-display:swap;src:url(/id/assets/inter.woff2) format("woff2")}
 @font-face{font-family:"Instrument Serif";font-style:normal;font-weight:400;font-display:swap;src:url(/id/assets/display.woff2) format("woff2")}</style>`;
 
 const SCRIPT = `<script>

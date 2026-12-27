@@ -1,0 +1,304 @@
+import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+import type { SecretBox } from "./connections.ts";
+import type { ItemKind } from "./library.ts";
+import { tr } from "./lang/index.ts";
+import { WORDS } from "./share-words.ts";
+
+/**
+ * Sharing a Doc, a Sheet or a Canvas with people who have no account: one link per thing, with one lock.
+ *
+ *   email     only these addresses (or everyone at @company.com): they get a code by e-mail
+ *   password  whoever knows the password. Kept sealed, not hashed: the team can read it again.
+ *   public    whoever has the link
+ *
+ * The address holds 128 random bits. A link can end on a date, forbid downloads, and be turned off.
+ * It only ever shows the thing, read only; it gives no right in the team.
+ */
+export const SHARED_KINDS = ["write", "sheet", "board"] as const satisfies readonly ItemKind[];
+export type SharedKind = (typeof SHARED_KINDS)[number];
+export const LOCKS = ["email", "password", "public"] as const;
+export type Lock = (typeof LOCKS)[number];
+
+export interface ShareLink {
+  id: string;
+  workspace_id: string;
+  kind: SharedKind;
+  ref: string;
+  token: string;
+  lock: Lock;
+  /** Addresses, or "@company.com" for everyone there. */
+  allowed: string[];
+  password_enc: string | null;
+  /** Goes up when the lock or the password changes: whoever was let in before must unlock again. */
+  lock_version: number;
+  expires_at: string | null;
+  allow_download: boolean;
+  active: boolean;
+  created_by: string;
+  updated_at: string;
+}
+
+export interface ShareSettings {
+  active: boolean;
+  lock: Lock;
+  allowed: string[];
+  password: string | null;
+  expires_at: string | null;
+  allow_download: boolean;
+}
+
+/** What a visitor's cookie says once they passed the lock. */
+export interface Pass {
+  link: string;
+  version: number;
+  email?: string;
+  until: number;
+}
+
+export type Decision = "open" | "email" | "password" | "inactive";
+
+export class ShareError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const PASS_DAYS = 30;
+const CODE_MINUTES = 10;
+const CODE_TRIES = 5;
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS share_links (
+  id TEXT PRIMARY KEY,
+  workspace_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  ref TEXT NOT NULL,
+  token TEXT NOT NULL UNIQUE,
+  lock TEXT NOT NULL,
+  allowed TEXT NOT NULL DEFAULT '[]',
+  password_enc TEXT,
+  lock_version INTEGER NOT NULL DEFAULT 1,
+  expires_at TEXT,
+  allow_download INTEGER NOT NULL DEFAULT 1,
+  active INTEGER NOT NULL DEFAULT 1,
+  created_by TEXT NOT NULL,
+  updated_by TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  UNIQUE (workspace_id, kind, ref)
+);
+CREATE TABLE IF NOT EXISTS share_codes (
+  link_id TEXT NOT NULL,
+  email TEXT NOT NULL,
+  code_hash TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  tries INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (link_id, email)
+);
+`;
+
+// Lowercases A to Z only: toLowerCase would turn a few look-alike letters into plain ones.
+export const plainEmail = (email: string): string => email.trim().replace(/[A-Z]/g, (c) => c.toLowerCase());
+const DOMAIN = "[a-z0-9-]+(?:\\.[a-z0-9-]+)+";
+const EMAIL = new RegExp(`^[a-z0-9._%+-]+@${DOMAIN}$`);
+const ENTRY = new RegExp(`^(?:[a-z0-9._%+-]+)?@${DOMAIN}$`);
+
+/** "@company.com" lets in that domain only, not its subdomains. */
+export function emailAllowed(list: readonly string[], email: string): boolean {
+  const e = plainEmail(email);
+  if (!EMAIL.test(e)) return false;
+  return list.some((entry) => (entry.startsWith("@") ? e.slice(e.indexOf("@")) === entry : e === entry));
+}
+
+/** Three words and a number: easy to say on the phone. */
+export function newPassword(): string {
+  const word = () => WORDS[randomInt(WORDS.length)]!;
+  return `${word()}-${word()}-${word()}-${randomInt(10, 100)}`;
+}
+
+/** Same time whatever was typed. NFC: an accent can be typed in two ways. */
+function same(a: string, b: string): boolean {
+  const h = (s: string) => createHash("sha256").update(s.normalize("NFC")).digest();
+  return timingSafeEqual(h(a), h(b));
+}
+
+const ended = (at: string | null, now: number) => at !== null && !(Date.parse(at) > now);
+
+/** Counts tries in memory: `max` per window for one key. */
+export class Limits {
+  private readonly seen = new Map<string, { n: number; until: number }>();
+  within(key: string, max: number, minutes: number): boolean {
+    const now = Date.now();
+    if (this.seen.size > 10_000) for (const [k, v] of this.seen) if (v.until < now) this.seen.delete(k);
+    const hit = this.seen.get(key);
+    if (!hit || hit.until < now) {
+      this.seen.set(key, { n: 1, until: now + minutes * 60_000 });
+      return true;
+    }
+    return ++hit.n <= max;
+  }
+}
+
+export class ShareLinks {
+  constructor(
+    private readonly db: DatabaseSync,
+    private readonly box: SecretBox,
+  ) {
+    db.exec(SCHEMA);
+  }
+
+  private row(r: unknown): ShareLink | null {
+    if (!r) return null;
+    const x = r as Omit<ShareLink, "allowed" | "allow_download" | "active"> & { allowed: string; allow_download: number; active: number };
+    return { ...x, allowed: JSON.parse(x.allowed) as string[], allow_download: x.allow_download === 1, active: x.active === 1 };
+  }
+  of(workspaceId: string, kind: SharedKind, ref: string): ShareLink | null {
+    return this.row(this.db.prepare("SELECT * FROM share_links WHERE workspace_id = ? AND kind = ? AND ref = ?").get(workspaceId, kind, ref));
+  }
+  byToken(token: string): ShareLink | null {
+    return this.row(this.db.prepare("SELECT * FROM share_links WHERE token = ?").get(token));
+  }
+
+  /** The password, for the people who manage the link. Null when it cannot be read (the server's key changed). */
+  passwordOf(link: ShareLink): string | null {
+    if (!link.password_enc) return null;
+    try {
+      return this.box.open(link.password_enc);
+    } catch {
+      return null;
+    }
+  }
+
+  /** Makes the link or changes it. Only what is given changes. */
+  save(at: { workspaceId: string; kind: SharedKind; ref: string; by: string }, input: Partial<Record<keyof ShareSettings, unknown>>): ShareLink {
+    const before = this.of(at.workspaceId, at.kind, at.ref);
+    const lock = input.lock === undefined ? (before?.lock ?? "email") : (input.lock as Lock);
+    if (!LOCKS.includes(lock)) throw new ShareError(400, tr("Choisis qui peut ouvrir le lien."));
+
+    let allowed = before?.allowed ?? [];
+    if (input.allowed !== undefined) {
+      if (!Array.isArray(input.allowed) || input.allowed.length > 200) throw new ShareError(400, tr("200 adresses au plus."));
+      allowed = [...new Set(input.allowed.map((x) => plainEmail(String(x))).filter(Boolean))];
+      const bad = allowed.find((x) => !ENTRY.test(x));
+      if (bad) throw new ShareError(400, tr`« ${bad.slice(0, 80)} » n'est pas une adresse e-mail.`);
+    }
+
+    // The password stays when the lock changes, so going back to it finds the same one.
+    const known = before ? this.passwordOf(before) : null;
+    let password = known;
+    if (input.password !== undefined) {
+      password = String(input.password ?? "").trim();
+      if (password.length < 6 || password.length > 128) throw new ShareError(400, tr("Le mot de passe doit faire entre 6 et 128 caractères."));
+    }
+    if (lock === "password" && !password) password = newPassword();
+
+    let expires = before?.expires_at ?? null;
+    if (input.expires_at !== undefined && input.expires_at !== expires) {
+      if (input.expires_at === null || input.expires_at === "") expires = null;
+      else {
+        const t = Date.parse(String(input.expires_at));
+        if (!(t > Date.now())) throw new ShareError(400, tr("La date de fin doit être dans le futur."));
+        expires = new Date(t).toISOString();
+      }
+    }
+    const flag = (v: unknown, was: boolean) => (typeof v === "boolean" ? v : was);
+    const again = before !== null && (lock !== before.lock || (lock === "password" && password !== known));
+    const sealed = password === null ? null : before && password === known ? before.password_enc : this.box.seal(password);
+    this.db
+      .prepare(
+        `INSERT INTO share_links (id, workspace_id, kind, ref, token, lock, allowed, password_enc, lock_version, expires_at, allow_download, active, created_by, updated_by, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(workspace_id, kind, ref) DO UPDATE SET lock = excluded.lock, allowed = excluded.allowed, password_enc = excluded.password_enc, lock_version = excluded.lock_version,
+           expires_at = excluded.expires_at, allow_download = excluded.allow_download, active = excluded.active, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
+      )
+      .run(
+        before?.id ?? `shl_${randomBytes(8).toString("hex")}`,
+        at.workspaceId,
+        at.kind,
+        at.ref,
+        before?.token ?? randomBytes(16).toString("base64url"),
+        lock,
+        JSON.stringify(allowed),
+        sealed,
+        (before?.lock_version ?? 1) + (again ? 1 : 0),
+        expires,
+        flag(input.allow_download, before?.allow_download ?? true) ? 1 : 0,
+        flag(input.active, before?.active ?? true) ? 1 : 0,
+        before?.created_by ?? at.by,
+        at.by,
+        new Date().toISOString(),
+      );
+    return this.of(at.workspaceId, at.kind, at.ref)!;
+  }
+
+  // ---------- opening a link ----------
+
+  /** Read again on every request: turning a link off or taking an address out counts at once. */
+  decide(link: ShareLink, pass: Pass | null): Decision {
+    if (!link.active || ended(link.expires_at, Date.now())) return "inactive";
+    if (link.lock === "public") return "open";
+    const good =
+      pass !== null &&
+      pass.link === link.id &&
+      pass.version === link.lock_version &&
+      pass.until > Date.now() &&
+      (link.lock !== "email" || (typeof pass.email === "string" && emailAllowed(link.allowed, pass.email)));
+    return good ? "open" : link.lock;
+  }
+
+  /** The cookies are sealed by the server: a visitor cannot write one. */
+  pass(link: ShareLink, email?: string): string {
+    return this.box.seal(JSON.stringify({ link: link.id, version: link.lock_version, until: Date.now() + PASS_DAYS * 86400_000, ...(email ? { email } : {}) } satisfies Pass));
+  }
+  /** While they wait for their code: which address they typed. Never says whether it is on the list. */
+  waiting(link: ShareLink, email: string): string {
+    return this.box.seal(JSON.stringify({ wait: link.id, email, until: Date.now() + CODE_MINUTES * 60_000 }));
+  }
+  private read(sealed: string | undefined): Record<string, unknown> | null {
+    if (!sealed) return null;
+    try {
+      const v = JSON.parse(this.box.open(sealed)) as Record<string, unknown>;
+      return typeof v.until === "number" && v.until > Date.now() ? v : null;
+    } catch {
+      return null;
+    }
+  }
+  readPass(sealed: string | undefined): Pass | null {
+    const v = this.read(sealed);
+    return v && typeof v.link === "string" ? (v as unknown as Pass) : null;
+  }
+  readWaiting(link: ShareLink, sealed: string | undefined): string | null {
+    const v = this.read(sealed);
+    return v && v.wait === link.id && typeof v.email === "string" ? v.email : null;
+  }
+
+  checkPassword(link: ShareLink, typed: string): boolean {
+    const password = this.passwordOf(link);
+    return password !== null && typed !== "" && same(typed.trim(), password);
+  }
+
+  private codeHash = (link: ShareLink, email: string, code: string) => createHash("sha256").update(`${link.id}\n${email}\n${code}`).digest("hex");
+  /** A new code for an address on the list; it replaces the one before. */
+  newCode(link: ShareLink, email: string): string {
+    const code = String(randomInt(0, 100_000_000)).padStart(8, "0");
+    this.db.prepare("DELETE FROM share_codes WHERE expires_at < ?").run(Date.now());
+    this.db
+      .prepare("INSERT OR REPLACE INTO share_codes (link_id, email, code_hash, expires_at, tries) VALUES (?, ?, ?, ?, 0)")
+      .run(link.id, email, this.codeHash(link, email, code), Date.now() + CODE_MINUTES * 60_000);
+    return code;
+  }
+  /** Works once, for a few tries. */
+  useCode(link: ShareLink, email: string, typed: string): boolean {
+    const code = typed.replace(/\D/g, "");
+    if (code.length !== 8) return false;
+    const r = this.db
+      .prepare("UPDATE share_codes SET tries = tries + 1 WHERE link_id = ? AND email = ? AND expires_at > ? AND tries < ? RETURNING code_hash")
+      .get(link.id, email, Date.now(), CODE_TRIES) as { code_hash: string } | undefined;
+    if (!r || !same(r.code_hash, this.codeHash(link, email, code))) return false;
+    this.db.prepare("DELETE FROM share_codes WHERE link_id = ? AND email = ?").run(link.id, email);
+    return true;
+  }
+}

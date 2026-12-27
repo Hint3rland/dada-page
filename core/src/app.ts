@@ -32,6 +32,8 @@ import { Sheets } from "./sheet.ts";
 import { mountSheets } from "./sheet-routes.ts";
 import { Exporter } from "./export.ts";
 import { mountExport } from "./export-routes.ts";
+import { ShareLinks } from "./share-links.ts";
+import { mountShare } from "./share-routes.ts";
 import { packDoc, Transfers } from "./transfer.ts";
 import { mountTransfers } from "./transfer-routes.ts";
 import { agentFaceSvg, avatar } from "./viewer.ts";
@@ -1178,6 +1180,23 @@ export async function createApp(
   // ---------- connections: Google Drive and Obsidian (Réglages > Outils reliés) ----------
   const secretBox = SecretBox.fromEnv(config.dataDir);
   const connections = new Connections(store.db, secretBox);
+  // Docs, Sheets and Canvases shared by link with people who have no account.
+  mountShare(app, {
+    links: new ShareLinks(store.db, secretBox),
+    store,
+    library,
+    exporter,
+    mailer,
+    publicUrl: config.publicUrl,
+    sameOrigin,
+    form,
+    currentUser,
+    currentWorkspace: (user, req) => currentWorkspace(req, user),
+    docFile: async (user, ref, name) => {
+      const r = await toConnector(`/internal/export/write/${encodeURIComponent(ref)}/files/${encodeURIComponent(name)}`, user, { signal: AbortSignal.timeout(60_000) });
+      return r.ok ? r : null;
+    },
+  });
   const driveApp = opts.driveApp !== undefined ? opts.driveApp : driveAppFromEnv(process.env);
   const drive = driveApp ? new Drive(driveApp, connections, opts.googleUrls ?? googleUrls()) : null;
   // The whole install's backup: backup.sh's folder, read-only (deploy/selfhost mounts it on /backups).

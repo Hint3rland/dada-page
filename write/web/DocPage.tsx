@@ -24,7 +24,7 @@ import { me } from "./identity.js";
 import { whoIsHere, type Person } from "./presence.js";
 import { TopMenu } from "./TopMenu.js";
 import { currentPageId, type PageInfo } from "./pages.js";
-import { backlinks, goUrl, libraryAvailable, registerDocument, saveLinks, searchTargets, type LibraryEntry } from "./library.js";
+import { backlinks, goUrl, libraryAvailable, openShare, registerDocument, saveLinks, searchTargets, type LibraryEntry } from "./library.js";
 import { KIND_LABELS, kindIcon, schema } from "../shared/schema.js";
 import { LANG, LOCALE, tr } from "./lang.js";
 
@@ -386,6 +386,7 @@ export function DocPage({ id }: { id: string }) {
   };
 
   const share = async () => {
+    if (await openShare(id)) return;
     await navigator.clipboard?.writeText(location.href).catch(() => {});
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);

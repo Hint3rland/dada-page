@@ -91,6 +91,7 @@ describe("the interface's language", () => {
   it("has English for every text of Sheet, Canvas and Médias", () => {
     const left = APPS.flatMap((a) => [...textsOf(`${a}.js`), read(`${a}.html`)].flatMap((t) => leftIn(t, EN_APPS)).map((t) => `${a}: ${t}`));
     expect(left).toEqual([]);
+    expect(textsOf("assets/share-panel.js").flatMap((t) => leftIn(t, EN_APPS))).toEqual([]);
     expect(withLang("en", () => trPage(read("sheet-app/sheet.html")))).toContain('<html lang="en">');
     // What the browser gets is valid and finds its words.
     const cancel = withLang("en", () => new Function(`${browserTr()} return tr("Annuler") + LOCALE;`)() as string);

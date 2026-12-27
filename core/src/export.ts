@@ -153,7 +153,7 @@ export class Exporter {
 
   // ---------- reading each brick ----------
 
-  private async markdownOf(a: Actor, item: Item): Promise<{ title: string; markdown: string }> {
+  async markdownOf(a: Actor, item: Item): Promise<{ title: string; markdown: string }> {
     const live = await this.d.source?.write(a, item.ref).catch(() => null);
     if (live) return live;
     const saved = await this.d.versions?.readAt(a.workspaceId, "write", item.ref, "doc.md", "main").catch(() => null);
@@ -183,7 +183,8 @@ export class Exporter {
     throw new ExportError(502, tr("La page n'a pas pu être lue. Réessayez dans un instant."));
   }
 
-  sheetOf(a: Actor, item: Item): FlatSheet {
+  /** `outside`: for someone without an account. They read the names of linked pages of the same project only, with no address. */
+  sheetOf(a: Actor, item: Item, outside = false): FlatSheet {
     const { sheet, items } = this.d.sheets.read({ workspaceId: a.workspaceId }, item.ref);
     const chain = item.folder_id ? this.d.library.pathOf(item.folder_id).map((f) => f.id) : [];
     const tags = new Map(this.d.sheets.lists(a.workspaceId, chain).tags.map((t) => [t.id, { name: t.name, color: t.color }]));
@@ -199,14 +200,17 @@ export class Exporter {
         for (const x of v) {
           if (typeof x !== "string" || x.includes(":") || x.startsWith("tag_") || links.has(x)) continue;
           const target = this.d.library.item(x);
-          if (target && this.d.library.canSeeItem(this.viewer(a), target)) links.set(x, { title: target.title, url: `${this.d.publicUrl}/id/library/go/${target.id}` });
+          if (outside) {
+            const project = this.d.library.projectIdOf(item.folder_id);
+            if (project && target?.workspace_id === a.workspaceId && this.d.library.projectIdOf(target.folder_id) === project) links.set(x, { title: target.title });
+          } else if (target && this.d.library.canSeeItem(this.viewer(a), target)) links.set(x, { title: target.title, url: `${this.d.publicUrl}/id/library/go/${target.id}` });
         }
       }
     }
     return flattenSheet(sheet.title || item.title, items, { tags, people, links });
   }
 
-  private boardOf(a: Actor, item: Item): { title: string; nodes: BoardNode[]; svgs: { name: string; svg: string }[] } {
+  boardOf(a: Actor, item: Item): { title: string; nodes: BoardNode[]; svgs: { name: string; svg: string }[] } {
     const { canvas, nodes } = this.d.canvases.read({ workspaceId: a.workspaceId }, item.ref);
     const image = (src: string) => {
       const name = src.replace(/^\/id\/canvas-files\//, "");
@@ -220,7 +224,7 @@ export class Exporter {
 
   // ---------- one item ----------
 
-  async exportItem(a: Actor, item: Item, format: ExportFormat): Promise<ExportFile[]> {
+  async exportItem(a: Actor, item: Item, format: ExportFormat, outside = false): Promise<ExportFile[]> {
     if (!FORMATS[item.kind]?.includes(format)) throw new ExportError(400, tr`Un ${KIND_LABEL[item.kind] ?? item.kind} ne s'exporte pas en ${F[format]?.label ?? format}.`);
     const base = safeName(item.title);
     const author = a.user.name || a.user.email;
@@ -235,7 +239,7 @@ export class Exporter {
         return [print(printPage({ title: doc.title || item.title, body: markdownToHtml(doc.markdown) }))];
       }
       case "sheet": {
-        const s = this.sheetOf(a, item);
+        const s = this.sheetOf(a, item, outside);
         if (format === "xlsx") return [file(await sheetToXlsx(s, { author }))];
         if (format === "csv") return [file(sheetToCsv(s))];
         if (format === "md") return [file(sheetToMarkdown(s))];

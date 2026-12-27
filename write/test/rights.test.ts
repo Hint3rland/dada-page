@@ -205,6 +205,11 @@ describe("pictures in a document", () => {
     expect((await get("nora")).status).toBe(404);
     expect((await get("sam")).status).toBe(404);
     expect((await get()).status).toBe(401);
+    // For a document shared by link, another Dada service may ask for it.
+    const inside = (secret?: string) => fetch(`${base}${path.replace("/api/", "/internal/")}`, { headers: secret ? { "x-dada-internal-secret": secret } : {} });
+    expect((await inside("s3cret")).status).toBe(200);
+    expect((await inside("wrong")).status).toBe(404);
+    expect((await inside()).status).toBe(404);
     // Another document's address does not reach this file.
     expect((await fetch(`${base}${path.replace(doc, loose)}`, { headers: as("camille") })).status).toBe(404);
   });

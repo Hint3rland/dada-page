@@ -120,6 +120,23 @@ ${button(link, tr`Se connecter à ${product}`)}
   };
 }
 
+/** The code that opens a shared page, for someone without an account. */
+export function shareCodeMail(product: string, to: string, code: string, title: string, link: string): Mail {
+  const spaced = `${code.slice(0, 4)} ${code.slice(4)}`;
+  return {
+    to,
+    subject: tr`Ton code pour ouvrir « ${title} » : ${spaced}`,
+    text: tr`Ton code pour ouvrir « ${title} » : ${spaced}\n\nTape-le sur la page où tu as donné ton adresse. Il marche 10 minutes.\n\nTu n'as rien demandé ? Ignore cet e-mail.`,
+    html: shell(
+      product,
+      tr`<div style="font-size:16px;font-weight:600">Ton code pour ouvrir « ${esc(title)} »</div>
+<div style="font:500 30px ui-monospace,Menlo,monospace;letter-spacing:.2em;background:#f7f7f5;border-radius:6px;padding:12px;text-align:center;margin:14px 0">${esc(spaced)}</div>
+<p style="margin:0;color:#a6a5a1;font-size:12px">Tape-le sur la page où tu as donné ton adresse. Il marche 10 minutes. Tu n'as rien demandé ? Ignore cet e-mail.</p>`,
+      link,
+    ),
+  };
+}
+
 /** An invitation into one project, with the role there. */
 export function projectInviteMail(product: string, to: string, inviter: string, project: string, team: string, role: string, link: string): Mail {
   return {
