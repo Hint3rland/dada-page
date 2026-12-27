@@ -53,6 +53,7 @@ import { aiConfigFromEnv, anthropicComplete, mountLive, type AiComplete } from "
 import { reportRoutes, Reports } from "./reports.ts";
 import { updateRoutes, Updates } from "./updates.ts";
 import { Support, supportGuard, supportRoutes } from "./support.ts";
+import { teamPage } from "./team-page.ts";
 import { Usage, usageRoutes } from "./usage.ts";
 import { accessRoutes } from "./access-links.ts";
 import { mountMove } from "./move-routes.ts";
@@ -367,7 +368,7 @@ export async function createApp(
         }),
       );
     }
-    res.send(teamPage(store, config, user, workspace.id, role, {}));
+    res.send(teamPage(store, library, config, user, workspace.id, role, {}));
   });
 
   app.post("/id/team/invite", form, sameOrigin, async (req, res) => {
@@ -378,14 +379,14 @@ export async function createApp(
     const email = String(req.body.email ?? "");
     const newRole = (String(req.body.role ?? "member") === "admin" ? "admin" : "member") as Role;
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) {
-      return res.status(400).send(teamPage(store, config, user, workspace.id, role, { error: "Adresse email invalide." }));
+      return res.status(400).send(teamPage(store, library, config, user, workspace.id, role, { error: "Adresse email invalide." }));
     }
     const existing = store.userByEmail(email);
     if (existing && store.membership(workspace.id, existing.id)?.status === "active") {
-      return res.status(400).send(teamPage(store, config, user, workspace.id, role, { error: tr("Cette personne fait déjà partie de l'équipe.") }));
+      return res.status(400).send(teamPage(store, library, config, user, workspace.id, role, { error: tr("Cette personne fait déjà partie de l'équipe.") }));
     }
     const limit = memberLimitMessage(config, store, workspace);
-    if (limit) return res.status(402).send(teamPage(store, config, user, workspace.id, role, { error: limit }));
+    if (limit) return res.status(402).send(teamPage(store, library, config, user, workspace.id, role, { error: limit }));
     const { token } = store.createInvite(workspace.id, email, newRole, user.id);
     const inviteLink = `${config.publicUrl}/id/invite/${token}`;
     let mailed = false;
@@ -397,7 +398,7 @@ export async function createApp(
         console.error("mail:", error);
       }
     }
-    res.send(teamPage(store, config, user, workspace.id, role, { inviteLink, invitedEmail: normalizeEmail(email), mailed }));
+    res.send(teamPage(store, library, config, user, workspace.id, role, { inviteLink, invitedEmail: normalizeEmail(email), mailed }));
   });
 
   app.post("/id/team/revoke-invite", form, sameOrigin, (req, res) => {
@@ -430,7 +431,7 @@ export async function createApp(
       res.redirect("/id/team");
     } catch (error) {
       console.error("team sync:", error);
-      res.status(502).send(teamPage(store, config, user, workspace.id, role, { error: syncError() }));
+      res.status(502).send(teamPage(store, library, config, user, workspace.id, role, { error: syncError() }));
     }
   });
 
@@ -1461,82 +1462,5 @@ ${choice}
 <button class="btn primary" name="decision" value="allow">Autoriser</button>
 <button class="btn quiet" name="decision" value="deny">Refuser</button></form>
 <p class="legal">Il aura son propre identifiant. Tu peux couper son accès à tout moment dans Agents, sans toucher à tes autres agents.</p>`,
-  });
-}
-
-function teamPage(
-  store: Store,
-  config: Config,
-  user: User,
-  workspaceId: string,
-  role: Role,
-  opts: { error?: string; inviteLink?: string; invitedEmail?: string; mailed?: boolean },
-) {
-  const manage = role === "owner" || role === "admin";
-  const domain = store.workspace(workspaceId)?.allowed_domain;
-  const openNote = domain ? tr` Toute personne avec une adresse @${esc(domain)} peut aussi entrer.` : "";
-  const members = store.members(workspaceId);
-  const invites = store.pendingInvites(workspaceId);
-  const rows = members
-    .map((m) => {
-      const status = m.status === "disabled" ? tr` <span class="tag red">Désactivé</span>` : "";
-      const action =
-        manage && m.role !== "owner" && m.user_id !== user.id
-          ? `<form method="post" action="/id/team/member"><input type="hidden" name="user" value="${esc(m.user_id)}">
-<button class="ghost" name="action" value="${m.status === "disabled" ? "enable" : "disable"}">${m.status === "disabled" ? tr("Réactiver") : tr("Désactiver")}</button></form>`
-          : "";
-      return `<tr><td>${esc(m.name)}${status}</td><td>${esc(m.email)}</td><td><span class="tag">${esc(roleLabel[m.role])}</span></td><td>${action}</td></tr>`;
-    })
-    .join("");
-  // Agents: each one acts for one person, never with more rights than that person.
-  const agents = store.agentsOf(workspaceId).filter((a) => a.status === "active");
-  const cut = store.agentsOf(workspaceId).length - agents.length;
-  const seen = (iso: string | null) => {
-    if (!iso) return tr("jamais");
-    const min = Math.round((Date.now() - new Date(iso).getTime()) / 60_000);
-    if (min < 2) return tr("à l'instant");
-    if (min < 60) return tr`il y a ${min} min`;
-    if (min < 24 * 60) return tr`il y a ${Math.round(min / 60)} h`;
-    return tr`le ${new Date(iso).toLocaleDateString(locale(), { day: "numeric", month: "short" })}`;
-  };
-  const agentRows = agents
-    .map(
-      (a) =>
-        `<tr><td><span class="who-cell">${avatar({ key: a.id, name: a.name, owner: a.owner_name }, 22)}${esc(a.name)}</span></td><td><span class="who-cell">${avatar({ key: a.owner_email, name: a.owner_name, owner: null }, 22)}${esc(a.owner_name)}</span></td><td>${esc(seen(a.last_seen_at))}</td><td>${
-          manage || a.owner_user_id === user.id ? tr`<a class="ghost" href="/review/settings/agents" target="_top">Gérer</a>` : ""
-        }</td></tr>`,
-    )
-    .join("");
-  const agentsTable = tr`<h2>Agents</h2>${
-    agents.length
-      ? tr`<table><tr><th>Agent</th><th>Agit pour</th><th>Dernière activité</th><th></th></tr>${agentRows}</table>`
-      : tr`<p class="lead">Aucun agent pour l'instant. Un agent apparaît ici quand quelqu'un relie Claude, ChatGPT ou son propre agent.</p>`
-  }<p class="hint">Chaque agent a son propre identifiant et agit pour une seule personne, jamais avec plus de droits qu'elle.${cut ? tr` ${cut} accès coupé${cut > 1 ? "s" : ""} ne ${cut > 1 ? tr("sont") : tr("est")} pas affiché${cut > 1 ? "s" : ""}.` : ""}</p>`;
-  const pending = invites.length
-    ? tr`<h2>Invitations en attente</h2><table>${invites
-        .map(
-          (i) =>
-            tr`<tr><td>${esc(i.email)}</td><td><span class="tag">${esc(roleLabel[i.role])}</span></td><td>expire le ${esc(i.expires_at.slice(0, 10))}</td><td>${
-              manage
-                ? tr`<form method="post" action="/id/team/revoke-invite"><input type="hidden" name="id" value="${esc(i.id)}"><button class="ghost">Annuler</button></form>`
-                : ""
-            }</td></tr>`,
-        )
-        .join("")}</table>`
-    : "";
-  const link = opts.inviteLink
-    ? tr`<div class="note"><b>${opts.mailed ? tr`Invitation envoyée par e-mail à ${esc(opts.invitedEmail)}.` : tr`Invitation créée pour ${esc(opts.invitedEmail)}.`}</b> ${opts.mailed ? tr("Tu peux aussi lui passer ce lien") : tr("Envoie-lui ce lien")} (valable 14 jours) :${copyField("invite", opts.inviteLink)}</div>`
-    : "";
-  const inviteForm = manage
-    ? tr`<h2>Inviter quelqu'un</h2>${link}<form method="post" action="/id/team/invite" class="inline-form">
-<div><label>Adresse e-mail</label><input name="email" type="email" required></div>
-<div class="shrink"><label>Rôle</label><select name="role"><option value="member">Membre</option><option value="admin">Admin</option></select></div>
-<div class="shrink"><button class="btn primary inline">Inviter</button></div></form>`
-    : "";
-  return page({
-    title: tr("Équipe"),
-    user,
-    body: tr`<h1>Équipe</h1><p class="lead">Les personnes qui ont accès à cet espace.${openNote} <a class="link" href="/id/roles">Rôles de l'équipe</a></p>${errorBox(opts.error)}${inviteForm}
-<h2>Membres</h2><table><tr><th>Nom</th><th>Email</th><th>Rôle</th><th></th></tr>${rows}</table>${agentsTable}${pending}${teamSwitcher(store, user, workspaceId, config.mode === "hosted")}`,
   });
 }
