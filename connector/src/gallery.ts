@@ -249,8 +249,15 @@ function remarks(found: LibraryMedia[], shown: GalleryMedia[]): string[] {
   ].filter(Boolean);
 }
 
-/** Fills the galleries of a page. Returns the page as it was when it has none. */
-export async function fillGalleries(html: string, library: LibraryClient | undefined, waitMs = WAIT_MS): Promise<{ html: string; note: string }> {
+/**
+ * In a project whose files are private, the addresses an agent gets hold a key (/id/media/med_…~<key>/…) that
+ * lasts a few hours. A published page never keeps it: Dada Page adds a fresh one each time it shows the page.
+ */
+export const withoutKeys = (text: string): string => text.replace(/(\\?\/id\\?\/media\\?\/med_[a-f0-9]{32})~[0-9a-z]+\.[\w-]{22}(?=\\?\/)/g, "$1");
+
+/** Fills the galleries of a page. Without any, only the keys of private files are taken out. */
+export async function fillGalleries(sent: string, library: LibraryClient | undefined, waitMs = WAIT_MS): Promise<{ html: string; note: string }> {
+  const html = withoutKeys(sent);
   const found = slots(html);
   if (/<dada-gallery\b/i.test(html.replace(TAGS, " "))) throw new Error('A <dada-gallery> is not closed. Write <dada-gallery folder="Project/Folder"></dada-gallery>.');
   if (!found.length || !library) return { html, note: "" };
@@ -285,7 +292,7 @@ export async function fillGalleries(html: string, library: LibraryClient | undef
     from = s.end;
     notes.push(`Gallery "${s.name}": ${shown.length} media.`, ...remarks(media, shown));
   }
-  return { html: out + html.slice(from), note: `\n\n${notes.join("\n")}` };
+  return { html: withoutKeys(out + html.slice(from)), note: `\n\n${notes.join("\n")}` };
 }
 
 // ---------- heavy films shown as they are ----------

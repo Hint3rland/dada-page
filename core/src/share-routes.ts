@@ -44,6 +44,8 @@ export interface ShareDeps {
   currentWorkspace: (user: User, req: Request) => { workspace: Workspace; role: Role } | null;
   /** A file kept with a document, read through the connector. */
   docFile: (user: User, ref: string, name: string) => Promise<globalThis.Response | null>;
+  /** Adds the keys of the project's private files to a page about to be shown (see media-access.ts). */
+  seal: (item: Item, html: string) => string;
 }
 
 const VIEW_POLICY = "default-src 'none'; img-src 'self' https: data:; media-src 'self' https:; style-src 'unsafe-inline'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
@@ -243,7 +245,7 @@ export function mountShare(app: Express, deps: ShareDeps): void {
         const own = new RegExp(`(?:${deps.publicUrl.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})?/(?:id/)?write/api/docs/${encodeURIComponent(v.item.ref)}/files/([a-f0-9]{32}\\.[a-z0-9]{2,4})`, "g");
         // The export starts with the title, shown above already, and the first page's name: said only when someone chose it.
         const text = doc.title && doc.markdown.startsWith(`# ${doc.title}\n`) ? doc.markdown.slice(doc.title.length + 2).replace(/^\s*## Page 1\n/, "") : doc.markdown;
-        const body = markdownToHtml(text).replace(own, `/id/s/${v.link.token}/file/$1`);
+        const body = deps.seal(v.item, markdownToHtml(text)).replace(own, `/id/s/${v.link.token}/file/$1`);
         return res.send(viewPage(v, `<article class="doc"><h1 class="t">${esc(doc.title || v.item.title)}</h1>${body}</article>`, "doc"));
       }
       if (v.item.kind === "sheet") {
@@ -254,7 +256,7 @@ export function mountShare(app: Express, deps: ShareDeps): void {
       }
       const b = exporter.boardOf(v.reader, v.item);
       // Two sizes without a script: the whole board, or its real size with scrolling.
-      const pages = b.svgs.map((p) => `<section>${b.svgs.length > 1 ? `<h2>${esc(p.name)}</h2>` : ""}<div>${p.svg}</div></section>`).join("");
+      const pages = b.svgs.map((p) => `<section>${b.svgs.length > 1 ? `<h2>${esc(p.name)}</h2>` : ""}<div>${deps.seal(v.item, p.svg)}</div></section>`).join("");
       res.send(viewPage(v, tr`<input type="radio" name="size" id="fit" checked><input type="radio" name="size" id="real"><div class="pages">${pages}</div><nav><label for="fit">Tout voir</label><label for="real">Taille réelle</label></nav>`, "board"));
     } catch (error) {
       if (error instanceof ExportError) return res.status(error.status).send(plain("link", tr("Erreur"), `<h1>${tr("Erreur")}</h1><p>${esc(error.message)}</p>`));

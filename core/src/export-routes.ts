@@ -17,6 +17,8 @@ import { SCRIPT_CACHE, tr, trScript } from "./lang/index.ts";
 export interface ExportRouteDeps {
   exporter: Exporter;
   actor: (req: Request) => Promise<Actor | null>;
+  /** Adds the keys of private files to a page shown for printing (see media-access.ts). */
+  seal?: (a: Actor, html: string) => string;
 }
 
 /** filename="…" for old browsers, filename*=UTF-8''… for accents. */
@@ -104,7 +106,9 @@ export function mountExport(app: Express, deps: ExportRouteDeps): void {
       if (format === "zip") throw new ExportError(400, tr`Un ${KIND_LABEL[found.item.kind]} ne s'exporte pas en .zip.`);
       const files = await exporter.exportItem(a, found.item, format as ExportFormat);
       if (!files.length) throw new ExportError(404, tr("Rien à exporter dans ce format."));
-      await sendExports(res, files);
+      const [f] = files as [ExportFile];
+      const printed = files.length === 1 && f.print && typeof f.body === "string" && deps.seal;
+      await sendExports(res, printed ? [{ ...f, body: printed(a, f.body as string) }] : files);
     } catch (error) {
       if (error instanceof ExportError) return res.status(error.status).send(page({ title: tr("Exporter"), body: errorBox(error.message) }));
       next(error);

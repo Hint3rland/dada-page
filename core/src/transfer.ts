@@ -129,6 +129,8 @@ export interface BundleManifest {
   media_left: number;
   /** Who may open the project or folder: open to the team, or private with the people named (by e-mail). */
   access?: { open: boolean; members: { email: string; role: string }[] };
+  /** The files of the project open only for its people (see media-access.ts). */
+  files_private?: boolean;
   /** The media library's files that travel. */
   library?: BundleLibraryMedia[];
   /** What stays behind, in French, said again on arrival. */
@@ -208,7 +210,7 @@ export class TransferError extends Error {
 
 const viewerOf = (a: Actor): Viewer => ({ userId: a.user.id, workspaceId: a.workspaceId, role: a.role });
 const sheetActor = (a: Actor) => ({ userId: a.user.id, userName: a.user.name || a.user.email, workspaceId: a.workspaceId, agent: a.agent?.name ?? null });
-const MEDIA_RE = /\/id\/media\/(med_[a-f0-9]{32})\/([^"'\s)<>?#\\]+)/g;
+const MEDIA_RE = /\/id\/media\/(med_[a-f0-9]{32})(?:~[\w.-]+)?\/([^"'\s)<>?#\\]+)/g;
 const LIBRARY_RE = /\/id\/mediatheque\/m\/(mit_[a-f0-9]{20})/g;
 const ALWAYS_STAYS = () => tr("Les anciennes versions, les commentaires des pages Web et des decks, et les clés d'agents.");
 export const sizeFr = (bytes: number): string =>
@@ -481,6 +483,7 @@ export class Transfers {
       name: root.name,
       kind: root.parent_id ? "folder" : "project",
       root: root.id,
+      ...(library.access.filesPrivate(library.projectIdOf(root.id)!) ? { files_private: true } : {}),
       folders: folders.map((f) => ({
         id: f.id,
         parent_id: f.id === root.id ? null : f.parent_id,
@@ -769,6 +772,10 @@ export class Transfers {
     const newRoot = library.folder(folderMap.get(rootSrc.id)!)!;
     const projectId = library.pathOf(newRoot.id)[0]!.id;
     this.keepPrivate(a, m, folderMap, newRoot, notes);
+    if (m.files_private && !library.access.filesPrivate(projectId)) {
+      if (!newRoot.parent_id) library.access.setFilesPrivate(projectId, true);
+      else notes.push(tr("Attention : les fichiers étaient privés au départ. Ici, ils suivent le réglage du projet d'arrivée et s'ouvrent avec leur lien."));
+    }
 
     // 2. Media and canvas pictures: stored here first, so the pages point at them.
     for (const md of m.media) {

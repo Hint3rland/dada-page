@@ -292,6 +292,7 @@ export class Mediatheque {
       }
     }
     media.places = (viewer) => this.places(viewer);
+    for (const col of ["source_file", "original_file", "thumb_file", "preview_file"]) db.exec(`CREATE INDEX IF NOT EXISTS mediatheque_items_${col} ON mediatheque_items (${col})`);
     db.exec("CREATE INDEX IF NOT EXISTS mediatheque_items_key ON mediatheque_items (workspace_id, ref_key)");
     // Work cut short by a restart starts again. So does work the disk stopped (full, or not answering):
     // the file itself was fine.

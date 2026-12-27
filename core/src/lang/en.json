@@ -1726,5 +1726,12 @@
  "{0} partage « {1} » avec toi": "{0} shared “{1}” with you",
  "{0} partage « {1} » avec toi.\n\nOuvre la page :\n{2}\n\nDonne cette adresse e-mail sur la page : tu reçois un code pour l'ouvrir. Pas besoin de compte.": "{0} shared “{1}” with you.\n\nOpen the page:\n{2}\n\nGive this e-mail address on the page: you get a code to open it. No account needed.",
  "Ouvrir la page": "Open the page",
- "Donne cette adresse e-mail sur la page : tu reçois un code pour l'ouvrir. Pas besoin de compte.": "Give this e-mail address on the page: you get a code to open it. No account needed."
+ "Donne cette adresse e-mail sur la page : tu reçois un code pour l'ouvrir. Pas besoin de compte.": "Give this e-mail address on the page: you get a code to open it. No account needed.",
+ "Seulement les personnes du projet": "Only people in the project",
+ "Toute personne qui a le lien du fichier": "Anyone with the file's link",
+ "Le lien direct d'un fichier demande de se connecter. Une page du projet partagée par lien public montre encore ses images.": "A file's direct link asks people to sign in. A page of the project shared by public link still shows its images.",
+ "Le lien direct d'un fichier s'ouvre sans connexion.": "A file's direct link opens without signing in.",
+ "Photos, vidéos et PDF": "Photos, videos and PDFs",
+ "Qui ouvre les fichiers": "Who opens the files",
+ "Attention : les fichiers étaient privés au départ. Ici, ils suivent le réglage du projet d'arrivée et s'ouvrent avec leur lien.": "Careful: the files were private in the original project. Here they follow the setting of the project they arrived in, and open with their link."
 }
