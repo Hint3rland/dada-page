@@ -106,7 +106,7 @@
  "Archives": "Archive",
  "Archivé. Rien n'a été envoyé.": "Archived. Nothing was sent.",
  "Arrêtée": "Stopped",
- "Astuce : dans le sélecteur, ouvrez un dossier puis appuyez sur Cmd+A (Ctrl+A sur PC) pour prendre tous ses fichiers d'un coup.": "Tip: in the picker, open a folder then press Cmd+A (Ctrl+A on PC) to take all its files at once.",
+ "Un dossier entier ne peut pas être choisi : ouvrez-le d'un double-clic, puis choisissez ses fichiers. Cmd+A (Ctrl+A sur PC) les prend tous d'un coup.": "A whole folder cannot be picked: double-click to open it, then choose its files. Cmd+A (Ctrl+A on PC) takes them all at once.",
  "Attend": "Waits for",
  "Attend : {0}": "Waiting for: {0}",
  "Attend : {0}.": "Waiting for: {0}.",
