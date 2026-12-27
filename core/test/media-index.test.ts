@@ -113,6 +113,19 @@ describe.skipIf(!hasFfmpeg)("media of the pages", () => {
     expect(mtq.filesOf({ ...v, workspaceId: "ws_autre" }, [film.id, loose.id])).toEqual([]);
   });
 
+  it("keeps the page a media was found in, also for media found before this was written down", async () => {
+    const { store, library, publish, media, v } = setup();
+    const file = await media.put(v, { name: "lac.jpg", bytes: new Uint8Array(fx("ref.jpg")) });
+    const img = `<img src="/id/media/${file.id}/lac.jpg">`;
+    await publish("art_first", "Première", img);
+    await publish("art_second", "Seconde", img);
+    const found = () => ({ ...store.db.prepare("SELECT found_kind, found_ref FROM mediatheque_items WHERE source_file = ?").get(file.id) });
+    expect(found()).toEqual({ found_kind: "page", found_ref: "art_first" });
+    store.db.exec("ALTER TABLE mediatheque_items DROP COLUMN found_ref; ALTER TABLE mediatheque_items DROP COLUMN found_kind");
+    new Mediatheque(store.db, media, library, new Sheets(store.db), { autoProcess: false });
+    expect(found()).toEqual({ found_kind: "page", found_ref: "art_first" });
+  });
+
   it("lists chosen media in the order given", async () => {
     const { mtq, media, v, project } = setup();
     const actor = { userId: v.userId, userName: "Léa", workspaceId: v.workspaceId, agent: null };

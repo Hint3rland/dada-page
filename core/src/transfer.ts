@@ -376,7 +376,7 @@ export class Transfers {
           /* keep it */
         }
         const f = this.d.media.file(id!, name);
-        if (!f || !this.d.media.inTeam(viewer.workspaceId, id!)) continue;
+        if (!f || !this.d.media.inTeam(viewer.workspaceId, id!) || this.d.mediatheque?.mayTake(viewer, id!) === false) continue;
         if (mediaBytes + f.bytes > MEDIA_LIMIT) {
           mediaLeft++;
           continue;

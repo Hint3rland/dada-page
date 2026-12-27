@@ -181,11 +181,66 @@ describe("private files of a project", () => {
   });
 
   it("gives a Doc shared by link the keys of its own project's files, and no other", () => {
-    lib.upsertItem(owner, { kind: "write", ref: "doc_family", title: "Notes", folderId: family });
-    lib.upsertItem(owner, { kind: "write", ref: "doc_open", title: "Autres notes", folderId: open });
-    expect(access.sealForLink("write", "doc_family", `<img src="${photo}">`)).toContain(`${idOf(photo)}~`);
-    expect(access.sealForLink("write", "doc_open", `<img src="${photo}">`)).toBe(`<img src="${photo}">`);
-    expect(access.sealForLink("sheet", "doc_family", photo)).toBe(photo);
+    const notes = lib.upsertItem(owner, { kind: "write", ref: "doc_family", title: "Notes", folderId: family });
+    const others = lib.upsertItem(owner, { kind: "write", ref: "doc_open", title: "Autres notes", folderId: open });
+    expect(access.sealForLink(notes, `<img src="${photo}">`)).toContain(`${idOf(photo)}~`);
+    expect(access.sealForLink(others, `<img src="${photo}">`)).toBe(`<img src="${photo}">`);
+  });
+
+  describe("when its address is pasted in another private project", () => {
+    let trip = "";
+    const noraIn = () => ({ userId: nora.id, workspaceId: team.id, role: "member" as const });
+    const use = (file: string, kind: string, ref: string) => {
+      const item = store.db.prepare("SELECT id FROM mediatheque_items WHERE source_file = ?").get(idOf(file)) as { id: string };
+      store.db.prepare("INSERT INTO mediatheque_uses (item_id, workspace_id, src_kind, src_ref, seen_at) VALUES (?, ?, ?, ?, '')").run(item.id, team.id, kind, ref);
+    };
+    beforeAll(() => {
+      trip = lib.createFolder(owner, { name: "Voyage" }).id;
+      lib.access.setOpen(trip, false);
+      lib.access.setMember(trip, nora.id, "editor", camille.id);
+      lib.access.setFilesPrivate(trip, true);
+      for (const [kind, ref] of [["page", "art_trip"], ["deck", "deck_trip"], ["write", "doc_trip"]] as const) {
+        lib.upsertItem(owner, { kind, ref, title: ref, folderId: trip });
+        for (const file of [photo, onPage]) use(file, kind, ref);
+      }
+    });
+
+    it("stays closed there: page, deck, Doc by link, gallery and .zip", async () => {
+      const ids = [idOf(photo), idOf(onPage)];
+      for (const page of ["art_trip", "deck_trip"]) expect((await call("", "/id/internal/media/keys", { page, ids })).body, page).toEqual({ keys: {} });
+      expect(access.sealForLink(lib.itemByRef(team.id, "write", "doc_trip")!, photo)).toBe(photo);
+      expect((await call(nora.email, "/id/api/media/keys", { ids })).body).toEqual({ keys: {} });
+      const gallery = ids.map((id) => `<a class="dg-dl" href="${base}/id/media/${id}/x.png?download=1">`).join("");
+      expect(access.sealFor(noraIn(), gallery)).toBe(gallery);
+      for (const url of [photo, onPage]) expect(await as("nora", url)).toBe(404);
+      const zip = `/id/media/zip/x.zip?f=${ids.map((id) => id.slice(4)).join(",")}`;
+      expect((await anyone(zip)).status).toBe(401);
+      expect((await browsers.nora!.get(zip)).status).toBe(404);
+      // Its own project still shows it.
+      expect(Object.keys((await call("", "/id/internal/media/keys", { page: "art_family", ids })).body.keys).sort()).toEqual([...ids].sort());
+    });
+
+    it("cannot be filed there by someone who does not see it", async () => {
+      const db = store.db;
+      const item = db.prepare("SELECT id FROM mediatheque_items WHERE source_file = ?").get(idOf(photo)) as { id: string };
+      db.prepare("UPDATE mediatheque_items SET deleted = 1 WHERE id = ?").run(item.id);
+      expect((await call(nora.email, "/id/api/mediatheque/items", { file_id: idOf(photo), folder_id: trip })).status).toBe(404);
+      db.prepare("UPDATE mediatheque_items SET deleted = 0 WHERE id = ?").run(item.id);
+      const unfiled = db.prepare("SELECT id FROM mediatheque_items WHERE source_file = ?").get(idOf(onPage)) as { id: string };
+      expect((await call(nora.email, `/id/api/mediatheque/items/${unfiled.id}`, { folder_id: trip }, "PATCH")).status).toBe(404);
+      expect(await as("nora", onPage)).toBe(404);
+    });
+
+    it("follows the page it was found in, when that page moves", async () => {
+      const found = (await call(camille.email, "/id/api/media/files", { name: "carte.png", data_base64: PNG })).body.url as string;
+      lib.upsertItem(owner, { kind: "page", ref: "art_map", title: "Carte", folderId: family });
+      const made = (await call(camille.email, "/id/api/mediatheque/items", { file_id: idOf(found), folder_id: family })).body;
+      store.db.prepare("UPDATE mediatheque_items SET source_kind = 'page', found_kind = 'page', found_ref = 'art_map' WHERE id = ?").run(made.id);
+      expect(await as("nora", found)).toBe(404);
+      lib.updateItem(owner, lib.itemByRef(team.id, "page", "art_map")!.id, { folderId: trip });
+      expect(await as("nora", found)).toBe(200);
+      expect(access.keysForPage("art_map", [idOf(found)])).toHaveProperty(idOf(found));
+    });
   });
 
   it("saves a private file with its key and ?download=1", async () => {
