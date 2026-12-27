@@ -9,7 +9,7 @@ import { markdownToHtml } from "./export-doc.ts";
 import { sendExports } from "./export-routes.ts";
 import type { Item, Library, Viewer } from "./library.ts";
 import { browserTr, lang, SCRIPT_CACHE, tr } from "./lang/index.ts";
-import { shareCodeMail, type Mailer } from "./mail.ts";
+import { shareCodeMail, shareInviteMail, type Mailer } from "./mail.ts";
 import { emailAllowed, Limits, plainEmail, SHARED_KINDS, ShareError, type SharedKind, type ShareLink, type ShareLinks } from "./share-links.ts";
 import { esc, FAVICON, FONTS, logoSvg, PRODUCT, TOKENS } from "./views.ts";
 import type { Actor } from "./work-routes.ts";
@@ -91,6 +91,7 @@ export function mountShare(app: Express, deps: ShareDeps): void {
               ended: link.expires_at !== null && Date.parse(link.expires_at) <= Date.now(),
               lock: link.lock,
               allowed: link.allowed,
+              guests: links.guests(link),
               password: links.passwordOf(link),
               expires_at: link.expires_at,
               allow_download: link.allow_download,
@@ -124,7 +125,21 @@ export function mountShare(app: Express, deps: ShareDeps): void {
       if (!library.allowed(viewer, item.folder_id, "edit")) throw new ShareError(403, tr("Ton rôle dans ce projet ne permet pas de partager cette page."));
       const b = (req.body ?? {}) as Record<string, unknown>;
       if (b.lock === "email" && !deps.mailer) throw new ShareError(400, tr("Ce serveur n'envoie pas d'e-mails : choisis un mot de passe."));
-      links.save({ workspaceId: item.workspace_id, kind: item.kind as SharedKind, ref: item.ref, by: viewer.userId }, b);
+      const before = links.of(item.workspace_id, item.kind as SharedKind, item.ref)?.allowed ?? [];
+      for (const email of Array.isArray(b.allowed) ? b.allowed.map((x) => plainEmail(String(x))) : []) {
+        const known = before.includes(email) ? null : store.userByEmail(email);
+        const m = known && store.membership(item.workspace_id, known.id);
+        if (known && m?.status === "active" && library.canSeeItem({ userId: known.id, workspaceId: item.workspace_id, role: m.role }, item)) throw new ShareError(400, tr`${known.name || email} a déjà accès.`);
+      }
+      const link = links.save({ workspaceId: item.workspace_id, kind: item.kind as SharedKind, ref: item.ref, by: viewer.userId }, b);
+      const { mailer } = deps;
+      const by = store.userById(viewer.userId)?.name || PRODUCT;
+      if (mailer)
+        for (const email of links.toInvite(link)) {
+          // Adding and removing the same address again and again does not flood its owner.
+          if (!limits.within(`invite ${link.id} ${email}`, 3, 24 * 60) || !limits.within(`invites ${link.id}`, 200, 60)) continue;
+          void mailer.send(shareInviteMail(PRODUCT, email, by, item.title, linkUrl(link))).catch((error: unknown) => console.error("mail:", error));
+        }
       return describe(viewer, item);
     }),
   );

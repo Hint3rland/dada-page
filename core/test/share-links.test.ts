@@ -179,6 +179,8 @@ describe("a page shared by link", () => {
 
   it("opens with a code sent to an address of the list, and never tells who is on it", async () => {
     const path = await share("write", { lock: "email", allowed: ["client@client.test", "@partner.test"] });
+    await settle();
+    mailer.sent.length = 0;
     const v = visitor();
     const stranger = visitor();
     const answers = [];
@@ -201,6 +203,27 @@ describe("a page shared by link", () => {
     // Taken off the list: out at once.
     await share("write", { allowed: ["@partner.test"] });
     expect((await v.get(path)).status).toBe(401);
+  });
+
+  it("writes to the people added, who wait until they open the page", async () => {
+    await share("sheet", { lock: "email", allowed: ["ines@client.test", "@partner.test"] });
+    await settle();
+    // Once each, never to a whole domain, and not again at the next change.
+    expect(mailer.sent.map((m) => m.to)).toEqual(["ines@client.test"]);
+    const path = await share("sheet", { allow_download: false });
+    await settle();
+    expect(mailer.sent).toHaveLength(1);
+    expect(mailer.sent[0]!.text).toContain(path);
+    expect((await api("camille", "sheet")).body.link.guests).toEqual([]);
+    const v = visitor();
+    await v.post(`${path}/email`, { email: "ines@client.test" });
+    await settle();
+    await v.post(`${path}/code`, { code: lastCode() });
+    expect((await api("camille", "sheet")).body.link.guests).toEqual(["ines@client.test"]);
+    await share("sheet", { allowed: ["@partner.test"] });
+    expect((await api("camille", "sheet")).body.link.guests).toEqual([]);
+    // Someone of the project is there already.
+    expect((await api("camille", "sheet", { allowed: ["lea@studio.test"] })).status).toBe(400);
   });
 
   it("gives five tries for a code", async () => {

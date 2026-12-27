@@ -120,6 +120,22 @@ ${button(link, tr`Se connecter à ${product}`)}
   };
 }
 
+/** An invitation to read one page, for someone without an account. */
+export function shareInviteMail(product: string, to: string, inviter: string, title: string, link: string): Mail {
+  return {
+    to,
+    subject: tr`${inviter} partage « ${title} » avec toi`,
+    text: tr`${inviter} partage « ${title} » avec toi.\n\nOuvre la page :\n${link}\n\nDonne cette adresse e-mail sur la page : tu reçois un code pour l'ouvrir. Pas besoin de compte.`,
+    html: shell(
+      product,
+      tr`<div style="font-size:16px;font-weight:600;margin-bottom:18px">${esc(inviter)} partage « ${esc(title)} » avec toi</div>
+${button(link, tr("Ouvrir la page"))}
+<p style="margin:18px 0 0;color:#a6a5a1;font-size:12px">Donne cette adresse e-mail sur la page : tu reçois un code pour l'ouvrir. Pas besoin de compte.</p>`,
+      link,
+    ),
+  };
+}
+
 /** The code that opens a shared page, for someone without an account. */
 export function shareCodeMail(product: string, to: string, code: string, title: string, link: string): Mail {
   const spaced = `${code.slice(0, 4)} ${code.slice(4)}`;

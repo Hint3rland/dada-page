@@ -1721,5 +1721,10 @@
  "{0} partage une page avec toi": "{0} shared a page with you",
  "Tape le mot de passe reçu avec le lien.": "Type the password you got with the link.",
  "nom@exemple.com": "name@example.com",
- "Tout voir": "Fit"
+ "Tout voir": "Fit",
+ "{0} a déjà accès.": "{0} already has access.",
+ "{0} partage « {1} » avec toi": "{0} shared “{1}” with you",
+ "{0} partage « {1} » avec toi.\n\nOuvre la page :\n{2}\n\nDonne cette adresse e-mail sur la page : tu reçois un code pour l'ouvrir. Pas besoin de compte.": "{0} shared “{1}” with you.\n\nOpen the page:\n{2}\n\nGive this e-mail address on the page: you get a code to open it. No account needed.",
+ "Ouvrir la page": "Open the page",
+ "Donne cette adresse e-mail sur la page : tu reçois un code pour l'ouvrir. Pas besoin de compte.": "Give this e-mail address on the page: you get a code to open it. No account needed."
 }

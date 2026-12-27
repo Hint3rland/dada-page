@@ -36,21 +36,27 @@ position:fixed;margin:0;inset:auto;width:400px;max-width:calc(100vw - 16px);max-
 .dsh .sq.on{background:var(--d-accent-soft,#fbece8);color:var(--d-accent,#d9634c)}
 .dsh .thin>svg{width:16px;height:16px;margin:0 6px;color:var(--ink2)}
 .dsh .av{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;color:#fff;font-size:11px;font-weight:600;line-height:1}
-.dsh .av.wait{background:none;color:var(--ink3);box-shadow:inset 0 0 0 1px var(--ink3)}
 .dsh .faces{display:flex;flex:none}
 .dsh .faces .av{width:24px;height:24px;font-size:9.5px;box-shadow:0 0 0 2px var(--bg)}
 .dsh .faces .av+.av{margin-left:-2px}
-.dsh .field+.item,.dsh .hint+.item{margin-top:4px}
 .dsh .faces .n{background:var(--soft);color:var(--ink2)}
 .dsh .head{display:flex;align-items:center;gap:2px;height:32px;padding-right:8px;font-weight:500}
 .dsh .head button{display:grid;place-items:center;width:28px;height:28px;border-radius:6px;color:var(--ink2)}
 .dsh .head button:hover{background:var(--hover)}
 .dsh .in{padding:2px 8px 4px 46px}
-.dsh .chip{display:inline-flex;align-items:center;max-width:100%;height:26px;padding-left:8px;border-radius:6px;background:var(--bg);box-shadow:inset 0 0 0 1px var(--line);font-size:13px}
-.dsh .chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dsh .chip button{display:grid;place-items:center;width:24px;height:26px;color:var(--ink3)}
-.dsh .chip button:hover{color:var(--ink)}
-.dsh .chip svg{width:12px;height:12px;stroke-width:1.6}
+.dsh .enter{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 6px 0 8px;border-radius:6px;color:var(--ink2);font-size:12px}
+.dsh .enter:hover{background:var(--hover);color:var(--ink)}
+.dsh .enter svg{width:14px;height:14px}
+.dsh .guests{padding:4px 0}
+.dsh .guests .field,.dsh .head+.field{margin:0 8px 4px}
+.dsh .guests>.hint{padding:2px 14px 6px}
+.dsh .wait{min-height:36px;padding-right:4px}
+.dsh .wait .av{background:none;color:var(--ink3);font-size:10px;box-shadow:none;border:1px dashed var(--ink3)}
+.dsh .wait .tx{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink2)}
+.dsh .item.wait>.val{color:var(--ink3);font-size:12px}
+.dsh .rm{display:grid;place-items:center;width:28px;height:28px;margin-left:-6px;border-radius:6px;color:var(--ink3)}
+.dsh .rm:hover{background:var(--hover);color:var(--ink)}
+.dsh .rm svg{width:14px;height:14px}
 .dsh .hint{padding:6px 2px 2px;font-size:12px;color:var(--ink2)}
 .dsh section>.hint{padding:6px 8px 2px}
 .dsh .hint.bad{color:light-dark(#a3261c,#ff9b90)}
@@ -87,7 +93,8 @@ const DRAWINGS = {
   dl: "<path d='M 9 2.375 V 10.75'/><path d='M 5.5 7.25 L 8.125 9.875 A 1.25 1.25 0 0 0 9.875 9.875 L 12.5 7.25'/><path d='M 2.375 11.25 L 2.375 13.375 A 2.25 2.25 0 0 0 4.625 15.625 L 13.375 15.625 A 2.25 2.25 0 0 0 15.625 13.375 L 15.625 11.25'/>",
   ext: "<path d='M 7.25 2.375 L 4.625 2.375 A 2.25 2.25 0 0 0 2.375 4.625 L 2.375 13.375 A 2.25 2.25 0 0 0 4.625 15.625 L 13.375 15.625 A 2.25 2.25 0 0 0 15.625 13.375 L 15.625 10.75'/><path d='M 8.375 9.625 L 15.625 2.375'/><path d='M 11.375 2.375 L 14.625 2.375 A 1 1 0 0 1 15.625 3.375 L 15.625 6.625'/>",
   chev: "<path d='M 7 4.875 L 10.25 8.125 A 1.25 1.25 0 0 1 10.25 9.875 L 7 13.125'/>",
-  users: "<path d='M 6 5.75 A 3 3 0 1 0 12 5.75 A 3 3 0 1 0 6 5.75 Z'/><path d='M 8.75 15.625 L 3.875 15.625 A 5.125 4.5 0 0 1 8.5 11.125'/><path d='M 10.625 13.125 H 15.625 M 13.125 10.625 V 15.625'/>",
+  user: "<path d='M 6 5.75 A 3 3 0 1 0 12 5.75 A 3 3 0 1 0 6 5.75 Z'/><path d='M 3.875 15.625 A 5.125 4.5 0 0 1 14.125 15.625 Z'/>",
+  enter: "<path d='M 14.125 4.375 V 7.75 A 2.25 2.25 0 0 1 11.875 10 H 4.25'/><path d='M 7.375 6.625 L 4 10 L 7.375 13.375'/>",
   mail: "<rect x='2.375' y='3.875' width='13.25' height='10.25' rx='2'/><path d='M 2.75 5.25 L 8.1 9.4 A 1.5 1.5 0 0 0 9.9 9.4 L 15.25 5.25'/>",
 };
 const icon = (name, cls) => `<svg viewBox="0 0 18 18" aria-hidden="true"${cls ? ` class="${cls}"` : ""}>${DRAWINGS[name]}</svg>`;
@@ -166,15 +173,23 @@ async function open({ kind, ref, anchor }) {
   ];
   const lockNow = () => (share.link?.active ? share.link.lock : "off");
 
-  const inviteHtml = () =>
-    people?.your_rights.includes("members")
-      ? `<form class="field" data-invite><input type="text" inputmode="email" autocomplete="off" name="email" placeholder="${tr("Inviter par e-mail")}" aria-label="${tr("Inviter par e-mail")}"><button type="button" class="quiet" data-menu="role" aria-haspopup="menu">${esc(role.label)}${icon("down")}</button><button class="main" hidden>${tr("Inviter")}</button></form>${noteAt("invite") || `<p class="hint" data-scope hidden>${tr`Cette personne verra tout le projet « ${esc(share.project.name)} ».`}</p>`}`
-      : "";
+  /** One line to write addresses in: Enter invites. */
+  const field = (name, text, more = "") =>
+    `<form class="field" data-form="${name}"><input type="text" inputmode="email" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" name="${name}" placeholder="${text}" aria-label="${text}">${more}<button class="enter" hidden aria-label="${tr("Inviter")}">${tr("Entrée")}${icon("enter")}</button></form>`;
+  /** Someone who has not come yet. */
+  const waiting = (email, end, sub) =>
+    `<div class="item wait"><span class="av" aria-hidden="true">${email.startsWith("@") ? "@" : esc(initials(email))}</span><span class="tx">${esc(email)}</span><span class="val">${sub}</span>${end}</div>`;
+  const remove = (email) => `<button type="button" class="rm" data-remove="${esc(email)}" aria-label="${tr`Retirer ${esc(email)}`}">${icon("x")}</button>`;
+  const guests = () => (share.link?.active && share.link.guests) || [];
+  const guestFace = (email) => face({ id: email, name: email });
   const peopleRow = () => {
-    if (!people) return `<div class="item"><span class="sq">${icon("users")}</span><span class="tx"><b>${esc(share.team)}</b><small>${tr("Toute l'équipe a accès")}</small></span></div>`;
-    const all = people.members;
-    const n = all.length + people.invites.length;
-    return `<button type="button" class="item" data-people><span class="sq">${icon("users")}</span><span class="tx"><b>${esc(share.project.name)}</b><small>${n === 1 ? tr("1 personne a accès") : tr`${n} personnes ont accès`}</small></span><span class="faces">${all.slice(0, 3).map(face).join("")}${n > 3 ? `<span class="av n">+${n - 3}</span>` : ""}</span>${icon("chev", "go")}</button>`;
+    const all = [...(people?.members ?? []).map(face), ...guests().map(guestFace)];
+    const n = all.length;
+    const from = people ? tr`Projet ${esc(share.project.name)}` : tr`Toute l'équipe ${esc(share.team)}`;
+    const extra = guests().length;
+    const sub = !extra ? from : extra === 1 ? tr`${from} et 1 invité` : tr`${from} et ${extra} invités`;
+    const inside = `<span class="sq">${icon("user")}</span><span class="tx"><b>${!people ? tr("Qui a accès") : n === 1 ? tr("1 personne a accès") : tr`${n} personnes ont accès`}</b><small>${sub}</small></span><span class="faces">${all.slice(0, 4).join("")}${n > 4 ? `<span class="av n">+${n - 4}</span>` : ""}</span>`;
+    return people || extra ? `<button type="button" class="item" data-people>${inside}${icon("chev", "go")}</button>` : `<div class="item">${inside}</div>`;
   };
   const linkHtml = () => {
     if (!share.can_link) return "";
@@ -182,10 +197,13 @@ async function open({ kind, ref, anchor }) {
     const lock = LOCKS().find((x) => x.id === lockNow());
     let html = `<button type="button" class="item" data-menu="lock" aria-haspopup="menu"><span class="sq${isLive() ? " on" : ""}">${icon(lock.icon)}</span><span class="tx"><b>${lock.name}</b><small>${lock.sub}</small></span>${icon("down", "go")}</button>`;
     if (lock.id === "email")
-      html += `<div class="in"><form class="field" data-allow>${l.allowed.map((a) => `<span class="chip"><span>${esc(a)}</span><button type="button" data-remove="${esc(a)}" aria-label="${tr`Retirer ${esc(a)}`}">${icon("x")}</button></span>`).join("")}<input type="text" inputmode="email" autocomplete="off" name="entry" placeholder="${l.allowed.length ? tr("Ajouter…") : tr("nom@client.com ou @client.com")}" aria-label="${tr("Adresse autorisée")}"></form></div>`;
+      html += `<div class="guests">${field("entry", tr("Inviter par e-mail"))}${noteAt("link")}${l.allowed
+        .filter((a) => !l.guests.includes(a))
+        .map((a) => waiting(a, remove(a), a.startsWith("@") ? tr("Tout le domaine") : tr("En attente")))
+        .join("")}</div>`;
     if (lock.id === "password")
       html += `<div class="in"><form class="field" data-password><input name="password" autocomplete="off" spellcheck="false" maxlength="128" aria-label="${tr("Mot de passe")}" value="${esc(l.password)}"><button type="button" class="quiet" data-copy-password>${tr("Copier")}</button></form></div>`;
-    if (noteAt("link")) html += `<div class="in">${noteAt("link")}</div>`;
+    if (lock.id !== "email" && noteAt("link")) html += `<div class="in">${noteAt("link")}</div>`;
     if (lock.id !== "off") {
       const end = l.expires_at && new Date(l.expires_at);
       const said = !end ? tr("Aucune") : l.ended ? tr("Expiré") : end.toLocaleDateString(LOCALE, { day: "numeric", month: "long", ...(end.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
@@ -196,8 +214,11 @@ async function open({ kind, ref, anchor }) {
   };
   const peopleView = () => {
     const label = (id) => people.roles.find((r) => r.id === id)?.label ?? id ?? "";
-    return `<section><div class="head"><button type="button" data-back aria-label="${tr("Retour")}">${icon("left")}</button>${esc(share.project.name)}</div>
-${people.members.map((m) => `<div class="item">${face(m)}<span class="tx"><b>${esc(m.name)}</b><small>${esc(m.email)}</small></span><span class="val">${esc(m.role_label)}</span></div>`).join("")}${people.invites.map((i) => `<div class="item"><span class="av wait" aria-hidden="true">${esc(initials(i.email))}</span><span class="tx"><b>${esc(i.email)}</b><small>${tr("Invitation envoyée")}</small></span><span class="val">${esc(label(i.role))}</span></div>`).join("")}</section>`;
+    const mayInvite = people?.your_rights.includes("members");
+    const row = (picture, name, sub, end) => `<div class="item">${picture}<span class="tx"><b>${esc(name)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span>${end}</div>`;
+    return `<section><div class="head"><button type="button" data-back aria-label="${tr("Retour")}">${icon("left")}</button>${tr("Qui a accès")}</div>
+${mayInvite ? `${field("email", tr("Inviter dans tout le projet"), `<button type="button" class="quiet" data-menu="role" aria-haspopup="menu">${esc(role.label)}${icon("down")}</button>`)}${noteAt("invite")}${people.invites.map((i) => waiting(i.email, "", tr`En attente · ${esc(label(i.role))}`)).join("")}` : ""}
+${(people?.members ?? []).map((m) => row(face(m), m.name, m.email, `<span class="val">${esc(m.role_label)}</span>`)).join("")}${guests().map((g) => row(guestFace(g), g, "", `<span class="val">${tr("Cette page seulement")}</span>${share.link.allowed.includes(g) ? remove(g) : ""}`)).join("")}</section>`;
   };
   const FIELDS = ["email", "entry", "password"];
   const paint = () => {
@@ -208,7 +229,7 @@ ${people.members.map((m) => `<div class="item">${face(m)}<span class="tx"><b>${e
     box.innerHTML =
       view === "people"
         ? peopleView()
-        : `<section>${inviteHtml()}${peopleRow()}</section>${linkHtml()}<section class="foot">${isLive() ? `<a class="quiet" href="${esc(share.link.url)}?view=1" target="_blank" rel="noopener">${icon("ext")}${tr("Aperçu")}</a>` : ""}<button class="main" type="button" data-copy>${icon("link")}<span>${isLive() ? tr("Copier le lien") : tr("Copier le lien de l'équipe")}</span></button></section>`;
+        : `<section>${peopleRow()}</section>${linkHtml()}<section class="foot">${isLive() ? `<a class="quiet" href="${esc(share.link.url)}?view=1" target="_blank" rel="noopener">${icon("ext")}${tr("Aperçu")}</a>` : ""}<button class="main" type="button" data-copy>${icon("link")}<span>${isLive() ? tr("Copier le lien") : tr("Copier le lien de l'équipe")}</span></button></section>`;
     box.scrollTop = top;
     typed.forEach((value, i) => {
       const field = $(`[name=${FIELDS[i]}]`);
@@ -216,11 +237,9 @@ ${people.members.map((m) => `<div class="item">${face(m)}<span class="tx"><b>${e
     });
     typing();
   };
-  /** "Invite" and what it opens show once an address is being typed. */
+  /** "Enter" shows once an address is being typed; it is a button too, for a finger or a mouse. */
   const typing = () => {
-    const some = Boolean($("[name=email]")?.value.trim());
-    if ($("[data-invite] .main")) $("[data-invite] .main").hidden = !some;
-    if ($("[data-scope]")) $("[data-scope]").hidden = !some;
+    for (const f of box.querySelectorAll("[data-form]")) f.querySelector(".enter").hidden = !f.querySelector("input").value.trim();
   };
   const place = () => {
     const r = anchor?.getBoundingClientRect();
@@ -334,12 +353,6 @@ ${people.members.map((m) => `<div class="item">${face(m)}<span class="tx"><b>${e
       const all = [...menu.el.querySelectorAll(".opt:not(:disabled)")];
       all.at((all.indexOf(root.activeElement) + (e.key === "ArrowDown" ? 1 : -1)) % all.length)?.focus();
     }
-    // Backspace in an empty field takes the last address out.
-    if (e.key === "Backspace" && e.target.name === "entry" && !e.target.value && share.link.allowed.length) void save({ allowed: share.link.allowed.slice(0, -1) }, "[name=entry]");
-    if ((e.key === "," || e.key === ";") && e.target.name === "entry") {
-      e.preventDefault();
-      allow();
-    }
   });
   box.addEventListener("click", (e) => {
     const b = e.target.closest("button");
@@ -357,20 +370,16 @@ ${people.members.map((m) => `<div class="item">${face(m)}<span class="tx"><b>${e
     }
     if ("copy" in b.dataset) void copy(isLive() ? share.link.url : share.app_url, b.querySelector("span"));
     if ("copyPassword" in b.dataset) void copy($("[name=password]").value, b);
-    if (b.dataset.remove) void save({ allowed: share.link.allowed.filter((x) => x !== b.dataset.remove) }, "[name=entry]");
+    if (b.dataset.remove) void save({ allowed: share.link.allowed.filter((x) => x !== b.dataset.remove) }, view === "people" ? "[data-back]" : "[name=entry]");
   });
   box.addEventListener("input", (e) => {
     if (note?.at === "link" && (e.target.name === "entry" || e.target.name === "password")) {
       note = null;
-      $(".in .hint")?.parentElement.remove();
+      $(".hint.bad")?.remove();
     }
-    if (e.target.name !== "email") return;
-    if (note?.at === "invite") {
-      const { value } = e.target;
+    if (e.target.name === "email" && note?.at === "invite") {
       note = null;
-      paint();
-      $("[name=email]").value = value;
-      $("[name=email]").focus();
+      $(".hint")?.remove();
     }
     typing();
   });
@@ -379,24 +388,21 @@ ${people.members.map((m) => `<div class="item">${face(m)}<span class="tx"><b>${e
     if ("download" in t.dataset) void save({ allow_download: t.checked }, "[data-download]");
     if ("day" in t.dataset && t.value) void save({ expires_at: endOf(t.value) }, "[data-menu=end]");
     if (t.name === "password") void save({ password: t.value });
-    // An address typed and left there counts too.
-    if (t.name === "entry") allow();
   });
   box.addEventListener("submit", async (e) => {
     e.preventDefault();
     const f = e.target;
-    // Enter fires "change" on some browsers only: adding twice changes nothing.
-    if ("allow" in f.dataset) allow();
+    if (f.dataset.form === "entry") allow();
     if ("password" in f.dataset) f.elements.password.blur();
-    if (!("invite" in f.dataset) || !f.elements.email.value.trim()) return;
-    f.querySelector(".main").disabled = true;
+    if (f.dataset.form !== "email" || !f.elements.email.value.trim()) return;
+    f.querySelector(".enter").disabled = true;
     try {
       const { results } = await call(peopleUrl, "POST", { email: f.elements.email.value, role: role.id });
       const bad = results.find((r) => r.kind === "error");
       const unsent = results.find((r) => r.kind === "invited" && !r.mailed && r.link);
       note = bad
         ? { at: "invite", text: bad.error, bad: true }
-        : { at: "invite", text: unsent ? tr`L'e-mail n'est pas parti. Envoie ce lien à ${unsent.email} : ${unsent.link}` : tr("Invitation envoyée") };
+        : unsent && { at: "invite", text: tr`L'e-mail n'est pas parti. Envoie ce lien à ${unsent.email} : ${unsent.link}` };
       await loadPeople();
     } catch (error) {
       note = { at: "invite", text: error.message, bad: true };
@@ -416,7 +422,7 @@ ${people.members.map((m) => `<div class="item">${face(m)}<span class="tx"><b>${e
   box.showModal();
   place();
   // On a phone the keyboard would hide half of it.
-  (matchMedia("(pointer:fine)").matches ? ($("[name=email]") ?? box) : box).focus();
+  (matchMedia("(pointer:fine)").matches ? ($("[name=entry]") ?? box) : box).focus();
   return true;
 }
 window.dadaShare = { open };

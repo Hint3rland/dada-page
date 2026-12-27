@@ -98,6 +98,13 @@ CREATE TABLE IF NOT EXISTS share_codes (
   tries INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (link_id, email)
 );
+CREATE TABLE IF NOT EXISTS share_guests (
+  link_id TEXT NOT NULL,
+  email TEXT NOT NULL,
+  invited_at TEXT,
+  opened_at TEXT,
+  PRIMARY KEY (link_id, email)
+);
 `;
 
 // Lowercases A to Z only: toLowerCase would turn a few look-alike letters into plain ones.
@@ -235,6 +242,29 @@ export class ShareLinks {
     return this.of(at.workspaceId, at.kind, at.ref)!;
   }
 
+  // ---------- people invited to a page ----------
+
+  /** The people who opened the page with their code, and still may. */
+  guests(link: ShareLink): string[] {
+    if (link.lock !== "email") return [];
+    const rows = this.db.prepare("SELECT email FROM share_guests WHERE link_id = ? AND opened_at IS NOT NULL ORDER BY opened_at").all(link.id) as { email: string }[];
+    return rows.map((r) => r.email).filter((e) => emailAllowed(link.allowed, e));
+  }
+  /** The addresses of the list that were never written to, marked as invited from now on. */
+  toInvite(link: ShareLink): string[] {
+    if (!link.active || link.lock !== "email") return [];
+    // Taken off the list, then added again: a new invitation.
+    for (const { email } of this.db.prepare("SELECT email FROM share_guests WHERE link_id = ?").all(link.id) as { email: string }[])
+      if (!emailAllowed(link.allowed, email)) this.db.prepare("DELETE FROM share_guests WHERE link_id = ? AND email = ?").run(link.id, email);
+    const add = this.db.prepare("INSERT OR IGNORE INTO share_guests (link_id, email, invited_at) VALUES (?, ?, ?)");
+    return link.allowed.filter((e) => !e.startsWith("@") && add.run(link.id, e, new Date().toISOString()).changes === 1);
+  }
+  private opened(link: ShareLink, email: string): void {
+    this.db
+      .prepare("INSERT INTO share_guests (link_id, email, opened_at) VALUES (?, ?, ?) ON CONFLICT(link_id, email) DO UPDATE SET opened_at = COALESCE(opened_at, excluded.opened_at)")
+      .run(link.id, email, new Date().toISOString());
+  }
+
   // ---------- opening a link ----------
 
   /** Read again on every request: turning a link off or taking an address out counts at once. */
@@ -300,6 +330,7 @@ export class ShareLinks {
       .get(link.id, email, Date.now(), CODE_TRIES) as { code_hash: string } | undefined;
     if (!r || !same(r.code_hash, this.codeHash(link, email, code))) return false;
     this.db.prepare("DELETE FROM share_codes WHERE link_id = ? AND email = ?").run(link.id, email);
+    this.opened(link, email);
     return true;
   }
 }
