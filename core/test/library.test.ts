@@ -56,6 +56,65 @@ describe("library", () => {
     expect(lib.tree(lea).folders).toHaveLength(0);
   });
 
+  it("puts a full folder in the trash for everybody, and brings it back as it was", () => {
+    const { lib, owner, lea, sam } = setup();
+    const film = lib.ensurePath(lea, "Nuit Blanche");
+    const scenes = lib.ensurePath(lea, "Nuit Blanche/Scènes");
+    const deep = lib.ensurePath(lea, "Nuit Blanche/Scènes/Plan 12");
+    const page = lib.upsertItem(lea, { kind: "page", ref: "art_1", title: "Découpage", folderId: deep.id });
+    lib.saveSet(lea, deep.id, [{ item_id: page.id }]);
+    expect(() => lib.deleteFolder(sam, scenes.id)).toThrow(/not empty/);
+    lib.deleteFolder(sam, scenes.id, { contents: true });
+    for (const who of [owner, lea, sam]) {
+      expect(lib.tree(who).folders.map((f) => f.name)).toEqual(["Nuit Blanche"]);
+      expect(lib.tree(who).items).toHaveLength(0);
+      expect(lib.canSeeFolder(who, deep.id)).toBe(false);
+      expect([...lib.rightsOn(who, "art_1").rights]).toEqual([]);
+    }
+    // The name is free again, and the new folder is not the one in the trash.
+    const again = lib.ensurePath(lea, "Nuit Blanche/Scènes");
+    expect(again.id).not.toBe(scenes.id);
+    expect(lib.ensurePath(lea, "Nuit Blanche/Scènes").id).toBe(again.id);
+    lib.deleteFolder(lea, again.id);
+    // A project's trash waits while the project itself is in the trash.
+    expect(() => lib.deleteFolder(sam, film.id, { contents: true })).toThrow(/settings/);
+    lib.deleteFolder(lea, film.id, { contents: true });
+    expect(lib.deletedFolders(lea).map((f) => f.id)).toEqual([film.id]);
+    expect(lib.deletedFolders(sam)).toEqual([]);
+    expect(() => lib.restoreFolder(sam, film.id)).toThrow(/not found/i);
+    lib.restoreFolder(owner, film.id);
+    lib.restoreFolder(sam, scenes.id);
+    expect(lib.resolve(sam, page.id)?.path).toEqual(["Nuit Blanche", "Scènes", "Plan 12"]);
+    expect(lib.setOf(lea, deep.id)?.tabs).toHaveLength(1);
+    expect(lib.rightsOn(sam, "art_1").rights.has("edit")).toBe(true);
+  });
+
+  it("does not delete, nor show in the trash, a restricted folder the person cannot see", () => {
+    const { lib, lea, sam } = setup();
+    const scenes = lib.ensurePath(lea, "Nuit Blanche/Scènes");
+    const secret = lib.ensurePath(lea, "Nuit Blanche/Scènes/Contrats");
+    lib.setAccess(lea, secret.id, { restricted: true, userIds: [] });
+    expect(() => lib.deleteFolder(sam, scenes.id, { contents: true })).toThrow(/restricted/);
+    lib.deleteFolder(lea, secret.id);
+    expect(lib.deletedFolders(sam)).toEqual([]);
+    expect(lib.deletedFolders(lea).map((f) => f.id)).toEqual([secret.id]);
+  });
+
+  it("keeps favourites for one person only", () => {
+    const { lib, lea, sam } = setup();
+    const film = lib.ensurePath(lea, "Nuit Blanche");
+    const folder = lib.ensurePath(lea, "Nuit Blanche/Scènes");
+    lib.setFavorite(lea, film.id, true);
+    lib.setFavorite(lea, film.id, true);
+    lib.setFavorite(lea, folder.id, true);
+    expect([...lib.favorites(lea)].sort()).toEqual([film.id, folder.id].sort());
+    expect(lib.favorites(sam).size).toBe(0);
+    lib.setFavorite(lea, film.id, false);
+    expect([...lib.favorites(lea)]).toEqual([folder.id]);
+    lib.setAccess(lea, folder.id, { restricted: true, userIds: [] });
+    expect(() => lib.setFavorite(sam, folder.id, true)).toThrow(/not found/i);
+  });
+
   it("hides a restricted folder, what is below it and its items", () => {
     const { lib, owner, lea, sam } = setup();
     const prod = lib.ensurePath(lea, "Nuit Blanche/Production");

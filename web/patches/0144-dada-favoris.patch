@@ -1,0 +1,1250 @@
+From e41ec160d13c3c0b8ef9b6d7c08b07985a5e0143 Mon Sep 17 00:00:00 2001
+From: christophedbr <88616489+christophedbr@users.noreply.github.com>
+Date: Sun, 27 Dec 2026 16:46:04 +0000
+Subject: [PATCH] =?UTF-8?q?Dada:=20favoris=20dans=20le=20menu=20lat=C3=A9r?=
+ =?UTF-8?q?al,=20menu=20=C2=AB=20=E2=8B=AF=20=C2=BB=20partout,=20suppressi?=
+ =?UTF-8?q?on=20avec=20restauration?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/web/src/dada/cover-picker.tsx |   2 +-
+ apps/web/src/dada/dada-shell.tsx   |  81 +++++---
+ apps/web/src/dada/folder-menu.css  |  49 +++++
+ apps/web/src/dada/folder-menu.tsx  | 270 ++++++++++++++++++++++++++
+ apps/web/src/dada/folder-tree.tsx  | 291 ++++-------------------------
+ apps/web/src/dada/folders.ts       |  55 +++++-
+ apps/web/src/dada/i18n.ts          |  16 +-
+ apps/web/src/dada/icons.tsx        |   1 +
+ tests/browser/dada-favorites.ts    | 134 +++++++++++++
+ 9 files changed, 619 insertions(+), 280 deletions(-)
+ create mode 100644 apps/web/src/dada/folder-menu.css
+ create mode 100644 apps/web/src/dada/folder-menu.tsx
+ create mode 100644 tests/browser/dada-favorites.ts
+
+diff --git a/apps/web/src/dada/cover-picker.tsx b/apps/web/src/dada/cover-picker.tsx
+index 6795f60..704d69f 100644
+--- a/apps/web/src/dada/cover-picker.tsx
++++ b/apps/web/src/dada/cover-picker.tsx
+@@ -48,7 +48,7 @@ export function CoverButton({ target }: { readonly target: CoverTarget }) {
+   );
+ }
+ 
+-function CoverPicker({ anchor, onClose, target }: { readonly anchor: DOMRect; readonly onClose: () => void; readonly target: CoverTarget }) {
++export function CoverPicker({ anchor, onClose, target }: { readonly anchor: DOMRect; readonly onClose: () => void; readonly target: CoverTarget }) {
+   const covers = useCovers();
+   const current = covers?.get(target.ref);
+   const [found, setFound] = useState<readonly CoverMedia[] | null>(null);
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index d56a5fa..9134087 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -31,13 +31,14 @@ import { CoverArt, KindCover, KindIcon, kindOf, Thumb } from "./thumb.tsx";
+ import { CardMeta } from "./card-meta.tsx";
+ import { CoverButton, folderMosaic } from "./cover-picker.tsx";
+ import { type CoverTask, useCovers, wantCover } from "./covers.ts";
++import { FavoriteStar, FolderMore, PutAway } from "./folder-menu.tsx";
+ import { FolderTree } from "./folder-tree.tsx";
+ import { OrgSwitcher } from "./org-switcher.tsx";
+ import { type EditTarget, NOTE_TAG, NoteEditor } from "./note-editor.tsx";
+ import { TextEditMode } from "./text-edit.tsx";
+ import { publishFiles } from "./publish.ts";
+ import { findPageMedia, mediaHref, type PageMedia } from "./page-media.ts";
+-import { archiveProject, cachedTree, createFolder, filedAnywhere, type LibraryFolder, type LibraryTree, loadTree, PAGE_DRAG_TYPE, pagesIn, projectOf, renameFolder, setFolderIcon, subtree, UNFILED, wayBack, type WayBack } from "./folders.ts";
++import { archiveProject, cachedTree, createFolder, filedAnywhere, isInTrash, type LibraryFolder, type LibraryTree, loadTree, PAGE_DRAG_TYPE, pagesIn, projectOf, renameFolder, RESTORED_EVENT, setFolderIcon, subtree, UNFILED, wayBack, type WayBack } from "./folders.ts";
+ import { ProjectIcon, ProjectLookPicker } from "./project-icons.tsx";
+ import "./dada.css";
+ import "./motion.css";
+@@ -450,6 +451,14 @@ export function DadaShell({
+ 
+   // One selected row at a time (owner, 22 Dec): on the inbox, the members or the media, that row and not the project too.
+   const onTopRow = corePath?.startsWith("/id/inbox") === true || corePath?.startsWith("/id/mediatheque") === true || coreTab === "/proposals" || coreTab === "/members";
++  // The folder on screen, or the one that holds the page on screen.
++  const pageFolder = route.artifactId === null ? docItem?.folder_id : tree?.items.find((item) => item.ref === route.artifactId)?.folder_id;
++  const hereFolder: string | null = corePath === null && settingsPath === null ? pageFolder ?? routeProject ?? hereProject?.id ?? null : hereProject?.id ?? null;
++  // A folder is being deleted: when it, or something in it, is on screen, go to the folder above.
++  const leaveFolder = (folder: LibraryFolder): void => {
++    if (tree === null || hereFolder === null || !subtree(tree, folder.id).has(hereFolder)) return;
++    navigate({ artifactId: null, folderId: folder.parent_id, projectId: null, versionId: null });
++  };
+   const sideLabel = sideOpen ? t("Replier la barre latérale") : t("Ouvrir la barre latérale");
+   const sideTitle = sideOpen ? t("Replier (Cmd + B)") : t("Ouvrir (Cmd + B)");
+   // One menu everywhere (owner, 21 Dec): the same rows at the same place, open with names or compact with icons.
+@@ -490,18 +499,13 @@ export function DadaShell({
+       <div className="dada-side__rule" />
+       {tree !== null ? (
+         <FolderTree
++          currentId={onTopRow ? null : place.id === "unfiled" ? UNFILED : hereFolder}
+           onChanged={refreshTree}
++          onLeave={leaveFolder}
+           onOpen={(folderId) => navigate({ artifactId: null, folderId, projectId: null, versionId: null })}
+-          onOpenItem={(item) => {
+-            if ((DOC_KINDS as readonly string[]).includes(item.kind)) navigate({ artifactId: null, doc: `${item.kind}:${item.ref}`, folderId: item.folder_id, projectId: null, versionId: null });
+-            else window.location.assign(`/id/library/go/${encodeURIComponent(item.id)}`);
+-          }}
+-          onToast={setToast}
+-          projectId={null}
+-          selectedId={onTopRow ? null : hereProject?.id ?? (place.id === "unfiled" ? UNFILED : null)}
+           tree={tree}
+         />
+-      ) : <div className="dada-sh4">{t("Projets")}</div>}
++      ) : <div className="dada-sh4">{t("Favoris")}</div>}
+       <SideFoot compact={!sideOpen && !mobileSide} hasCore={hasCore} onBilling={() => openSettings("/review/settings/billing")} onUpdates={() => openSettings("/review/settings/updates")} usage={usage}>
+         <WhoMenu here={settingsPath} name={whoName} onSettings={openSettings} plan={footPlanLabel(usage)} sections={quickSettings(hasCore, usage.plan !== null || usage.agent !== null)} />
+       </SideFoot>
+@@ -591,7 +595,9 @@ export function DadaShell({
+             onMenu={() => setMobileSide(true)}
+             onNew={(event) => openNew(event, "right")}
+             onOpenSide={null}
++            onLeave={leaveFolder}
+             onTreeChanged={refreshTree}
++            tree={tree}
+             projectName={route.folderId === UNFILED ? t("À ranger") : route.folderId != null ? (tree?.folders.find((folder) => folder.id === route.folderId)?.title ?? t("Dossier")) : route.projectId === null ? null : projectName(route.projectId)}
+             projects={route.projectId === null ? activeProjects : activeProjects.filter((project) => project.id === route.projectId)}
+           />
+@@ -600,12 +606,18 @@ export function DadaShell({
+       {newOpen ? (
+         <NewPageMenu
+           anchor={newOpen}
+-          folderId={route.folderId ?? null}
++          folderId={routeProject}
+           onClose={() => setNewOpen(null)}
+           onConnector={() => { setNewOpen(null); window.history.pushState(null, "", "/review/settings/mcp"); window.dispatchEvent(new PopStateEvent("popstate")); }}
+           onCreated={(published, title) => void afterCreate(published, title, "page")}
+-          onFolder={async (name) => { await createFolder(name, route.folderId ?? null); setNewOpen(null); await refreshTree(); }}
+-          onWrite={() => { setNewOpen(null); void newWriteDoc(route.folderId ?? null).then((ok) => { if (!ok) setEditing({ existing: null }); }); }}
++          onFolder={async (name) => {
++            const made = await createFolder(name, routeProject);
++            setNewOpen(null);
++            await refreshTree();
++            // A new project opens at once.
++            if (routeProject === null) navigate({ artifactId: null, folderId: made.id, projectId: null, versionId: null });
++          }}
++          onWrite={() => { setNewOpen(null); void newWriteDoc(routeProject).then((ok) => { if (!ok) setEditing({ existing: null }); }); }}
+           projectId={currentFolderProject}
+         />
+       ) : null}
+@@ -700,12 +712,16 @@ function Library({
+   onMenu,
+   onNew,
+   onOpenSide,
++  onLeave,
+   onTreeChanged,
+   projectName,
+   projects,
++  tree: shellTree,
+ }: {
+   readonly folder: { readonly id: string; readonly tree: LibraryTree } | null;
++  readonly onLeave: (folder: LibraryFolder) => void;
+   readonly onTreeChanged: () => Promise<void>;
++  readonly tree: LibraryTree | null;
+   readonly navigate: (route: Route) => void;
+   readonly onFolders: (folderId: string) => void;
+   readonly now: number;
+@@ -735,11 +751,13 @@ function Library({
+     void loadTree().then((loaded) => { if (current) setLibTree(loaded); });
+     return () => { current = false; };
+   }, []);
++  // The side menu and this page change the same tree (a favourite, a deleted folder).
++  useEffect(() => { if (shellTree !== null) setLibTree(shellTree); }, [shellTree]);
+   // The home page follows the same rule: under the projects, only the pages kept in no project (owner, 18 Dec).
+   const loose = unfiled || (folder === null && !feed && libTree !== null);
+   const filed = useMemo(() => folder === null ? (loose && libTree !== null ? filedAnywhere(libTree) : null) : unfiled ? filedAnywhere(folder.tree) : feed ? pagesIn(folder.tree, folder.id)
+     : new Set(folder.tree.items.filter((entry) => entry.folder_id === folder.id).map((entry) => entry.ref)), [feed, folder, libTree, loose, unfiled]);
+-  const items = allItems === null || filed === null ? allItems : allItems.filter((item) => loose ? !filed.has(item.artifact.id) : filed.has(item.artifact.id));
++  const items = allItems === null || filed === null ? allItems : allItems.filter((item) => loose ? !filed.has(item.artifact.id) && !isInTrash(item.artifact.id) : filed.has(item.artifact.id));
+   const [query, setQuery] = useState("");
+   const writeDocs = useMemo(() => {
+     const tree = folder?.tree ?? libTree;
+@@ -773,6 +791,19 @@ function Library({
+   const projectsRef = useRef(projects);
+   projectsRef.current = projects;
+   const [error, setError] = useState<string | null>(null);
++  // A folder came back from the trash: its pages too. The page server forgets what it knew after 5 seconds.
++  const [reload, setReload] = useState(0);
++  useEffect(() => {
++    let later: number | undefined;
++    const again = (): void => {
++      libraryCache.clear();
++      setReload((n) => n + 1);
++      window.clearTimeout(later);
++      later = window.setTimeout(() => setReload((n) => n + 1), 5500);
++    };
++    window.addEventListener(RESTORED_EVENT, again);
++    return () => { window.removeEventListener(RESTORED_EVENT, again); window.clearTimeout(later); };
++  }, []);
+ 
+   useEffect(() => {
+     let current = true;
+@@ -789,7 +820,7 @@ function Library({
+       current = false;
+       window.clearTimeout(timer);
+     };
+-  }, [cacheKey, query]);
++  }, [cacheKey, query, reload]);
+ 
+   const title = projectName === null ? t("Accueil") : projectName === "Default" ? t("Général") : projectName;
+   const open = (items ?? []).reduce((sum, item) => sum + item.commentCount, 0);
+@@ -922,6 +953,8 @@ function Library({
+           </span>
+         ))}
+         <span className="dada-b dada-crumb__cur">{here === undefined ? null : here.parent_id === null ? <ProjectIcon folder={here} /> : <Icon name="folder" />}{title}</span>
++        {/* Every action on the open project or folder, beside its name (owner, 27 Dec). */}
++        {here === undefined ? null : <FolderMore className="dada-b dada-b--icon dada-crumb__more" folder={here} onChanged={onTreeChanged} onLeave={onLeave} tree={folder!.tree} />}
+         {here?.parent_id === null && here.archived === true ? (
+           <button className="dada-archived-tag" onClick={() => { void archiveProject(here.id, false).then(onTreeChanged); }} title={t("Remettre le projet dans la liste")} type="button">
+             <Icon name="archive" size={13} /><span>{t("Archivé")}</span><b>{t("Restaurer")}</b>
+@@ -941,7 +974,7 @@ function Library({
+           {subfolders.length > 0 ? (
+             <div className="dada-subfolders">
+               {subfolders.map((entry) => (
+-                <FolderCard key={entry.id} onOpen={() => onFolders(entry.id)} tasks={coverTasks} title={entry.title} tree={cardTree!} folderId={entry.id} />
++                <FolderCard folder={entry} key={entry.id} onChanged={onTreeChanged} onLeave={onLeave} onOpen={() => onFolders(entry.id)} tasks={coverTasks} tree={cardTree!} />
+               ))}
+             </div>
+           ) : null}
+@@ -1057,6 +1090,7 @@ function Library({
+               </tbody>
+             </table>
+           )}
++          {folder === null && cardTree !== null && query === "" ? <PutAway onChanged={onTreeChanged} onOpen={onFolders} tree={cardTree} /> : null}
+         </div>
+       </div>
+       <SelectionBar
+@@ -1595,13 +1629,15 @@ function CoreCover({ kind, reference }: { readonly kind: string; readonly refere
+   return <span className="dada-thumb dada-thumb--cover">{cover === undefined ? <KindCover kind={brick} /> : <CoverArt cover={cover} kind={brick} />}</span>;
+ }
+ 
+-function FolderCard({ folderId, onOpen, tasks, title, tree }: {
+-  readonly folderId: string;
++function FolderCard({ folder, onChanged, onLeave, onOpen, tasks, tree }: {
++  readonly folder: LibraryFolder;
++  readonly onChanged: () => Promise<void>;
++  readonly onLeave: (folder: LibraryFolder) => void;
+   readonly onOpen: () => void;
+   readonly tasks: ReadonlyMap<string, CoverTask>;
+-  readonly title: string;
+   readonly tree: LibraryTree;
+ }) {
++  const { id: folderId, title } = folder;
+   const inside = useMemo(() => subtree(tree, folderId), [tree, folderId]);
+   const pages = useMemo(() => tree.items.filter((item) => item.folder_id !== null && inside.has(item.folder_id)), [tree, inside]);
+   const covers = useCovers();
+@@ -1640,7 +1676,8 @@ function FolderCard({ folderId, onOpen, tasks, title, tree }: {
+           </span>
+         ))}
+       </span>
+-      <CoverButton target={{ inside: refs, kind: "folder", ref: folderId, title }} />
++      <FavoriteStar folder={folder} onChanged={onChanged} />
++      <FolderMore className="dada-coverbtn" cover={{ inside: refs, kind: "folder", ref: folderId, title }} folder={folder} onChanged={onChanged} onLeave={onLeave} size={15} tree={tree} />
+       <span className="dada-fcard__name">
+         <svg aria-hidden="true" className={`dada-fcard__ico is-${main}`} height="16" viewBox="0 0 18 18" width="16"><path d="M2 4.5a1.5 1.5 0 0 1 1.5-1.5h3.2l1.6 1.8h6.2A1.5 1.5 0 0 1 16 6.3v7.2a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 2 13.5z" fill="currentColor" /></svg>
+         <span>{title}</span>
+@@ -1816,7 +1853,7 @@ function NewPageMenu({ anchor, folderId, onClose, onConnector, onCreated, onFold
+         <Icon name="sheet" /><span>{busy === "sheet" ? t("Création…") : "Sheet"}</span><kbd>{t("tableau, kanban, frise")}</kbd>
+       </button>
+       <div className="dada-newmenu__sep" />
+-      {folderId === null ? null : naming ? (
++      {naming ? (
+         <form className="dada-newmenu__name" onSubmit={(event) => {
+           event.preventDefault();
+           const name = String(new FormData(event.currentTarget).get("name") ?? "").trim();
+@@ -1827,11 +1864,11 @@ function NewPageMenu({ anchor, folderId, onClose, onConnector, onCreated, onFold
+         }}>
+           <Icon name="folder" />
+           {/* eslint-disable-next-line jsx-a11y/no-autofocus */}
+-          <input autoFocus disabled={busy !== null} name="name" onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setNaming(false); } }} placeholder={t("Nom du dossier")} />
++          <input autoFocus disabled={busy !== null} name="name" onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setNaming(false); } }} placeholder={folderId === null ? t("Nom du projet") : t("Nom du dossier")} />
+         </form>
+       ) : (
+         <button className="dada-newmenu__it" disabled={busy !== null} onClick={() => setNaming(true)} role="menuitem" type="button">
+-          <Icon name="folder" /><span>{t("Dossier")}</span>
++          <Icon name="folder" /><span>{folderId === null ? t("Projet") : t("Dossier")}</span>
+         </button>
+       )}
+       <button className="dada-newmenu__it" disabled={busy !== null} onClick={() => fileRef.current?.click()} role="menuitem" type="button">
+diff --git a/apps/web/src/dada/folder-menu.css b/apps/web/src/dada/folder-menu.css
+new file mode 100644
+index 0000000..e6006e7
+--- /dev/null
++++ b/apps/web/src/dada/folder-menu.css
+@@ -0,0 +1,49 @@
++/* The star and the « ⋯ » of projects and folders, their menu, and what was put away at the bottom of the home page. */
++.dada-fcard .dada-star { right: 46px; }
++.dada-star[aria-pressed="true"] { opacity: 1; }
++.dada-star[aria-pressed="true"] svg { fill: currentColor; }
++.dada-fcard .dada-coverbtn[aria-expanded="true"] { opacity: 1; }
++.dada-fcard:focus-within .dada-coverbtn { opacity: 1; }
++/* The star stays alone in the corner until the pointer brings the « ⋯ » beside it. */
++@media (hover: hover) {
++  .dada-fcard .dada-star { transition: opacity var(--d-dur-fast, 140ms), right var(--d-dur-fast, 140ms); }
++  .dada-fcard:not(:hover, :focus-within, :has([aria-expanded="true"])) .dada-star { right: 14px; }
++}
++.dada-fo__menu.dada-fmenu { box-shadow: var(--d-shadow-overlay); max-width: calc(100vw - 16px); min-width: 224px; position: fixed; right: auto; z-index: 60; }
++.dada-crumb__more { flex: none; }
++.dada-crumb__more[aria-expanded="true"] { background: var(--d-press); }
++.dada-pedit__name.dada-fmenu__name { margin: 0; }
++.dada-fmenu__delete { padding: 4px; }
++.dada-fmenu__delete strong { font: 500 14px/1.35 var(--d-font); overflow-wrap: anywhere; }
++.dada-fmenu__delete p { color: var(--d-ink-2); font-size: 13px; line-height: 1.45; margin: 6px 0 12px; }
++.dada-fmenu__acts { display: flex; gap: 6px; justify-content: flex-end; }
++.dada-pswitch__menu .dada-fmenu__acts .dada-b { padding: 0 12px; }
++.dada-pswitch__menu .dada-fmenu__acts .dada-b--primary { background: var(--d-accent); color: #fff; }
++
++/* Side menu: only the favourites. */
++.dada-app--3col .dada-sh4--tools.dada-sh4--fav { flex-direction: row; justify-content: flex-start; }
++.dada-sh4--fav svg { flex: none; }
++.dada-fav__none { color: var(--d-ink-3); font: 400 13px/1.45 var(--d-font); margin: 2px 8px 6px 7px; transition: opacity 120ms ease; white-space: normal; }
++.dada-app--3col.is-compact .dada-fav__none { height: 0; margin: 0; opacity: 0; overflow: hidden; }
++
++.dada-away { margin: 28px 0 12px; }
++.dada-away__tabs { display: flex; gap: 4px; }
++.dada-away__tab { align-items: center; background: none; border: 0; border-radius: var(--d-radius-sm); color: var(--d-ink-3); cursor: pointer; display: inline-flex; font: 500 13px/1 var(--d-font); gap: 7px; height: 30px; padding: 0 8px; }
++.dada-away__tab:hover, .dada-away__tab[aria-expanded="true"] { background: var(--d-hover); color: var(--d-ink-2); }
++.dada-away__tab[aria-expanded="true"] > svg:last-child { transform: rotate(90deg); }
++.dada-away ul { list-style: none; margin: 6px 0 0; max-width: 640px; padding: 0; }
++.dada-away li { align-items: center; border-bottom: 1px solid var(--d-line); display: flex; gap: 10px; min-height: 42px; padding: 0 0 0 8px; }
++.dada-away__name { align-items: center; background: none; border: 0; color: var(--d-ink); display: flex; font: 500 14px/1.35 var(--d-font); gap: 9px; min-width: 0; padding: 0; text-align: left; }
++button.dada-away__name { cursor: pointer; }
++button.dada-away__name:hover span { text-decoration: underline; }
++.dada-away__name svg { flex: none; }
++.dada-away__name > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.dada-away li small { color: var(--d-ink-3); flex: 1; font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.dada-away li .dada-b { flex: none; }
++
++/* On a phone the open folder's name needs the room: the search is an icon until one taps it. */
++@media (max-width: 760px) {
++  .dada-top:has(.dada-crumb__more) .dada-find--top { overflow: hidden; }
++  .dada-top:has(.dada-crumb__more) .dada-find--top:not(:focus-within) { width: 34px; }
++  .dada-top:has(.dada-crumb__more) .dada-find--top svg { flex: none; }
++}
+diff --git a/apps/web/src/dada/folder-menu.tsx b/apps/web/src/dada/folder-menu.tsx
+new file mode 100644
+index 0000000..e40a94e
+--- /dev/null
++++ b/apps/web/src/dada/folder-menu.tsx
+@@ -0,0 +1,270 @@
++import { useEffect, useLayoutEffect, useRef, useState } from "react";
++import { createPortal } from "react-dom";
++
++import { coreHref } from "./core-pages.tsx";
++import { CoverPicker, type CoverTarget } from "./cover-picker.tsx";
++import {
++  archiveProject,
++  countIn,
++  deleteFolder,
++  type LibraryFolder,
++  type LibraryTree,
++  loadDeleted,
++  type DeletedFolder,
++  renameFolder,
++  restoreFolder,
++  setFavorite,
++  setFolderIcon,
++  subtree,
++} from "./folders.ts";
++import { t } from "./i18n.ts";
++import { Icon } from "./icons.tsx";
++import { toast } from "./pond.tsx";
++import { ProjectIcon, ProjectLookPicker } from "./project-icons.tsx";
++import "./folder-menu.css";
++
++/**
++ * What one can do with a project or a folder: the star (favourites, the side menu) and the « ⋯ » menu.
++ * The same menu opens from the side menu, from a card and from the top bar of the open folder.
++ */
++
++/** Runs a change; the toast that confirms it offers Annuler when `undo` can put things back. */
++export async function runChange(onChanged: () => Promise<void>, work: () => Promise<unknown>, done?: string, undo?: () => Promise<unknown>): Promise<boolean> {
++  try {
++    await work();
++    await onChanged();
++    if (done !== undefined) {
++      toast(done, undo === undefined ? {} : { action: { label: t("Annuler"), run: () => { void runChange(onChanged, undo, t("C'est annulé.")); } } });
++    }
++    return true;
++  } catch (caught) {
++    toast(caught instanceof Error ? caught.message : t("Ça n'a pas marché."));
++    return false;
++  }
++}
++
++const isFavorite = (folder: LibraryFolder): boolean => folder.favorite === true;
++
++function toggleFavorite(folder: LibraryFolder, onChanged: () => Promise<void>): void {
++  // No message: the star fills and the side menu shows it.
++  void runChange(onChanged, () => setFavorite(folder.id, !isFavorite(folder)));
++}
++
++const favoriteLabel = (folder: LibraryFolder): string => isFavorite(folder) ? t("Retirer des favoris") : t("Ajouter aux favoris");
++
++/** The star on a card. It stays visible, filled, while the folder is a favourite. */
++export function FavoriteStar({ folder, onChanged }: { readonly folder: LibraryFolder; readonly onChanged: () => Promise<void> }) {
++  return (
++    <button
++      aria-label={favoriteLabel(folder)}
++      aria-pressed={isFavorite(folder)}
++      className="dada-coverbtn dada-star"
++      onClick={(event) => { event.stopPropagation(); toggleFavorite(folder, onChanged); }}
++      onKeyDown={(event) => event.stopPropagation()}
++      title={favoriteLabel(folder)}
++      type="button"
++    >
++      <Icon name="star" size={15} />
++    </button>
++  );
++}
++
++interface MenuProps {
++  readonly folder: LibraryFolder;
++  readonly tree: LibraryTree;
++  readonly onChanged: () => Promise<void>;
++  /** The folder is about to leave the lists: whoever shows it, or something in it, goes elsewhere. */
++  readonly onLeave: (folder: LibraryFolder) => void;
++  /** On a card: « Changer la couverture » is in the menu too. */
++  readonly cover?: CoverTarget;
++}
++
++/** The « ⋯ » button and its menu. */
++export function FolderMore({ className, size = 16, ...props }: MenuProps & { readonly className: string; readonly size?: number }) {
++  const [anchor, setAnchor] = useState<DOMRect | null>(null);
++  const button = useRef<HTMLButtonElement>(null);
++  return (
++    <>
++      <button
++        aria-expanded={anchor !== null}
++        aria-haspopup="menu"
++        aria-label={t("Plus d'actions")}
++        className={className}
++        onClick={(event) => { event.stopPropagation(); setAnchor(anchor === null ? event.currentTarget.getBoundingClientRect() : null); }}
++        onKeyDown={(event) => event.stopPropagation()}
++        ref={button}
++        title={t("Plus d'actions")}
++        type="button"
++      >
++        <Icon name="dots" size={size} />
++      </button>
++      {anchor === null ? null : createPortal(<FolderMenu {...props} anchor={anchor} button={button} onClose={() => setAnchor(null)} />, document.body)}
++    </>
++  );
++}
++
++type Step = "menu" | "name" | "look" | "cover" | "delete";
++
++function FolderMenu({ anchor, button, cover, folder, onChanged, onClose, onLeave, tree }: MenuProps & {
++  readonly anchor: DOMRect;
++  readonly button: React.RefObject<HTMLButtonElement | null>;
++  readonly onClose: () => void;
++}) {
++  const [step, setStep] = useState<Step>("menu");
++  const box = useRef<HTMLDivElement>(null);
++  const [at, setAt] = useState({ left: anchor.left, top: anchor.bottom + 4 });
++  const isProject = folder.parent_id === null;
++  const archived = folder.archived === true;
++
++  useEffect(() => {
++    if (step === "cover") return;
++    const onDown = (event: PointerEvent): void => {
++      const target = event.target as Node;
++      if (box.current?.contains(target) !== true && button.current?.contains(target) !== true) onClose();
++    };
++    const onKey = (event: KeyboardEvent): void => { if (event.key === "Escape") { onClose(); button.current?.focus(); } };
++    window.addEventListener("pointerdown", onDown, true);
++    window.addEventListener("keydown", onKey, true);
++    return () => { window.removeEventListener("pointerdown", onDown, true); window.removeEventListener("keydown", onKey, true); };
++  }, [button, onClose, step]);
++
++  // Under the button, moved so that it stays whole on the screen.
++  useLayoutEffect(() => {
++    const el = box.current;
++    if (el === null) return;
++    const width = el.offsetWidth;
++    const height = el.offsetHeight;
++    const left = anchor.left + width > window.innerWidth - 8 ? anchor.right - width : anchor.left;
++    const top = anchor.bottom + 4 + height > window.innerHeight - 8 ? anchor.top - height - 4 : anchor.bottom + 4;
++    setAt({ left: Math.max(8, left), top: Math.max(8, top) });
++  }, [anchor, step]);
++  useEffect(() => { if (step === "menu" || step === "delete") box.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true }); }, [step]);
++
++  const remove = (): void => {
++    onClose();
++    onLeave(folder);
++    void runChange(onChanged, () => deleteFolder(folder.id, tree), t(isProject ? "Projet « {title} » supprimé." : "Dossier « {title} » supprimé.", { title: folder.title }), () => restoreFolder(folder.id));
++  };
++  const pages = countIn(tree, folder.id);
++  const folders = subtree(tree, folder.id).size - 1;
++  const inside = [
++    pages > 0 ? `${pages} ${t(pages === 1 ? "page" : "pages")}` : "",
++    folders > 0 ? `${folders} ${t(folders === 1 ? "dossier" : "dossiers")}` : "",
++  ].filter(Boolean).join(", ");
++
++  if (step === "cover" && cover !== undefined) return <CoverPicker anchor={anchor} onClose={onClose} target={cover} />;
++
++  const go = (path: string): void => { onClose(); window.location.assign(path); };
++  const id = encodeURIComponent(folder.id);
++  // Clicks inside a portal still reach the card in React: they stop here.
++  const quiet = { onClick: (event: React.MouseEvent) => event.stopPropagation(), onDoubleClick: (event: React.MouseEvent) => event.stopPropagation() };
++
++  if (step === "menu") {
++    const onArrow = (event: React.KeyboardEvent): void => {
++      event.stopPropagation();
++      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
++      event.preventDefault();
++      const items = [...(box.current?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
++      const now = items.indexOf(document.activeElement as HTMLButtonElement);
++      items[(now + (event.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
++    };
++    return (
++      <div className="dada-fo__menu dada-fmenu" key="menu" onKeyDown={onArrow} ref={box} role="menu" style={at} {...quiet}>
++        <button onClick={() => { onClose(); toggleFavorite(folder, onChanged); }} role="menuitem" type="button">{favoriteLabel(folder)}</button>
++        <button onClick={() => setStep("name")} role="menuitem" type="button">{t("Renommer")}</button>
++        {isProject ? <button onClick={() => setStep("look")} role="menuitem" type="button">{t("Icône et couleur")}</button> : null}
++        {cover === undefined ? null : <button onClick={() => setStep("cover")} role="menuitem" type="button">{t("Changer la couverture")}</button>}
++        {/* What the folder is for, and who sees it (core: /id/folders). */}
++        <button onClick={() => go(coreHref(`/id/folders/${id}`))} role="menuitem" type="button">{t("Description et accès")}</button>
++        {/* Every page of the folder in its format (Word, Excel, PowerPoint, Markdown…), as one .zip made by core. */}
++        <button onClick={() => go(`/id/export/${id}/zip`)} role="menuitem" type="button">{isProject ? t("Exporter le projet (.zip)") : t("Exporter le dossier (.zip)")}</button>
++        {/* Copy or move it, whole, to another organisation of the same person (core: /id/transfer). */}
++        <button onClick={() => go(coreHref(`/id/transfer/send/${id}`))} role="menuitem" type="button">{t("Envoyer vers une organisation…")}</button>
++        {isProject ? (
++          <button onClick={() => {
++            onClose();
++            void runChange(onChanged, () => archiveProject(folder.id, !archived),
++              archived ? t("« {title} » restauré.", { title: folder.title }) : t("« {title} » archivé.", { title: folder.title }),
++              () => archiveProject(folder.id, archived));
++          }} role="menuitem" type="button">{archived ? t("Restaurer le projet") : t("Archiver le projet")}</button>
++        ) : null}
++        {/* Nothing inside: it goes at once, the toast brings it back. */}
++        <button className="is-danger" onClick={() => { if (inside === "") remove(); else setStep("delete"); }} role="menuitem" type="button">{isProject ? t("Supprimer le projet") : t("Supprimer le dossier")}</button>
++      </div>
++    );
++  }
++
++  return (
++    <div className="dada-pswitch__menu dada-pedit" key={step} onKeyDown={(event) => event.stopPropagation()} ref={box} style={at} {...quiet}>
++      {step === "name" ? (
++        <form className="dada-pedit__name dada-fmenu__name" onSubmit={(event) => {
++          event.preventDefault();
++          const name = String(new FormData(event.currentTarget).get("name") ?? "").trim();
++          onClose();
++          if (name !== "" && name !== folder.title) void runChange(onChanged, () => renameFolder(folder.id, name), t("Renommé en « {name} ».", { name }), () => renameFolder(folder.id, folder.title));
++        }}>
++          {isProject ? <ProjectIcon folder={folder} size={18} /> : <Icon name="folder" size={18} />}
++          {/* eslint-disable-next-line jsx-a11y/no-autofocus */}
++          <input aria-label={isProject ? t("Nom du projet") : t("Nom du dossier")} autoFocus defaultValue={folder.title} name="name" onFocus={(event) => event.currentTarget.select()} onKeyDown={(event) => { if (event.key === "Escape") onClose(); }} />
++        </form>
++      ) : step === "look" ? (
++        <ProjectLookPicker folder={folder} onPick={(value) => { void runChange(onChanged, () => setFolderIcon(folder.id, value)); }} />
++      ) : (
++        <div className="dada-fmenu__delete">
++          <strong>{t("Supprimer « {title} » ?", { title: folder.title })}</strong>
++          <p>{t("Tout ce qu'il contient disparaît aussi, pour toute l'équipe : {inside}. Tu pourras le restaurer en bas de l'Accueil.", { inside })}</p>
++          <div className="dada-fmenu__acts">
++            <button className="dada-b" onClick={onClose} type="button">{t("Annuler")}</button>
++            <button className="dada-b dada-b--primary" onClick={remove} type="button">{t("Supprimer")}</button>
++          </div>
++        </div>
++      )}
++    </div>
++  );
++}
++
++/** At the bottom of the home page: the archived projects and what was deleted, folded, each with « Restaurer ». */
++export function PutAway({ onChanged, onOpen, tree }: {
++  readonly onChanged: () => Promise<void>;
++  readonly onOpen: (folderId: string) => void;
++  readonly tree: LibraryTree;
++}) {
++  const [shown, setShown] = useState<"archived" | "deleted" | null>(null);
++  const [deleted, setDeleted] = useState<readonly DeletedFolder[]>([]);
++  useEffect(() => {
++    let current = true;
++    void loadDeleted().then((list) => { if (current) setDeleted(list); });
++    return () => { current = false; };
++  }, [tree]);
++  const archived = tree.folders.filter((folder) => folder.parent_id === null && folder.archived === true).toSorted((a, b) => a.title.localeCompare(b.title, "fr"));
++  if (archived.length === 0 && deleted.length === 0) return null;
++  const tab = (key: "archived" | "deleted", label: string, count: number): React.ReactNode => count === 0 ? null : (
++    <button aria-expanded={shown === key} className="dada-away__tab" onClick={() => setShown(shown === key ? null : key)} type="button">
++      <Icon name={key === "archived" ? "archive" : "trash"} size={14} /><span>{label}</span><span>{count}</span><Icon name="chev" size={12} />
++    </button>
++  );
++  const line = (folder: DeletedFolder | LibraryFolder, open: (() => void) | null, restore: () => void): React.ReactNode => {
++    const name = <>{folder.parent_id === null ? <ProjectIcon folder={folder} /> : <Icon name="folder" />}<span>{folder.title}</span></>;
++    return (
++      <li key={folder.id}>
++        {open === null ? <span className="dada-away__name">{name}</span> : <button className="dada-away__name" onClick={open} type="button">{name}</button>}
++        <small>{"path" in folder ? folder.path.join(" / ") : ""}</small>
++        <button className="dada-b" onClick={restore} type="button">{t("Restaurer")}</button>
++      </li>
++    );
++  };
++  return (
++    <section className="dada-away">
++      <div className="dada-away__tabs">
++        {tab("archived", t("Archivés"), archived.length)}
++        {tab("deleted", t("Supprimés"), deleted.length)}
++      </div>
++      {shown === "archived" && archived.length > 0 ? (
++        <ul>{archived.map((folder) => line(folder, () => onOpen(folder.id), () => { void runChange(onChanged, () => archiveProject(folder.id, false), t("« {title} » restauré.", { title: folder.title })); }))}</ul>
++      ) : null}
++      {shown === "deleted" && deleted.length > 0 ? (
++        <ul>{deleted.map((folder) => line(folder, null, () => { void runChange(onChanged, () => restoreFolder(folder.id), t("« {title} » restauré.", { title: folder.title })); }))}</ul>
++      ) : null}
++    </section>
++  );
++}
+diff --git a/apps/web/src/dada/folder-tree.tsx b/apps/web/src/dada/folder-tree.tsx
+index a06a494..fef6272 100644
+--- a/apps/web/src/dada/folder-tree.tsx
++++ b/apps/web/src/dada/folder-tree.tsx
+@@ -1,104 +1,37 @@
+ import { useEffect, useRef, useState } from "react";
+ 
+-import { coreHref } from "./core-pages.tsx";
+-import { ProjectIcon, ProjectLookPicker } from "./project-icons.tsx";
+-import { Icon } from "./icons.tsx";
+-import {
+-  countIn,
+-  createFolder,
+-  deleteFolder,
+-  filePage,
+-  type LibraryFiled,
+-  type LibraryFolder,
+-  type LibraryTree,
+-  moveFolder,
+-  PAGE_DRAG_TYPE,
+-  archiveProject,
+-  setFolderIcon,
+-  UNFILED,
+-  renameFolder,
+-} from "./folders.ts";
+-import type { ToastAction } from "./pond.tsx";
++import { FolderMore, runChange } from "./folder-menu.tsx";
++import { countIn, filePage, type LibraryFolder, type LibraryTree, moveFolder, PAGE_DRAG_TYPE, renameFolder, UNFILED } from "./folders.ts";
+ import { t } from "./i18n.ts";
++import { Icon } from "./icons.tsx";
++import { ProjectIcon } from "./project-icons.tsx";
+ 
+ const FOLDER_DRAG_TYPE = "application/x-dada-folder";
+-const OPEN_KEY = "dada-open-folders";
+-
+-function readOpen(): ReadonlySet<string> {
+-  try {
+-    return new Set(JSON.parse(window.localStorage.getItem(OPEN_KEY) ?? "[]") as string[]);
+-  } catch {
+-    return new Set();
+-  }
+-}
+ 
+ /**
+- * The sidebar's folders. At home (projectId null) it lists the projects only, one row each,
+- * and « À ranger » for pages in no folder; a click enters the project. Inside a project it
+- * lists that project's folders and sub-folders, Finder style, each with its page count; a
+- * folder that is a set also shows its pages. + on hover, drop a page or a folder on a row.
++ * The side menu's list: only the projects and folders the person keeps as favourites (owner, 27 Dec),
++ * and « À ranger » for pages in no folder. Every project is on the home page. A click opens the folder;
++ * a page dropped on a row is filed there.
+  */
+-export function FolderTree({
+-  onChanged,
+-  onOpen,
+-  onOpenItem,
+-  onOpenRoot,
+-  onToast,
+-  projectId,
+-  selectedId,
+-  tree,
+-}: {
++export function FolderTree({ currentId, onChanged, onLeave, onOpen, tree }: {
++  /** The folder on screen, or the one that holds the page on screen (UNFILED for À ranger). */
++  readonly currentId: string | null;
+   readonly onChanged: () => Promise<void>;
++  readonly onLeave: (folder: LibraryFolder) => void;
+   readonly onOpen: (folderId: string) => void;
+-  /** Opens a page of a set. */
+-  readonly onOpenItem: (item: LibraryFiled) => void;
+-  /** Opens the project itself (its folders and pages). */
+-  readonly onOpenRoot?: () => void;
+-  readonly onToast: (text: string, action?: ToastAction) => void;
+-  /** The project the sidebar belongs to, or null at home. */
+-  readonly projectId: string | null;
+-  readonly selectedId: string | null;
+   readonly tree: LibraryTree;
+ }) {
+-  const flat = projectId === null;
+-  const [open, setOpen] = useState<ReadonlySet<string>>(readOpen);
+-  const [creatingIn, setCreatingIn] = useState<string | "root" | null>(null);
+   const [renaming, setRenaming] = useState<string | null>(null);
+-  const [menu, setMenu] = useState<string | null>(null);
+-  const [picking, setPicking] = useState<string | null>(null);
+   const [over, setOver] = useState<string | null>(null);
+-  const [showArchived, setShowArchived] = useState(false);
+ 
+-  const toggle = (id: string, force?: boolean): void => {
+-    setOpen((current) => {
+-      const next = new Set(current);
+-      if (force ?? !next.has(id)) next.add(id); else next.delete(id);
+-      try { window.localStorage.setItem(OPEN_KEY, JSON.stringify([...next])); } catch { /* visit only */ }
+-      return next;
+-    });
+-  };
+-
+-  const children = (parentId: string | null): readonly LibraryFolder[] =>
+-    tree.folders.filter((folder) => folder.parent_id === parentId).sort((a, b) => a.title.localeCompare(b.title, "fr"));
+-
+-  /** Runs a change; the toast that confirms it offers Annuler when `undo` can put things back. */
+-  const run = async (work: () => Promise<unknown>, done?: string, undo?: () => Promise<unknown>): Promise<void> => {
+-    try {
+-      await work();
+-      await onChanged();
+-      if (done !== undefined) {
+-        onToast(done, undo === undefined ? undefined : {
+-          label: t("Annuler"),
+-          run: () => run(undo, t("C'est annulé.")),
+-        });
+-      }
+-    } catch (caught) {
+-      onToast(caught instanceof Error ? caught.message : t("Ça n'a pas marché."));
+-    }
+-  };
+-
+-  const accepts = (event: React.DragEvent): boolean =>
+-    event.dataTransfer.types.includes(PAGE_DRAG_TYPE) || event.dataTransfer.types.includes(FOLDER_DRAG_TYPE);
++  const favorites = tree.folders
++    .filter((folder) => folder.favorite === true && folder.archived !== true)
++    .toSorted((a, b) => Number(a.parent_id !== null) - Number(b.parent_id !== null) || a.title.localeCompare(b.title, "fr", { numeric: true }));
++  // One selected row: the closest favourite that holds what is on screen.
++  let selected: string | null = currentId;
++  for (let round = 0; round < 50 && selected !== null && selected !== UNFILED && !favorites.some((folder) => folder.id === selected); round++) {
++    selected = tree.folders.find((folder) => folder.id === selected)?.parent_id ?? null;
++  }
+ 
+   const drop = (event: React.DragEvent, target: LibraryFolder | null): void => {
+     event.preventDefault();
+@@ -110,19 +43,18 @@ export function FolderTree({
+       const parsed = JSON.parse(page) as { ref: string; title: string; kind: string; url: string };
+       const before = tree.items.find((item) => item.ref === parsed.ref)?.folder_id ?? null;
+       if (before === (target?.id ?? null)) return;
+-      void run(() => filePage(parsed, target?.id ?? null), t("« {title} » rangée dans {name}.", { name, title: parsed.title }), () => filePage(parsed, before));
+-      if (target !== null) toggle(target.id, true);
+-    } else if (folderId !== "" && folderId !== target?.id) {
++      void runChange(onChanged, () => filePage(parsed, target?.id ?? null), t("« {title} » rangée dans {name}.", { name, title: parsed.title }), () => filePage(parsed, before));
++    } else if (folderId !== "" && target !== null && folderId !== target.id) {
+       const before = tree.folders.find((entry) => entry.id === folderId)?.parent_id ?? null;
+-      if (before === (target?.id ?? null)) return;
+-      void run(() => moveFolder(folderId, target?.id ?? null), t("Dossier déplacé dans {name}.", { name }), () => moveFolder(folderId, before));
++      if (before === target.id) return;
++      void runChange(onChanged, () => moveFolder(folderId, target.id), t("Dossier déplacé dans {name}.", { name }), () => moveFolder(folderId, before));
+     }
+   };
+ 
+   const dropProps = (target: LibraryFolder | null) => ({
+     onDragLeave: () => setOver((current) => current === (target?.id ?? "root") ? null : current),
+     onDragOver: (event: React.DragEvent) => {
+-      if (!accepts(event)) return;
++      if (!event.dataTransfer.types.includes(PAGE_DRAG_TYPE) && (target === null || !event.dataTransfer.types.includes(FOLDER_DRAG_TYPE))) return;
+       event.preventDefault();
+       event.dataTransfer.dropEffect = "move";
+       setOver(target?.id ?? "root");
+@@ -130,28 +62,20 @@ export function FolderTree({
+     onDrop: (event: React.DragEvent) => drop(event, target),
+   });
+ 
+-  const row = (folder: LibraryFolder, depth: number): React.ReactNode => {
+-    const kids = flat ? [] : children(folder.id);
+-    const isProject = folder.parent_id === null;
+-    // A set shows its pages in the order of its tabs, under their short labels.
+-    const pages = !flat && folder.set === true
+-      ? (folder.tabs ?? []).flatMap((tab) => {
+-          const item = tree.items.find((entry) => entry.id === tab.item_id);
+-          return item === undefined ? [] : [{ ...item, title: tab.label || item.title }];
+-        })
+-      : [];
+-    const isOpen = !flat && open.has(folder.id);
+-    const canOpen = kids.length > 0 || pages.length > 0;
+-    return (
+-      <div key={folder.id}>
++  return (
++    <div className="dada-folders">
++      <div className="dada-sh4 dada-sh4--tools dada-sh4--fav"><Icon name="star" /><span>{t("Favoris")}</span></div>
++      {favorites.length === 0 ? <p className="dada-fav__none">{t("Survole un projet ou un dossier et clique sur l'étoile pour le garder ici.")}</p> : null}
++      {favorites.map((folder) => (
+         <div
+-          className={`dada-fo ${selectedId === folder.id ? "is-sel" : ""} ${over === folder.id ? "is-over" : ""}`}
++          className={`dada-fo ${selected === folder.id ? "is-sel" : ""} ${over === folder.id ? "is-over" : ""}`}
+           draggable={renaming !== folder.id}
++          key={folder.id}
+           onDragStart={(event) => {
+             event.dataTransfer.setData(FOLDER_DRAG_TYPE, folder.id);
+             event.dataTransfer.effectAllowed = "move";
+           }}
+-          style={{ paddingLeft: 4 + depth * 14 }}
++          style={{ paddingLeft: 4 }}
+           {...dropProps(folder)}
+         >
+           {renaming === folder.id ? (
+@@ -160,149 +84,32 @@ export function FolderTree({
+               onCancel={() => setRenaming(null)}
+               onSubmit={(name) => {
+                 setRenaming(null);
+-                if (name !== folder.title) void run(() => renameFolder(folder.id, name), t("Renommé en « {name} ».", { name }), () => renameFolder(folder.id, folder.title));
++                if (name !== folder.title) void runChange(onChanged, () => renameFolder(folder.id, name), t("Renommé en « {name} ».", { name }), () => renameFolder(folder.id, folder.title));
+               }}
+             />
+           ) : (
+-            <button className={`dada-fo__name ${isProject ? "is-project" : ""}`} onClick={() => { onOpen(folder.id); if (canOpen) toggle(folder.id, true); }} onDoubleClick={() => setRenaming(folder.id)} type="button">
+-              {isProject
+-                ? <ProjectIcon folder={folder} />
+-                : <Icon name={folder.set === true ? "tabs" : "folder"} />}
++            <button className="dada-fo__name is-project" onClick={() => onOpen(folder.id)} onDoubleClick={() => setRenaming(folder.id)} type="button">
++              {folder.parent_id === null ? <ProjectIcon folder={folder} /> : <Icon name={folder.set === true ? "tabs" : "folder"} />}
+               <span>{folder.title}</span>
+             </button>
+           )}
+           <span className="dada-fo__n">{countIn(tree, folder.id) || ""}</span>
+           <span className="dada-fo__tools">
+-            <button aria-label={t("Plus d'actions")} onClick={() => setMenu(menu === folder.id ? null : folder.id)} title={t("Renommer, supprimer")} type="button"><Icon name="dots" size={14} /></button>
+-            {flat ? null : <button aria-label={t("Nouveau sous-dossier")} onClick={() => { setCreatingIn(folder.id); toggle(folder.id, true); }} title={t("Nouveau sous-dossier")} type="button"><Icon name="plus" size={14} /></button>}
+-            {canOpen ? (
+-              <button aria-label={isOpen ? t("Replier") : t("Déplier")} className={`dada-fo__chev ${isOpen ? "is-open" : ""}`} onClick={() => toggle(folder.id)} title={isOpen ? t("Replier") : t("Déplier")} type="button">
+-                <Icon name="chev" size={12} />
+-              </button>
+-            ) : null}
++            <FolderMore className="" folder={folder} onChanged={onChanged} onLeave={onLeave} size={14} tree={tree} />
+           </span>
+-          {picking === folder.id ? (
+-            <Menu onClose={() => setPicking(null)}>
+-              <ProjectLookPicker folder={folder} onPick={(value) => { void run(() => setFolderIcon(folder.id, value)); }} />
+-            </Menu>
+-          ) : null}
+-          {menu === folder.id ? (
+-            <Menu onClose={() => setMenu(null)}>
+-              <button onClick={() => { setMenu(null); setRenaming(folder.id); }} type="button">{t("Renommer")}</button>
+-              {isProject ? <button onClick={() => { setMenu(null); setPicking(folder.id); }} type="button">{t("Icône et couleur")}</button> : null}
+-              {isProject ? (
+-                <button onClick={() => {
+-                  setMenu(null);
+-                  const archived = folder.archived !== true;
+-                  void run(
+-                    () => archiveProject(folder.id, archived),
+-                    archived ? t("« {title} » archivé.", { title: folder.title }) : t("« {title} » restauré.", { title: folder.title }),
+-                    () => archiveProject(folder.id, !archived),
+-                  );
+-                }} type="button">{folder.archived === true ? t("Restaurer le projet") : t("Archiver le projet")}</button>
+-              ) : null}
+-              {flat ? null : <button onClick={() => { setMenu(null); setCreatingIn(folder.id); toggle(folder.id, true); }} type="button">{t("Nouveau sous-dossier")}</button>}
+-              {/* What the folder is for, and who sees it (core: /id/folders). */}
+-              <button onClick={() => { setMenu(null); window.location.assign(coreHref(`/id/folders/${encodeURIComponent(folder.id)}`)); }} type="button">{t("Description et accès")}</button>
+-              {/* Every page of the folder in its format (Word, Excel, PowerPoint, Markdown…), as one .zip made by core. */}
+-              <button onClick={() => { setMenu(null); window.location.assign(`/id/export/${encodeURIComponent(folder.id)}/zip`); }} type="button">{isProject ? t("Exporter le projet (.zip)") : t("Exporter le dossier (.zip)")}</button>
+-              {/* Copy or move it, whole, to another organisation of the same person (core: /id/transfer). */}
+-              <button onClick={() => { setMenu(null); window.location.assign(coreHref(`/id/transfer/send/${encodeURIComponent(folder.id)}`)); }} type="button">{t("Envoyer vers une organisation…")}</button>
+-              <button className="is-danger" onClick={() => { setMenu(null); void run(() => deleteFolder(folder.id), t("Dossier « {title} » supprimé.", { title: folder.title }), () => createFolder(folder.title, folder.parent_id)); }} type="button">{t("Supprimer (si vide)")}</button>
+-            </Menu>
+-          ) : null}
+-        </div>
+-        {isOpen ? (
+-          <>
+-            {kids.map((kid) => row(kid, depth + 1))}
+-            {pages.map((item) => (
+-              <div className="dada-fo dada-fo--page" key={item.id} style={{ paddingLeft: 4 + (depth + 1) * 14 }}>
+-                <button className="dada-fo__name" onClick={() => onOpenItem(item)} title={item.title} type="button"><Icon name={kindIcon(item.kind)} /><span>{item.title}</span></button>
+-              </div>
+-            ))}
+-            {creatingIn === folder.id ? creator(folder.id, depth + 1) : null}
+-          </>
+-        ) : null}
+-      </div>
+-    );
+-  };
+-
+-  const creator = (parentId: string | null, depth: number): React.ReactNode => (
+-    <div className="dada-fo is-new" style={{ paddingLeft: 4 + depth * 14 }}>
+-      <Icon name="folder" />
+-      <NameInput
+-        initial=""
+-        onCancel={() => setCreatingIn(null)}
+-        onSubmit={(name) => {
+-          setCreatingIn(null);
+-          void run(() => createFolder(name, parentId));
+-        }}
+-        placeholder={parentId === null ? t("Nom du projet") : t("Nom du dossier")}
+-      />
+-    </div>
+-  );
+-
+-  if (projectId !== null) {
+-    const folders = children(projectId);
+-    return (
+-      <div className="dada-folders">
+-        {/* The project's hub is a real menu row, like Boîte de réception: it opens every folder and page,
+-            and the folders hang under it on a thin line (owner, 18 Dec: the small title did not read as the hub). */}
+-        <div className={`dada-hub ${selectedId === projectId ? "is-sel" : ""}`}>
+-          <button className={`dada-si dada-hub__row ${selectedId === projectId ? "is-sel" : ""}`} onClick={() => onOpenRoot?.()} title={t("Voir tous les dossiers et pages")} type="button">
+-            <Icon name="all" /><span>{t("Dossiers et pages")}</span>
+-          </button>
+-          <button aria-label={t("Nouveau dossier")} className="dada-hub__add" onClick={() => setCreatingIn(projectId)} title={t("Nouveau dossier")} type="button"><Icon name="plus" size={14} /></button>
+-        </div>
+-        <div className="dada-hub__tree">
+-        {folders.map((folder) => row(folder, 0))}
+-        {creatingIn === projectId ? creator(projectId, 0) : null}
+-        {folders.length === 0 && creatingIn !== projectId ? (
+-          <button className="dada-si dada-si--ghost" onClick={() => setCreatingIn(projectId)} type="button"><Icon name="plus" /><span>{t("Nouveau dossier")}</span></button>
+-        ) : null}
+         </div>
+-      </div>
+-    );
+-  }
+-
+-  const all = children(null);
+-  const roots = all.filter((folder) => folder.archived !== true);
+-  const archived = all.filter((folder) => folder.archived === true);
+-  return (
+-    <div className="dada-folders">
+-      <div className="dada-sh4 dada-sh4--tools">
+-        <span>{t("Projets")}</span>
+-        <button aria-label={t("Nouveau projet")} onClick={() => setCreatingIn("root")} title={t("Nouveau projet")} type="button"><Icon name="plus" size={14} /></button>
+-      </div>
+-      {roots.map((folder) => row(folder, 0))}
+-      {creatingIn === "root" ? creator(null, 0) : null}
+-      {roots.length === 0 && creatingIn !== "root" ? (
+-        <button className="dada-si dada-si--ghost" onClick={() => setCreatingIn("root")} type="button"><Icon name="plus" /><span>{t("Nouveau projet")}</span></button>
+-      ) : null}
+-      {archived.length > 0 ? (
+-        <>
+-          <button aria-expanded={showArchived} className="dada-sh4 dada-sh4--archived" onClick={() => setShowArchived(!showArchived)} type="button">
+-            <span>{t("Archivés")}</span><span className="dada-count">{archived.length}</span><Icon name="chev" size={12} />
+-          </button>
+-          {showArchived ? archived.map((folder) => row(folder, 0)) : null}
+-        </>
+-      ) : null}
+-      <div className={`dada-fo dada-fo--unfiled ${selectedId === UNFILED ? "is-sel" : ""} ${over === "root" ? "is-over" : ""}`} style={{ paddingLeft: 4 }} {...dropProps(null)}>
+-          <button className="dada-fo__name" onClick={() => onOpen(UNFILED)} title={t("Les pages qui ne sont dans aucun dossier. Glisse une page ici pour la sortir de son dossier.")} type="button"><Icon name="tray" /><span>{t("À ranger")}</span></button>
++      ))}
++      <div className={`dada-fo dada-fo--unfiled ${selected === UNFILED ? "is-sel" : ""} ${over === "root" ? "is-over" : ""}`} style={{ paddingLeft: 4 }} {...dropProps(null)}>
++        <button className="dada-fo__name" onClick={() => onOpen(UNFILED)} title={t("Les pages qui ne sont dans aucun dossier. Glisse une page ici pour la sortir de son dossier.")} type="button"><Icon name="tray" /><span>{t("À ranger")}</span></button>
+       </div>
+     </div>
+   );
+ }
+ 
+-function kindIcon(kind: string): "board" | "deck" | "doc" | "globe" | "sheet" {
+-  return kind === "deck" ? "deck" : kind === "write" ? "doc" : kind === "sheet" ? "sheet" : kind === "board" ? "board" : "globe";
+-}
+-
+-function NameInput({ initial, onCancel, onSubmit, placeholder }: {
++function NameInput({ initial, onCancel, onSubmit }: {
+   readonly initial: string;
+   readonly onCancel: () => void;
+   readonly onSubmit: (name: string) => void;
+-  readonly placeholder?: string;
+ }) {
+   const [value, setValue] = useState(initial);
+   const ref = useRef<HTMLInputElement>(null);
+@@ -326,26 +133,8 @@ function NameInput({ initial, onCancel, onSubmit, placeholder }: {
+         if (event.key === "Enter") { event.preventDefault(); finish(); }
+         if (event.key === "Escape") { event.preventDefault(); done.current = true; onCancel(); }
+       }}
+-      placeholder={placeholder}
+       ref={ref}
+       value={value}
+     />
+   );
+ }
+-
+-function Menu({ children, onClose }: { readonly children: React.ReactNode; readonly onClose: () => void }) {
+-  const ref = useRef<HTMLDivElement>(null);
+-  useEffect(() => {
+-    const onDown = (event: MouseEvent): void => {
+-      if (ref.current !== null && !ref.current.contains(event.target as Node)) onClose();
+-    };
+-    const onKey = (event: KeyboardEvent): void => { if (event.key === "Escape") onClose(); };
+-    window.addEventListener("mousedown", onDown);
+-    window.addEventListener("keydown", onKey);
+-    return () => {
+-      window.removeEventListener("mousedown", onDown);
+-      window.removeEventListener("keydown", onKey);
+-    };
+-  }, [onClose]);
+-  return <div className="dada-fo__menu" ref={ref} role="menu">{children}</div>;
+-}
+diff --git a/apps/web/src/dada/folders.ts b/apps/web/src/dada/folders.ts
+index e69e207..8560b9a 100644
+--- a/apps/web/src/dada/folders.ts
++++ b/apps/web/src/dada/folders.ts
+@@ -13,6 +13,8 @@ export interface LibraryFolder {
+   readonly icon?: string | null;
+   /** A project put away: hidden from the project lists, nothing deleted. */
+   readonly archived?: boolean;
++  /** Kept in this person's side menu. */
++  readonly favorite?: boolean;
+   /** The folder is a set: its pages share one floating tab bar. */
+   readonly set?: boolean;
+   /** A set's tabs, in order, with their short labels. */
+@@ -53,7 +55,7 @@ export async function loadTree(): Promise<LibraryTree | null> {
+     if (!response.ok) return cached;
+     const body = (await response.json()) as LibraryTree;
+     cached = {
+-      folders: body.folders.map((folder) => ({ archived: folder.archived === true, icon: folder.icon ?? null, id: folder.id, parent_id: folder.parent_id, set: folder.set === true, tabs: folder.tabs ?? [], title: folder.title })),
++      folders: body.folders.map((folder) => ({ archived: folder.archived === true, favorite: folder.favorite === true, icon: folder.icon ?? null, id: folder.id, parent_id: folder.parent_id, set: folder.set === true, tabs: folder.tabs ?? [], title: folder.title })),
+       items: body.items.map((item) => ({ folder_id: item.folder_id, id: item.id, kind: item.kind, ref: item.ref, title: item.title, updated_at: item.updated_at, url: item.url })),
+     };
+     return cached;
+@@ -77,12 +79,14 @@ async function send(method: string, path: string, body?: unknown): Promise<unkno
+ function frenchError(message: string): string {
+   if (/empty/iu.test(message)) return t("Ce dossier n'est pas vide.");
+   if (/exists|already/iu.test(message)) return t("Un dossier porte déjà ce nom ici.");
++  if (/restricted folder/iu.test(message)) return t("Il contient un dossier réservé que tu ne vois pas. Demande à un responsable du projet.");
++  if (/your role/iu.test(message)) return t("Ton rôle dans ce projet ne le permet pas.");
+   if (/sign in/iu.test(message)) return t("Connecte-toi d'abord.");
+   return t("Ça n'a pas marché. Réessaie.");
+ }
+ 
+-export function createFolder(name: string, parentId: string | null): Promise<unknown> {
+-  return send("POST", "/folders", { name, parent_id: parentId });
++export function createFolder(name: string, parentId: string | null): Promise<{ readonly id: string }> {
++  return send("POST", "/folders", { name, parent_id: parentId }) as Promise<{ readonly id: string }>;
+ }
+ 
+ export function renameFolder(id: string, name: string): Promise<unknown> {
+@@ -102,8 +106,49 @@ export function archiveProject(id: string, archived: boolean): Promise<unknown>
+   return send("PATCH", `/folders/${encodeURIComponent(id)}`, { archived });
+ }
+ 
+-export function deleteFolder(id: string): Promise<unknown> {
+-  return send("DELETE", `/folders/${encodeURIComponent(id)}`);
++/**
++ * Pages in a folder deleted since the interface was opened. The list of pages comes from another server, which can
++ * give them for a few more seconds: without this they would show up as pages kept in no folder.
++ */
++const inTrash = new Set<string>();
++export const isInTrash = (ref: string): boolean => inTrash.has(ref);
++/** Told to the lists of pages when a folder comes back: they load again. */
++export const RESTORED_EVENT = "dada-folder-restored";
++
++/** Puts a folder and all it holds in the trash. `tree` is the tree before. */
++export async function deleteFolder(id: string, tree: LibraryTree): Promise<void> {
++  await send("DELETE", `/folders/${encodeURIComponent(id)}`, { contents: true });
++  for (const ref of pagesIn(tree, id)) inTrash.add(ref);
++}
++
++/** A folder in the trash, with the names of the folders above it. */
++export interface DeletedFolder {
++  readonly id: string;
++  readonly title: string;
++  readonly parent_id: string | null;
++  readonly path: readonly string[];
++  readonly icon?: string | null;
++}
++
++export async function loadDeleted(): Promise<readonly DeletedFolder[]> {
++  try {
++    const response = await fetch("/id/api/library/deleted", { credentials: "same-origin", headers: { accept: "application/json" } });
++    return response.ok ? ((await response.json()) as { folders: DeletedFolder[] }).folders : [];
++  } catch {
++    return [];
++  }
++}
++
++export async function restoreFolder(id: string): Promise<void> {
++  await send("POST", `/folders/${encodeURIComponent(id)}/restore`);
++  const tree = await loadTree();
++  if (tree !== null) for (const item of tree.items) inTrash.delete(item.ref);
++  window.dispatchEvent(new Event(RESTORED_EVENT));
++}
++
++/** Keeps a project or a folder in this person's side menu, or takes it out. */
++export function setFavorite(id: string, on: boolean): Promise<unknown> {
++  return send("PUT", `/folders/${encodeURIComponent(id)}/favorite`, { on });
+ }
+ 
+ /** Files a page into a folder (creates its library entry if it has none). */
+diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
+index dabb20c..37b7511 100644
+--- a/apps/web/src/dada/i18n.ts
++++ b/apps/web/src/dada/i18n.ts
+@@ -486,7 +486,6 @@ const EN: Readonly<Record<string, string>> = {
+   "Essaie un autre mot.": "Try another word.",
+   "Renommer": "Rename",
+   "Nouveau sous-dossier": "New subfolder",
+-  "Supprimer (si vide)": "Delete (if empty)",
+   "Nouveau dossier": "New folder",
+   "C'est annulé.": "Undone.",
+   "Ça n'a pas marché.": "That didn't work.",
+@@ -838,4 +837,19 @@ const EN: Readonly<Record<string, string>> = {
+   "Taille": "Size",
+   "Ouvrir seule": "Open on its own",
+   "Télécharger le fichier": "Download the file",
++  "Favoris": "Favorites",
++  "Ajouter aux favoris": "Add to favorites",
++  "Retirer des favoris": "Remove from favorites",
++  "Survole un projet ou un dossier et clique sur l'étoile pour le garder ici.": "Hover a project or a folder and click the star to keep it here.",
++  "Projet « {title} » supprimé.": "Project “{title}” deleted.",
++  "Supprimer le projet": "Delete project",
++  "Supprimer le dossier": "Delete folder",
++  "Supprimer « {title} » ?": "Delete “{title}”?",
++  "Tout ce qu'il contient disparaît aussi, pour toute l'équipe : {inside}. Tu pourras le restaurer en bas de l'Accueil.": "Everything in it goes too, for the whole team: {inside}. You can restore it at the bottom of Home.",
++  "Supprimés": "Deleted",
++  "Projet": "Project",
++  "page": "page",
++  "pages": "pages",
++  "Il contient un dossier réservé que tu ne vois pas. Demande à un responsable du projet.": "It holds a restricted folder you can't see. Ask a project lead.",
++  "Ton rôle dans ce projet ne le permet pas.": "Your role in this project doesn't allow this.",
+ };
+diff --git a/apps/web/src/dada/icons.tsx b/apps/web/src/dada/icons.tsx
+index a608c83..d0efa3c 100644
+--- a/apps/web/src/dada/icons.tsx
++++ b/apps/web/src/dada/icons.tsx
+@@ -72,6 +72,7 @@ const drawings = {
+   bot: "<path d=\"M 5.125 5.625 L 12.875 5.625 A 2.25 2.25 0 0 1 15.125 7.875 L 15.125 12.375 A 2.25 2.25 0 0 1 12.875 14.625 L 5.125 14.625 A 2.25 2.25 0 0 1 2.875 12.375 L 2.875 7.875 A 2.25 2.25 0 0 1 5.125 5.625 Z\"/><path d=\"M 9 5.625 V 3\"/><path d=\"M 6.75 9.75 V 10.375 M 11.25 9.75 V 10.375\"/>",
+   ban: "<path d=\"M 2.125 9 A 6.875 6.875 0 1 0 15.875 9 A 6.875 6.875 0 1 0 2.125 9 Z\"/><path d=\"M 4.25 4.25 L 13.75 13.75\"/>",
+   pulse: "<path d=\"M 2.375 9 H 5.375 L 7.125 4.625 L 10.375 13.375 L 12.125 9 H 15.625\"/>",
++  star: "<path d=\"M 9 2.5 L 11.01 6.58 L 15.51 7.23 L 12.25 10.41 L 13.02 14.89 L 9 12.77 L 4.98 14.89 L 5.75 10.41 L 2.49 7.23 L 6.99 6.58 Z\"/>",
+   trash: "<path d=\"M 3.875 4.375 L 14.125 4.375 L 13.5 13.5 A 2.25 2.25 0 0 1 11.25 15.625 L 6.75 15.625 A 2.25 2.25 0 0 1 4.5 13.5 Z\"/><path d=\"M 2.375 4.375 H 15.625\"/><path d=\"M 6.625 4.375 L 6.625 2.875 A 0.5 0.5 0 0 1 7.125 2.375 L 10.875 2.375 A 0.5 0.5 0 0 1 11.375 2.875 L 11.375 4.375\"/>",
+   toc: "<path d=\"M 2.375 2.375 H 7.375\"/><path d=\"M 4.625 6.375 L 13.375 6.375 A 2.25 2.25 0 0 1 15.625 8.625 L 15.625 13.375 A 2.25 2.25 0 0 1 13.375 15.625 L 4.625 15.625 A 2.25 2.25 0 0 1 2.375 13.375 L 2.375 8.625 A 2.25 2.25 0 0 1 4.625 6.375 Z\"/>",
+   grip: "<g fill=\"currentColor\" stroke=\"none\"><path d=\"M 5.5 4.25 A 1.25 1.25 0 1 0 8 4.25 A 1.25 1.25 0 1 0 5.5 4.25 Z\"/><path d=\"M 10 4.25 A 1.25 1.25 0 1 0 12.5 4.25 A 1.25 1.25 0 1 0 10 4.25 Z\"/><path d=\"M 5.5 9 A 1.25 1.25 0 1 0 8 9 A 1.25 1.25 0 1 0 5.5 9 Z\"/><path d=\"M 10 9 A 1.25 1.25 0 1 0 12.5 9 A 1.25 1.25 0 1 0 10 9 Z\"/><path d=\"M 5.5 13.75 A 1.25 1.25 0 1 0 8 13.75 A 1.25 1.25 0 1 0 5.5 13.75 Z\"/><path d=\"M 10 13.75 A 1.25 1.25 0 1 0 12.5 13.75 A 1.25 1.25 0 1 0 10 13.75 Z\"/></g>"
+diff --git a/tests/browser/dada-favorites.ts b/tests/browser/dada-favorites.ts
+new file mode 100644
+index 0000000..884a868
+--- /dev/null
++++ b/tests/browser/dada-favorites.ts
+@@ -0,0 +1,134 @@
++// Checks and captures: favourites in the side menu, the « ⋯ » of an open folder, delete and restore.
++// Needs core's test/dev-nav.ts running (port 4779, /tmp/devnav/info.json). /id/* is sent to it.
++import {mkdir, readFile} from "node:fs/promises";
++import {chromium, type Page} from "@playwright/test";
++import {createTestInstallation, removeTestInstallation, startTestServer} from "../support/runtime-harness.js";
++import {publishNew} from "../support/publishing.js";
++
++const out = process.argv[2] ?? "/tmp/favorites-shots";
++const info = JSON.parse(await readFile("/tmp/devnav/info.json", "utf8")) as {port: number; cookie: string; project: string; set: string};
++const core = `http://localhost:${info.port}`;
++const installation = await createTestInstallation();
++const server = await startTestServer(installation);
++const browser = await chromium.launch({headless: true, executablePath: process.env.CHROMIUM_PATH});
++const errors: string[] = [];
++const api = (method: string, path: string, body?: unknown) =>
++  fetch(`${core}${path}`, {method, headers: {cookie: info.cookie, origin: core, "content-type": "application/json"}, body: body === undefined ? undefined : JSON.stringify(body)}).then((r) => r.json()) as Promise<any>;
++
++async function newPage(theme: "light" | "dark", lang: "fr" | "en", width = 1440, height = 900): Promise<Page> {
++  const ctx = await browser.newContext({colorScheme: theme, viewport: {height, width}, deviceScaleFactor: 2});
++  ctx.setDefaultTimeout(10_000);
++  await ctx.addInitScript(([t, l]) => { try { localStorage.setItem("dada-lang", l!); localStorage.setItem("artifact-review-theme", t === "dark" ? "moon" : "dawn"); } catch { /* sandboxed frame */ } }, [theme, lang]);
++  const page = await ctx.newPage();
++  page.on("pageerror", (e) => { if (!/ViewTransition/.test(e.message)) errors.push(e.message); });
++  await page.route(/\/id\//, async (route) => {
++    const url = new URL(route.request().url());
++    const response = await route.fetch({url: `${core}${url.pathname}${url.search}`, headers: {...route.request().headers(), cookie: info.cookie, origin: core}});
++    await route.fulfill({response});
++  });
++  return page;
++}
++const check = (ok: boolean, what: string): void => { console.log(ok ? "ok  " : "FAIL", what); if (!ok) errors.push(what); };
++const shot = async (page: Page, name: string): Promise<void> => { await page.waitForTimeout(700); await page.screenshot({path: `${out}/${name}.png`}); };
++
++try {
++  await mkdir(out, {recursive: true});
++  const lone = await publishNew(server, installation, {accessSetting: "account_required", content: "<!doctype html><title>Lecteur</title><h1>Lecteur du film</h1>", idempotencyKey: "dada-favorites-key-1", name: "Lecteur du film", tags: []});
++  await api("POST", "/id/api/library/items", {kind: "page", ref: lone.body.artifact.id, title: "Lecteur du film", url: `/review?artifact=${lone.body.artifact.id}`, folder_id: info.set});
++
++  const page = await newPage("dark", "fr");
++  await page.goto(`${server.baseUrl}/review`);
++  const side = page.locator(".dada-side");
++  const rows = side.locator(".dada-fo:not(.dada-fo--unfiled)");
++  const card = (name: string) => page.locator(".dada-fcard").filter({has: page.locator(".dada-fcard__name", {hasText: new RegExp(`^${name}$`)})});
++  await card("Film Nord").waitFor();
++  check(await rows.count() === 0 && await page.locator(".dada-fcard").count() === 7, "no favourite: empty side menu, every project on the home page");
++  await shot(page, "0-aucun-favori");
++  await card("Film Nord").hover();
++  await card("Film Nord").locator(".dada-star").click();
++  await rows.first().waitFor();
++  check(!page.url().includes("folder="), "the star does not open the project");
++  await card("Prestige").hover();
++  await card("Prestige").locator(".dada-star").click();
++  await rows.nth(1).waitFor();
++  await card("Dada Studio").hover();
++  await shot(page, "1-survol-couverture");
++  await card("Dada Studio").locator("[aria-haspopup=menu]").click();
++  await shot(page, "1b-menu-couverture");
++  await page.keyboard.press("Escape");
++  await page.locator(".dada-fmenu").waitFor({state: "detached"});
++
++  await rows.first().locator(".dada-fo__name").click();
++  await card("3 · Scènes").waitFor();
++  await page.locator(".dada-crumb__more").click();
++  await page.locator(".dada-fmenu").waitFor();
++  await shot(page, "2-projet-ouvert");
++  await page.locator(".dada-fmenu button", {hasText: "Retirer des favoris"}).click();
++  await page.waitForFunction(() => document.querySelectorAll(".dada-side .dada-fo").length === 2);
++  await page.locator(".dada-crumb__more").click();
++  await page.locator(".dada-fmenu button", {hasText: "Ajouter aux favoris"}).click();
++  await rows.nth(1).waitFor();
++
++  await card("3 · Scènes").hover();
++  await card("3 · Scènes").locator(".dada-star").click();
++  await rows.nth(2).waitFor();
++  await card("3 · Scènes").click();
++  await card("Découpage du film").waitFor();
++  check((await side.locator(".dada-fo.is-sel").innerText()).includes("3 · Scènes"), "the open favourite folder is the selected row");
++  await page.locator(".dada-crumb__more").click();
++  await shot(page, "3-dossier-ouvert");
++  await page.locator(".dada-fmenu button", {hasText: "Renommer"}).click();
++  await page.locator(".dada-fmenu__name input").fill("3 · Les scènes");
++  await page.keyboard.press("Enter");
++  await page.locator(".dada-crumb__cur", {hasText: "3 · Les scènes"}).waitFor();
++  await page.locator(".dada-crumb__more").click();
++  await page.locator(".dada-fmenu .is-danger").click();
++  await page.locator(".dada-fmenu__delete").waitFor();
++  await shot(page, "4-supprimer");
++  await page.locator(".dada-fmenu__delete .dada-b--primary").click();
++  await card("1 · Script et voix off").waitFor();
++  await page.waitForFunction(() => ![...document.querySelectorAll(".dada-fcard__name, .dada-side .dada-fo")].some((el) => el.textContent?.includes("Les scènes")));
++  check((await page.locator(".dada-crumb__cur").innerText()).includes("Film Nord"), "deleting the open folder goes to the folder above");
++  await page.locator(".dada-si", {hasText: "Accueil"}).click();
++  await page.locator(".dada-away__tab", {hasText: "Supprimés"}).click();
++  check(await page.locator(".dada-card", {hasText: "Lecteur du film"}).count() === 0, "its pages do not show up on the home page");
++  await shot(page, "5-restaurer");
++  await page.locator(".dada-away li", {hasText: "Les scènes"}).locator(".dada-b").click();
++  await page.waitForFunction(() => document.querySelectorAll(".dada-side .dada-fo").length === 4);
++  await page.locator(".dada-away").waitFor({state: "detached"});
++  check(true, "restored, still a favourite, nothing left in the list");
++  // An empty project goes at once; Annuler brings it back.
++  await card("Test").hover();
++  await card("Test").locator("[aria-haspopup=menu]").click();
++  await page.locator(".dada-fmenu .is-danger").click();
++  await page.waitForFunction(() => document.querySelectorAll(".dada-fcard").length === 6);
++  await page.locator(".d-toast", {hasText: "Test"}).getByRole("button", {name: "Annuler"}).click();
++  await page.waitForFunction(() => document.querySelectorAll(".dada-fcard").length === 7);
++  check(true, "undo brings an empty project back");
++  // The new-project entry of « Nouveau ».
++  await page.locator("[data-new-page]").first().click();
++  await page.locator(".dada-newmenu__it", {hasText: /^Projet$/}).click();
++  await page.locator(".dada-newmenu__name input").fill("Projet Essai");
++  await page.keyboard.press("Enter");
++  await page.locator(".dada-crumb__cur", {hasText: "Projet Essai"}).waitFor();
++  check(true, "a project can be made from the home page, and opens");
++
++  const light = await newPage("light", "en");
++  await light.goto(`${server.baseUrl}/review`);
++  await light.locator(".dada-fcard").first().waitFor();
++  await light.locator(".dada-fcard").nth(2).hover();
++  await shot(light, "6-clair-anglais");
++  await light.locator(".dada-side__toggle").click();
++  await shot(light, "7-menu-replie");
++  const phone = await newPage("dark", "fr", 390, 844);
++  await phone.goto(`${server.baseUrl}/review?folder=${info.project}`);
++  await phone.locator(".dada-crumb__more").click();
++  await shot(phone, "8-telephone");
++} finally {
++  await browser.close();
++  await server.stop();
++  await removeTestInstallation(installation);
++}
++if (errors.length > 0) { console.error(errors); process.exit(1); }
++console.log("done");
++process.exit(0);
+-- 
+2.43.0
+

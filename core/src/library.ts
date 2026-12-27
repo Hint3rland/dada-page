@@ -34,6 +34,9 @@ export interface Folder {
   created_at: string;
   /** When a project was archived: hidden from the project list, nothing is deleted. */
   archived_at?: string | null;
+  /** When the folder was put in the trash: hidden from everybody with all it holds, until someone restores it. */
+  deleted_at?: string | null;
+  deleted_by?: string | null;
 }
 
 export interface Item {
@@ -122,6 +125,12 @@ CREATE TABLE IF NOT EXISTS lib_sets (
   updated_by TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS lib_favorites (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  folder_id TEXT NOT NULL REFERENCES lib_folders(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, folder_id)
+);
 `;
 
 /** One tab of a set: an item of the library and the short name shown on its tab. */
@@ -155,6 +164,8 @@ export class Library {
     db.exec(SCHEMA);
     const cols = (db.prepare("PRAGMA table_info(lib_folders)").all() as { name: string }[]).map((c) => c.name);
     if (!cols.includes("archived_at")) db.exec("ALTER TABLE lib_folders ADD COLUMN archived_at TEXT");
+    if (!cols.includes("deleted_at")) db.exec("ALTER TABLE lib_folders ADD COLUMN deleted_at TEXT");
+    if (!cols.includes("deleted_by")) db.exec("ALTER TABLE lib_folders ADD COLUMN deleted_by TEXT");
     this.access = new ProjectAccess(db);
   }
 
@@ -244,8 +255,11 @@ export class Library {
     if (!rights.has("edit")) throw new LibraryError(403, "Your role in this project lets you read and comment, not change things.");
   }
 
+  /** Every folder of the team, without those in the trash (nor what they hold). */
   allFolders(workspaceId: string): Folder[] {
-    const rows = this.db.prepare("SELECT * FROM lib_folders WHERE workspace_id = ?").all(workspaceId) as unknown as Folder[];
+    const every = this.db.prepare("SELECT * FROM lib_folders WHERE workspace_id = ?").all(workspaceId) as unknown as Folder[];
+    const gone = every.some((f) => f.deleted_at) ? below(every, every.filter((f) => f.deleted_at).map((f) => f.id)) : new Set<string>();
+    const rows = every.filter((f) => !gone.has(f.id));
     return rows.sort((a, b) => a.name.localeCompare(b.name, "fr", { sensitivity: "base", numeric: true }));
   }
   private accessSet(): Map<string, Set<string>> {
@@ -519,16 +533,58 @@ export class Library {
     return this.folder(id)!;
   }
 
-  /** Deletes an empty folder. Move or delete what it holds first. */
-  deleteFolder(viewer: Viewer, id: string): void {
+  /**
+   * Puts a folder in the trash. Everything it holds goes with it: nobody sees or opens it any more, and
+   * restoreFolder brings all of it back as it was. A folder that holds something needs `contents: true`.
+   */
+  deleteFolder(viewer: Viewer, id: string, opts: { contents?: boolean } = {}): void {
     const folder = this.mustSeeFolder(viewer, id);
     this.mustBeAllowed(viewer, id, folder.parent_id ? "edit" : "settings");
-    const sub = this.db.prepare("SELECT COUNT(*) AS n FROM lib_folders WHERE parent_id = ?").get(id) as { n: number };
-    const items = this.db.prepare("SELECT COUNT(*) AS n FROM lib_items WHERE folder_id = ?").get(id) as { n: number };
-    if (sub.n || items.n) throw new LibraryError(409, "This folder is not empty. Move what it holds first.");
-    this.db.prepare("DELETE FROM lib_links WHERE from_id = ? OR to_id = ?").run(id, id);
-    this.db.prepare("DELETE FROM lib_sets WHERE folder_id = ?").run(id);
-    this.db.prepare("DELETE FROM lib_folders WHERE id = ?").run(id);
+    const all = this.allFolders(viewer.workspaceId);
+    const inside = below(all, [id]);
+    const items = this.db.prepare("SELECT folder_id FROM lib_items WHERE workspace_id = ? AND folder_id IS NOT NULL").all(viewer.workspaceId) as { folder_id: string }[];
+    const empty = inside.size === 1 && !items.some((i) => inside.has(i.folder_id));
+    if (!empty && !opts.contents) throw new LibraryError(409, "This folder is not empty. Move what it holds first.");
+    const seen = this.visibleFolders(viewer);
+    if ([...inside].some((f) => !seen.has(f))) throw new LibraryError(403, "This folder holds a restricted folder you do not see. Ask a project lead to delete it.");
+    this.db.prepare("UPDATE lib_folders SET deleted_at = ?, deleted_by = ? WHERE id = ?").run(new Date().toISOString(), viewer.userId, id);
+  }
+
+  /** The folders in the trash that this person may bring back, the last deleted first. */
+  deletedFolders(viewer: Viewer): Folder[] {
+    const rows = this.db.prepare("SELECT * FROM lib_folders WHERE workspace_id = ? AND deleted_at IS NOT NULL ORDER BY deleted_at DESC").all(viewer.workspaceId) as unknown as Folder[];
+    const seen = this.visibleFolders(viewer);
+    return rows.filter((f) => (!f.parent_id || seen.has(f.parent_id)) && this.mayRestore(viewer, f));
+  }
+
+  /** Brings a folder back from the trash, with everything it held, to the place it had. */
+  restoreFolder(viewer: Viewer, id: string): Folder {
+    const folder = this.deletedFolders(viewer).find((f) => f.id === id);
+    if (!folder) throw new LibraryError(404, "Folder not found.");
+    this.db.prepare("UPDATE lib_folders SET deleted_at = NULL, deleted_by = NULL WHERE id = ?").run(id);
+    return this.folder(id)!;
+  }
+
+  /** The same right as to delete it: "edit" for a folder, "settings" for a project. A restricted folder stays unknown to others. */
+  private mayRestore(viewer: Viewer, f: Folder): boolean {
+    const role = this.projectRoleIn(viewer, f);
+    if (!role) return false;
+    if (role === LEAD) return true;
+    if (f.parent_id && f.restricted && f.created_by !== viewer.userId && !this.accessOf(f.id).includes(viewer.userId)) return false;
+    return this.access.capsOf(viewer.workspaceId, this.projectIdOf(f.id), role).has(f.parent_id ? "edit" : "settings");
+  }
+
+  // ---------- favourites: the projects and folders each person keeps in their side menu ----------
+
+  favorites(viewer: Viewer): Set<string> {
+    return new Set((this.db.prepare("SELECT folder_id FROM lib_favorites WHERE user_id = ?").all(viewer.userId) as { folder_id: string }[]).map((r) => r.folder_id));
+  }
+
+  /** Only for this person: seeing the folder is enough. */
+  setFavorite(viewer: Viewer, id: string, on: boolean): void {
+    this.mustSeeFolder(viewer, id);
+    if (on) this.db.prepare("INSERT OR IGNORE INTO lib_favorites (user_id, folder_id, created_at) VALUES (?, ?, ?)").run(viewer.userId, id, new Date().toISOString());
+    else this.db.prepare("DELETE FROM lib_favorites WHERE user_id = ? AND folder_id = ?").run(viewer.userId, id);
   }
 
   /** Opens a folder to the whole team, or restricts it to some people (owners and admins always see it). */
@@ -865,6 +921,20 @@ export function latestUrl(url: string): string {
   } catch {
     return url;
   }
+}
+
+/** These folders and every folder under them. */
+function below(folders: readonly Folder[], ids: readonly string[]): Set<string> {
+  const kids = new Map<string, string[]>();
+  for (const f of folders) if (f.parent_id) kids.set(f.parent_id, [...(kids.get(f.parent_id) ?? []), f.id]);
+  const out = new Set<string>();
+  const todo = [...ids];
+  for (let id = todo.pop(); id !== undefined; id = todo.pop()) {
+    if (out.has(id)) continue;
+    out.add(id);
+    todo.push(...(kids.get(id) ?? []));
+  }
+  return out;
 }
 
 function fold(s: string): string {

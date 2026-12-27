@@ -117,3 +117,12 @@ Always rebuild `dist/web` before deploying.
 - The other screens (core, Médias, Sheet, Canvas, Docs, the Deck editor) follow the same choice. The interface keeps it on the device (`dada-lang` in localStorage) and in a cookie of the same name, which the server reads. No choice means English.
 - In those screens too, French is written in the code, through `tr`, and English comes from `core/src/lang/en.json`, `en-apps.json`, `en-scripts.json` and `write/web/en.ts`. A new text without its English line fails `core/test/lang.test.ts`. Names, comments and content written by people are never translated.
 - Agents read English: tool descriptions and the cards in Claude or ChatGPT (French when the agent app is in French).
+
+## Patch 0144 (27 Dec): favourites in the side menu
+
+- The side menu lists only the projects and folders the person keeps as favourites, then « À ranger ». Every project is on the home page. The archived projects moved there too, at the bottom, beside what was deleted.
+- The star on a card (on hover) or « ⋯ » adds or removes a favourite. Favourites are personal and kept by core (`PUT /id/api/library/folders/:id/favorite`).
+- One « ⋯ » menu for a project or a folder (`dada/folder-menu.tsx`): in the side menu, on a card, and beside the name of the open folder. « Changer la couverture » of a folder is in it.
+- « Supprimer » works on a folder that holds something. It asks first, then the folder goes to the trash with all it holds: nobody sees or opens it, and « Restaurer » brings everything back as it was. Nothing is erased, so no disk space is freed. A page already shared by public link stays open by that link.
+- « Nouveau » on the home page also makes a project.
+- Check: `tests/browser/dada-favorites.ts` with core's `test/dev-nav.ts`.

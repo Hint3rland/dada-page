@@ -21,7 +21,10 @@ import { SCRIPT_CACHE, live, tr, trScript } from "./lang/index.ts";
  *   GET    /resolve/:id                  one project, folder or item
  *   POST   /folders                      {name, parent_id?} or {path: "Projet/Dossier"} (creates missing parents)
  *   PATCH  /folders/:id                  {name?, parent_id?, icon?, description?}
- *   DELETE /folders/:id                  only when empty
+ *   DELETE /folders/:id                  {contents?}  to the trash; a folder that holds something needs contents: true
+ *   GET    /deleted                      the folders in the trash that the caller may bring back
+ *   POST   /folders/:id/restore          brings a folder back with everything it held
+ *   PUT    /folders/:id/favorite         {on}  keeps the folder in the caller's own side menu
  *   PUT    /folders/:id/access           {restricted, members: [email or user id]}
  *   POST   /items                        {kind, ref, title, url?, folder_id? | folder?} (same kind+ref updates it)
  *   PATCH  /items/:id                    {folder_id?, folder?, title?}
@@ -138,6 +141,7 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
       const { folders, items } = library.tree(viewer);
       const byId = new Map(folders.map((f) => [f.id, f]));
       const sets = new Set(library.setFolders(viewer));
+      const favorites = library.favorites(viewer);
       return {
         folders: folders.map((f) => ({
           ...library.entryForFolder(f, byId),
@@ -146,6 +150,7 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
           ...(sets.has(f.id) ? { tabs: (library.setOf(viewer, f.id)?.tabs ?? []).map((t) => ({ item_id: t.item_id, label: t.label })) } : {}),
           icon: f.icon,
           restricted: !!f.restricted,
+          favorite: favorites.has(f.id),
           ...(f.parent_id ? {} : { role: library.roleAt(viewer, f.id), open: library.access.isOpen(f), archived: !!f.archived_at }),
         })),
         items: items.map((i) => ({ ...library.entryForItem(i, byId), ref: i.ref, updated_at: i.updated_at })),
@@ -251,9 +256,31 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
   );
   api.delete(
     "/folders/:id",
+    json,
     handle((req, res) => {
-      library.deleteFolder(v(res), String(req.params.id));
+      library.deleteFolder(v(res), String(req.params.id), { contents: (req.body as { contents?: unknown } | undefined)?.contents === true });
       return { ok: true };
+    }),
+  );
+  api.get(
+    "/deleted",
+    handle((_req, res) => ({
+      folders: library.deletedFolders(v(res)).map((f) => ({ ...library.entryForFolder(f), parent_id: f.parent_id, icon: f.icon, deleted_at: f.deleted_at })),
+    })),
+  );
+  api.post(
+    "/folders/:id/restore",
+    json,
+    handle((req, res) => library.entryForFolder(library.restoreFolder(v(res), String(req.params.id)))),
+  );
+  api.put(
+    "/folders/:id/favorite",
+    json,
+    handle((req, res) => {
+      const on = (req.body as { on?: unknown } | undefined)?.on;
+      if (typeof on !== "boolean") throw new LibraryError(400, "Send on: true or false.");
+      library.setFavorite(v(res), String(req.params.id), on);
+      return { ok: true, favorite: on };
     }),
   );
   api.put(

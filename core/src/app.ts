@@ -354,7 +354,7 @@ export async function createApp(
       const mine = library.access
         .projectsOfUser(user.id)
         .map((m) => ({ m, f: library.folder(m.project_id) }))
-        .filter((x) => x.f && x.f.workspace_id === workspace.id);
+        .filter((x) => x.f && x.f.workspace_id === workspace.id && !x.f.deleted_at);
       const cards = mine.map((x) => `<a class="card" href="/id/projects/${esc(x.f!.id)}"><b>${esc(x.f!.name)}</b><span>${esc(library.access.roleDef(workspace.id, x.f!.id, x.m.role)?.label ?? "")}</span></a>`).join("");
       return res.send(
         page({
