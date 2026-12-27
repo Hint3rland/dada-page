@@ -1,5 +1,6 @@
 import { App, applyDocumentTheme, applyHostFonts, applyHostStyleVariables, type McpUiHostContext } from "@modelcontextprotocol/ext-apps";
 import "./decision-card.css";
+import { WHY_ASK } from "../src/why-ask.js";
 import { say, setLang } from "./lang.js";
 
 /**
@@ -12,8 +13,8 @@ import { say, setLang } from "./lang.js";
  */
 interface Asked {
   question: string;
-  /** `draft`: which draft the question is about. */
-  changes: { proposal_id: string; draft: string; name: string; summary?: string; review_link: string }[];
+  /** `draft`: which draft the question is about. `why`: a key of WHY_ASK. */
+  changes: { proposal_id: string; draft: string; name: string; summary?: string; why?: string; review_link: string }[];
   look_at?: string;
 }
 type State = "waiting" | "changed" | "confirmed" | "published" | "refused";
@@ -68,6 +69,8 @@ const applyHost = (ctx: McpUiHostContext) => {
 app.onhostcontextchanged = applyHost;
 
 const call = (name: string, args: Record<string, unknown>) => app.callServerTool({ name, arguments: { ...args, ...(organisation ? { organisation } : {}) } });
+/** Why this one is asked, when they had asked for it: "le lien est public". */
+const reason = ({ why }: Asked["changes"][number]) => (why && Object.hasOwn(WHY_ASK, why) ? say(...WHY_ASK[why]!) : "");
 const words = (result: { content?: unknown[] }) => (result.content ?? []).map((c) => (c as { text?: string }).text ?? "").join(" ").trim();
 
 function setLink(url: string | undefined, label: string) {
@@ -116,7 +119,7 @@ function start(given: unknown) {
   const several = changes.length > 1;
   questionEl.textContent = asked.question;
   about = changes.map((c) => c.name).join(", ");
-  aboutEl.textContent = several ? "" : about;
+  aboutEl.textContent = several ? "" : [about, reason(changes[0]!)].filter(Boolean).join(" · ");
   card.classList.toggle("several", several);
   if (several) drawList();
   else setLink(changes[0]!.review_link, say("See the detail", "Voir le détail"));
@@ -209,7 +212,7 @@ function drawList(all = changes.length <= SHOWN) {
       const label = document.createElement("label");
       const tick = Object.assign(document.createElement("input"), { type: "checkbox", checked: !aside.has(c.proposal_id) });
       const text = Object.assign(document.createElement("span"), { className: "text" });
-      text.append(Object.assign(document.createElement("span"), { textContent: c.name }), Object.assign(document.createElement("span"), { className: "what", textContent: c.summary ?? "" }));
+      text.append(Object.assign(document.createElement("span"), { textContent: c.name }), Object.assign(document.createElement("span"), { className: "what", textContent: [c.summary, reason(c)].filter(Boolean).join(" · ") }));
       label.append(tick, text);
       const detail = Object.assign(document.createElement("a"), { href: c.review_link, textContent: say("Detail", "Détail") });
       detail.setAttribute("aria-label", say(`Detail: ${c.name}`, `Détail : ${c.name}`));

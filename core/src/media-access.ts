@@ -90,7 +90,10 @@ export class MediaAccess {
     return this.keys(fileIds, (id) => this.mayOpen(viewer, id));
   }
 
-  /** Keys for the private files among these that belong to the project this page is filed in. */
+  /**
+   * Keys for the private files among these that belong to the project this page is filed in, for people
+   * who open it without an account. The caller has checked that the page is shared by link.
+   */
   keysForPage(ref: string, fileIds: string[]): Record<string, string> {
     if (!this.library.access.anyFilesPrivate()) return {};
     const rows = this.db.prepare("SELECT workspace_id, folder_id FROM lib_items WHERE ref = ? AND kind IN ('page', 'deck') AND folder_id IS NOT NULL").all(ref) as { workspace_id: string; folder_id: string }[];

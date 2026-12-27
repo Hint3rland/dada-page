@@ -101,7 +101,8 @@ export function deckThemeFrom(t: Theme): { theme: string; theme_data?: DeckTheme
 
 /**
  * Where to fetch theme files from: core's address on the private network (LIBRARY_URL, e.g. http://core:4000/id).
- * The files' public addresses may not be reachable from inside the server.
+ * The files' public addresses may not be reachable from inside the server. Only the file's name is taken from
+ * a deck or a page, never the site: this server must not open an address someone wrote in a deck.
  */
 let filesBase: string | undefined;
 export function setThemeFilesBase(url: string | undefined): void {
@@ -134,8 +135,8 @@ async function fileAsDataUrl(url: string): Promise<string> {
   if (hit) return hit;
   const name = url.match(/\/theme-files\/([a-f0-9]{40}\.(svg|png|jpg|webp|woff2))$/)?.[1];
   if (!name) throw new Error("not a theme file");
-  const from = filesBase ? `${filesBase}/theme-files/${name}` : url;
-  const res = await fetch(from, { signal: AbortSignal.timeout(10_000) });
+  if (!filesBase) throw new Error("no core to read it from");
+  const res = await fetch(`${filesBase}/theme-files/${encodeURIComponent(name)}`, { signal: AbortSignal.timeout(10_000) });
   if (!res.ok) throw new Error(`status ${res.status}`);
   const mime = res.headers.get("content-type")?.split(";")[0] ?? "application/octet-stream";
   const data = `data:${mime};base64,${Buffer.from(await res.arrayBuffer()).toString("base64")}`;
