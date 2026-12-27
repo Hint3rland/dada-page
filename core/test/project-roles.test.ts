@@ -124,7 +124,7 @@ describe("inviting people into a project", () => {
     expect(page).toContain("Membres");
     expect(page).toContain("Olivia");
     expect(page).toContain("Max");
-    expect(page).toContain("Personnes avec accès");
+    expect(page).toContain("Équipe · ");
   });
 
   it("adds a team member at once with the role chosen, and that role holds", async () => {

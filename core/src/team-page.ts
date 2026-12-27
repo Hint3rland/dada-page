@@ -5,7 +5,7 @@ import type { Library } from "./library.ts";
 import { locale, tr } from "./lang/index.ts";
 import { peopleStyle } from "./people-style.ts";
 import { avatar } from "./viewer.ts";
-import { errorBox, esc, page, roleLabel } from "./views.ts";
+import { copyField, errorBox, esc, page, roleLabel } from "./views.ts";
 
 export interface PageGuest {
   email: string;
@@ -36,9 +36,13 @@ export function teamPage(
   opts: { error?: string; inviteLink?: string; invitedEmail?: string; mailed?: boolean },
 ) {
   const manage = role === "owner" || role === "admin";
+  // On a self-host nobody is billed: no word about prices there.
+  const billed = store.workspace(workspaceId)?.plan !== "selfhost";
+  const domain = store.workspace(workspaceId)?.allowed_domain;
   const order: Role[] = ["owner", "admin", "member", "guest"];
-  const all = store
-    .members(workspaceId)
+  const everyone = store.members(workspaceId);
+  const off = manage ? everyone.filter((m) => m.status === "disabled") : [];
+  const all = everyone
     .filter((m) => m.status === "active")
     .sort((x, y) => order.indexOf(x.role) - order.indexOf(y.role) || x.name.localeCompare(y.name, "fr"));
   const members = all.filter((m) => m.role !== "guest");
@@ -51,7 +55,7 @@ export function teamPage(
       .map((x) => `${x.f!.name} (${x.label.toLowerCase()})`)
       .join(", ");
   const pick = (id: string, name: string, now: string, options: [string, string][], last: [string, string]) =>
-    `<form method="post" action="/id/team/member"><input type="hidden" name="user" value="${esc(id)}"><select name="action" class="sh-rsel" aria-label="${esc(tr`Rôle de ${name}`)}">${options
+    `<form method="post" action="/id/team/member"><input type="hidden" name="user" value="${esc(id)}"><select name="action" class="sh-rsel" onchange="if(this.value==='disable')this.form.submit()" aria-label="${esc(tr`Rôle de ${name}`)}">${options
       .map(([v, l]) => `<option value="${v}"${v === now ? " selected" : ""}>${esc(l)}</option>`)
       .join("")}<option disabled>──────────</option><option value="${last[0]}">${esc(last[1])}</option></select></form>`;
   const line = (m: (typeof all)[number], small: string, right: string) =>
@@ -60,15 +64,15 @@ export function teamPage(
     .map((m) =>
       line(
         m,
-        m.role === "owner" ? tr`${m.email} · gère l'abonnement` : m.email,
+        m.role === "owner" && billed ? tr`${m.email} · gère l'abonnement` : m.email,
         manage && m.role !== "owner" && m.id !== user.id
-          ? pick(m.id, m.name, m.role, [["admin", tr("Admin")], ["member", tr("Membre")], ["guest", tr("Invité (gratuit)")]], ["disable", tr("Retirer de l'équipe")])
+          ? pick(m.id, m.name, m.role, [["admin", tr("Admin")], ["member", tr("Membre")], ["guest", billed ? tr("Invité (gratuit)") : tr("Invité")]], ["disable", tr("Retirer de l'équipe")])
           : `<span class="sh-rtxt">${esc(roleLabel[m.role])}</span>`,
       ),
     )
     .join("");
   const guestRows = guests
-    .map((m) => line(m, `${m.email} · ${projectsOf(m.id)}`, manage ? pick(m.id, m.name, "guest", [["guest", tr("Invité")], ["member", tr("Passer membre")]], ["disable", tr("Retirer")]) : `<span class="sh-rtxt">${esc(roleLabel.guest)}</span>`))
+    .map((m) => line(m, [m.email, projectsOf(m.id)].filter(Boolean).join(" · "), manage ? pick(m.id, m.name, "guest", [["guest", tr("Invité")], ["member", tr("Passer membre")]], ["disable", tr("Retirer")]) : `<span class="sh-rtxt">${esc(roleLabel.guest)}</span>`))
     .join("");
   const ghost = `<span class="sh-ghost" style="width:28px;height:28px">@</span>`;
   const onlyPage = manage ? pageGuests(store.db, workspaceId) : [];
@@ -94,9 +98,19 @@ export function teamPage(
       .join("");
   const guestCount = guests.length + onlyPage.filter((g) => g.opened).length;
   const waitingCount = waiting.length + onlyPage.filter((g) => !g.opened).length;
+  const offRows = off
+    .map((m) => line(m, m.email, `<form method="post" action="/id/team/member"><input type="hidden" name="user" value="${esc(m.id)}"><button class="btn sm" name="action" value="enable">${tr("Réactiver")}</button></form>`))
+    .join("");
+  const link = opts.inviteLink
+    ? tr`<div class="note"><b>${opts.mailed ? tr`Invitation envoyée par e-mail à ${esc(opts.invitedEmail)}.` : tr`Invitation créée pour ${esc(opts.invitedEmail)}.`}</b> ${opts.mailed ? tr("Tu peux aussi lui passer ce lien") : tr("Envoie-lui ce lien")} (valable 14 jours) :${copyField("invite", opts.inviteLink)}</div>`
+    : "";
+  const tip = [
+    billed ? tr("Pour un client ou un prestataire, invite-le plutôt dans son projet : c'est gratuit.") : tr("Pour un client ou un prestataire, invite-le plutôt dans son projet : il ne verra que lui."),
+    domain ? tr`Toute personne avec une adresse @${esc(domain)} peut aussi entrer.` : "",
+  ].filter(Boolean);
   const invite = manage
-    ? tr`<form method="post" action="/id/team/invite" class="sh-invite"><div class="sh-field"><input type="text" name="email" required placeholder="Ajouter des membres par e-mail" autocomplete="off" aria-label="E-mails"><select name="role" class="sh-rsel" aria-label="Rôle"><option value="member">Membre</option><option value="admin">Admin</option></select></div><button class="btn primary">Inviter</button></form>
-<p class="sh-tip">Pour un client ou un prestataire, invite-le plutôt dans son projet : c'est gratuit.</p>`
+    ? tr`<form method="post" action="/id/team/invite" class="sh-invite"><div class="sh-field"><input type="text" name="email" required placeholder="Ajouter un membre par e-mail" autocomplete="off" aria-label="E-mail"><select name="role" class="sh-rsel" aria-label="Rôle"><option value="member">Membre</option><option value="admin">Admin</option></select></div><button class="btn primary">Inviter</button></form>
+<p class="sh-tip">${tip.join(" ")}</p>${link}`
     : "";
   // What the members cost, from the hosted site (owners and admins; nothing on a self-host).
   const bill = `<script>fetch("/id/api/plan",{credentials:"same-origin"}).then((r)=>r.ok?r.json():null).then((p)=>{const e=document.querySelector("[data-bill]");if(!p||!p.paid||p.seat_amount==null||!e)return;const m=p.seat_amount/(p.period==="6m"?6:1),n=+e.dataset.bill;const f=(c)=>(c/100).toLocaleString("${locale()}",{minimumFractionDigits:c%100?2:0,maximumFractionDigits:2})+" "+(p.currency==="usd"?"$":p.currency.toUpperCase());const a=document.createElement("a");a.href="/review/settings/billing";a.textContent=n+" × "+f(m)+" = "+f(n*m)+" ${tr("par mois")}";e.append(a)}).catch(()=>{})</script>`;
@@ -105,7 +119,9 @@ export function teamPage(
     user,
     body: tr`<h1>Équipe</h1>${peopleStyle()}<div class="share">${errorBox(opts.error)}${invite}
 <h3>Membres · ${members.length}<span class="sh-h" data-bill="${members.length}"></span></h3><ul>${memberRows}</ul>
-${guestCount ? tr`<h3>Invités · ${guestCount}<span class="sh-h">Gratuit</span></h3><ul>${guestRows}${openedRows}</ul>` : ""}
-${waitingCount ? tr`<h3>En attente · ${waitingCount}</h3><ul>${waitingRows}</ul>` : ""}</div>${bill}`,
+${guestCount ? tr`<h3>Invités · ${guestCount}${billed ? tr`<span class="sh-h">Gratuit</span>` : ""}</h3><ul>${guestRows}${openedRows}</ul>` : ""}
+${waitingCount ? tr`<h3>En attente · ${waitingCount}</h3><ul>${waitingRows}</ul>` : ""}
+${off.length ? tr`<h3>Désactivés · ${off.length}</h3><ul>${offRows}</ul>` : ""}
+<p class="sh-tip sh-foot"><a class="link" href="/id/roles">Rôles de l'équipe</a> · <a class="link" href="/review/settings/agents">Agents</a></p></div>${billed ? bill : ""}`,
   });
 }

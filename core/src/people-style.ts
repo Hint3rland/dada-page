@@ -60,6 +60,7 @@ export const peopleStyle = (): string =>
 .share h3 .sh-h a{color:inherit;text-decoration:underline;text-underline-offset:3px;text-decoration-color:var(--d-line-strong,#dcdbd7)}
 .share .sh-tip{font-size:12.5px;line-height:1.45;color:var(--d-ink-3,#a6a5a1);margin:8px 0 0}
 .share .sh-tip b{font-weight:500;color:var(--d-ink-2,#73726e)}
+.share .sh-foot{margin-top:28px}
 .share .sh-tip:empty{display:none}
 @media (max-width:560px){.share .sh-invite{flex-wrap:wrap}.share .sh-field{flex-basis:100%}}
 </style><script>document.addEventListener("click",(e)=>{const b=e.target.closest("[data-copy-text]");if(!b)return;navigator.clipboard.writeText(b.dataset.copyText).then(()=>{b.textContent="${tr("Copié")}";setTimeout(()=>b.textContent="${tr("Copier le lien")}",1500)})});</script>`;

@@ -1719,6 +1719,7 @@ ${machines.length ? mrows : tr`<div class="sempty"><span>Aucune machine n'a enco
         } else right = `<span class="sh-rtxt">${esc(label(m.role))}</span>`;
         return `<li>${avatar({ key: m.email, name: m.name, owner: null }, 28)}<div class="sh-who"><b>${esc(m.name)}${m.id === a.user.id ? tr` <span class="sh-you">(toi)</span>` : ""}</b>${sub(subline)}</div>${right}</li>`;
     };
+    const billed = store.workspace(a.workspaceId)?.plan !== "selfhost";
     const team_ = list.filter((m) => m.teamRole !== "guest");
     const guests_ = list.filter((m) => m.teamRole === "guest");
     const pageOnly = lead ? pageGuests(store.db, a.workspaceId, p.id) : [];
@@ -1745,12 +1746,16 @@ ${machines.length ? mrows : tr`<div class="sempty"><span>Aucune machine n'a enco
           )
           .join("")}</div>`
       : "";
+    // Typing an address from outside the team says, before sending, what that person will see.
+    const teamMails = a.role === "guest" ? "" : store.members(a.workspaceId).filter((m) => m.role !== "guest" && m.status === "active").map((m) => m.email).join(" ");
+    const outside = billed ? tr`Invité gratuit : verra seulement « ${p.name} ».` : tr`Invité : verra seulement « ${p.name} ».`;
+    const outsideTip = `<p class="sh-tip" data-tip="${esc(outside)}" data-team="${esc(teamMails)}"></p><script>(()=>{const t=document.querySelector("[data-tip]"),i=document.querySelector(".sh-invite input[name=email]");if(!t||!i||!t.dataset.team)return;const team=t.dataset.team.split(" ");i.addEventListener("input",()=>{const out=i.value.toLowerCase().split(/[\\s,;]+/).filter((e)=>/^[^@]+@[^@]+\\.[^@]{2,}$/.test(e)&&!team.includes(e));t.textContent="";if(!out.length)return;const b=document.createElement("b");b.textContent=out.join(", ");t.append(b," · "+t.dataset.tip)})})()</script>`;
     const inviteForm = lead
       ? `${post(
           "invite",
           tr`<div class="sh-field"><input type="text" name="email" required placeholder="Ajouter des personnes par e-mail" autocomplete="off" aria-label="E-mails"><select name="role" class="sh-rsel" aria-label="Rôle">${roleOptions(roles.filter((r) => r.id !== LEAD || settings), teamRole)}</select></div><button class="btn primary">Inviter</button>`,
           "sh-invite",
-        )}<p class="sh-tip" data-tip data-team="${a.role === "guest" ? "" : esc(store.members(a.workspaceId).filter((m) => m.role !== "guest" && m.status === "active").map((m) => m.email).join(" "))}" data-project="${esc(p.name)}"></p><script>(()=>{const t=document.querySelector("[data-tip]"),i=document.querySelector(".sh-invite input[name=email]");if(!t||!i||!t.dataset.team)return;const team=t.dataset.team.split(" ");const say=()=>{const out=i.value.toLowerCase().split(/[\\s,;]+/).filter((e)=>/^[^@]+@[^@]+\\.[^@]{2,}$/.test(e)&&!team.includes(e));t.textContent="";if(!out.length)return;const b=document.createElement("b");b.textContent=out.join(", ");t.append(b," : "+(out.length>1?"invités gratuits, ils verront":"invité gratuit, verra")+" seulement « "+t.dataset.project+" ».")};i.addEventListener("input",say)})()</script>${notes.error ? `<div class="sh-bad">${esc(notes.error)}</div>` : ""}${results}`
+        )}${outsideTip}${notes.error ? `<div class="sh-bad">${esc(notes.error)}</div>` : ""}${results}`
       : "";
     const general = settings
       ? post(
@@ -1776,7 +1781,7 @@ ${machines.length ? mrows : tr`<div class="sempty"><span>Aucune machine n'a enco
     const style = peopleStyle();
     return tr`${projectHeader(a, p, "members", req)}${style}<div class="share">${inviteForm}
 <h3>Équipe · ${team_.length}</h3><ul>${team_.map(rowOf).join("")}</ul>
-${guests_.length + invites.length + pageOnly.length ? tr`<h3>Invités de ce projet · ${guests_.length + invites.length + pageOnly.length}<span class="sh-h">Gratuit</span></h3><ul>${guests_.map(rowOf).join("")}${pageRows}${pendingRows}</ul>` : ""}
+${guests_.length + invites.length + pageOnly.length ? tr`<h3>Invités de ce projet · ${guests_.length + invites.length + pageOnly.length}${billed ? tr`<span class="sh-h">Gratuit</span>` : ""}</h3><ul>${guests_.map(rowOf).join("")}${pageRows}${pendingRows}</ul>` : ""}
 <h3>Accès général</h3>${general}
 <h3>Photos, vidéos et PDF</h3>${fileAccess}${legend}</div>`;
   };

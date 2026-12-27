@@ -16,7 +16,7 @@ const config = loadConfig({ DADA_PUBLIC_URL: base, DADA_DATA_DIR: ":memory:", DA
 const store = new Store(":memory:"); const mailer = new LogMailer();
 const { app } = await createApp(config, store, { mailer, bridge: fakeBridge() as unknown as ArtifactServerBridge, social: [], hub: { url: "http://localhost:4790", cellId: "c1", cellToken: "t" } });
 app.listen(PORT);
-const ws = store.createWorkspace("Studio Nord", "selfhost");
+const ws = store.createWorkspace("Studio Nord", "pro");
 const add = (mail: string, name: string, role: "owner" | "admin" | "member" | "guest") => { const u = store.createUser(mail, name); store.addMember(ws.id, u.id, role); return u; };
 const cam = add("camille@studio-nord.test", "Camille Martin", "owner");
 add("nora@studio-nord.test", "Nora Lefèvre", "admin");
