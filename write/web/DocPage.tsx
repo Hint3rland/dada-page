@@ -385,8 +385,8 @@ export function DocPage({ id }: { id: string }) {
     doc.getMap("meta").set("title", value);
   };
 
-  const share = async () => {
-    if (await openShare(id)) return;
+  const share = async (anchor: Element) => {
+    if (await openShare(id, anchor)) return;
     await navigator.clipboard?.writeText(location.href).catch(() => {});
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);
@@ -470,7 +470,7 @@ export function DocPage({ id }: { id: string }) {
               </>
             )}
           </TopMenu>
-          <button className="ghost share" title={tr("Partager")} onClick={share}>
+          <button className="ghost share" title={tr("Partager")} onClick={(e) => void share(e.currentTarget)}>
             <Icon name="share" /> {copied ? tr("Lien copié") : tr("Partager")}
           </button>
           {/* Always the last button on the right: everything that can be done with this document. */}

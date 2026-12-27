@@ -11,7 +11,7 @@ import type { Item, Library, Viewer } from "./library.ts";
 import { browserTr, lang, SCRIPT_CACHE, tr } from "./lang/index.ts";
 import { shareCodeMail, type Mailer } from "./mail.ts";
 import { emailAllowed, Limits, plainEmail, SHARED_KINDS, ShareError, type SharedKind, type ShareLink, type ShareLinks } from "./share-links.ts";
-import { authPage, errorBox, esc, FAVICON, FONTS, logoSvg, PRODUCT, TOKENS } from "./views.ts";
+import { esc, FAVICON, FONTS, logoSvg, PRODUCT, TOKENS } from "./views.ts";
 import type { Actor } from "./work-routes.ts";
 
 /**
@@ -160,27 +160,33 @@ export function mountShare(app: Express, deps: ShareDeps): void {
   const tries = rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: "draft-8", legacyHeaders: false, validate: { trustProxy: false } });
   app.use("/id/s", quiet, reads);
 
-  const gone = () => authPage({ title: tr("Lien fermé"), body: tr`<h1>Ce lien ne marche plus</h1><p class="lead">Il a été fermé, ou l'adresse n'est pas complète. Demande un nouveau lien à la personne qui te l'a envoyé.</p>` });
+  const teamOf = (v: Visit) => store.workspace(v.link.workspace_id)?.name ?? PRODUCT;
+  const gone = () => plain("link", tr("Lien fermé"), tr`<h1>Ce lien ne marche plus</h1><p>Il a été fermé, ou l'adresse n'est pas complète. Demande un nouveau lien à la personne qui te l'a envoyé.</p>`);
   const lock = (v: Visit, step: "email" | "password", waiting: string | null, error?: string): string => {
     const to = `/id/s/${v.link.token}`;
+    const wrong = error ? `<p class="bad" role="alert">${esc(error)}</p>` : "";
+    const title = tr`${esc(teamOf(v))} partage une page avec toi`;
     if (step === "password")
-      return authPage({
-        title: tr("Page protégée"),
-        body: tr`<h1>Page protégée</h1><p class="lead">Tape le mot de passe qu'on t'a donné avec ce lien.</p>${errorBox(error)}
-<form method="post" action="${to}/password"><label for="password">Mot de passe</label><input class="in" id="password" name="password" type="password" autocomplete="off" maxlength="200" required autofocus><button class="btn primary">Ouvrir</button></form>`,
-      });
+      return plain(
+        "key",
+        tr("Page protégée"),
+        tr`<h1>${title}</h1><p>Tape le mot de passe reçu avec le lien.</p>
+<form method="post" action="${to}/password"><input name="password" type="password" autocomplete="off" maxlength="200" placeholder="Mot de passe" aria-label="Mot de passe" required autofocus>${wrong}<button>Ouvrir</button></form>`,
+      );
     if (waiting)
-      return authPage({
-        title: tr("Page protégée"),
-        body: tr`<h1>Regarde tes e-mails</h1><p class="lead">Si <b>${esc(waiting)}</b> a accès à cette page, un code à 8 chiffres vient d'y être envoyé.</p>${errorBox(error)}
-<form method="post" action="${to}/code"><label for="code">Code</label><input class="in" id="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="20" required autofocus><button class="btn primary">Ouvrir</button></form>
-<form method="post" action="${to}/restart"><button class="btn quiet">Changer d'adresse</button></form>`,
-      });
-    return authPage({
-      title: tr("Page protégée"),
-      body: tr`<h1>Page protégée</h1><p class="lead">Donne ton adresse e-mail pour recevoir un code.</p>${errorBox(error)}
-<form method="post" action="${to}/email"><label for="email">E-mail</label><input class="in" id="email" name="email" type="email" autocomplete="email" maxlength="254" required autofocus><button class="btn primary">Recevoir un code</button></form>`,
-    });
+      return plain(
+        "mail",
+        tr("Page protégée"),
+        tr`<h1>Regarde tes e-mails</h1><p>Si <b>${esc(waiting)}</b> a accès à cette page, un code à 8 chiffres vient d'y être envoyé.</p>
+<form method="post" action="${to}/code"><input class="code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="9" placeholder="0000 0000" aria-label="Code" required autofocus>${wrong}<button>Ouvrir</button></form>
+<form method="post" action="${to}/restart"><button class="quiet">Changer d'adresse</button></form>`,
+      );
+    return plain(
+      "mail",
+      tr("Page protégée"),
+      tr`<h1>${title}</h1><p>Donne ton adresse e-mail pour recevoir un code.</p>
+<form method="post" action="${to}/email"><input name="email" type="email" autocomplete="email" maxlength="254" placeholder="nom@exemple.com" aria-label="E-mail" required autofocus>${wrong}<button>Recevoir un code</button></form>`,
+    );
   };
 
   /** Finds the link and checks its lock. Answers by itself unless the page is open. */
@@ -195,14 +201,14 @@ export function mountShare(app: Express, deps: ShareDeps): void {
     return null;
   };
 
-  const viewPage = (v: Visit, body: string, wide: boolean): string => {
+  const viewPage = (v: Visit, body: string, kind: "doc" | "sheet" | "board"): string => {
     const base = `/id/s/${v.link.token}`;
     const downloads = v.link.allow_download ? formatsFor(v.item.kind).filter(NO_PDF) : [];
     const menu = downloads.length
-      ? tr`<details class="dl"><summary>Télécharger</summary><div>${downloads.map((f) => `<a href="${base}/get/${f.format}" download>${esc(f.label)}</a>`).join("")}</div></details>`
+      ? tr`<details><summary>${icon("dl")}<span>Télécharger</span></summary><div>${downloads.map((f) => `<a href="${base}/get/${f.format}" download>${esc(f.label)}</a>`).join("")}</div></details>`
       : "";
-    return `<!doctype html><html lang="${lang()}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(v.item.title)}</title>${FAVICON}${FONTS}<style>${TOKENS}${VIEW_CSS}</style></head>
-<body><header>${logoSvg()}<b>${esc(v.item.title)}</b><span>${tr("Lecture seule")}</span>${menu}</header><main class="${wide ? "wide" : ""}">${body}</main><footer>${tr`Partagé avec ${esc(PRODUCT)}`}</footer></body></html>`;
+    return `${docHead(v.item.title, VIEW_CSS)}<body class="${kind}">
+<header><b>${esc(teamOf(v))}</b><i></i><span>${esc(v.item.title)}</span>${menu}</header><main>${body}</main><footer>${logoSvg()}${tr`Partagé avec ${esc(PRODUCT)}`}</footer></body></html>`;
   };
 
   app.get("/id/s/:token", async (req, res, next) => {
@@ -223,20 +229,20 @@ export function mountShare(app: Express, deps: ShareDeps): void {
         // The export starts with the title, shown above already, and the first page's name: said only when someone chose it.
         const text = doc.title && doc.markdown.startsWith(`# ${doc.title}\n`) ? doc.markdown.slice(doc.title.length + 2).replace(/^\s*## Page 1\n/, "") : doc.markdown;
         const body = markdownToHtml(text).replace(own, `/id/s/${v.link.token}/file/$1`);
-        return res.send(viewPage(v, `<article class="doc"><h1 class="t">${esc(doc.title || v.item.title)}</h1>${body}</article>`, false));
+        return res.send(viewPage(v, `<article class="doc"><h1 class="t">${esc(doc.title || v.item.title)}</h1>${body}</article>`, "doc"));
       }
       if (v.item.kind === "sheet") {
         const s = exporter.sheetOf(v.reader, v.item, true);
         const right = (i: number) => (s.columns[i]?.kind === "number" ? ' class="n"' : "");
         const rows = s.rows.map((r) => `<tr>${r.map((c, i) => `<td${right(i)}>${c.fill ? `<span class="chip" style="background:#${c.fill}">${esc(c.text)}</span>` : esc(c.text)}</td>`).join("")}</tr>`).join("");
-        return res.send(viewPage(v, `<h1 class="t">${esc(v.item.title)}</h1><div class="grid"><table><thead><tr>${s.columns.map((c, i) => `<th${right(i)}>${esc(c.name)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>`, true));
+        return res.send(viewPage(v, `<h1 class="t">${esc(v.item.title)}</h1><div class="grid"><table><thead><tr>${s.columns.map((c, i) => `<th${right(i)}>${esc(c.name)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>`, "sheet"));
       }
       const b = exporter.boardOf(v.reader, v.item);
       // Two sizes without a script: the whole board, or its real size with scrolling.
-      const pages = b.svgs.map((p) => `${b.svgs.length > 1 ? `<h2>${esc(p.name)}</h2>` : ""}<div class="board">${p.svg}</div>`).join("");
-      res.send(viewPage(v, tr`<h1 class="t">${esc(v.item.title)}</h1><label class="zoom"><input type="checkbox"> Taille réelle</label><div class="boards">${pages}</div>`, true));
+      const pages = b.svgs.map((p) => `<section>${b.svgs.length > 1 ? `<h2>${esc(p.name)}</h2>` : ""}<div>${p.svg}</div></section>`).join("");
+      res.send(viewPage(v, tr`<input type="radio" name="size" id="fit" checked><input type="radio" name="size" id="real"><div class="pages">${pages}</div><nav><label for="fit">Tout voir</label><label for="real">Taille réelle</label></nav>`, "board"));
     } catch (error) {
-      if (error instanceof ExportError) return res.status(error.status).send(authPage({ title: tr("Erreur"), body: errorBox(error.message) }));
+      if (error instanceof ExportError) return res.status(error.status).send(plain("link", tr("Erreur"), `<h1>${tr("Erreur")}</h1><p>${esc(error.message)}</p>`));
       next(error);
     }
   });
@@ -246,10 +252,10 @@ export function mountShare(app: Express, deps: ShareDeps): void {
       const v = enter(req, res);
       if (!v) return;
       const f = formatsFor(v.item.kind).filter(NO_PDF).find((x) => x.format === req.params.format);
-      if (!f || !v.link.allow_download) return res.status(403).send(authPage({ title: tr("Téléchargement fermé"), body: tr`<h1>Téléchargement fermé</h1><p class="lead">Cette page se lit en ligne seulement.</p>` }));
+      if (!f || !v.link.allow_download) return res.status(403).send(plain("dl", tr("Téléchargement fermé"), tr`<h1>Téléchargement fermé</h1><p>Cette page se lit en ligne seulement.</p>`));
       await sendExports(res, await exporter.exportItem(v.reader, v.item, f.format, true));
     } catch (error) {
-      if (error instanceof ExportError) return res.status(error.status).send(authPage({ title: tr("Erreur"), body: errorBox(error.message) }));
+      if (error instanceof ExportError) return res.status(error.status).send(plain("link", tr("Erreur"), `<h1>${tr("Erreur")}</h1><p>${esc(error.message)}</p>`));
       next(error);
     }
   });
@@ -330,34 +336,87 @@ export function mountShare(app: Express, deps: ShareDeps): void {
   );
 }
 
-const VIEW_CSS = `
+/** Line icons of the app, from Pond's icon set, MIT License, Copyright (c) 2026 Raphael Salaja, https://github.com/raphaelsalaja/pond. */
+const DRAWINGS = {
+  mail: "<rect x='2.375' y='3.875' width='13.25' height='10.25' rx='2'/><path d='M 2.75 5.25 L 8.1 9.4 A 1.5 1.5 0 0 0 9.9 9.4 L 15.25 5.25'/>",
+  key: "<path d='M 2.375 12.25 A 3.375 3.375 0 1 0 9.125 12.25 A 3.375 3.375 0 1 0 2.375 12.25 Z'/><path d='M 8.125 9.875 L 14.75 3.25'/><path d='M 14 4 L 15.25 5.125'/><path d='M 12.125 5.875 L 13.125 7'/>",
+  link: "<path d='M 7.5 5.5 H 6 A 3.5 3.5 0 0 0 6 12.5 H 7.5'/><path d='M 10.5 5.5 H 12 A 3.5 3.5 0 0 1 12 12.5 H 10.5'/><path d='M 6.5 9 H 11.5'/>",
+  dl: "<path d='M 9 2.375 V 10.75'/><path d='M 5.5 7.25 L 8.125 9.875 A 1.25 1.25 0 0 0 9.875 9.875 L 12.5 7.25'/><path d='M 2.375 11.25 L 2.375 13.375 A 2.25 2.25 0 0 0 4.625 15.625 L 13.375 15.625 A 2.25 2.25 0 0 0 15.625 13.375 L 15.625 11.25'/>",
+};
+const icon = (name: keyof typeof DRAWINGS) => `<svg class="ic" viewBox="0 0 18 18" aria-hidden="true">${DRAWINGS[name]}</svg>`;
+
+const docHead = (title: string, css: string) =>
+  `<!doctype html><html lang="${lang()}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)}</title>${FAVICON}${FONTS}<style>${TOKENS}${BASE_CSS}${css}</style></head>`;
+/** One thing to do or to read, in the middle of the page: the lock, a closed link. */
+const plain = (sign: keyof typeof DRAWINGS, title: string, body: string) => `${docHead(title, LOCK_CSS)}<body><main><span class="sign">${icon(sign)}</span>${body}</main><footer>${logoSvg()}${tr`Partagé avec ${esc(PRODUCT)}`}</footer></body></html>`;
+
+const BASE_CSS = `
 *{box-sizing:border-box}
-body{margin:0;background:var(--d-bg);color:var(--d-ink);font:16px/1.6 var(--d-font);-webkit-font-smoothing:antialiased}
-header{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:10px;height:48px;padding:0 16px;background:var(--d-bg);border-bottom:1px solid var(--d-line);font-size:14px}
-header .logo{width:20px;height:20px;flex:none}header b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-header>span{color:var(--d-ink-3);font-size:13px;white-space:nowrap;margin-right:auto}
-.dl{position:relative;flex:none}.dl summary{list-style:none;cursor:pointer;height:28px;padding:0 10px;border-radius:6px;background:var(--d-primary);color:var(--d-on-primary);font-size:13px;font-weight:500;line-height:28px}
-.dl summary::-webkit-details-marker{display:none}
-.dl div{position:absolute;right:0;top:34px;min-width:150px;padding:6px;border-radius:10px;background:var(--d-bg);box-shadow:var(--d-shadow-menu)}
-.dl a{display:block;padding:6px 10px;border-radius:6px;color:inherit;text-decoration:none}.dl a:hover{background:var(--d-hover)}
-main{max-width:768px;margin:0 auto;padding:56px 24px 72px}main.wide{max-width:none;padding:32px 24px 56px}
-.t{font:400 42px/1.1 var(--d-display);margin:0 0 28px;text-wrap:balance}
-.wide .t{font-size:32px;margin-bottom:16px}
-h1,h2,h3{line-height:1.25}.doc h1:not(.t),.doc h2,.doc h3{font-family:var(--d-display);font-weight:400}
-.doc h1:not(.t){font-size:32px;margin:40px 0 10px}.doc h2{font-size:26px;margin:34px 0 8px}.doc h3{font-size:21px;margin:26px 0 6px}
-p{margin:0 0 12px}a{color:inherit;text-underline-offset:3px}img,video{max-width:100%;height:auto;border-radius:6px}
-blockquote{margin:14px 0;padding:2px 0 2px 16px;border-left:3px solid var(--d-line-strong);color:var(--d-ink-2)}
+body{margin:0;min-height:100dvh;display:flex;flex-direction:column;background:var(--d-bg);color:var(--d-ink);font:16px/1.6 var(--d-font);-webkit-font-smoothing:antialiased}
+main{flex:1;width:100%}
+.ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.25;stroke-linecap:round;stroke-linejoin:round}
+footer{display:flex;align-items:center;justify-content:center;gap:6px;padding:0 24px 24px;color:var(--d-ink-3);font-size:12px}
+footer .logo{width:14px;height:14px;flex:none}
+:focus-visible{outline:2px solid var(--d-ink-3);outline-offset:1px}
+`;
+
+const LOCK_CSS = `
+main{display:flex;flex-direction:column;align-items:center;justify-content:center;max-width:368px;margin:0 auto;padding:32px 24px 10vh;text-align:center}
+.sign{display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:var(--d-accent-soft);color:var(--d-accent)}
+.sign .ic{width:22px;height:22px}
+h1{margin:20px 0 8px;font:400 32px/1.12 var(--d-display);text-wrap:balance}
+p{margin:0;color:var(--d-ink-2);font-size:15px;line-height:1.5;text-wrap:pretty}p b{color:var(--d-ink);font-weight:500;overflow-wrap:anywhere}
+form{width:100%;margin:24px 0 0}form+form{margin-top:4px}
+input{width:100%;height:44px;padding:0 14px;border:0;border-radius:8px;background:var(--d-bg-soft);color:inherit;font:16px var(--d-font);text-align:center}
+input::placeholder{color:var(--d-ink-3)}
+input:focus{outline:0;background:var(--d-bg);box-shadow:inset 0 0 0 1px var(--d-ink-3)}
+.code{font-size:22px;font-variant-numeric:tabular-nums;letter-spacing:.12em}
+button{width:100%;height:44px;margin-top:8px;border:0;border-radius:8px;background:var(--d-primary);color:var(--d-on-primary);font:500 15px var(--d-font);cursor:pointer}
+button:hover{opacity:.9}
+.quiet{background:none;color:var(--d-ink-2);font-weight:400;font-size:14px}.quiet:hover{color:var(--d-ink)}
+.bad{padding:8px 0 4px;font-size:14px;color:light-dark(#a3261c,#ff9b90)}
+`;
+
+const VIEW_CSS = `
+header{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:10px;height:44px;padding:0 8px 0 16px;background:var(--d-bg);font-size:13px;white-space:nowrap}
+header b{font-weight:500}header>i{width:1px;height:14px;background:var(--d-line-strong)}
+header>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--d-ink-2)}
+details{position:relative}
+summary{display:flex;align-items:center;gap:6px;height:28px;padding:0 8px;border-radius:6px;list-style:none;cursor:pointer;color:var(--d-ink-2)}
+summary::-webkit-details-marker{display:none}
+summary:hover,details[open] summary{background:var(--d-hover);color:var(--d-ink)}summary .ic{width:16px;height:16px}
+details div{position:absolute;right:0;top:34px;min-width:180px;padding:6px;border-radius:10px;background:light-dark(#fff,#252525);box-shadow:var(--d-shadow-menu);font-size:14px}
+details a{display:block;padding:6px 8px;border-radius:6px;color:inherit;text-decoration:none}details a:hover{background:var(--d-hover)}
+.t{font:400 44px/1.08 var(--d-display);margin:0 0 28px;text-wrap:balance}
+.doc main{max-width:768px;margin:0 auto;padding:64px 24px 80px}
+.doc :is(h1,h2,h3){font-family:var(--d-display);font-weight:400;line-height:1.2;text-wrap:balance}
+article h1:not(.t){font-size:34px;margin:44px 0 10px}article h2{font-size:28px;margin:40px 0 8px}article h3{font-size:22px;margin:28px 0 6px}
+p{margin:0 0 12px}a{color:inherit;text-underline-offset:3px}
+article img,article video{display:block;max-width:100%;height:auto;margin:20px 0;border-radius:6px}
+ul,ol{margin:0 0 14px;padding-left:24px}li{margin:3px 0}li::marker{color:var(--d-ink-3)}
+blockquote{margin:20px 0;padding:0 0 0 16px;border-left:2px solid var(--d-ink)}blockquote p:last-child{margin:0}
 code{font:.88em var(--d-mono);background:var(--d-bg-soft);padding:1px 5px;border-radius:4px}
-pre{background:var(--d-bg-soft);padding:14px;border-radius:8px;overflow:auto}pre code{background:none;padding:0}
-hr{border:0;border-top:1px solid var(--d-line);margin:28px 0}
-table{border-collapse:collapse;font-size:14px}.doc table{width:100%;margin:14px 0}
-th,td{border:1px solid var(--d-line);padding:7px 10px;text-align:left;vertical-align:top;white-space:pre-wrap}
-th{background:var(--d-bg-side);font-weight:500;color:var(--d-ink-2);white-space:nowrap}.n{text-align:right}
-.grid{overflow:auto}.chip{display:inline-block;padding:1px 8px;border-radius:4px;color:#1f1e1c}
-.zoom{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--d-ink-2);margin:0 0 12px;cursor:pointer}
-.board{overflow:auto;border:1px solid var(--d-line);border-radius:10px;margin:0 0 24px;background:#fbfbfa}.board svg{display:block;width:100%;height:auto;max-height:78vh}
-.zoom:has(:checked)+.boards svg{width:auto;max-height:none}
-footer{padding:0 24px 32px;text-align:center;color:var(--d-ink-3);font-size:12px}
-@media (max-width:600px){main{padding-top:32px}.t{font-size:34px}header>span{display:none}header b{margin-right:auto}}
-@media print{header,footer,.zoom{display:none}main{padding:0;max-width:none}.grid,.board{overflow:visible}}
+pre{background:var(--d-bg-soft);padding:14px 16px;border-radius:8px;overflow:auto}pre code{background:none;padding:0}
+hr{border:0;border-top:1px solid var(--d-line);margin:32px 0}
+table{border-collapse:collapse;font-size:14px}article table{width:100%;margin:20px 0}
+th,td{border-bottom:1px solid var(--d-line);padding:9px 16px 9px 0;text-align:left;vertical-align:top;white-space:pre-wrap}
+th{font-weight:400;color:var(--d-ink-2);font-size:13px;white-space:nowrap}
+.n{text-align:right;font-variant-numeric:tabular-nums}
+.sheet main{padding:28px 24px 56px}.sheet .t{font-size:34px;margin-bottom:16px}
+.grid{overflow:auto;margin:0 -24px;padding:0 24px}.grid table{min-width:100%}
+.grid :is(th,td){padding:8px 12px;border-right:1px solid var(--d-line);max-width:420px}.grid :is(th,td):first-child{padding-left:0;font-weight:500}.grid th:first-child{font-weight:400}.grid :is(th,td):last-child{border-right:0}
+.grid thead th{border-top:1px solid var(--d-line)}
+.chip{display:inline-block;padding:0 7px;border-radius:5px;font-size:12.5px;font-weight:500;line-height:22px;color:#37352f}
+.board{background:light-dark(#fbfbfa,#fbfbfa)}.board footer{display:none}
+.board main{display:grid;min-height:0}.board main>input{position:absolute;opacity:0;pointer-events:none}
+.pages section{height:calc(100dvh - 44px);display:flex;flex-direction:column;border-top:1px solid var(--d-line)}
+.pages h2{margin:0;padding:12px 16px 0;font-size:13px;font-weight:500;color:#73726e}
+.pages section div{flex:1;min-height:0;overflow:auto;display:grid}.pages svg{display:block;width:100%;height:100%}
+#real:checked~.pages svg{width:auto;height:auto;max-width:none;margin:auto}
+nav{position:fixed;left:50%;bottom:18px;translate:-50%;display:flex;gap:2px;padding:4px;border-radius:12px;background:light-dark(#fff,#252525);box-shadow:var(--d-shadow-menu);font-size:13px}
+nav label{padding:5px 10px;border-radius:8px;color:var(--d-ink-2);cursor:pointer;white-space:nowrap}nav label:hover{color:var(--d-ink)}
+#fit:checked~nav [for=fit],#real:checked~nav [for=real]{background:var(--d-bg-soft);color:var(--d-ink)}
+#fit:focus-visible~nav,#real:focus-visible~nav{outline:2px solid var(--d-ink-3)}
+@media (max-width:600px){.doc main{padding-top:36px}.t{font-size:36px}summary span{display:none}article table{display:block;overflow:auto}}
+@media print{header,footer,nav{display:none}main{padding:0!important;max-width:none!important}.grid,.pages section,.pages section div{overflow:visible;height:auto;border:0}}
 `;

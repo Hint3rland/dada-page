@@ -28,11 +28,11 @@ export function libraryAvailable(): boolean {
   return available === true;
 }
 
-type SharePanel = { open: (what: { kind: string; ref: string }) => Promise<boolean> };
+type SharePanel = { open: (what: { kind: string; ref: string; anchor?: Element }) => Promise<boolean> };
 let sharePanel: Promise<SharePanel | null> | undefined;
 
 /** Opens core's "Share" window. False when there is none here: then there is only the link to copy. */
-export async function openShare(documentId: string): Promise<boolean> {
+export async function openShare(documentId: string, anchor: Element): Promise<boolean> {
   if (available === false) return false;
   sharePanel ??= new Promise((done) => {
     const script = document.createElement("script");
@@ -45,7 +45,7 @@ export async function openShare(documentId: string): Promise<boolean> {
     };
     document.head.append(script);
   });
-  return (await (await sharePanel)?.open({ kind: "write", ref: documentId })) ?? false;
+  return (await (await sharePanel)?.open({ kind: "write", ref: documentId, anchor })) ?? false;
 }
 
 async function call<T>(path: string, init?: RequestInit): Promise<T | null> {
