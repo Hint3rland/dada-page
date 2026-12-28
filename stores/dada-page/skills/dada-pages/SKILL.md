@@ -53,7 +53,7 @@ Only when the person wants something gone, or agreed to a tidy-up. `ask_to_delet
 
 1. Deleted pages and folders go to the archives. The person can bring them back, at the bottom of the home page.
 2. If they answer in words, pass it on with `answer_deletion`, with their exact words. They want only a part: ask again with that part.
-3. `empty_archives: true` erases for good what the archives hold. The person presses the button themselves; a yes in words is not enough. Only when they ask for it.
+3. `empty_archives: true` erases for good what the archives hold. Photos and videos are never erased: their folder stays in the archives with them. The person presses the button themselves; a yes in words is not enough. Only when they ask for it.
 
 ## Small changes
 

@@ -398,7 +398,8 @@ function foldRemoval(done: boolean, failed: string[] = []) {
   const names = entries.length > 3 ? say(`${entries.length} items`, `${entries.length} éléments`) : entries.map((e) => e.title).join(", ");
   if (!done) return fold(say("Kept, nothing changed", "Gardé, rien n'a changé"), names);
   const after = kind === "empty" ? "" : say("In the archives, at the bottom of the home page.", "Dans les archives, en bas de l'accueil.");
-  fold(kind === "empty" ? say("Erased", "Effacé") : say("Deleted", "Supprimé"), failed.length ? say(`Could not do: ${failed.join(", ")}.`, `Pas pu : ${failed.join(", ")}.`) : [names, after].filter(Boolean).join(". "));
+  const stays = kind === "empty" && entries.some((e) => e.media) ? say("Photos and videos stay in the archives, in their folder.", "Les photos et vidéos restent dans les archives, dans leur dossier.") : "";
+  fold(kind === "empty" ? say("Erased", "Effacé") : say("Deleted", "Supprimé"), failed.length ? say(`Could not do: ${failed.join(", ")}.`, `Pas pu : ${failed.join(", ")}.`) : [names, after, stays].filter(Boolean).join(". "));
 }
 
 async function answerRemoval(yes: boolean) {

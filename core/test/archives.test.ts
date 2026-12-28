@@ -245,10 +245,10 @@ describe("the archives", () => {
     expect((await call("Nora", `${L}/deleted/empty`, { ids: [mine, theirs] })).status).toBe(403);
     expect(asked).toEqual([]);
     down = true;
-    expect((await call("Nora", `${L}/deleted/empty`, { ids: [mine] })).body).toEqual({ erased: [], failed: [mine] });
+    expect((await call("Nora", `${L}/deleted/empty`, { ids: [mine] })).body).toEqual({ erased: [], failed: [mine], kept: [] });
     down = false;
     expect(await line("mine")).toBeDefined();
-    expect((await call("Nora", `${L}/deleted/empty`, { ids: [mine] })).body).toEqual({ erased: [mine], failed: [] });
+    expect((await call("Nora", `${L}/deleted/empty`, { ids: [mine] })).body).toEqual({ erased: [mine], failed: [], kept: [] });
     expect(asked.at(-1)).toBe('POST /api/v1/dada/pages/erase {"artifactId":"mine"}');
     expect(await line("mine")).toBeUndefined();
     expect((await call("Camille", `${L}/items/${mine}/restore`, {})).status).toBe(404);
@@ -275,12 +275,97 @@ describe("the archives", () => {
     expect(entry).toMatchObject({ can_erase: true, pages: 4 });
     expect((await archives("Nora")).folders.find((f) => f.id === scenes.id)!.can_erase).toBe(false);
     asked.length = 0;
-    expect((await call("Camille", `${L}/deleted/empty`, { ids: [scenes.id] })).body).toEqual({ erased: [scenes.id], failed: [] });
+    expect((await call("Camille", `${L}/deleted/empty`, { ids: [scenes.id] })).body).toEqual({ erased: [scenes.id], failed: [], kept: [] });
     expect(asked.sort()).toEqual(["DELETE /internal/doc/doc-deep {}", 'POST /api/v1/dada/pages/erase {"artifactId":"deck-deep"}']);
     expect(count("sheets", "id = ?", sheet) + count("sheet_items", "sheet_id = ?", sheet) + count("share_links", "ref = ?", sheet) + count("canvases", "id = ?", board)).toBe(0);
     expect(count("sheets", "id = ?", other) + count("canvases", "id = ?", otherBoard)).toBe(2);
     expect(count("lib_folders", "name = ?", "Plan 12")).toBe(0);
     expect((await archives("Camille")).folders.map((f) => f.id)).not.toContain(scenes.id);
     expect(await refs("Camille")).toEqual(expect.arrayContaining([other, otherBoard]));
+  });
+
+  describe("with photos and videos", () => {
+    const owner = { userId: camille.id, workspaceId: team.id, role: "owner" as const };
+    const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+    const M = "/id/api/mediatheque/items";
+    const send = async (folder_id: string, name = "plage.png") => {
+      const file = (await call("Camille", "/id/api/media/files", { name, data_base64: PNG })).body.id as string;
+      const r = await call("Camille", M, { file_id: file, folder_id });
+      expect(r.status).toBe(201);
+      return r.body.id as string;
+    };
+    const shown = async (folder: string) => ((await call("Camille", `${M}?folder=${folder}`)).body.items as Json[]).map((i) => i.id).sort();
+    const inTree = async (who: string, id: string) => ((await call(who, `${L}/tree`)).body.folders as Json[]).find((f) => f.id === id);
+    const inArchives = async (id: string) => (await archives("Camille")).folders.find((f) => f.id === id);
+
+    it("counts them, so a folder of photos is never taken for an empty one", async () => {
+      const album = lib.ensurePath(owner, "Nuit Blanche/Album");
+      const deep = lib.ensurePath(owner, "Nuit Blanche/Album/Plage");
+      const photos = [await send(album.id), await send(deep.id, "vague.png"), await send(deep.id, "film.mp4")].sort();
+      expect(await inTree("Camille", album.id)).toMatchObject({ media: 1 });
+      expect(await inTree("Camille", deep.id)).toMatchObject({ media: 2 });
+      expect((await inTree("agent", deep.id))).toMatchObject({ media: 2 });
+      expect(await inTree("agent", deep.id)).not.toHaveProperty("thumbs");
+
+      // By a person: the folder says it is not empty, then goes, and comes back with everything.
+      expect((await call("Camille", `${L}/folders/${deep.id}`, {}, "DELETE")).status).toBe(409);
+      expect((await call("Camille", `${L}/folders/${album.id}`, { contents: true }, "DELETE")).status).toBe(200);
+      expect(await inArchives(album.id)).toMatchObject({ pages: 0, media: 3 });
+      expect((await call("Camille", `${L}/folders/${album.id}/restore`, {})).status).toBe(200);
+      expect(await shown(album.id)).toEqual(photos);
+
+      // By an agent: never on its own, and the question says what the folder holds.
+      expect((await call("agent", `${L}/folders/${deep.id}`, {}, "DELETE")).status).toBe(409);
+      expect((await call("agent", `${L}/folders/${deep.id}`, { contents: true }, "DELETE")).status).toBe(403);
+      const asking = (await call("agent", `${L}/removals`, { kind: "delete", ids: [album.id] })).body;
+      expect(asking).toMatchObject({ pages: 0, entries: [{ title: "Album", pages: 0, media: 3 }] });
+      // One more photo: the yes was not about it.
+      await send(deep.id, "tard.png");
+      expect((await call("agent", `${L}/removals/${asking.id}/answer`, { answer: "yes", said: "oui" })).status).toBe(409);
+      const again = (await call("agent", `${L}/removals`, { kind: "delete", ids: [album.id] })).body;
+      expect((await call("agent", `${L}/removals/${again.id}/answer`, { answer: "yes", said: "oui" })).body).toMatchObject({ state: "done", titles: ["Album"] });
+
+      // It holds nothing to erase: emptying leaves it there.
+      expect((await call("agent", `${L}/removals`, { kind: "empty", ids: [album.id] })).status).toBe(409);
+      expect((await call("Camille", `${L}/deleted/empty`, { ids: [album.id] })).body).toEqual({ erased: [], failed: [], kept: [album.id] });
+      expect((await call("Camille", `${L}/folders/${album.id}/restore`, {})).status).toBe(200);
+      expect(await shown(album.id)).toHaveLength(4);
+    });
+
+    for (const where of ["the folder", "a sub-folder"]) {
+      it(`erases the pages and keeps the photos of ${where}, for a person and for an agent`, async () => {
+        for (const who of ["Camille", "agent"]) {
+          const name = `Voyage ${who} ${where}`;
+          const trip = lib.ensurePath(owner, `Nuit Blanche/${name}`);
+          const deep = lib.ensurePath(owner, `Nuit Blanche/${name}/Jour 1`);
+          const holds = where === "the folder" ? trip : deep;
+          const photos = [await send(holds.id), await send(holds.id, "film.mp4")].sort();
+          file("page", `trip-${who}-${where}`, "Carnet", trip.id);
+          expect((await call("Camille", `${L}/folders/${trip.id}`, { contents: true }, "DELETE")).status).toBe(200);
+          if (who === "agent") {
+            const one = (await call("agent", `${L}/removals`, { kind: "empty", ids: [trip.id] })).body;
+            expect(one.entries).toMatchObject([{ pages: 1, media: 2 }]);
+            expect((await press(one.id, "yes")).body).toMatchObject({ state: "done", titles: [], failed: [], kept: [name] });
+          } else expect((await call("Camille", `${L}/deleted/empty`, { ids: [trip.id] })).body).toEqual({ erased: [], failed: [], kept: [trip.id] });
+          expect(await inArchives(trip.id)).toMatchObject({ pages: 0, media: 2 });
+          expect((await call("Camille", `${L}/folders/${trip.id}/restore`, {})).status).toBe(200);
+          expect(await shown(trip.id)).toEqual(photos);
+          expect(await refs("Camille")).not.toContain(`trip-${who}-${where}`);
+        }
+      });
+    }
+
+    it("keeps the photos of a project whose files are private, and leaves them private", async () => {
+      const secret = lib.createFolder(owner, { name: "Famille" });
+      const photo = await send(secret.id);
+      file("page", "family-page", "Notes", secret.id);
+      const set = await people.Camille!.post(`/id/projects/${secret.id}/members/files`, { private: "1" });
+      expect(set.status).toBeLessThan(400);
+      expect((await call("Camille", `${L}/folders/${secret.id}`, { contents: true }, "DELETE")).status).toBe(200);
+      expect((await call("Camille", `${L}/deleted/empty`, { ids: [secret.id] })).body.kept).toEqual([secret.id]);
+      expect((await call("Camille", `${L}/folders/${secret.id}/restore`, {})).status).toBe(200);
+      expect(await shown(secret.id)).toEqual([photo]);
+      expect(count("project_files_private", "project_id = ?", secret.id)).toBe(1);
+    });
   });
 });

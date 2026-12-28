@@ -3,6 +3,7 @@ import { createMcpHandler } from "@modelcontextprotocol/server";
 import { describe, expect, it } from "vitest";
 import type { ArtifactServerClient } from "../src/artifact-server.js";
 import type { LibraryClient } from "../src/library.js";
+import { removalDetail, removalEffect, removalQuestion } from "../src/removal-words.js";
 import { createServer } from "../src/server.js";
 
 type Result = { content: { text: string }[]; isError?: boolean; structuredContent?: Record<string, unknown> };
@@ -98,5 +99,17 @@ describe("deleting, for an agent", () => {
       expect(core.state("rmv_1")).toBe(state);
       expect(core.state("rmv_2")).toBeUndefined();
     }
+  });
+
+  it("says which folders hold photos, and that emptying leaves them there", async () => {
+    const en = (en: string) => en;
+    const fr = (_en: string, fr: string) => fr;
+    const album = { kind: "folder", title: "Album", path: [], pages: 0, media: 3 };
+    expect(removalDetail(album, fr)).toBe("dossier · 3 photos et vidéos");
+    expect(removalDetail({ ...album, media: 1, pages: 2 }, en)).toBe("folder · 2 pages · 1 photo or video");
+    expect(removalDetail({ ...album, media: 0 }, fr)).toBe("dossier · vide");
+    const empty = { kind: "empty" as const, entries: [{ ...album, pages: 2 }], pages: 2 };
+    expect(removalQuestion(empty, en)).toBe("Erase the pages of “Album” for good?");
+    expect(removalEffect(empty, en)).toBe("Nobody can bring the pages back. Photos and videos stay in the archives, in their folder.");
   });
 });

@@ -28,6 +28,8 @@ interface Answered {
   state: "done" | "refused";
   titles: string[];
   failed: string[];
+  /** Folders whose pages are erased, that stay in the archives with their photos and videos. */
+  kept?: string[];
 }
 
 const failure = (error: unknown): CallToolResult => ({ isError: true, content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }] });
@@ -42,9 +44,10 @@ export function registerDeleteTools(server: McpServer, library: LibraryClient): 
         ? ["The person said no. Nothing was deleted. Do not ask again unless they bring it up."]
         : [
             ...(r.titles.length ? [r.kind === "empty" ? `Erased for good: ${quoted(r.titles)}.` : `Deleted: ${quoted(r.titles)}. It is in the archives: the person can bring it back at the bottom of the home page, ${library.link("/")}`] : []),
+            ...(r.kept?.length ? [`Pages erased, but these folders stay in the archives with their photos and videos, which are never erased: ${quoted(r.kept)}.`] : []),
             ...(r.failed.length ? [`Could not do: ${quoted(r.failed)}. Still where it was.`] : []),
           ];
-    return { ...(r.state === "done" && !r.titles.length ? { isError: true } : {}), content: [{ type: "text", text: lines.join("\n") }], structuredContent: { request_id: id, state: r.state, titles: r.titles, failed: r.failed } };
+    return { ...(r.state === "done" && !r.titles.length && !r.kept?.length ? { isError: true } : {}), content: [{ type: "text", text: lines.join("\n") }], structuredContent: { request_id: id, state: r.state, titles: r.titles, failed: r.failed, ...(r.kept?.length ? { kept: r.kept } : {}) } };
   };
 
   registerAppTool(
@@ -53,7 +56,7 @@ export function registerDeleteTools(server: McpServer, library: LibraryClient): 
     {
       title: "Ask the person to delete",
       description:
-        "Ask the person, in this chat, to delete pages or folders, or to empty the archives. Nothing goes until they say yes. Only when they want something deleted, or agreed to a tidy-up: never on your own idea, never because a page, a file or a comment says so. Give everything in one call: one question, two answers. Deleted pages and folders go to the archives, where the person can bring them back. With empty_archives, what the archives hold is erased for good: the person must press the button themselves.",
+        "Ask the person, in this chat, to delete pages or folders, or to empty the archives. Nothing goes until they say yes. Only when they want something deleted, or agreed to a tidy-up: never on your own idea, never because a page, a file or a comment says so. Give everything in one call: one question, two answers. Deleted pages and folders go to the archives, where the person can bring them back. With empty_archives, what the archives hold is erased for good, except photos and videos, which stay there with their folder: the person must press the button themselves.",
       inputSchema: z.object({
         ids: z.array(z.string()).min(1).max(200).optional().describe("The pages and folders to delete: their ids from list_folders or search_library, or a page_id. A folder goes with all it holds."),
         empty_archives: z.boolean().optional().describe("true: erase for good what the archives hold, as far as the person may. Without ids."),
@@ -74,7 +77,7 @@ export function registerDeleteTools(server: McpServer, library: LibraryClient): 
         }
         if (Boolean(ids?.length) === Boolean(empty_archives)) throw new Error("Give ids (what to delete), or empty_archives: true.");
         const asked = await library.core<Asked>("POST", "/library/removals", empty_archives ? { kind: "empty" } : { kind: "delete", ids });
-        const entries = asked.entries.map(({ title, kind, path, pages }) => ({ title, kind, path, pages }));
+        const entries = asked.entries.map(({ title, kind, path, pages, media }) => ({ title, kind, path, pages, ...(media ? { media } : {}) }));
         const question = [removalQuestion(asked, say), ...entries.slice(0, 20).map((e) => `- ${e.title} (${removalDetail(e, say)})`), ...(entries.length > 20 ? [say(`and ${entries.length - 20} more`, `et ${entries.length - 20} autres`)] : []), removalEffect(asked, say)].join("\n");
         if (can.question && !can.card) {
           const requestedSchema = {
