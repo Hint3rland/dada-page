@@ -387,7 +387,7 @@ export async function createApp(
     res.send(team(user, workspace.id, role));
   });
 
-  const team = (user: User, workspaceId: string, role: Role, opts: Parameters<typeof teamPage>[4] = {}) => teamPage({ store, library, links, config }, user, workspaceId, role, opts);
+  const team = (user: User, workspaceId: string, role: Role, opts: Parameters<typeof teamPage>[4] = {}) => teamPage({ store, library, links }, user, workspaceId, role, { ...opts, otherTeams: teamSwitcher(store, user, workspaceId, config.mode === "hosted") });
   /**
    * Another place in the team for someone who is in it: admin, member (counted in the subscription) or guest (free).
    * Says why not, or null. The library goes first: if it cannot follow, nothing changes here.

@@ -1,4 +1,3 @@
-import type { Config } from "./config.ts";
 import type { Role, Store, User } from "./db.ts";
 import type { Library } from "./library.ts";
 import { locale, tr } from "./lang/index.ts";
@@ -54,16 +53,15 @@ export interface TeamPageDeps {
   store: Store;
   library: Library;
   links: ShareLinks;
-  config: Config;
 }
 
 /** Réglages > Équipe: who is in the team (and counts in the subscription), who is only a guest, who has not come yet. */
 export function teamPage(
-  { store, library, links, config }: TeamPageDeps,
+  { store, library, links }: TeamPageDeps,
   user: User,
   workspaceId: string,
   role: Role,
-  opts: { error?: string; done?: string; inviteLink?: string; invitedEmail?: string; mailed?: boolean } = {},
+  opts: { error?: string; done?: string; inviteLink?: string; invitedEmail?: string; mailed?: boolean; otherTeams?: string } = {},
 ): string {
   const manage = role === "owner" || role === "admin";
   const workspace = store.workspace(workspaceId);
@@ -82,7 +80,9 @@ export function teamPage(
   const counted = members.filter((m) => !support.has(m.id)).length;
   const pageOnly = manage ? pageGuests(store, library, links, workspaceId) : [];
   const nameOf = (m: Person) => m.name || m.email;
-  const projects = (m: Person) => library.access.projectsKept(workspaceId, m.id).filter((p) => !p.archived);
+  // Never the name of a project the person who looks may not see.
+  const viewer = { userId: user.id, workspaceId, role };
+  const projects = (m: Person) => library.access.projectsKept(workspaceId, m.id).filter((p) => !p.archived && library.canSeeFolder(viewer, p.id));
 
   const line = (m: Person, small: string, right: string) =>
     `<li>${avatar({ key: m.email, name: nameOf(m), owner: null }, 28)}<div class="sh-who"><b>${esc(nameOf(m))}${m.id === user.id ? tr` <span class="sh-you">(toi)</span>` : ""}</b><small>${esc(small)}</small></div>${right}</li>`;
@@ -178,6 +178,6 @@ export function teamPage(
 ${guests.length + came.length ? tr`<h3>Invités · ${guests.length + came.length}${billed ? tr`<span class="sh-h">Gratuit</span>` : ""}</h3><ul>${guestRows}${came.map((g) => pageGuestRow(g)).join("")}</ul>` : ""}
 ${waiting ? tr`<h3>En attente · ${waiting}</h3><ul>${waitingRows}</ul>` : ""}
 ${off.length ? tr`<h3>Désactivés · ${off.length}</h3><ul>${offRows}</ul>` : ""}
-<p class="sh-tip sh-foot"><a class="link" href="/id/roles">Rôles de l'équipe</a> · <a class="link" href="/review/settings/agents">Agents</a></p></div>${manage ? menus : ""}${manage && billed ? bill : ""}`,
+<p class="sh-tip sh-foot"><a class="link" href="/id/roles">Rôles de l'équipe</a> · <a class="link" href="/review/settings/agents">Agents</a></p></div>${opts.otherTeams ?? ""}${manage ? menus : ""}${manage && billed ? bill : ""}`,
   });
 }

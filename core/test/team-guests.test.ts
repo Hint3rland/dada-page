@@ -117,6 +117,27 @@ describe("members and guests of a team", () => {
     for (const i of store.openInvites(ws)) store.revokeInvite(ws, i.id);
   });
 
+  it("leads to the person's other teams", async () => {
+    expect(await page()).not.toContain("/id/switch/");
+    const other = store.createWorkspace("Studio Sud", "pro");
+    store.addMember(other.id, id.camille!, "member");
+    expect(await page()).toContain(`/id/switch/${other.id}`);
+    store.db.prepare("DELETE FROM memberships WHERE workspace_id = ?").run(other.id);
+  });
+
+  it("shows a member no private project, no invitation and no menu", async () => {
+    store.createInvite(ws, "invite@example.com", "guest", id.camille!, { id: film, role: "client" });
+    lib.access.setMember(site, id.lea!, "client", id.camille!);
+    lib.access.setOpen(film, false);
+    const nora = new Browser(() => base);
+    await signInWithCode(nora, mailer, "nora@example.com");
+    const html = await page("/id/team", nora);
+    expect(html).toContain("lea@example.com · Site (client)");
+    for (const hidden of ["Film", "invite@example.com", 'action="/id/team/member"', "data-ask"]) expect(html).not.toContain(hidden);
+    lib.access.setOpen(film, true);
+    for (const i of store.openInvites(ws)) store.revokeInvite(ws, i.id);
+  });
+
   it("does not count a support account, and gives it no menu", async () => {
     const helper = store.createUser("support@example.com", "Support");
     store.addMember(ws, helper.id, "admin");
