@@ -39,6 +39,7 @@ import { Themes, themeCss } from "./themes.ts";
 import { mountThemes, parseDeckTheme, themeBanner, themePayload } from "./themes-routes.ts";
 import { Media } from "./media.ts";
 import { Setup } from "./setup.ts";
+import { MediaAccess, mediaKeySecret } from "./media-access.ts";
 import { mountMedia } from "./media-routes.ts";
 import { StorageQuota } from "./storage-quota.ts";
 import { Mediatheque } from "./mediatheque.ts";
@@ -622,6 +623,10 @@ export async function createApp(
   const library = new Library(store.db);
   // One inbox for people and agents: mentions, replies, tasks, proposals to confirm.
   const notifier = new Notifier(new Inbox(store.db), store, library);
+  // Projects whose files open only for their people.
+  const mediaAccess = new MediaAccess(store.db, library, mediaKeySecret(store));
+  const sealFor = (user: User, ws: { workspace: { id: string }; role: Role }, html: string) => mediaAccess.sealFor({ userId: user.id, workspaceId: ws.workspace.id, role: ws.role }, html);
+  const seal = (a: Actor, html: string) => mediaAccess.sealFor({ userId: a.user.id, workspaceId: a.workspaceId, role: a.role }, html);
   const themes = new Themes(store.db, `${config.publicUrl}/id/theme-files`);
   const deckId = (req: Request) => {
     const id = String(req.params.id ?? "");
@@ -660,6 +665,7 @@ export async function createApp(
         const current = parseDeckTheme(upstream.headers.get("x-dada-deck-theme"));
         const offer = current && !themes.isDismissed(viewer, id) ? themes.offer(viewer, current, deckFolderChain(viewer, id)) : null;
         if (offer) html = html.replace("<!--dada:banner-->", themeBanner(offer, current!.id));
+        html = sealFor(user, ws, html);
       }
       res.set("Cache-Control", "no-store").set("X-Frame-Options", "SAMEORIGIN").type("html").send(html);
     } catch (error) {
@@ -854,7 +860,8 @@ export async function createApp(
   // without our origin (CSP sandbox here, and the board's iframe has no allow-same-origin).
   app.get("/id/canvas-frame/:ref", async (req, res) => {
     const user = currentUser(req);
-    if (!user || !currentWorkspace(req, user)) return res.status(401).send(tr("Reconnectez-vous."));
+    const ws = user && currentWorkspace(req, user);
+    if (!user || !ws) return res.status(401).send(tr("Reconnectez-vous."));
     const ref = String(req.params.ref);
     if (!/^[A-Za-z0-9_\-]{1,80}$/.test(ref)) return res.status(404).end();
     const frameShell = (msg: string) =>
@@ -864,7 +871,7 @@ export async function createApp(
       const upstream = await toConnector(`/internal/page/${encodeURIComponent(ref)}/html`, user);
       res.set("Content-Security-Policy", sandbox).set("Cache-Control", "private, no-cache").type("html");
       if (!upstream.ok) return res.status(upstream.status).send(frameShell(upstream.status === 404 ? tr("Cette page est introuvable, ou vous n'y avez pas accès.") : tr("Cette page n'a pas pu s'ouvrir.")));
-      res.send(await upstream.text());
+      res.send(sealFor(user, ws, await upstream.text()));
     } catch {
       res.status(502).set("Content-Security-Policy", sandbox).type("html").send(frameShell(tr("Cette page n'a pas pu s'ouvrir.")));
     }
@@ -994,6 +1001,7 @@ export async function createApp(
     bearerUser,
     ai: opts.ai !== undefined ? opts.ai : aiConfig ? anthropicComplete(aiConfig) : null,
     aiPerHour: aiConfig?.perHour ?? 60,
+    access: mediaAccess,
   });
   mountThemes(app, {
     themes,
@@ -1011,6 +1019,12 @@ export async function createApp(
   const media = new Media(store.db, config.dataDir, config.publicUrl, Number(process.env.DADA_MEDIA_MAX_BYTES) || undefined);
   mountMedia(app, {
     media,
+    access: mediaAccess,
+    publicUrl: config.publicUrl,
+    internalOk: (req) => {
+      const secret = req.get("x-dada-internal-secret");
+      return !!config.internalSecret && !!secret && secretsEqual(secret, config.internalSecret);
+    },
     checkRoom: (bytes) => quota.check(bytes),
     currentUser,
     currentWorkspace: (user, req) => currentWorkspace(req, user),
@@ -1109,7 +1123,7 @@ export async function createApp(
     const out = (await r.json().catch(() => ({}))) as { error?: string };
     if (!r.ok) throw new WorkError(r.status === 409 ? 409 : 502, r.status === 409 ? tr("Quelqu'un a changé la page depuis. Ouvre ses versions pour choisir laquelle rétablir.") : tr`Rien n'a changé : ${out.error ?? tr`erreur ${r.status}`}`);
   };
-  mountWork(app, { here, live, ...(config.internalSecret ? { putBack } : {}), store, library, work, versions, actor, keyActor, publicUrl: config.publicUrl, form, sameOrigin, notifier, setup: new Setup(store.db), themes, invite: inviteToProject, cloud: (a, p, req) => cloudBlock?.(a, p, req) ?? "" });
+  mountWork(app, { here, live, seal, ...(config.internalSecret ? { putBack } : {}), store, library, work, versions, actor, keyActor, publicUrl: config.publicUrl, form, sameOrigin, notifier, setup: new Setup(store.db), themes, invite: inviteToProject, cloud: (a, p, req) => cloudBlock?.(a, p, req) ?? "" });
   // Comment statuses, intents, priorities, roles and the event feed (artifact-server keeps the comments).
   mountComments(app, { comments: new Comments(store.db), library, actor, notifier });
   mountInbox(app, { store, notifier, actor, form, sameOrigin });
@@ -1129,6 +1143,7 @@ export async function createApp(
   });
   // The media library: photos, videos and sounds in the projects' folders, with light previews (see mediatheque.ts).
   const mediatheque = new Mediatheque(store.db, media, library, sheets, { autoProcess: process.env.DADA_MEDIATHEQUE_PREVIEWS !== "off" });
+  mediatheque.mayTake = (viewer, fileId) => mediaAccess.mayTake(viewer, fileId);
   // The media in pages, decks, documents and canvases join the media library by themselves (see media-index.ts).
   const mediaIndex = process.env.DADA_MEDIA_INDEX === "off" ? null : new MediaIndexer({ db: store.db, media, mediatheque, library, versions, canvases, publicUrl: config.publicUrl });
   if (mediaIndex) {
@@ -1140,6 +1155,7 @@ export async function createApp(
   }
   mountMediatheque(app, {
     mediatheque,
+    access: mediaAccess,
     library,
     actor,
     storage: () => ({ ...quota.state(), more: hub ? `${hub.url}/id/orgs/cell/${encodeURIComponent(hub.cellId)}/plan` : undefined }),
@@ -1179,7 +1195,7 @@ export async function createApp(
         write: (a, ref) => fromConnector(a, `/internal/export/write/${encodeURIComponent(ref)}`),
       },
   });
-  mountExport(app, { actor, exporter });
+  mountExport(app, { actor, exporter, seal });
 
   // ---------- connections: Google Drive and Obsidian (Réglages > Outils reliés) ----------
   const secretBox = SecretBox.fromEnv(config.dataDir);

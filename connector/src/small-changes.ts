@@ -15,7 +15,7 @@ import { z } from "zod";
 import { extractDeck, type Deck } from "../../deck/src/index.js";
 import type { ArtifactServerClient, PublishResult } from "./artifact-server.js";
 import { publishContent } from "./chat-confirm.js";
-import { fillGalleries } from "./gallery.js";
+import { fillGalleries, withoutKeys } from "./gallery.js";
 import type { LibraryClient } from "./library.js";
 import { workingOn } from "./presence.js";
 import { checkRules, checksField, questionField } from "./rule-checks.js";
@@ -172,7 +172,7 @@ export function registerSmallChanges(server: McpServer, client: ArtifactServerCl
         const from = await startingPoint(library, client, page_id, "page");
         const edited = applyEdits(from.content, edits);
         // Galleries are filled only when these edits write one, as in publish_page: changing a word must not redo them.
-        const gallery = edits.some((e) => /<dada-gallery\b/i.test(e.replace)) ? await fillGalleries(edited, library) : { html: edited, note: "" };
+        const gallery = edits.some((e) => /<dada-gallery\b/i.test(e.replace)) ? await fillGalleries(edited, library) : { html: withoutKeys(edited), note: "" };
         const html = gallery.html;
         if (html === from.content) throw new Error("These edits change nothing: the page already says that.");
         const note = gallery.note + (await checkRules(library, { moment: "publish", title: from.name, ref: page_id, task_id, checks, question_id }));

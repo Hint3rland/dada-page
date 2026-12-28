@@ -17,6 +17,8 @@ import { SCRIPT_CACHE, tr, trScript } from "./lang/index.ts";
 export interface ExportRouteDeps {
   exporter: Exporter;
   actor: (req: Request) => Promise<Actor | null>;
+  /** Adds the keys of private files to a page shown for printing (see media-access.ts). */
+  seal?: (a: Actor, html: string) => string;
 }
 
 /** filename="…" for old browsers, filename*=UTF-8''… for accents. */
@@ -96,7 +98,10 @@ export function mountExport(app: Express, deps: ExportRouteDeps): void {
       if (format === "zip") throw new ExportError(400, tr`Un ${KIND_LABEL[found.item.kind]} ne s'exporte pas en .zip.`);
       const files = await exporter.exportItem(a, found.item, format as ExportFormat);
       if (!files.length) throw new ExportError(404, tr("Rien à exporter dans ce format."));
-      if (files.length === 1) return send(res, files[0]!);
+      if (files.length === 1) {
+        const [f] = files as [ExportFile];
+        return send(res, f.print && typeof f.body === "string" && deps.seal ? { ...f, body: deps.seal(a, f.body) } : f);
+      }
       // A canvas with several pages as pictures: one .zip of pictures.
       const { zipSync, strToU8 } = await import("fflate");
       const zip = zipSync(Object.fromEntries(files.map((f) => [f.filename, typeof f.body === "string" ? strToU8(f.body) : new Uint8Array(f.body)])));

@@ -106,7 +106,8 @@
 	import content-tls-{$DADA_CONTENT_TLS:ondemand}
 	import moved-pages-{$DADA_MOVED:off}
 	# Pictures and films written with a short address (/id/media/…): the browser looks for them here.
-	# These files are open to whoever has their address, on both domains. Nothing else of core is.
+	# These files are open to whoever has their address, on both domains, except in a project whose files
+	# are private: core then asks for a key (core/src/media-access.ts). Nothing else of core is.
 	@media {
 		method GET HEAD
 		path /id/media/*

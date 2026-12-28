@@ -2,6 +2,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import express, { type Express, type Request, type Response } from "express";
 import type { Role, Store, User } from "./db.ts";
 import type { Library, Viewer } from "./library.ts";
+import { type MediaAccess, writeKeys } from "./media-access.ts";
 import { CAPABILITIES, checkScope, Live, LiveError, type Capability, type LiveActor } from "./live.ts";
 import { tr } from "./lang/index.ts";
 
@@ -80,6 +81,8 @@ export interface LiveDeps {
   bearerUser: (req: Request) => Promise<User | null>;
   ai: AiComplete | null;
   aiPerHour: number;
+  /** Keys for the private files the page's data points at (see media-access.ts). */
+  access?: MediaAccess;
 }
 
 const PAGE_ID = /^[A-Za-z0-9_-]{1,128}$/;
@@ -154,6 +157,7 @@ export function mountLive(app: Express, deps: LiveDeps): Live {
     const actor = actorOf(res);
     return { userId: actor.userId, workspaceId: actor.workspaceId, role: res.locals.role as Role };
   };
+  const sealed = <T>(res: Response, out: T): T => deps.access?.sealJson(viewerOf(res), out) ?? out;
   /** The page id from the URL, once we know this person may open it. */
   const pageOf = (req: Request, res: Response): string => {
     const page = String(req.params.page ?? "");
@@ -210,7 +214,7 @@ export function mountLive(app: Express, deps: LiveDeps): Live {
     handle((req, res) => {
       const page = pageOf(req, res);
       const scope = req.query.scope ? checkScope(req.query.scope) : undefined;
-      return live.list(actorOf(res), page, { prefix: req.query.prefix ? String(req.query.prefix) : undefined, scope });
+      return sealed(res, live.list(actorOf(res), page, { prefix: req.query.prefix ? String(req.query.prefix) : undefined, scope }));
     }),
   );
 
@@ -218,7 +222,7 @@ export function mountLive(app: Express, deps: LiveDeps): Live {
     "/pages/:page/changes",
     handle((req, res) => {
       const page = pageOf(req, res);
-      return live.changes(actorOf(res), page, Math.max(0, Number(req.query.since) || 0));
+      return sealed(res, live.changes(actorOf(res), page, Math.max(0, Number(req.query.since) || 0)));
     }),
   );
 
@@ -233,7 +237,9 @@ export function mountLive(app: Express, deps: LiveDeps): Live {
       if (checkScope(body.scope) === "shared") mustTakePart(res, page);
       const ifSeq = body.if_seq === undefined || body.if_seq === null ? undefined : Number(body.if_seq);
       if (ifSeq !== undefined && !Number.isInteger(ifSeq)) throw new LiveError(400, "if_seq is a number.");
-      return live.set(actorOf(res), page, { key: body.key, value: body.value, scope: body.scope, ifSeq });
+      // A key is for showing a file, never kept: a page may write back what it read.
+      const value: unknown = body.value === undefined ? undefined : JSON.parse(writeKeys(JSON.stringify(body.value), {}));
+      return sealed(res, live.set(actorOf(res), page, { key: body.key, value, scope: body.scope, ifSeq }));
     }),
   );
 

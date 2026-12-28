@@ -126,15 +126,26 @@ export const GALLERY_SCRIPT = `
 
   // ---------- downloads ----------
   // Several media: one .zip made by the server. An original kept elsewhere is replaced by its light version.
+  var LETTERS="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  function joined(a,b){return Array.from(a).map(function(c,i){return LETTERS[LETTERS.indexOf(c)^LETTERS.indexOf(b[i])]}).join("")}
   function bulk(g,list){
-    var w=words(g),ours=/(^.*[/]id[/]media[/])med_([a-f0-9]{32})[/]/,base="",sets={light:[0,[]],full:[0,[]]},away=0;
-    function file(a){var m=a&&ours.exec(a.href);if(m)base=m[1];return m?{id:m[2],a:a,n:Number(a.dataset.bytes)||0}:null}
+    var w=words(g),ours=/(^.*[/]id[/]media[/])med_([a-f0-9]{32})(?:~([0-9a-z]+)[.]([-_A-Za-z0-9]{22}))?[/]/,base="",sets={light:[0,[]],full:[0,[]]},away=0;
+    function file(a){var m=a&&ours.exec(a.href);if(m)base=m[1];return m?{id:m[2],until:m[3],sign:m[4],a:a,n:Number(a.dataset.bytes)||0}:null}
     list.forEach(function(item){
       var l=file(item.querySelector('.dg-dl[data-v="light"],.dg-dl [data-v="light"]')),f=file(item.querySelector('.dg-dl[data-v="full"],.dg-dl [data-v="full"]'));
       if(!f&&l)away++;
       [["light",l||f],["full",f||l]].forEach(function(p){if(p[1]){sets[p[0]][0]+=p[1].n;sets[p[0]][1].push(p[1])}});
     });
-    function ids(k){return sets[k][1].map(function(x){return x.id}).join(",")}
+    // A private file's address holds a key. 300 keys would make the address too long: the ones of a same expiry are joined (see openedByJoined in core).
+    function ids(k){
+      var ends=[],keys=[],seen={},f=sets[k][1].map(function(x){
+        if(!x.until)return x.id;
+        var n=ends.indexOf(x.until);if(n<0)n=ends.push(x.until)-1;
+        if(!seen[x.id])keys[n]=keys[n]?joined(keys[n],x.sign):x.sign;
+        seen[x.id]=1;return x.id+"~"+n;
+      }).join(",");
+      return f+(keys.length?"&k="+keys.map(function(s,n){return ends[n]+"."+s}).join(","):"");
+    }
     // Said once, under the choices or beside the count.
     var note=away&&sets.full[1].length?el("small","dg-away",many(away,w.away)):null;
     return {note:note,links:["light","full"].filter(function(k){return sets[k][1].length&&(k==="full"||ids("light")!==ids("full"))}).map(function(k){

@@ -526,6 +526,8 @@ export class Library {
     const sub = this.db.prepare("SELECT COUNT(*) AS n FROM lib_folders WHERE parent_id = ?").get(id) as { n: number };
     const items = this.db.prepare("SELECT COUNT(*) AS n FROM lib_items WHERE folder_id = ?").get(id) as { n: number };
     if (sub.n || items.n) throw new LibraryError(409, "This folder is not empty. Move what it holds first.");
+    // Media filed here stay as closed as they were.
+    if (folder.parent_id && this.access.filesPrivate(this.projectIdOf(id)!)) this.access.setFilesPrivate(id, true);
     this.db.prepare("DELETE FROM lib_links WHERE from_id = ? OR to_id = ?").run(id, id);
     this.db.prepare("DELETE FROM lib_sets WHERE folder_id = ?").run(id);
     this.db.prepare("DELETE FROM lib_folders WHERE id = ?").run(id);

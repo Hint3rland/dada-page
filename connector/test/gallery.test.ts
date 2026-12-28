@@ -68,6 +68,15 @@ describe("the gallery tag", () => {
     expect(box("mit_none")).not.toContain("data-v");
   });
 
+  it("never keeps the key of a private file in the published page", async () => {
+    const id = `med_${"a".repeat(32)}`;
+    const keyed = `/id/media/${id}~mxyz.${"k".repeat(22)}/p.jpg`;
+    const { html } = await fillGalleries(`<img src="https://pages.example.com${keyed}"><dada-gallery media="mit_a"></dada-gallery>`, fake([media("mit_a", { preview_url: keyed })]), 0);
+    expect(html).not.toContain("~mxyz");
+    expect(html.split(`https://pages.example.com/id/media/${id}/p.jpg`).length).toBeGreaterThan(2);
+    expect((await fillGalleries(`<img src="${keyed}">`, undefined)).html).toBe(`<img src="/id/media/${id}/p.jpg">`);
+  });
+
   it("can be filled again, keeps the names of several galleries, and speaks the page's language", async () => {
     const lib = fake([media("mit_a")]);
     const page = `<html lang="en"><dada-gallery folder="Le Lac" name="Été 1"></dada-gallery><dada-gallery media="mit_a"></dada-gallery><dada-gallery media="mit_a"></dada-gallery>`;

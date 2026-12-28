@@ -14,7 +14,8 @@ import type { Viewer } from "./library.ts";
  *
  * Files live on disk under <dataDir>/media, not in SQLite. Each file has an unguessable address
  * (/id/media/<id>/<name>), readable by anyone who has it, like an unlisted video link: pages are
- * shown on another domain, which cannot carry the person's session.
+ * shown on another domain, which cannot carry the person's session. A project can close its files
+ * to its own people (see media-access.ts).
  */
 
 export const MEDIA_TYPES: Record<string, string> = {
