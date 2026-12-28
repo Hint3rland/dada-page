@@ -149,6 +149,8 @@ async function readinessNote(library: LibraryClient, projectId: string): Promise
 
 interface OpeningsJson {
   days: number;
+  /** Openings are known from this moment on. */
+  counted_since?: string;
   pages: { ref: string; kind: string; title: string; link: string; count: number; openings: { name: string; email: string | null; via: string; version: number | null; at: string }[] }[];
 }
 
@@ -216,8 +218,9 @@ export function registerWorkTools(server: McpServer, client: ArtifactServerClien
           const who = shown.map((o) => `  - ${o.name}${o.email && o.email !== o.name ? ` (${o.email})` : ""}, ${o.at}${o.version ? `, version ${o.version}` : ""}`);
           return [`- "${p.title}" [page_id ${p.ref}]: ${p.count ? `${p.count} opening(s)` : "not opened"}`, ...who, ...(p.count > shown.length ? [`  - and ${p.count - shown.length} earlier`] : [])].join("\n");
         });
-        return ok(`${lines.length ? `Openings ${span}, times in UTC:\n${lines.join("\n")}` : `No opening ${span}.`}\nVisits of the team and of agents are not counted.`, {
+        return ok(`${lines.length ? `Openings ${span}, times in UTC:\n${lines.join("\n")}` : `No opening ${span}.`}\nVisits of the team and of agents are not counted.${r.counted_since ? ` Openings are counted since ${r.counted_since.slice(0, 10)}: nothing is known before.` : ""}`, {
           days: r.days,
+          ...(r.counted_since ? { counted_since: r.counted_since } : {}),
           pages: r.pages.map((p) => ({ page_id: p.ref, name: p.title, kind: p.kind, count: p.count, openings: p.openings, link: library.link(p.link) })),
         });
       }),

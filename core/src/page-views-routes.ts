@@ -1,7 +1,7 @@
 import express, { type Express, type Request, type RequestHandler, type Response } from "express";
 import type { Role, Store, User } from "./db.ts";
 import type { Item, Library, Viewer } from "./library.ts";
-import { tr } from "./lang/index.ts";
+import { locale, tr } from "./lang/index.ts";
 import { isVisit, KEPT_DAYS, NO_VIEWS_COOKIE, type Opening, type PageViews, refusesViews } from "./page-views.ts";
 import { avatar } from "./viewer.ts";
 import { esc, page, timeTag } from "./views.ts";
@@ -140,13 +140,17 @@ export class ViewsDesk {
     return found ? { count: found.count, openings: found.openings.map((o) => ({ ...o, id: (o.email && this.deps.store.userByEmail(o.email)?.id) ?? o.email })) } : null;
   }
 
-  /** What a guest's line says of their last visit to these pages. HTML. */
-  lastSeen(workspaceId: string, items: readonly Item[]): (email: string) => string {
+  /**
+   * What a guest's line says of their last visit to these pages, in HTML. `added`: when they could first come. Someone
+   * who was there before the openings were counted is never said to have opened nothing.
+   */
+  lastSeen(workspaceId: string, items: readonly Item[]): (email: string, added?: string) => string {
+    const since = this.views.since();
     const last = new Map<string, string>();
     for (const o of this.views.of(workspaceId, items.map((i) => i.ref))) if (o.who && !last.has(o.who)) last.set(o.who, o.at);
-    return (email) => {
+    return (email, added) => {
       const at = last.get(email.toLowerCase());
-      return at ? tr`Vu ${timeTag(at)}` : this.views.refused(email) ? tr("Ouvertures non enregistrées") : tr("Pas encore ouvert");
+      return at ? tr`Vu ${timeTag(at)}` : this.views.refused(email) ? tr("Ouvertures non enregistrées") : added && added >= since ? tr("Pas encore ouvert") : "";
     };
   }
 }
@@ -183,7 +187,7 @@ summary.pv-row{cursor:pointer}summary.pv-row::-webkit-details-marker{display:non
 </style>`;
 
 /** The "Vues" tab of a project's Members page. */
-export function viewsTab(pages: PageOpenings[]): string {
+export function viewsTab(pages: PageOpenings[], since: string): string {
   const total = pages.reduce((n, p) => n + p.count, 0);
   const lately = pages.reduce((n, p) => n + p.week, 0);
   const icon = (i: Item) => `<span class="pv-k">${svg(FORMATS[i.kind][1], FORMATS[i.kind][0])}</span>`;
@@ -196,7 +200,9 @@ export function viewsTab(pages: PageOpenings[]): string {
     return `<details><summary class="pv-row">${text(`${esc(last.name)}, ${timeTag(last.at)}`)}<span class="pv-n">${count}</span></summary><ul>${list}${more}</ul></details>`;
   });
   const sum = !total ? tr("Personne n'a encore ouvert une page de ce projet.") : total === 1 ? tr`<b>1 ouverture</b>, dont ${lately} cette semaine` : tr`<b>${total} ouvertures</b>, dont ${lately} cette semaine`;
-  return `${TAB_CSS}<div class="pv"><p class="pv-sum">${sum}</p>${rows.join("")}<p class="pv-foot">${tr("L'équipe n'est pas comptée. Chaque ouverture est gardée 12 mois, et l'invité en est prévenu.")}</p></div>`;
+  // Useful the first year only: after that, twelve months are always there.
+  const began = Date.parse(since) > Date.now() - (KEPT_DAYS - 1) * 86_400_000 ? ` ${tr`Ouvertures comptées depuis le ${new Date(since).toLocaleDateString(locale(), { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/Paris" })}.`}` : "";
+  return `${TAB_CSS}<div class="pv"><p class="pv-sum">${sum}</p>${rows.join("")}<p class="pv-foot">${tr("L'équipe n'est pas comptée. Chaque ouverture est gardée 12 mois, et l'invité en est prévenu.")}${began}</p></div>`;
 }
 
 /** What is kept of an opening, for the person who opens. `named`: the team sees their address. */
@@ -251,6 +257,7 @@ export function mountPageViews(app: Express, deps: PageViewsRoutes): void {
     if (items.length && !mine.length) return void res.status(403).json({ error: "Only the people of the team who may change this page see who opened it." });
     res.set("cache-control", "no-store").json({
       days,
+      counted_since: desk.views.since(),
       pages: desk.pages(a.workspaceId, mine, since).map((p) => ({ id: p.item.id, ref: p.item.ref, kind: p.item.kind, title: p.item.title, link: p.item.url ?? `/id/library/i/${p.item.id}`, count: p.count, openings: p.openings })),
       not_counted: tr("L'équipe et les agents ne sont pas comptés."),
     });

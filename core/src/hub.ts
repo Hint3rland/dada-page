@@ -174,6 +174,8 @@ export function hubCellRoutes(
     finish: (req: Request, res: Response, email: string, next: string, name?: string, viaHub?: boolean) => Promise<void>;
     /** Room used by the organisation's files, and its limit (storage-quota.ts). */
     storage?: () => { used: number; limit: number | null };
+    /** How many guests the team has: free, shown next to the people it pays for. */
+    guests?: (workspaceId: string) => number;
     fetch?: typeof fetch;
   },
   hubSide: HubSide | (() => HubSide | null),
@@ -241,7 +243,7 @@ export function hubCellRoutes(
     if (role !== "owner" && role !== "admin") return res.status(403).json({ error: "owners only" });
     // A linked self-host pays nothing on the hub.
     if (hub.linked) return res.status(404).json({ error: "no subscription" });
-    const answer = (plan: Record<string, unknown>) => res.set("cache-control", "no-store").json({ ...plan, owner: role === "owner", storage: deps.storage?.() ?? null });
+    const answer = (plan: Record<string, unknown>) => res.set("cache-control", "no-store").json({ ...plan, owner: role === "owner", guests: deps.guests?.(ws!.id) ?? 0, storage: deps.storage?.() ?? null });
     if (planKept && req.query.fresh === undefined && Date.now() - planKept.at < 5 * 60_000) return answer(planKept.plan);
     try {
       const r = await fetcher(`${hub.url}/id/cells/plan`, {

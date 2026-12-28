@@ -58,6 +58,7 @@ describe("tasks and proposals tools", () => {
         asked.push(path);
         return {
           days: 7,
+          counted_since: "2026-12-20T08:00:00.000Z",
           pages: path.includes("ref=")
             ? [{ ref: "sh_1", kind: "sheet", title: "Devis", link: "/id/sheet/sh_1", count: 25, openings: [opening, { ...opening, name: "With the public link", email: null, via: "public", version: 3 }] }]
             : [],
@@ -67,8 +68,8 @@ describe("tasks and proposals tools", () => {
     const c = await connect(createServer({ client: {} as ArtifactServerClient, library: lib }));
     const one = await c.callTool({ name: "list_openings", arguments: { page_id: "sh_1", days: 7 } });
     expect(text(one)).toContain('"Devis" [page_id sh_1]: 25 opening(s)\n  - Sam Okafor (sam@client.test), 2026-12-28T10:26:00.000Z\n  - With the public link, 2026-12-28T10:26:00.000Z, version 3\n  - and 23 earlier');
-    expect(one.structuredContent).toMatchObject({ days: 7, pages: [{ page_id: "sh_1", name: "Devis", count: 25, link: "https://pages.example.com/id/sheet/sh_1" }] });
-    expect(text(await c.callTool({ name: "list_openings", arguments: { project: "aube" } }))).toContain("No opening in the last 12 months.");
+    expect(one.structuredContent).toMatchObject({ days: 7, counted_since: "2026-12-20T08:00:00.000Z", pages: [{ page_id: "sh_1", name: "Devis", count: 25, link: "https://pages.example.com/id/sheet/sh_1" }] });
+    expect(text(await c.callTool({ name: "list_openings", arguments: { project: "aube" } }))).toBe("No opening in the last 12 months.\nVisits of the team and of agents are not counted. Openings are counted since 2026-12-20: nothing is known before.");
     expect(asked).toEqual(["/openings?ref=sh_1&days=7", "/openings?project=fld_1"]);
     expect(text(await c.callTool({ name: "list_openings", arguments: {} }))).toContain("Give page_id or project.");
   });

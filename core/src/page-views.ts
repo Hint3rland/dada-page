@@ -55,15 +55,25 @@ export class PageViews {
   /** Who came lately, in memory only: "team page person" to the last time they were there. */
   private readonly lately = new Map<string, number>();
   private readonly salt = randomBytes(16);
+  /** When this Dada Page began to count. */
+  private readonly began: string;
 
   constructor(private readonly db: DatabaseSync) {
     db.exec(SCHEMA);
+    db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('page_views.began', ?)").run(new Date().toISOString());
+    this.began = (db.prepare("SELECT value FROM settings WHERE key = 'page_views.began'").get() as { value: string }).value;
     this.purge();
     setInterval(() => this.purge(), DAY).unref();
   }
 
   purge(now = Date.now()): void {
     this.db.prepare("DELETE FROM page_views WHERE at < ?").run(new Date(now - KEPT_DAYS * DAY).toISOString());
+  }
+
+  /** Openings are known from this moment on: before it, nobody can say that a page was not opened. */
+  since(now = Date.now()): string {
+    const kept = new Date(now - KEPT_DAYS * DAY).toISOString();
+    return this.began > kept ? this.began : kept;
   }
 
   /** Tells two visitors without a name apart for half an hour. It never leaves the memory, and nobody can be found from it. */

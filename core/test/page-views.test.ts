@@ -60,6 +60,10 @@ describe("the openings kept", () => {
     views.record({ workspaceId: "ws", ref: "doc", who: null, via: "public", visitor: views.visitor("10.0.0.1", CHROME) }, NOW);
     views.purge();
     expect(views.of("ws", ["doc"])).toHaveLength(1);
+    // Known since the first day, then for the last twelve months.
+    const began = views.since(NOW);
+    expect(new PageViews(db).since(NOW)).toBe(began);
+    expect(Date.parse(views.since(NOW + 2 * KEPT_DAYS * 86_400_000))).toBe(NOW + KEPT_DAYS * 86_400_000);
     expect((db.prepare("SELECT * FROM pragma_table_info('page_views')").all() as { name: string }[]).map((c) => c.name)).toEqual(["id", "workspace_id", "ref", "who", "via", "version", "at"]);
     expect(JSON.stringify(db.prepare("SELECT * FROM page_views").all())).not.toMatch(/10\.0\.0\.1|Chrome/);
   });
@@ -290,7 +294,7 @@ describe("the openings of a project", () => {
     await people.sam!.post("/id/views", { count: "no" });
     await look("sam", id.board!);
     expect(await openings(id.board!)).toEqual([]);
-    expect((await visit(people.camille!, `/id/projects/${id.project}/members?embed=1`)).html).toContain("sam@client.test · Invité · Ouvertures non enregistrées");
+    expect((await visit(people.camille!, `/id/projects/${id.project}/members?embed=1`)).html).toContain("sam@client.test · Ouvertures non enregistrées");
     await people.sam!.post("/id/views", { count: "yes" });
     expect((await visit(people.nora!, "/id/views")).html).toContain("Tu fais partie de l'équipe");
     expect((await visit(null, "/id/views")).to).toContain("/id/login");
@@ -301,20 +305,41 @@ describe("the openings of a project", () => {
     await share("sheet", { lock: "public" });
     const members = (who: string, tab = "") => visit(people[who]!, `/id/projects/${id.project}/members?embed=1${tab}`).then((r) => r.html);
     const list = await members("camille");
-    expect(list).toMatch(/sam@client\.test · Invité · Vu <time datetime="[^"]+">aujourd&#39;hui à \d\d:\d\d<\/time>/);
-    expect(list).toContain("lea@client.test · Invité · Pas encore ouvert");
+    expect(list).toMatch(/sam@client\.test · Vu <time datetime="[^"]+">aujourd&#39;hui à \d\d:\d\d<\/time>/);
+    // Léa was in the project before the openings were counted: nobody can say that she never came.
+    const lea = store.userByEmail("lea@client.test")!.id;
+    expect(list).toContain("<small>lea@client.test</small>");
+    lib.access.removeMember(id.project!, lea);
+    lib.access.setMember(id.project!, lea, "viewer", store.userByEmail("camille@studio.test")!.id);
+    expect(await members("camille")).toContain("lea@client.test · Pas encore ouvert");
     const tab = await members("nora", "&tab=views");
     expect(tab).toContain("<b>1 ouverture</b>, dont 1 cette semaine");
     expect(tab).toMatch(/<b>Présentation<\/b><small>Sam Okafor, <time/);
     // Shared by link and still awaited; the pages nobody shared are left out.
     expect(tab).toContain("<b>Devis</b><small>Pas encore ouvert</small>");
     expect(tab).not.toContain("Storyboard");
+    expect(tab).toMatch(/Ouvertures comptées depuis le \d+ \S+ \d{4}\./);
     // Sam edits the project, but is a guest: they see neither the tab nor who came.
     for (const html of [await members("sam"), await members("sam", "&tab=views")]) {
-      expect(html).toContain("Personnes avec accès");
+      expect(html).toContain("sam@client.test");
       expect(html).not.toMatch(/tab=views|Pas encore ouvert|Vu <time/);
     }
     expect((await json("sam", `/id/api/openings?ref=${id.board}`)).status).toBe(403);
+  });
+
+  it("show beside someone invited to one page only", async () => {
+    const path = await share("sheet", { lock: "email", allowed: ["ines@client.test", "paul@client.test"], levels: { "ines@client.test": "view", "paul@client.test": "view" } });
+    const ines = visitor();
+    await prove(ines, path, "ines@client.test");
+    await visit(ines, path);
+    const members = (who: string) => visit(people[who]!, `/id/projects/${id.project}/members?embed=1`).then((r) => r.html);
+    const list = await members("camille");
+    expect(list).toMatch(/ines@client\.test<\/b><small>Seulement « Devis » · Vu <time datetime="[^"]+">aujourd&#39;hui à \d\d:\d\d<\/time><\/small>/);
+    expect(list).toContain("paul@client.test</b><small>Seulement « Devis » · en attente</small>");
+    store.db.exec("DELETE FROM page_views");
+    expect(await members("camille")).toContain("ines@client.test</b><small>Seulement « Devis »</small>");
+    await ines.post(`${path}/views`, { count: "no" });
+    expect(await members("camille")).toContain("Seulement « Devis » · Ouvertures non enregistrées");
   });
 
   it("show in the Share window once there is something to say", async () => {
