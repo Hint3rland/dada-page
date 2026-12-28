@@ -1018,6 +1018,8 @@ export async function createApp(
     embedOrigins: config.embedOrigins,
     internalCall: (req) => Boolean(config.internalSecret) && secretsEqual(req.get("x-dada-internal-secret") ?? "", config.internalSecret!),
     keepers: () => ({ sheets, canvases, artifacts: pageServer, docs: docServer }),
+    agentOf: async (req) => (await actor(req))?.agent ?? null,
+    onRemoval: (viewer, removal, titles, agent) => notifier.removed(removal, titles, viewer.userId, { id: agent.id, name: agent.name, role: "agent" }),
   });
   // Living pages: shared data and questions to the agent, for published pages.
   const aiConfig = aiConfigFromEnv(process.env);
@@ -1482,7 +1484,7 @@ ${from}<p class="lead" style="text-align:center">C'est le même agent, avec le m
     body: tr`<div class="apps"><span class="ic">${/claude/i.test(clientName) ? icons.claude : `<b>${esc(clientName.slice(0, 1).toUpperCase())}</b>`}</span><span class="dots">· · ·</span><span class="ic">${logoSvg("width:30px;height:30px")}</span></div>
 <h1 style="text-align:center;font-size:28px">${esc(clientName)} veut rejoindre ${team ? esc(team) : esc(PRODUCT)} comme ton agent</h1>
 ${from}<p class="lead" style="text-align:center">Connecté en tant que <b>${esc(user?.name ?? "")}</b>. ${mine.length ? tr("Une reconnexion garde le même agent, avec le même identifiant.") : tr`Ce que fera l'agent s'affichera « ${esc(agentName)} · pour ${esc(user?.name ?? "toi")} ».`}</p>
-<ul class="perm">${perm(tr("Publier et mettre à jour des pages en ton nom"))}${perm(tr("Lire les pages et les commentaires de ton espace"))}${perm(tr("Jamais supprimer une page, ni changer qui y a accès"))}</ul>
+<ul class="perm">${perm(tr("Publier et mettre à jour des pages en ton nom"))}${perm(tr("Lire les pages et les commentaires de ton espace"))}${perm(tr("Jamais supprimer une page sans ton accord, ni changer qui y a accès"))}</ul>
 <form method="post" action="/id/interaction/${esc(uid)}/consent" style="display:flex;flex-direction:column;gap:12px">
 ${choice}
 <button class="btn primary" name="decision" value="allow">Autoriser</button>

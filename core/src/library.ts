@@ -549,16 +549,21 @@ export class Library {
    * restoreFolder brings all of it back as it was. A folder that holds something needs `contents: true`.
    */
   deleteFolder(viewer: Viewer, id: string, opts: { contents?: boolean } = {}): void {
-    const folder = this.mustSeeFolder(viewer, id);
-    this.mustBeAllowed(viewer, id, folder.parent_id ? "edit" : "settings");
-    const all = this.allFolders(viewer.workspaceId);
-    const inside = below(all, [id]);
+    const inside = this.mayDeleteFolder(viewer, id);
     const items = this.db.prepare("SELECT folder_id FROM lib_items WHERE workspace_id = ? AND folder_id IS NOT NULL AND deleted_at IS NULL").all(viewer.workspaceId) as { folder_id: string }[];
     const empty = inside.size === 1 && !items.some((i) => inside.has(i.folder_id));
     if (!empty && !opts.contents) throw new LibraryError(409, "This folder is not empty. Move what it holds first.");
+    this.db.prepare("UPDATE lib_folders SET deleted_at = ?, deleted_by = ? WHERE id = ?").run(new Date().toISOString(), viewer.userId, id);
+  }
+
+  /** Refuses what this person may not delete. Gives the folder and those inside. */
+  mayDeleteFolder(viewer: Viewer, id: string): Set<string> {
+    const folder = this.mustSeeFolder(viewer, id);
+    this.mustBeAllowed(viewer, id, folder.parent_id ? "edit" : "settings");
+    const inside = below(this.allFolders(viewer.workspaceId), [id]);
     const seen = this.visibleFolders(viewer);
     if ([...inside].some((f) => !seen.has(f))) throw new LibraryError(403, "This folder holds a restricted folder you do not see. Ask a project lead to delete it.");
-    this.db.prepare("UPDATE lib_folders SET deleted_at = ?, deleted_by = ? WHERE id = ?").run(new Date().toISOString(), viewer.userId, id);
+    return inside;
   }
 
   /** The folders in the archives that this person may bring back, the last deleted first. */

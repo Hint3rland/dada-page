@@ -29,13 +29,13 @@ describe("the archives", () => {
   const asked: string[] = [];
   let down = false;
   let base = "";
-  let agent = "";
+  const agents: Record<string, string> = {};
   let project = "";
   let core: Server;
   let bricks: Server;
 
   const call = async (who: string, path: string, body?: unknown, method = body === undefined ? "GET" : "POST"): Promise<{ status: number; body: Json }> => {
-    const headers: Record<string, string> = who === "agent" ? { authorization: `Bearer ${agent}` } : who === "" ? {} : { cookie: people[who]!.cookie };
+    const headers: Record<string, string> = agents[who] ? { authorization: `Bearer ${agents[who]}` } : who === "" ? {} : { cookie: people[who]!.cookie };
     const r = await fetch(`${base}${path}`, { method, headers: { ...headers, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     return { status: r.status, body: (await r.json().catch(() => ({}))) as Json };
   };
@@ -73,7 +73,9 @@ describe("the archives", () => {
       people[u.name] = new Browser(() => base);
       await signInWithCode(people[u.name]!, mailer, u.email);
     }
-    agent = await connectAgent(base, people.Camille!, resource, "Aide");
+    agents.agent = await connectAgent(base, people.Camille!, resource, "Aide");
+    agents.noraAgent = await connectAgent(base, people.Nora!, resource, "Aide");
+    agents.leaAgent = await connectAgent(base, people.Léa!, resource, "Aide");
     project = lib.createFolder({ userId: camille.id, workspaceId: team.id, role: "owner" }, { name: "Nuit Blanche" }).id;
     lib.access.setMember(project, lea.id, "viewer", camille.id);
   });
@@ -116,6 +118,83 @@ describe("the archives", () => {
     expect((await call("agent", `${L}/deleted/empty`, { ids: ["x"] })).status).toBe(403);
     expect((await call("", `${L}/gone`, { refs: ["kept"] })).status).toBe(404);
     expect(await refs("Camille")).toEqual(expect.arrayContaining(["kept", "inside"]));
+  });
+
+  /** What the agent's card does: looks, gets a ticket, and sends it back when a button is pressed. */
+  const press = async (id: string, answer: "yes" | "no", token = "agent") => call(token, `${L}/removals/${id}/answer`, { answer, ticket: (await call(token, `${L}/removals/${id}`, { ticket: true })).body.ticket });
+
+  it("deletes what an agent asks for once its person said yes, and only that", async () => {
+    const folder = lib.ensurePath({ userId: camille.id, workspaceId: team.id, role: "owner" }, "Nuit Blanche/Essais");
+    file("page", "try-1", "Essai 1", folder.id);
+    const loose = file("write", "try-2", "Essai 2");
+    const inside = file("sheet", "try-3", "Essai 3", folder.id);
+    const asking = await call("agent", `${L}/removals`, { kind: "delete", ids: [folder.id, loose.ref, inside.id] });
+    // The sheet goes with its folder: it is not asked twice.
+    expect(asking.body).toMatchObject({ kind: "delete", state: "waiting", pages: 3, entries: [{ kind: "folder", title: "Essais", pages: 2 }, { kind: "write", title: "Essai 2", pages: 1 }] });
+    const id = asking.body.id as string;
+    expect(asking.body.ticket).toBeUndefined();
+    expect(await refs("Camille")).toEqual(expect.arrayContaining(["try-1", "try-2", "try-3"]));
+    // No answer, a made-up button, somebody without an agent: nothing moves.
+    expect((await call("agent", `${L}/removals/${id}/answer`, { answer: "yes" })).status).toBe(403);
+    expect((await call("agent", `${L}/removals/${id}/answer`, { answer: "yes", ticket: "guess" })).status).toBe(403);
+    expect((await call("Camille", `${L}/removals/${id}/answer`, { answer: "yes", said: "oui" })).status).toBe(403);
+    // Another agent, of another person, does not even know the question.
+    expect((await call("noraAgent", `${L}/removals/${id}/answer`, { answer: "yes", said: "oui" })).status).toBe(404);
+    // Something new in the folder: the yes was not about it.
+    file("page", "try-4", "Essai 4", folder.id);
+    expect((await call("agent", `${L}/removals/${id}`, { ticket: true })).body).toMatchObject({ state: "changed" });
+    expect((await call("agent", `${L}/removals/${id}/answer`, { answer: "yes", said: "oui" })).status).toBe(409);
+    expect(await refs("Camille")).toContain("try-1");
+
+    const again = (await call("agent", `${L}/removals`, { kind: "delete", ids: [folder.id, loose.id] })).body.id as string;
+    expect((await call("agent", `${L}/removals/${again}/answer`, { answer: "yes", said: "oui  vas-y" })).body).toMatchObject({ state: "done", titles: ["Essais", "Essai 2"], failed: [] });
+    for (const ref of ["try-1", "try-2", "try-3", "try-4"]) expect(await refs("Camille")).not.toContain(ref);
+    expect((await call("agent", `${L}/removals/${again}/answer`, { answer: "yes", said: "oui" })).status).toBe(409);
+    expect((await call("agent", `${L}/removals/${again}`, {})).body).toMatchObject({ state: "done" });
+    // They wrote it: a line in the inbox keeps their words. Everything can come back.
+    const line = store.db.prepare("SELECT title, summary, excerpt FROM notifications WHERE subject_kind = 'removal' AND recipient = ?").all(camille.id);
+    expect(line).toEqual([{ title: "Essais, Essai 2", summary: expect.stringContaining("Aide"), excerpt: "« oui vas-y »" }]);
+    expect((await call("Camille", "/id/inbox?view=all")).status).toBe(200);
+    expect((await call("Camille", `${L}/folders/${folder.id}/restore`, {})).status).toBe(200);
+    expect(await refs("Camille")).toContain("try-1");
+  });
+
+  it("lets a person say no to an agent, and gives it no more rights than theirs", async () => {
+    const mine = file("page", "keep-me", "À garder");
+    const asking = (await call("agent", `${L}/removals`, { kind: "delete", ids: [mine.id] })).body.id as string;
+    expect((await press(asking, "no")).body).toMatchObject({ state: "refused", titles: [] });
+    expect((await press(asking, "yes")).status).toBe(403);
+    expect((await call("agent", `${L}/removals/${asking}/answer`, { answer: "yes", said: "oui" })).status).toBe(409);
+    expect(await refs("Camille")).toContain("keep-me");
+    // Léa only looks: her agent cannot even ask. A project is for whoever leads it.
+    expect((await call("leaAgent", `${L}/removals`, { kind: "delete", ids: [mine.id] })).status).toBe(403);
+    expect((await call("noraAgent", `${L}/removals`, { kind: "delete", ids: [project] })).status).toBe(403);
+    expect((await call("agent", `${L}/removals`, { kind: "delete", ids: ["nothing"] })).status).toBe(404);
+    expect((await call("agent", `${L}/removals`, { kind: "delete" })).status).toBe(400);
+  });
+
+  it("empties the archives for an agent only when the person presses the button", async () => {
+    const page = file("page", "erase-1", "À effacer");
+    await call("Camille", `${L}/pages`, { kind: "page", ref: "erase-1", title: "x" }, "DELETE");
+    const one = (await call("agent", `${L}/removals`, { kind: "empty", ids: [page.id] })).body;
+    expect(one).toMatchObject({ state: "waiting", pages: 1, entries: [{ title: "À effacer" }] });
+    // Nobody can bring it back: words passed on by an agent are not enough.
+    expect((await call("agent", `${L}/removals/${one.id}/answer`, { answer: "yes", said: "oui" })).status).toBe(403);
+    // Nora did not make it and does not lead the project.
+    expect((await call("noraAgent", `${L}/removals`, { kind: "empty", ids: [page.id] })).status).toBe(403);
+    asked.length = 0;
+    expect((await press(one.id, "yes")).body).toMatchObject({ state: "done", titles: ["À effacer"], failed: [] });
+    expect(asked).toEqual(['POST /api/v1/dada/pages/erase {"artifactId":"erase-1"}']);
+    expect((await archives("Camille")).pages.map((p) => p.ref)).not.toContain("erase-1");
+    // Without ids: all this person may erase, as it was when asked. Something deleted since is not in the yes.
+    file("page", "erase-2", "Après");
+    file("page", "erase-3", "Encore après");
+    await call("Camille", `${L}/pages`, { kind: "page", ref: "erase-2", title: "x" }, "DELETE");
+    const all = (await call("agent", `${L}/removals`, { kind: "empty" })).body;
+    await call("Camille", `${L}/pages`, { kind: "page", ref: "erase-3", title: "x" }, "DELETE");
+    expect((await press(all.id, "yes")).body.titles).toContain("Après");
+    expect((await archives("Camille")).pages.map((p) => p.ref)).toEqual(["erase-3"]);
+    await call("Camille", `${L}/deleted/empty`, { ids: (await archives("Camille")).pages.map((p) => p.id) });
   });
 
   it("renames each kind where it is kept, for who may edit", async () => {

@@ -13,8 +13,8 @@ import type { Sheets } from "./sheet.ts";
  *   POST   /items/:id/restore      brings a page back where it was
  *   POST   /deleted/empty          {ids}  erases these for good → {erased, failed}
  *
- * Mounted under /id/api/library. The changes are for people in their browser only: agents are promised to people
- * as never deleting a page.
+ * Mounted under /id/api/library. The changes are for people in their browser only: an agent asks them first
+ * (removals.ts).
  */
 
 /** The bricks that keep the content: what core cannot rename or erase by itself. */
@@ -29,15 +29,14 @@ export interface PageKeepers {
 
 export interface ArchiveDeps {
   library: Library;
-  keepers: () => PageKeepers;
-  nameOf: (userId: string) => string;
+  archives: Archives;
   viewer: (res: Response) => Viewer;
   /** The caller is a person in their browser. */
   inBrowser: (res: Response) => boolean;
 }
 
 export class Archives {
-  constructor(private readonly deps: Pick<ArchiveDeps, "library" | "keepers" | "nameOf">) {}
+  constructor(private readonly deps: { library: Library; keepers: () => PageKeepers; nameOf: (userId: string) => string }) {}
 
   private get db(): DatabaseSync {
     return this.deps.library.db;
@@ -134,8 +133,7 @@ export class Archives {
 }
 
 export function archiveRoutes(deps: ArchiveDeps): Router {
-  const { library } = deps;
-  const archives = new Archives(deps);
+  const { library, archives } = deps;
   const api = express.Router();
   const json = express.json({ limit: "256kb" });
   const handle = (fn: (viewer: Viewer, req: Request) => unknown, opts: { people?: boolean } = {}) => async (req: Request, res: Response) => {

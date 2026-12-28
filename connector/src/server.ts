@@ -23,6 +23,7 @@ import { fileAfterPublish, folderField, LIBRARY_INSTRUCTIONS, registerLibraryToo
 import { registerSmallChanges } from "./small-changes.js";
 import { proposeChange, registerWorkTools, WORK_INSTRUCTIONS } from "./work-tools.js";
 import { DECISION_CARD_URI, registerAskToPublish } from "./chat-confirm.js";
+import { registerDeleteTools } from "./delete-tools.js";
 import { LIVE_INSTRUCTIONS, registerLiveTools } from "./live-tools.js";
 import { registerSkillTools, SKILL_INSTRUCTIONS } from "./skill-tools.js";
 import { checkRules, checksField, questionField, RULE_INSTRUCTIONS, withNote } from "./rule-checks.js";
@@ -299,6 +300,7 @@ export function createServer(options: ConnectorOptions): McpServer {
   if (options.library) registerRoleTools(server, options.library);
   if (options.library) {
     registerLibraryTools(server, options.library);
+    registerDeleteTools(server, options.library);
     registerLiveTools(server, options.library);
     registerCanvasTools(server, options.library);
     registerSheetTools(server, options.library);

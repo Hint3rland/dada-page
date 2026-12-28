@@ -7,7 +7,8 @@ import { errorBox, esc, page } from "./views.ts";
 import { mentionsRouter, type MentionDeps } from "./mentions.ts";
 import { NAV_CSS, navScript } from "./nav-script.ts";
 import { embedAnnotateScript } from "./embed-annotate.ts";
-import { archiveRoutes, type PageKeepers } from "./archives.ts";
+import { archiveRoutes, Archives, type PageKeepers } from "./archives.ts";
+import { removalRoutes, type RemovalDeps } from "./removals.ts";
 import { Covers, coversRouter } from "./covers.ts";
 import { SCRIPT_CACHE, live, tr, trScript } from "./lang/index.ts";
 
@@ -68,6 +69,9 @@ export interface LibraryDeps {
   mentions?: Omit<MentionDeps, "store" | "library">;
   /** The bricks that keep the pages' content: without them, no archives of pages. */
   keepers?: () => PageKeepers;
+  /** The agent behind a request: it may ask the person it works for to delete something (removals.ts). */
+  agentOf?: RemovalDeps["agentOf"];
+  onRemoval?: RemovalDeps["told"];
   /** Answers the page server: which of these pages nobody may open any more, by their public link either. */
   internalCall: (req: Request) => boolean;
   /** Sites that show Dada pages in a frame and may ask for annotations (DADA_EMBED_ORIGINS). */
@@ -114,7 +118,11 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
   const v = (res: Response) => res.locals.viewer as Viewer;
   const covers = new Covers(library.db, library);
   api.use("/covers", coversRouter(covers, v));
-  if (deps.keepers) api.use(archiveRoutes({ library, keepers: deps.keepers, nameOf: (id) => store.userById(id)?.name ?? "", viewer: v, inBrowser: (res) => res.locals.browser === true }));
+  if (deps.keepers) {
+    const archives = new Archives({ library, keepers: deps.keepers, nameOf: (id) => store.userById(id)?.name ?? "" });
+    api.use(archiveRoutes({ library, archives, viewer: v, inBrowser: (res) => res.locals.browser === true }));
+    if (deps.agentOf) api.use(removalRoutes({ library, archives, viewer: v, agentOf: deps.agentOf, told: deps.onRemoval }));
+  }
   const handle = (fn: (req: Request, res: Response) => unknown) => (req: Request, res: Response) => {
     try {
       const out = fn(req, res);
@@ -267,8 +275,8 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
     json,
     handle((req, res) => {
       const contents = (req.body as { contents?: unknown } | undefined)?.contents === true;
-      // An agent may take away an empty folder; it never deletes a page.
-      if (contents && !res.locals.browser) throw new LibraryError(403, "Only a person can delete a folder that holds something, in Dada Page.");
+      // An agent may take away an empty folder. For what holds pages, it asks the person first (removals.ts).
+      if (contents && !res.locals.browser) throw new LibraryError(403, "This folder holds something: ask the person first, with ask_to_delete.");
       library.deleteFolder(v(res), String(req.params.id), { contents });
       return { ok: true };
     }),
