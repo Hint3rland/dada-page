@@ -45,7 +45,7 @@ const DAY = 86_400_000;
 export const KEPT_DAYS = 365;
 /** The same person coming back sooner is still the same opening. */
 export const AGAIN_MS = 30 * 60_000;
-/** Set in the browser of someone who refuses, at their request. The library reads it too (web patch 0148). */
+/** Set in the browser of someone who refuses, at their request. The library reads it too (web patch 0149). */
 export const NO_VIEWS_COOKIE = "dada_no_views";
 
 const plain = (email: string) => email.trim().toLowerCase();

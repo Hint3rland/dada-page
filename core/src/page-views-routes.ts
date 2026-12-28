@@ -86,7 +86,7 @@ export class ViewsDesk {
   }
 
   /**
-   * The library says a page open to anyone with the link was opened (web patch 0148). Its visitor's headers are read
+   * The library says a page open to anyone with the link was opened (web patch 0149). Its visitor's headers are read
    * here and forgotten. `principal`: the member who is signed in there, if any.
    */
   async openedPublicly(input: Record<string, unknown>): Promise<void> {
