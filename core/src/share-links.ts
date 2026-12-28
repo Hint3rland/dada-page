@@ -318,6 +318,16 @@ export class ShareLinks {
       return [{ workspace_id: link.workspace_id, kind: link.kind, ref: link.ref, caps: LEVEL_CAPS[level], download: link.allow_download }];
     });
   }
+  /** Everyone invited by their own address to one page of the team, on the links that are open now. */
+  invited(workspaceId: string): { kind: SharedKind; ref: string; email: string; level: Level; opened: boolean }[] {
+    const rows = this.db.prepare("SELECT * FROM share_links WHERE workspace_id = ? AND active = 1 AND lock = 'email' ORDER BY updated_at").all(workspaceId);
+    return rows.flatMap((r) => {
+      const link = this.row(r)!;
+      if (ended(link.expires_at, Date.now())) return [];
+      const came = new Set(this.guests(link));
+      return [...new Set([...link.allowed.filter((e) => !e.startsWith("@")), ...came])].map((email) => ({ kind: link.kind, ref: link.ref, email, level: this.levelOf(link, email), opened: came.has(email) }));
+    });
+  }
   /** What an address of the list may do. */
   levelOf(link: ShareLink, email: string): Level {
     return (link.lock === "email" && link.allowed.includes(email) && link.levels[email]) || "view";

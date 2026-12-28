@@ -26,12 +26,12 @@ export function freeMemberLimit(env: NodeJS.ProcessEnv = process.env): number {
   return Number.isFinite(n) && n > 0 ? n : 3;
 }
 
-/** A message when the team cannot invite anyone else on its plan, else null. */
+/** A message when the team cannot take one more member on its plan, else null. Guests are free: never ask for them. */
 export function memberLimitMessage(config: Config, store: Store, ws: Workspace): string | null {
   if (hasPaidFeatures(ws) || (config.mode !== "hosted" && ws.plan === "selfhost")) return null;
   const fromSite = parseInt(store.getSetting("cell.max_members") ?? "", 10);
   const limit = Number.isFinite(fromSite) && fromSite > 0 ? fromSite : freeMemberLimit();
   if (store.seatCount(ws.id) < limit) return null;
   const where = config.mode === "hosted" ? tr("Passe à l’abonnement") : tr("Passe à l’abonnement depuis « Vos organisations »");
-  return tr`Le plan gratuit permet ${limit} personnes (invitations en attente comprises). ${where} pour inviter plus de monde.`;
+  return tr`Le plan gratuit permet ${limit} membres (invitations en attente comprises, invités à part). ${where} pour en ajouter.`;
 }

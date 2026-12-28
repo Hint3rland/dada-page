@@ -33,6 +33,9 @@ A small Node service (`core/`). It owns people and teams. Everything else trusts
   in `DADA_OWNER_EMAIL` can do it.
 - **Team:** owner, admin, member. Invitations are single-use links valid 14 days. Disabling someone ends
   their sessions, their agent access, and their library access.
+- **Guests:** someone invited into a project only. They see that project and nothing else of the team. They are
+  free and never count, in the subscription or in the free plan's limit. Taken out of their last project, they
+  leave the team; a new invitation brings them back.
 - **Sign-in server:** OpenID Connect and OAuth 2.1 (`oidc-provider`, MIT). Issuer `https://<app>/id`.
   - artifact-server signs people in through it (generic OIDC, public client with PKCE). No password
     lives in artifact-server.
