@@ -40,7 +40,7 @@ DADA_PUBLIC_URL=https://pages.example.com DADA_INTERNAL_SECRET=... npm start
 | `/id/login`, `/id/logout` | Sign in and out. With e-mail: a 6-digit code and a one-click link (10 minutes, 5 tries, works only in the browser that asked). Without e-mail: a password. |
 | `/id/oauth/<google\|microsoft>` | Optional sign-in with Google or Microsoft. |
 | `/id/welcome`, `/id/space`, `/id/ready` | First time: your name, your team space (optionally open to everyone at your e-mail domain), then "C'est prêt". |
-| `/id/team` | Members, roles, invitation links. |
+| `/id/team` | Members (they make the subscription), guests (free) with their projects, open invitations. Owners and admins change someone's place there. |
 | `/id/invite/<token>` | Accept an invitation. |
 | `/id/connect` | The address to add in Claude or ChatGPT. |
 | `/id/switch/<team>` | Switch to another team you belong to. |

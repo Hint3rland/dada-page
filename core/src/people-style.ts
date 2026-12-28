@@ -62,5 +62,5 @@ export const peopleStyle = (): string =>
 .share .sh-tip b{font-weight:500;color:var(--d-ink-2,#73726e)}
 .share .sh-foot{margin-top:28px}
 .share .sh-tip:empty{display:none}
-@media (max-width:560px){.share .sh-invite{flex-wrap:wrap}.share .sh-field{flex-basis:100%}}
+@media (max-width:560px){.share .sh-invite{flex-wrap:wrap}.share .sh-field{flex-basis:100%}.share .sh-who>small{white-space:normal}}
 </style><script>document.addEventListener("click",(e)=>{const b=e.target.closest("[data-copy-text]");if(!b)return;navigator.clipboard.writeText(b.dataset.copyText).then(()=>{b.textContent="${tr("Copié")}";setTimeout(()=>b.textContent="${tr("Copier le lien")}",1500)})});</script>`;

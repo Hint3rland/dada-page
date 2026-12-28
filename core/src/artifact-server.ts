@@ -121,12 +121,17 @@ export class ArtifactServerBridge {
     return this.asOwner(workspaceId, (call) => ArtifactServerBridge.members(call));
   }
 
-  /** Lets a person into the library (or back in after being disabled). */
+  /** Lets a person into the library (or back in after being disabled), and keeps their place there in step with the team's. */
   async admit(workspaceId: string, email: string, displayName: string, role: Role): Promise<void> {
     if (!this.enabledFor(workspaceId)) return;
     await this.asOwner(workspaceId, async (call) => {
       const existing = (await ArtifactServerBridge.members(call)).find((m) => m.email.toLowerCase() === email.toLowerCase());
+      const place = role === "owner" || role === "admin" ? "administrator" : "member";
       if (existing) {
+        if (existing.role && existing.role !== place) {
+          const res = await call(`/api/v1/members/${encodeURIComponent(existing.id)}/role`, { method: "POST", body: JSON.stringify({ role: place }) });
+          if (!res.ok) throw new Error(`artifact-server role: ${res.status} ${await res.text()}`);
+        }
         if (existing.status && existing.status !== "active") {
           const res = await call(`/api/v1/members/${encodeURIComponent(existing.id)}/activate`, { method: "POST" });
           if (!res.ok) throw new Error(`artifact-server activate: ${res.status} ${await res.text()}`);
@@ -135,7 +140,7 @@ export class ArtifactServerBridge {
       }
       const res = await call("/api/v1/members", {
         method: "POST",
-        body: JSON.stringify({ email, displayName, role: role === "owner" || role === "admin" ? "administrator" : "member" }),
+        body: JSON.stringify({ email, displayName, role: place }),
       });
       if (!res.ok) throw new Error(`artifact-server admit: ${res.status} ${await res.text()}`);
     });

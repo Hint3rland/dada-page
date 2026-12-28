@@ -54,7 +54,7 @@ import { aiConfigFromEnv, anthropicComplete, mountLive, type AiComplete } from "
 import { reportRoutes, Reports } from "./reports.ts";
 import { updateRoutes, Updates } from "./updates.ts";
 import { Support, supportGuard, supportRoutes } from "./support.ts";
-import { teamPage } from "./team-page.ts";
+import { guestCount, pageGuests, teamPage } from "./team-page.ts";
 import { Usage, usageRoutes } from "./usage.ts";
 import { accessRoutes } from "./access-links.ts";
 import { mountMove } from "./move-routes.ts";
@@ -305,7 +305,7 @@ export async function createApp(
   app.use(signIn.router);
   // Hosted organisations have a storage limit (base + the "Stockage" option); self-hosted installs do not.
   const quota = new StorageQuota(store, config.dataDir, Boolean(hub));
-  if (hub) app.use(hubCellRoutes({ config, store, currentUser, finish: signIn.finish, storage: () => quota.state() }, hub));
+  if (hub) app.use(hubCellRoutes({ config, store, currentUser, finish: signIn.finish, storage: () => quota.state(), guests: (workspaceId) => guestCount(store, library, links, workspaceId) }, hub));
   if (hubLink) {
     app.use(hubCellRoutes({ config, store, currentUser, finish: signIn.finish }, () => hubLink.side()));
     app.use(hubLinkRoutes({ config, store, form, sameOrigin, requireUser, pushNow: () => usage.push() }, hubLink));
@@ -384,8 +384,37 @@ export async function createApp(
         }),
       );
     }
-    res.send(teamPage(store, library, config, user, workspace.id, role, {}));
+    res.send(team(user, workspace.id, role));
   });
+
+  const team = (user: User, workspaceId: string, role: Role, opts: Parameters<typeof teamPage>[4] = {}) => teamPage({ store, library, links, config }, user, workspaceId, role, opts);
+  /**
+   * Another place in the team for someone who is in it: admin, member (counted in the subscription) or guest (free).
+   * Says why not, or null. The library goes first: if it cannot follow, nothing changes here.
+   */
+  const changeRole = async (workspace: Workspace, person: User, from: Role, to: Exclude<Role, "owner">): Promise<string | null> => {
+    if (from === to) return null;
+    if (to === "guest" && !library.access.projectsKept(workspace.id, person.id).length)
+      return tr`${person.name || person.email} n'est dans aucun projet. Ajoute d'abord cette personne à un projet : un invité ne voit que les siens.`;
+    const limit = from === "guest" ? memberLimitMessage(config, store, workspace) : null;
+    if (limit) return limit;
+    await bridge.admit(workspace.id, person.email, person.name || person.email, to);
+    store.setMemberRole(workspace.id, person.id, to);
+    return null;
+  };
+  /** A guest leaves the team: no project, no agent, no session left. If the library cannot follow, they stay listed, to try again. */
+  const guestLeaves = async (workspaceId: string, guest: User) => {
+    await bridge.deactivate(workspaceId, guest.email);
+    library.access.removeEverywhere(workspaceId, guest.id);
+    store.removeGuest(workspaceId, guest.id);
+    if (!store.membershipsOf(guest.id).length) await revokeGrants(provider, store, guest.id);
+  };
+  /** After someone was taken out of a project: a guest with no project left leaves the team too. */
+  const leftProject = async (workspaceId: string, userId: string) => {
+    const guest = store.membership(workspaceId, userId)?.role === "guest" ? store.userById(userId) : null;
+    if (!guest || library.access.projectsKept(workspaceId, userId).length) return;
+    await guestLeaves(workspaceId, guest).catch((error: unknown) => console.error("team sync:", error));
+  };
 
   app.post("/id/team/invite", form, sameOrigin, async (req, res) => {
     const user = requireUser(req, res);
@@ -393,16 +422,27 @@ export async function createApp(
     const { workspace, role } = currentWorkspace(req, user)!;
     if (!canManage(role)) return res.status(403).send(tr("Seuls les propriétaires et admins peuvent inviter."));
     const email = String(req.body.email ?? "");
-    const newRole = (String(req.body.role ?? "member") === "admin" ? "admin" : "member") as Role;
+    const newRole = String(req.body.role ?? "member") === "admin" ? "admin" : "member";
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) {
-      return res.status(400).send(teamPage(store, library, config, user, workspace.id, role, { error: "Adresse email invalide." }));
+      return res.status(400).send(team(user, workspace.id, role, { error: "Adresse email invalide." }));
     }
     const existing = store.userByEmail(email);
-    if (existing && store.membership(workspace.id, existing.id)?.status === "active") {
-      return res.status(400).send(teamPage(store, library, config, user, workspace.id, role, { error: tr("Cette personne fait déjà partie de l'équipe.") }));
+    const already = existing && store.membership(workspace.id, existing.id);
+    // A guest already has an account here: they become a member at once.
+    if (existing && already?.status === "active" && already.role === "guest") {
+      try {
+        const error = await changeRole(workspace, existing, "guest", newRole);
+        return res.status(error ? 402 : 200).send(team(user, workspace.id, role, error ? { error } : { done: tr`${existing.name || existing.email} fait maintenant partie de l'équipe.` }));
+      } catch (error) {
+        console.error("team sync:", error);
+        return res.status(502).send(team(user, workspace.id, role, { error: syncError() }));
+      }
+    }
+    if (already?.status === "active") {
+      return res.status(400).send(team(user, workspace.id, role, { error: tr("Cette personne fait déjà partie de l'équipe.") }));
     }
     const limit = memberLimitMessage(config, store, workspace);
-    if (limit) return res.status(402).send(teamPage(store, library, config, user, workspace.id, role, { error: limit }));
+    if (limit) return res.status(402).send(team(user, workspace.id, role, { error: limit }));
     const { token } = store.createInvite(workspace.id, email, newRole, user.id);
     const inviteLink = `${config.publicUrl}/id/invite/${token}`;
     let mailed = false;
@@ -414,7 +454,7 @@ export async function createApp(
         console.error("mail:", error);
       }
     }
-    res.send(teamPage(store, library, config, user, workspace.id, role, { inviteLink, invitedEmail: normalizeEmail(email), mailed }));
+    res.send(team(user, workspace.id, role, { inviteLink, invitedEmail: normalizeEmail(email), mailed }));
   });
 
   app.post("/id/team/revoke-invite", form, sameOrigin, (req, res) => {
@@ -433,10 +473,16 @@ export async function createApp(
     if (!canManage(role)) return res.status(403).end();
     const target = store.userById(String(req.body.user ?? ""));
     const membership = target && store.membership(workspace.id, target.id);
-    if (!target || !membership || membership.role === "owner") return res.redirect("/id/team");
+    if (!target || !membership || membership.role === "owner" || target.id === user.id) return res.redirect("/id/team");
     const action = String(req.body.action ?? "");
     try {
-      if (action === "disable") {
+      if (action === "admin" || action === "member" || action === "guest") {
+        const error = membership.status === "active" ? await changeRole(workspace, target, membership.role, action) : null;
+        if (error) return res.status(action === "guest" ? 400 : 402).send(team(user, workspace.id, role, { error }));
+      } else if (action === "disable" && membership.role === "guest") {
+        store.revokeProjectInvites(workspace.id, target.email);
+        await guestLeaves(workspace.id, target);
+      } else if (action === "disable") {
         store.setMemberStatus(workspace.id, target.id, "disabled");
         await revokeGrants(provider, store, target.id);
         await bridge.deactivate(workspace.id, target.email);
@@ -447,7 +493,7 @@ export async function createApp(
       res.redirect("/id/team");
     } catch (error) {
       console.error("team sync:", error);
-      res.status(502).send(teamPage(store, library, config, user, workspace.id, role, { error: syncError() }));
+      res.status(502).send(team(user, workspace.id, role, { error: syncError() }));
     }
   });
 
@@ -1132,8 +1178,7 @@ export async function createApp(
       library.access.setMember(project.id, existing.id, role, a.user.id);
       return { kind: "added", email, name: existing.name || email };
     }
-    const limit = memberLimitMessage(config, store, workspace);
-    if (limit) return { kind: "error", email, error: limit };
+    // Guests are free, on every plan: no limit here.
     const { token } = store.createInvite(workspace.id, email, "guest", a.user.id, { id: project.id, role });
     const link = `${config.publicUrl}/id/invite/${token}`;
     let mailed = false;
@@ -1169,7 +1214,7 @@ export async function createApp(
     const out = (await r.json().catch(() => ({}))) as { error?: string };
     if (!r.ok) throw new WorkError(r.status === 409 ? 409 : 502, r.status === 409 ? tr("Quelqu'un a changé la page depuis. Ouvre ses versions pour choisir laquelle rétablir.") : tr`Rien n'a changé : ${out.error ?? tr`erreur ${r.status}`}`);
   };
-  mountWork(app, { here, live, seal, ...(config.internalSecret ? { putBack } : {}), store, library, work, versions, actor, keyActor, publicUrl: config.publicUrl, form, sameOrigin, notifier, setup: new Setup(store.db), themes, invite: inviteToProject, cloud: (a, p, req) => cloudBlock?.(a, p, req) ?? "" });
+  mountWork(app, { here, live, seal, ...(config.internalSecret ? { putBack } : {}), store, library, work, versions, actor, keyActor, publicUrl: config.publicUrl, form, sameOrigin, notifier, setup: new Setup(store.db), themes, invite: inviteToProject, leftProject, pageGuests: (workspaceId, projectId) => pageGuests(store, library, links, workspaceId, projectId), cloud: (a, p, req) => cloudBlock?.(a, p, req) ?? "" });
   // Comment statuses, intents, priorities, roles and the event feed (artifact-server keeps the comments).
   mountComments(app, { comments: new Comments(store.db), library, actor, notifier });
   mountInbox(app, { store, notifier, actor, form, sameOrigin });

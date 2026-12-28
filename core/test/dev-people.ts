@@ -1,39 +1,71 @@
+/**
+ * A team to look at the Team and Members pages: `npx tsx test/dev-people.ts`, then http://localhost:4779.
+ * A pretend hosted site answers for the plan. /tmp/devpeople/info.json holds the owner's cookie, for captures.
+ */
 import { mkdirSync, writeFileSync } from "node:fs";
 import express from "express";
 import type { ArtifactServerBridge } from "../src/artifact-server.ts";
 import { createApp } from "../src/app.ts";
 import { loadConfig } from "../src/config.ts";
-import { Store } from "../src/db.ts";
-import { LogMailer } from "../src/mail.ts";
+import { Store, type Role } from "../src/db.ts";
 import { Library } from "../src/library.ts";
+import { LogMailer } from "../src/mail.ts";
 import { Browser, fakeBridge, signInWithCode } from "./helpers.ts";
-const PORT = 4779; const base = `http://localhost:${PORT}`;
-const hub = express();
-hub.get("/id/cells/plan", (_q, r) => void r.json({ paid: true, status: "active", period: "month", seats: 3, seat_amount: 1000, options: [], total: 3000, currency: "usd", trial_end: null, manage_url: "https://app.example.com/plan" }));
-hub.get("/id/cells/orgs", (_q, r) => void r.json({ orgs: [{ name: "Studio Nord", url: base, current: true }] }));
-hub.listen(4790);
-const config = loadConfig({ DADA_PUBLIC_URL: base, DADA_DATA_DIR: ":memory:", DADA_INTERNAL_SECRET: "s3cret" });
-const store = new Store(":memory:"); const mailer = new LogMailer();
-const { app } = await createApp(config, store, { mailer, bridge: fakeBridge() as unknown as ArtifactServerBridge, social: [], hub: { url: "http://localhost:4790", cellId: "c1", cellToken: "t" } });
-app.listen(PORT);
+
+const PORT = 4779;
+const HUB = 4790;
+const base = `http://localhost:${PORT}`;
+
+const store = new Store(":memory:");
+const mailer = new LogMailer();
 const ws = store.createWorkspace("Studio Nord", "pro");
-const add = (mail: string, name: string, role: "owner" | "admin" | "member" | "guest") => { const u = store.createUser(mail, name); store.addMember(ws.id, u.id, role); return u; };
-const cam = add("camille@studio-nord.test", "Camille Martin", "owner");
+const add = (email: string, name: string, role: Role) => {
+  const user = store.createUser(email, name);
+  store.addMember(ws.id, user.id, role);
+  return user;
+};
+const camille = add("camille@studio-nord.test", "Camille Martin", "owner");
 add("nora@studio-nord.test", "Nora Lefèvre", "admin");
 add("sam@studio-nord.test", "Sam Diallo", "member");
 const lea = add("lea@maison-aube.test", "Léa Fontaine", "guest");
 const hugo = add("hugo@son-et-cie.test", "Hugo Petit", "guest");
-const lib = new Library(store.db); const v = { userId: cam.id, workspaceId: ws.id, role: "owner" as const };
-const film = lib.ensurePath(v, "Film Nord"); const vit = lib.ensurePath(v, "Vitrines d'hiver");
-for (const n of ["Dossier de presse", "Laboratoire", "Site web"]) lib.ensurePath(v, n);
-lib.access.setMember(film.id, lea.id, "client", cam.id); lib.access.setMember(vit.id, lea.id, "client", cam.id); lib.access.setMember(film.id, hugo.id, "editor", cam.id);
-store.createInvite(ws.id, "paul@maison-aube.test", "guest", cam.id, { id: film.id, role: "client" });
-lib.upsertItem(v, { kind: "write", ref: "doc_devis", title: "Devis du film", url: "/id/write/d/doc_devis", folderId: film.id });
-const now = new Date().toISOString();
-store.db.prepare("INSERT INTO share_links (id,workspace_id,kind,ref,token,lock,created_by,updated_by,updated_at) VALUES ('l1',?,'write','doc_devis','tok','email',?,?,?)").run(ws.id, cam.id, cam.id, now);
-store.db.prepare("INSERT INTO share_guests VALUES ('l1','compta@maison-aube.test',?,?)").run(now, now);
-store.db.prepare("INSERT INTO share_guests VALUES ('l1','direction@maison-aube.test',?,NULL)").run(now);
-const owner = new Browser(() => base); await signInWithCode(owner, mailer, cam.email);
+
+const hub = express();
+hub.get("/id/cells/plan", (_req, res) => {
+  const seats = store.seatCount(ws.id);
+  res.json({ paid: true, status: "active", period: "month", seats, seat_amount: 1000, options: [], total: seats * 1000, currency: "usd", trial_end: null, manage_url: "https://app.example.com/plan" });
+});
+hub.get("/id/cells/orgs", (_req, res) => void res.json({ orgs: [{ name: "Studio Nord", url: base, current: true }] }));
+hub.listen(HUB);
+
+const config = loadConfig({ DADA_PUBLIC_URL: base, DADA_DATA_DIR: ":memory:", DADA_INTERNAL_SECRET: "s3cret" });
+const { app } = await createApp(config, store, {
+  mailer,
+  bridge: fakeBridge() as unknown as ArtifactServerBridge,
+  social: [],
+  hub: { url: `http://localhost:${HUB}`, cellId: "c1", cellToken: "t" },
+});
+app.listen(PORT);
+
+const lib = new Library(store.db);
+const owner = { userId: camille.id, workspaceId: ws.id, role: "owner" as const };
+const film = lib.ensurePath(owner, "Film Nord");
+const windows = lib.ensurePath(owner, "Vitrines d'hiver");
+for (const name of ["Dossier de presse", "Laboratoire", "Site web"]) lib.ensurePath(owner, name);
+lib.access.setMember(film.id, lea.id, "client", camille.id);
+lib.access.setMember(windows.id, lea.id, "client", camille.id);
+lib.access.setMember(film.id, hugo.id, "editor", camille.id);
+store.createInvite(ws.id, "paul@maison-aube.test", "guest", camille.id, { id: film.id, role: "client" });
+lib.upsertItem(owner, { kind: "write", ref: "doc_devis", title: "Devis du film", url: "/id/write/d/doc_devis", folderId: film.id });
+
+const browser = new Browser(() => base);
+await signInWithCode(browser, mailer, camille.email);
+await fetch(`${base}/id/api/share/write/doc_devis`, {
+  method: "PUT",
+  headers: { cookie: browser.cookie, "content-type": "application/json", origin: base },
+  body: JSON.stringify({ active: true, lock: "email", allowed: ["compta@maison-aube.test", "direction@maison-aube.test"], levels: { "compta@maison-aube.test": "comment" } }),
+});
+store.db.prepare("UPDATE share_guests SET opened_at = ? WHERE email LIKE 'compta@%'").run(new Date().toISOString());
 mkdirSync("/tmp/devpeople", { recursive: true });
-writeFileSync("/tmp/devpeople/info.json", JSON.stringify({ port: PORT, cookie: owner.cookie, project: film.id }));
+writeFileSync("/tmp/devpeople/info.json", JSON.stringify({ port: PORT, cookie: browser.cookie, project: film.id, lea: lea.id }));
 console.log("ready");

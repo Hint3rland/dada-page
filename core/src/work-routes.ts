@@ -6,7 +6,7 @@ import type { Version, VersionStore } from "./versions.ts";
 import { proposalStatusLabel, reviewOfProposal, TASK_STATUSES, taskStatusLabel, Work, WorkError, type Proposal, type Task, type TaskStatus } from "./work.ts";
 import { esc, icons, page } from "./views.ts";
 import { peopleStyle } from "./people-style.ts";
-import { pageGuests } from "./team-page.ts";
+import { GHOST, pageGuestRow, type PageGuest } from "./team-page.ts";
 import { reviewOf, type Pick } from "./review.ts";
 import { capLabel, CAPS, cleanRoleSet, LEAD, mergeRoles, roleIdFrom, RoleError, roleSetFrom, TEAM_ROLES_SCOPE, TEMPLATES, type Cap, type RoleDef, type RoleSet } from "./project-access.ts";
 
@@ -69,6 +69,10 @@ export interface WorkDeps {
   themes?: Themes;
   /** Invites someone into a project by e-mail (adds a team member right away; anyone else gets a link). */
   invite?: (a: Actor, project: Folder, email: string, role: string) => Promise<ProjectInviteResult>;
+  /** Someone was taken out of a project: a guest with none left leaves the team. */
+  leftProject?: (workspaceId: string, userId: string) => Promise<void>;
+  /** The people invited to one page of a project only, without a place in it. */
+  pageGuests?: (workspaceId: string, projectId: string) => PageGuest[];
   /** Adds the keys of private files to a page shown to this person (see media-access.ts). */
   seal?: (a: Actor, html: string) => string;
   /** Publishes a page's content as this person, if the page people see is still the one described (the history's "Annuler ce changement"). */
@@ -1722,17 +1726,15 @@ ${machines.length ? mrows : tr`<div class="sempty"><span>Aucune machine n'a enco
     const billed = store.workspace(a.workspaceId)?.plan !== "selfhost";
     const team_ = list.filter((m) => m.teamRole !== "guest");
     const guests_ = list.filter((m) => m.teamRole === "guest");
-    const pageOnly = lead ? pageGuests(store.db, a.workspaceId, p.id) : [];
-    const pageRows = pageOnly
-      .map((g) => tr`<li class="${g.opened ? "" : "sh-pending"}"><span class="sh-ghost" style="width:28px;height:28px">@</span><div class="sh-who"><b>${esc(g.email)}</b><small>Voit seulement « ${esc(g.title)} »${g.opened ? "" : tr(" · en attente")}</small></div><span class="sh-rtxt">Lecture</span></li>`)
-      .join("");
+    const pageOnly = (lead ? (deps.pageGuests?.(a.workspaceId, p.id) ?? []) : []).filter((g) => !guests_.some((m) => m.email === g.email));
+    const pageRows = pageOnly.map((g) => pageGuestRow(g, true)).join("");
     // Only leads see who was invited (their addresses stay private until they join).
     const invites = lead ? store.projectInvites(p.id) : [];
     const pendingRows = invites
       .map((i) => {
         const role = label(i.project_role ?? null);
         const until = new Date(i.expires_at).toLocaleDateString(locale(), { day: "numeric", month: "long" });
-        return tr`<li class="sh-pending"><span class="sh-ghost" style="width:28px;height:28px">@</span><div class="sh-who"><b>${esc(i.email)}</b><small>Invitation envoyée · valable jusqu'au ${esc(until)}</small></div><span class="sh-rtxt">${esc(role)}</span>${post("revoke-invite", tr`<input type="hidden" name="id" value="${esc(i.id)}"><button class="sh-x" title="Annuler l'invitation" aria-label="Annuler l'invitation">×</button>`)}</li>`;
+        return tr`<li class="sh-pending">${GHOST}<div class="sh-who"><b>${esc(i.email)}</b><small>Invitation envoyée · valable jusqu'au ${esc(until)}</small></div><span class="sh-rtxt">${esc(role)}</span>${post("revoke-invite", tr`<input type="hidden" name="id" value="${esc(i.id)}"><button class="sh-x" title="Annuler l'invitation" aria-label="Annuler l'invitation">×</button>`)}</li>`;
       })
       .join("");
     const results = (notes.results ?? []).length
@@ -1842,19 +1844,23 @@ ${guests_.length + invites.length + pageOnly.length ? tr`<h3>Invités de ce proj
     if (m.role === "owner" || m.role === "admin" || p.created_by === target.id) throw new WorkError(400, "Owners, admins and the project's creator are always its leads.");
     return target;
   };
-  app.post("/id/projects/:id/members/role", form, sameOrigin, html((a, req, res) => {
+  const takeOut = async (a: Actor, p: Folder, userId: string) => {
+    library.access.removeMember(p.id, userId);
+    await deps.leftProject?.(a.workspaceId, userId);
+  };
+  app.post("/id/projects/:id/members/role", form, sameOrigin, html(async (a, req, res) => {
     const p = project(a, String(req.params.id));
     mayManage(a, p, "members");
     const target = memberTarget(a, p, req.body.user);
-    if (req.body.role === "remove") library.access.removeMember(p.id, target.id);
+    if (req.body.role === "remove") await takeOut(a, p, target.id);
     else library.access.setMember(p.id, target.id, knownRole(a, p, req.body.role), a.user.id);
     res.redirect(`/id/projects/${p.id}/members${q(req)}`);
   }));
-  app.post("/id/projects/:id/members/remove", form, sameOrigin, html((a, req, res) => {
+  app.post("/id/projects/:id/members/remove", form, sameOrigin, html(async (a, req, res) => {
     const p = project(a, String(req.params.id));
     mayManage(a, p, "members");
     const target = memberTarget(a, p, req.body.user);
-    library.access.removeMember(p.id, target.id);
+    await takeOut(a, p, target.id);
     res.redirect(`/id/projects/${p.id}/members${q(req)}`);
   }));
   app.post("/id/projects/:id/members/revoke-invite", form, sameOrigin, html((a, req, res) => {
@@ -1896,7 +1902,7 @@ ${guests_.length + invites.length + pageOnly.length ? tr`<h3>Invités de ce proj
     if (b.user !== undefined) {
       mayManage(a, p, "members");
       const target = memberTarget(a, p, b.user);
-      if (b.role === null || b.role === "") library.access.removeMember(p.id, target.id);
+      if (b.role === null || b.role === "") await takeOut(a, p, target.id);
       else library.access.setMember(p.id, target.id, knownRole(a, p, b.role), a.user.id);
     }
     if (b.email !== undefined) mayManage(a, p, "members", "Only a person sends invitations.");

@@ -140,3 +140,10 @@ Always rebuild `dist/web` before deploying.
 - « Vider les archives » never leaves photos without their folder: a folder that holds some, here or in a sub-folder, loses its pages and stays in the archives with them, to be restored. A folder with only photos has nothing to erase.
 - Core gives the numbers and the thumbnails (`media`, `thumbs` in `/id/api/library/tree`; `media` in `/deleted`; `kept` in the answer of `/deleted/empty`). To ship: core and connector first or together, then this server.
 - Check: `tests/browser/dada-folder-media.ts` with core's `test/dev-nav.ts` (needs ffmpeg).
+
+## Patch 0148 (28 Dec): members and guests in the subscription
+
+- « Réglages > Abonnement » counts the members, at their price, and shows the guests on their own line: free, no limit.
+- Core gives the number (`guests` in `/id/api/plan`): guests of a project, and people who opened a page shared with their address. An older core does not send it, and the line stays out.
+- Changing someone's place in the team (admin, member, guest) is on core's page, « Réglages > Équipe ». Core tells this server (`POST /api/v1/members/:id/role`).
+- Check: core's `test/dev-people.ts` runs a team with members, guests and invitations.
