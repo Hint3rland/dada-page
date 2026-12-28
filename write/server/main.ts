@@ -255,7 +255,7 @@ app.post("/api/docs/:id/files", express.raw({ type: () => true, limit: process.e
   await fs.promises.writeFile(path.join(filesDir(id), name), body);
   res.status(201).json({ url: `${publicUrl}/api/docs/${id}/files/${name}` });
 });
-app.get("/api/docs/:id/files/:name", (req, res) => {
+const sendDocFile = (req: Request, res: Response) => {
   const id = String(req.params.id);
   const name = String(req.params.name);
   const ext = /^[a-f0-9]{32}\.([a-z0-9]{2,4})$/.exec(name)?.[1];
@@ -270,7 +270,10 @@ app.get("/api/docs/:id/files/:name", (req, res) => {
   res.sendFile(path.join(filesDir(id), name), { headers: { "Content-Type": MIME_OF[ext]! } }, (error) => {
     if (error && !res.headersSent) res.status(404).end();
   });
-});
+};
+app.get("/api/docs/:id/files/:name", sendDocFile);
+// For a document shared by link: core checks the link, then asks for the file through the connector.
+app.get("/internal/docs/:id/files/:name", (req, res) => (internalOk(req) ? sendDocFile(req, res) : void res.status(404).json({ error: "Not found." })));
 
 // Fonts: every Google Font, served from here (see server/fonts.ts).
 app.get("/api/fonts/search", (req, res) => {

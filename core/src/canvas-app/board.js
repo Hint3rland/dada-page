@@ -557,7 +557,7 @@ function openFrameMenu(e, btn) {
 $("bigClose").onclick = () => { $("big").classList.remove("open"); $("bigFrame").src = "about:blank"; };
 $("big").onclick = (ev) => { if (ev.target.id === "big") $("bigClose").onclick(); };
 function copy(text, msg) { navigator.clipboard?.writeText(text).then(() => toast(msg, false), () => toast(text, false)); }
-$("shareBtn").onclick = () => copy(`${location.origin}${location.pathname}`, tr("Lien du canvas copié. Les membres qui voient ce projet peuvent l'ouvrir."));
+$("shareBtn").onclick = async () => (await window.dadaShare?.open({ kind: "board", ref: BOOT.id, anchor: $("shareBtn") })) || copy(`${location.origin}${location.pathname}`, tr("Lien du canvas copié. Les membres qui voient ce projet peuvent l'ouvrir."));
 
 /* ---------- versions ---------- */
 if (BOOT.item_id) { $("exportBtn").dataset.export = BOOT.item_id; if (BOOT.folder) $("exportBtn").dataset.exportProject = BOOT.folder.id; } else $("exportBtn").hidden = true;

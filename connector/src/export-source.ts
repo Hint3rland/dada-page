@@ -1,5 +1,7 @@
 import express, { type Express, type Request, type Response } from "express";
 import { timingSafeEqual } from "node:crypto";
+import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import type { ArtifactServerClient } from "./artifact-server.js";
 import { loadDeck, publishDeck, tagAsDeck } from "./deck-tools.js";
 import { normalizeDeck, renderDeck, type DeckInput } from "../../deck/src/index.js";
@@ -14,6 +16,7 @@ import type { WriteBridge } from "./write-bridge.js";
  *   GET /internal/export/deck/:id    {deck, html}      the deck's data and its page
  *   GET /internal/export/page/:id    {html}            the page's current index.html
  *   GET /internal/export/write/:id   {title, markdown} the whole document, every page
+ *   GET /internal/export/write/:id/files/:name  a picture or file of the document, for a page shared by link
  *
  * Sending a project to another organisation (core/src/transfer.ts) reads and makes them whole:
  *
@@ -96,6 +99,19 @@ export function mountExportSource(app: Express, options: ExportSourceOptions): v
       const out = await options.write.state(String(req.params.id), options.internalSecret);
       if (!out) return res.status(404).json({ error: "Document not found." });
       res.set("Cache-Control", "no-store").json(out);
+    } catch (error) {
+      fail(res, error);
+    }
+  });
+  router.get("/write/:id/files/:name", async (req, res) => {
+    const g = guard(req, res);
+    if (!g) return;
+    if (!options.write) return res.status(404).json({ error: "Dada Doc is not set up on this server." });
+    try {
+      const file = await options.write.file(String(req.params.id), String(req.params.name), options.internalSecret);
+      if (!file?.body) return res.status(404).json({ error: "File not found." });
+      res.set({ "Cache-Control": "no-store", "Content-Type": file.headers.get("content-type") ?? "application/octet-stream" });
+      await pipeline(Readable.fromWeb(file.body as never), res).catch(() => res.destroy());
     } catch (error) {
       fail(res, error);
     }

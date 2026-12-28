@@ -212,6 +212,7 @@ $("title").addEventListener("blur", async () => {
 $("back").href = BOOT.back;
 $("folder").textContent = BOOT.folder ? BOOT.folder.name : "";
 $("shareBtn").onclick = async () => {
+  if (await window.dadaShare?.open({ kind: "sheet", ref: BOOT.id, anchor: $("shareBtn") })) return;
   const url = BOOT.item_id ? `${location.origin}/id/library/go/${BOOT.item_id}` : location.href;
   try { await navigator.clipboard.writeText(url); toast(tr("Lien copié : l'équipe l'ouvre avec ses accès")); } catch { toast(url); }
 };
