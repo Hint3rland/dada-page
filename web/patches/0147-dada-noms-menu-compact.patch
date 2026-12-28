@@ -1,0 +1,347 @@
+From 8f5940ae743cbec9b3073acaaf91a69aff258207 Mon Sep 17 00:00:00 2001
+From: christophedbr <88616489+christophedbr@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 16:42:34 +0000
+Subject: [PATCH] =?UTF-8?q?Dada:=20le=20menu=20compact=20montre=20le=20nom?=
+ =?UTF-8?q?=20de=20l'ic=C3=B4ne=20survol=C3=A9e?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/web/src/dada/dada-shell.tsx | 13 +++--
+ apps/web/src/dada/side-foot.css  |  4 ++
+ apps/web/src/dada/side-foot.tsx  | 18 +++----
+ apps/web/src/dada/side-tip.tsx   | 82 +++++++++++++++++++++++++++++
+ tests/browser/dada-side-tip.ts   | 89 ++++++++++++++++++++++++++++++++
+ 5 files changed, 190 insertions(+), 16 deletions(-)
+ create mode 100644 apps/web/src/dada/side-tip.tsx
+ create mode 100644 tests/browser/dada-side-tip.ts
+
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index a82910e..0bc1b55 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -24,6 +24,7 @@ import { DraftFrame, publishKept, StreamFrame, useStreamingDraft } from "./live-
+ import { HereAvatars, HereOnScreen, type HerePerson, useHereRoom } from "./here.tsx";
+ import { Icon, type IconName } from "./icons.tsx";
+ import { footPlanLabel, SideFoot, useUsage } from "./side-foot.tsx";
++import { entryName, SideTip } from "./side-tip.tsx";
+ import { notifyMentions } from "./mentions.ts";
+ import { DadaSettings, quickSettings, sectionOf, type Section } from "./settings.tsx";
+ import { DadaShare } from "./share.tsx";
+@@ -180,11 +181,11 @@ export function DadaShell({
+ }) {
+   const agent = useAgentPanel();
+   const toggleSideRef = useRef<() => void>(() => undefined);
+-  // The compact menu shows icons only: each entry keeps its name as a tooltip, read again after each render
+-  // (React reuses the buttons, so a name set once would stay on the wrong entry).
++  // Open menu: a name can be cut, so each entry keeps it as a tooltip, read again after each render (React reuses the
++  // buttons, so a name set once would stay on the wrong entry). Compact: SideTip shows it, not the browser too.
+   useEffect(() => {
+     document.querySelectorAll<HTMLElement>(".dada-side .dada-si, .dada-side .dada-fo__name").forEach((entry) => {
+-      const name = entry.querySelector("span")?.textContent ?? "";
++      const name = sideCompact ? "" : entryName(entry);
+       if (entry.title !== name) entry.title = name;
+     });
+   });
+@@ -233,6 +234,7 @@ export function DadaShell({
+   }, []);
+   const [sideOpen, setSideOpen] = useState(() => readStored(SIDE_KEY, "1") === "1");
+   const [mobileSide, setMobileSide] = useState(false);
++  const sideCompact = !sideOpen && !mobileSide;
+   const [newOpen, setNewOpen] = useState<NewAnchor | null>(null);
+   const openNew = (event: React.MouseEvent<HTMLElement>, align: "left" | "right" = "left"): void => {
+     const rect = event.currentTarget.getBoundingClientRect();
+@@ -473,7 +475,7 @@ export function DadaShell({
+         <OrgSwitcher />
+         <span className="dada-sp" />
+         {/* The toggle sits at the right of the name. Compact: it takes the logo's place when the pointer is on it. */}
+-        <button aria-label={sideLabel} className="dada-b dada-b--icon dada-desktop dada-side__toggle" onClick={toggleSide} title={sideTitle} type="button">
++        <button aria-label={sideLabel} className="dada-b dada-b--icon dada-desktop dada-side__toggle" onClick={toggleSide} type="button" {...(sideCompact ? { "data-tip": sideTitle } : { title: sideTitle })}>
+           <Icon name="side" />
+         </button>
+       </div>
+@@ -510,9 +512,10 @@ export function DadaShell({
+           tree={tree}
+         />
+       ) : <div className="dada-sh4">{t("Favoris")}</div>}
+-      <SideFoot compact={!sideOpen && !mobileSide} hasCore={hasCore} onBilling={() => openSettings("/review/settings/billing")} onUpdates={() => openSettings("/review/settings/updates")} usage={usage}>
++      <SideFoot hasCore={hasCore} onBilling={() => openSettings("/review/settings/billing")} onUpdates={() => openSettings("/review/settings/updates")} usage={usage}>
+         <WhoMenu here={settingsPath} name={whoName} onSettings={openSettings} plan={footPlanLabel(usage)} sections={quickSettings(hasCore, usage.plan !== null || usage.agent !== null)} />
+       </SideFoot>
++      {sideCompact ? <SideTip /> : null}
+     </aside>
+   );
+ 
+diff --git a/apps/web/src/dada/side-foot.css b/apps/web/src/dada/side-foot.css
+index 31f0dd4..fe5b2c1 100644
+--- a/apps/web/src/dada/side-foot.css
++++ b/apps/web/src/dada/side-foot.css
+@@ -30,6 +30,8 @@
+   .dada-app--3col.is-compact .dada-nudge, .dada-app--3col.is-compact .dada-round--usage:not(.is-low) { display: none; }
+   .dada-app--3col.is-compact .dada-side__me { align-items: flex-start; flex-direction: column-reverse; }
+   .dada-app--3col.is-compact .dada-round { margin-left: 2px; }
++  /* The menu would cut this pill: side-tip.tsx shows the tip at its right instead. */
++  .dada-app--3col.is-compact .dada-round[data-tip]::after { display: none; }
+   .dada-app--3col.is-compact .dada-side__me > .dada-who { flex: none; width: 100%; }
+ }
+ /* Names keep their descenders (« Réglages », « À ranger »): the line was cut at the height of the letters. */
+@@ -41,3 +43,5 @@
+ .dada-round--dark, .dada-round--dark:hover { background-clip: padding-box; border: 2px solid transparent; }
+ .dada-round--dark svg { flex: none; height: 15px; width: 15px; }
+ .dada-round > .dada-ring { height: 22px; width: 22px; }
++/* Compact menu: the name of the icon under the pointer, at its right. */
++.dada-sidetip { background: var(--d-primary); border-radius: 8px; color: var(--d-on-primary); font: 500 12.5px/1.4 var(--d-font); max-width: 280px; overflow-wrap: anywhere; padding: 5px 10px; pointer-events: none; position: fixed; transform: translateY(-50%); white-space: pre-line; width: max-content; z-index: 50; }
+diff --git a/apps/web/src/dada/side-foot.tsx b/apps/web/src/dada/side-foot.tsx
+index 7ab506d..8d083a0 100644
+--- a/apps/web/src/dada/side-foot.tsx
++++ b/apps/web/src/dada/side-foot.tsx
+@@ -84,10 +84,9 @@ export function footPlanLabel({ agent, plan }: Usage): string | null {
+   return planLabel(agent);
+ }
+ 
+-export function SideFoot({ children, compact, hasCore, onBilling, onUpdates, usage }: {
++export function SideFoot({ children, hasCore, onBilling, onUpdates, usage }: {
+   /** The account's button and its menu. */
+   readonly children: ReactNode;
+-  readonly compact: boolean;
+   readonly hasCore: boolean;
+   readonly onBilling: () => void;
+   readonly onUpdates: () => void;
+@@ -98,8 +97,8 @@ export function SideFoot({ children, compact, hasCore, onBilling, onUpdates, usa
+       <Banner usage={usage} />
+       <div className="dada-side__me">
+         {children}
+-        <UsageButton compact={compact} onOpen={onBilling} usage={usage} />
+-        <UpdateButton compact={compact} hasCore={hasCore} onUpdates={onUpdates} />
++        <UsageButton onOpen={onBilling} usage={usage} />
++        <UpdateButton hasCore={hasCore} onUpdates={onUpdates} />
+       </div>
+     </div>
+   );
+@@ -119,11 +118,8 @@ function Banner({ usage }: { readonly usage: Usage }) {
+   return <AgentPlanNudge billing={agent} />;
+ }
+ 
+-/** The tip: our own pill in the open menu; in the compact one, which cuts what sticks out, the browser's. */
+-const tipOf = (compact: boolean, tip: string) => (compact ? { title: tip } : { "data-tip": tip });
+-
+ /** A ring of what is left. With several meters it shows the one that runs out first; the tip says them all. */
+-function UsageButton({ compact, onOpen, usage }: { readonly compact: boolean; readonly onOpen: () => void; readonly usage: Usage }) {
++function UsageButton({ onOpen, usage }: { readonly onOpen: () => void; readonly usage: Usage }) {
+   const meters = metersOf(usage);
+   if (meters.length === 0) return null;
+   const first = meters.reduce((a, b) => (b.left < a.left ? b : a));
+@@ -132,7 +128,7 @@ function UsageButton({ compact, onOpen, usage }: { readonly compact: boolean; re
+   const r = 7.5;
+   const c = 2 * Math.PI * r;
+   return (
+-    <button aria-label={tip} className={`dada-round dada-round--usage ${low ? "is-low" : ""}`} onClick={onOpen} type="button" {...tipOf(compact, tip)}>
++    <button aria-label={tip} className={`dada-round dada-round--usage ${low ? "is-low" : ""}`} onClick={onOpen} type="button" data-tip={tip}>
+       <svg aria-hidden="true" className={`dada-ring ${low ? "is-low" : ""}`} height="20" viewBox="0 0 20 20" width="20">
+         <circle cx="10" cy="10" r={r} />
+         {first.left > 0 ? <circle cx="10" cy="10" r={r} strokeDasharray={`${first.left * c} ${c}`} transform="rotate(-90 10 10)" /> : null}
+@@ -149,7 +145,7 @@ const scriptOf = (html: string): string | undefined => /<script[^>]+src="([^"]*\
+  *   This needs no version number, so it works on every install, whatever way it was updated.
+  * - Self-hosted: a release is out and not installed yet (core asks GitHub). Owners and admins go to its page.
+  */
+-function UpdateButton({ compact, hasCore, onUpdates }: { readonly compact: boolean; readonly hasCore: boolean; readonly onUpdates: () => void }) {
++function UpdateButton({ hasCore, onUpdates }: { readonly hasCore: boolean; readonly onUpdates: () => void }) {
+   const tick = useTick(10 * 60_000);
+   const [reload, setReload] = useState(false);
+   const [release, setRelease] = useState<string | null>(null);
+@@ -179,7 +175,7 @@ function UpdateButton({ compact, hasCore, onUpdates }: { readonly compact: boole
+   if (!reload && release === null) return null;
+   const tip = reload ? t("Nouvelle version · recharger") : t("Version {v} à installer", { v: (release ?? "").replace(/^v/u, "") });
+   return (
+-    <button aria-label={tip} className="dada-round dada-round--dark" onClick={() => (reload ? window.location.reload() : onUpdates())} type="button" {...tipOf(compact, tip)}>
++    <button aria-label={tip} className="dada-round dada-round--dark" onClick={() => (reload ? window.location.reload() : onUpdates())} type="button" data-tip={tip}>
+       <Icon name="dl" />
+     </button>
+   );
+diff --git a/apps/web/src/dada/side-tip.tsx b/apps/web/src/dada/side-tip.tsx
+new file mode 100644
+index 0000000..c6ce2c9
+--- /dev/null
++++ b/apps/web/src/dada/side-tip.tsx
+@@ -0,0 +1,82 @@
++import { useEffect, useState } from "react";
++import { createPortal } from "react-dom";
++
++/** What can be named in the compact menu: its rows, the round buttons, and the star above the favourites. */
++const NAMED = ".dada-si, .dada-fo, .dada-sh4--fav, [data-tip]";
++/** A short wait before the first name, so crossing the menu shows nothing; then each name comes at once. */
++const WAIT = 120;
++
++/** The name of a menu entry, without the initial in the avatar and the unread count. */
++export const entryName = (entry: Element): string =>
++  entry.querySelector("span:not(.dada-who__av):not(.dada-count)")?.textContent?.trim() ?? "";
++
++function nameOf(row: HTMLElement): string {
++  return row.dataset["tip"] ?? entryName(row.querySelector(".dada-fo__name") ?? row);
++}
++
++interface Tip { readonly left: number; readonly name: string; readonly top: number }
++
++/**
++ * The compact menu shows icons only: the name of the one under the pointer (or the keyboard) shows at its right.
++ * Drawn above the app, because the menu cuts what sticks out of it.
++ */
++export function SideTip() {
++  const [tip, setTip] = useState<Tip | null>(null);
++  useEffect(() => {
++    const side = document.querySelector<HTMLElement>(".dada-side");
++    if (side === null) return;
++    let row: HTMLElement | null = null;
++    let shown = false;
++    let timer = 0;
++    const show = (target: HTMLElement): void => {
++      const name = nameOf(target);
++      // Its own menu is open: that menu already says what it is.
++      if (name === "" || !target.isConnected || target.getAttribute("aria-expanded") === "true") return;
++      const box = target.getBoundingClientRect();
++      shown = true;
++      setTip({ left: side.getBoundingClientRect().right + 6, name, top: box.top + box.height / 2 });
++    };
++    const hide = (): void => {
++      window.clearTimeout(timer);
++      shown = false;
++      setTip(null);
++    };
++    const leave = (): void => { row = null; hide(); };
++    const rowAt = (target: EventTarget | null): HTMLElement | null => target instanceof Element ? target.closest<HTMLElement>(NAMED) : null;
++    const over = (event: PointerEvent): void => {
++      if (event.pointerType === "touch") return;
++      const next = rowAt(event.target);
++      if (next === row) return;
++      row = next;
++      window.clearTimeout(timer);
++      // Between two rows, the last name stays until the next one: no blinking.
++      if (next === null) timer = window.setTimeout(hide, WAIT);
++      else if (shown) show(next);
++      else timer = window.setTimeout(() => show(next), WAIT);
++    };
++    const focus = (event: FocusEvent): void => {
++      const next = rowAt(event.target);
++      if (next !== null && (event.target as Element).matches(":focus-visible")) show(next);
++    };
++    side.addEventListener("pointerover", over);
++    side.addEventListener("pointerleave", leave);
++    side.addEventListener("pointerdown", hide);
++    side.addEventListener("focusin", focus);
++    side.addEventListener("focusout", hide);
++    side.addEventListener("scroll", hide, { passive: true });
++    return () => {
++      window.clearTimeout(timer);
++      side.removeEventListener("pointerover", over);
++      side.removeEventListener("pointerleave", leave);
++      side.removeEventListener("pointerdown", hide);
++      side.removeEventListener("focusin", focus);
++      side.removeEventListener("focusout", hide);
++      side.removeEventListener("scroll", hide);
++    };
++  }, []);
++  // Hidden from screen readers: the entry already has this name.
++  return tip === null ? null : createPortal(
++    <div aria-hidden className="dada-sidetip" style={{ left: tip.left, top: tip.top }}>{tip.name}</div>,
++    document.body,
++  );
++}
+diff --git a/tests/browser/dada-side-tip.ts b/tests/browser/dada-side-tip.ts
+new file mode 100644
+index 0000000..6584494
+--- /dev/null
++++ b/tests/browser/dada-side-tip.ts
+@@ -0,0 +1,89 @@
++// Checks and captures: the compact side menu shows the name of the icon under the pointer.
++// Needs core's test/dev-nav.ts running (port 4779, /tmp/devnav/info.json). /id/* is sent to it.
++import {mkdir, readFile} from "node:fs/promises";
++import {chromium} from "@playwright/test";
++import {createTestInstallation, removeTestInstallation, startTestServer} from "../support/runtime-harness.js";
++
++const out = process.argv[2] ?? "/tmp/side-tip-shots";
++const info = JSON.parse(await readFile("/tmp/devnav/info.json", "utf8")) as {port: number; cookie: string};
++const core = `http://localhost:${info.port}`;
++process.env["DADA_INTERNAL_SECRET"] = "s3cret";
++const installation = await createTestInstallation();
++const server = await startTestServer(installation);
++const browser = await chromium.launch({headless: true, executablePath: process.env["CHROMIUM_PATH"] ?? "/opt/pw-browsers/chromium"});
++const errors: string[] = [];
++const check = (ok: boolean, what: string): void => { console.log(ok ? "ok  " : "FAIL", what); if (!ok) errors.push(what); };
++
++try {
++  await mkdir(out, {recursive: true});
++  for (const theme of ["light", "dark"] as const) {
++    const ctx = await browser.newContext({colorScheme: theme, deviceScaleFactor: 2, viewport: {height: 800, width: 1280}});
++    ctx.setDefaultTimeout(10_000);
++    await ctx.addInitScript((t) => { try { localStorage.setItem("dada-lang", "fr"); localStorage.setItem("artifact-review-theme", t === "dark" ? "moon" : "dawn"); } catch { /* sandboxed frame */ } }, theme);
++    const page = await ctx.newPage();
++    page.on("pageerror", (e) => { if (!/ViewTransition/.test(e.message)) errors.push(e.message); });
++    await page.route(/\/id\//, async (route) => {
++      const url = new URL(route.request().url());
++      if (url.pathname.endsWith("/stream")) { await route.abort(); return; }
++      const response = await route.fetch({url: `${core}${url.pathname}${url.search}`, headers: {...route.request().headers(), cookie: `${info.cookie}; dada-lang=fr`, origin: core}});
++      await route.fulfill({response});
++    });
++    await page.goto(`${server.baseUrl}/review`);
++    const side = page.locator(".dada-side");
++    const rows = side.locator(".dada-fo:not(.dada-fo--unfiled)");
++    const tip = page.locator(".dada-sidetip");
++    for (const name of ["Film Nord", "Prestige"]) {
++      const card = page.locator(".dada-fcard").filter({has: page.locator(".dada-fcard__name", {hasText: new RegExp(`^${name}$`)})});
++      await card.waitFor();
++      if (await rows.filter({hasText: name}).count() > 0) continue;
++      await card.hover();
++      await card.locator(".dada-star").click();
++      await rows.filter({hasText: name}).waitFor();
++    }
++    await rows.first().hover();
++    await page.waitForTimeout(400);
++    check(await tip.count() === 0, `${theme}: open menu, the names are there, no tip`);
++
++    await side.locator(".dada-side__toggle").click();
++    await page.locator(".is-compact").waitFor();
++    await page.mouse.move(700, 400);
++    await page.waitForTimeout(400);
++    for (const name of ["Film Nord", "Prestige"]) {
++      const row = rows.filter({hasText: name});
++      await row.hover();
++      await page.waitForTimeout(300);
++      check(await tip.innerText() === name, `${theme}: ${name}`);
++      const [a, b] = [await row.boundingBox(), await tip.boundingBox()];
++      check(a !== null && b !== null && b.x >= a.x + a.width && Math.abs(a.y + a.height / 2 - b.y - b.height / 2) < 1.5, `${theme}: at the right of its icon, on the same line`);
++      check(await row.locator(".dada-fo__name").getAttribute("title") === "" || await row.locator(".dada-fo__name").getAttribute("title") === null, `${theme}: no second tooltip from the browser`);
++      await page.screenshot({path: `${out}/${theme}-${name === "Prestige" ? "2" : "1"}.png`});
++    }
++    for (const [target, name] of [[".dada-si >> nth=0", "Accueil"], [".dada-si >> nth=1", "Boîte de réception"], [".dada-fo--unfiled", "À ranger"], [".dada-sh4--fav", "Favoris"], [".dada-side__toggle", "Ouvrir (Cmd + B)"]] as const) {
++      await side.locator(target).hover();
++      await page.waitForTimeout(300);
++      check(await tip.innerText() === name, `${theme}: ${name}`);
++    }
++    await side.locator(".dada-who__btn").hover();
++    await page.waitForTimeout(300);
++    check((await tip.innerText()).length > 1, `${theme}: the person's name, not the initial (${await tip.innerText()})`);
++    await side.locator(".dada-who__btn").click();
++    check(await tip.count() === 0, `${theme}: gone once clicked`);
++    await page.keyboard.press("Escape");
++    await rows.first().hover();
++    await tip.waitFor();
++    await page.mouse.move(700, 400);
++    await tip.waitFor({state: "detached"});
++    check(true, `${theme}: gone when the pointer leaves the menu`);
++    await page.keyboard.press("Tab");
++    await side.locator(".dada-si").first().focus();
++    check(await tip.innerText() === "Accueil", `${theme}: with the keyboard too`);
++    await ctx.close();
++  }
++} finally {
++  await browser.close();
++  await server.stop();
++  await removeTestInstallation(installation);
++}
++if (errors.length > 0) { console.error(errors); process.exit(1); }
++console.log("done");
++process.exit(0);
+-- 
+2.43.0
+
