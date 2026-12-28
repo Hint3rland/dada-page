@@ -20,6 +20,7 @@ import { pageTheme, withPageTheme, type ThemeClient } from "./themes.js";
 import { registerThemeTools, THEME_INSTRUCTIONS } from "./theme-tools.js";
 import { KEEPER_INSTRUCTIONS } from "./reminders.js";
 import { fileAfterPublish, folderField, LIBRARY_INSTRUCTIONS, registerLibraryTools, whyCannotAdd } from "./library-tools.js";
+import { registerSmallChanges } from "./small-changes.js";
 import { proposeChange, registerWorkTools, WORK_INSTRUCTIONS } from "./work-tools.js";
 import { DECISION_CARD_URI, registerAskToPublish } from "./chat-confirm.js";
 import { LIVE_INSTRUCTIONS, registerLiveTools } from "./live-tools.js";
@@ -86,7 +87,7 @@ A person can belong to several organisations: each one has its own Dada Page con
 
 const INSTRUCTIONS = `Dada Page keeps what you make with people: pages (Web), slide decks (Deck) and documents (Doc). People open them by link, comment, and you publish new versions behind the same link.
 Use publish_page to publish a finished HTML page. Send one self-contained HTML document: inline all CSS and JavaScript, use data: URLs or https images. Scripts and stylesheets from other websites (CDNs) are blocked on the published page, so do not rely on them.
-To change a page that exists, call publish_page again with its page_id: this adds a new version and keeps the same stable link. Never publish a new page to change an old one; find its page_id with list_pages (query) or search_library. A second page with the same name in the same folder is refused unless the person asked for a copy (new_page: true).
+To change a page that exists, call edit_page for a few words, or publish_page again with its page_id for more: this adds a new version and keeps the same stable link. Never publish a new page to change an old one; find its page_id with list_pages (query) or search_library. A second page with the same name in the same folder is refused unless the person asked for a copy (new_page: true).
 Use read_comments to see what people asked for on a page, then publish a new version that addresses it.
 People ask you things in comments by writing @Claude, @ChatGPT, @Agent or @IA. When the person mentions comments or asks what is waiting, call check_inbox (comments, tasks given to you, proposals decided), do each request, then answer_comment on its thread. inbox_history shows what you were asked before.`;
 
@@ -148,7 +149,7 @@ export function createServer(options: ConnectorOptions): McpServer {
     {
       title: "Publish a page",
       description:
-        "Publish a self-contained HTML page to Dada Page (Web) and get a link to share. With page_id (a page already published), this makes a draft; the person says yes in the chat (answer_proposal) and it becomes the new version behind the same link.",
+        "Publish a self-contained HTML page to Dada Page (Web) and get a link to share. With page_id (a page already published), this makes a draft; the person says yes in the chat (answer_proposal) and it becomes the new version behind the same link. To change a few words of a page, use edit_page instead.",
       inputSchema: z.object({
         title: z.string().min(1).max(200).describe("The page's name, as people will see it."),
         html: z.string().min(1).describe('One complete, self-contained HTML document (inline CSS and JS). For images and films of the media library, write <dada-gallery folder="Project/Folder"></dada-gallery> or <dada-gallery media="mit_a, mit_b"></dada-gallery>: it is filled when you publish.'),
@@ -292,6 +293,7 @@ export function createServer(options: ConnectorOptions): McpServer {
   if (options.library) {
     registerWorkTools(server, client, options.library, options.deckEditorBase);
     registerAskToPublish(server, client, options.library, options.deckEditorBase);
+    registerSmallChanges(server, client, options.library, options.deckEditorBase);
   }
   if (options.library) registerSkillTools(server, options.library);
   if (options.library) registerRoleTools(server, options.library);

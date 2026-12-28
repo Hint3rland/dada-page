@@ -3,6 +3,8 @@ import { randomUUID, timingSafeEqual } from "node:crypto";
 import { applyOps, DeckError, normalizeDeck, renderDeck, renderEditorPage, type DeckOp } from "../../deck/src/index.js";
 import type { ArtifactServerClient } from "./artifact-server.js";
 import { loadDeck, publishDeck } from "./deck-tools.js";
+import { publishContent } from "./chat-confirm.js";
+import { readLive } from "./small-changes.js";
 import { deckAssets, pageTheme, withPageTheme } from "./themes.js";
 
 /**
@@ -17,6 +19,7 @@ import { deckAssets, pageTheme, withPageTheme } from "./themes.js";
  *   POST /internal/deck/:id/theme                {base_version?, theme, theme_data?} -> {version_number}  the person's "Mettre à jour"
  *   POST /internal/deck/new                      {title?, lang?, theme?, theme_data?} -> {id, version_id, review_link}  a one-slide deck
  *                                                (core sends the theme that applies where the deck is made)
+ *   POST /internal/item/:id/put-back             {kind, title, content, live} -> {version_number}  "Annuler ce changement" in the history
  */
 export interface DeckEditorOptions {
   internalSecret: string;
@@ -186,6 +189,22 @@ export function mountDeckEditor(app: Express, options: DeckEditorOptions): void 
       if (!pageTheme(page.text)) return res.status(400).json({ error: say(req, "This page does not follow a theme.", "Cette page ne suit pas de thème.") });
       const html = await withPageTheme(page.text, { css, id: themeId, version: Number(req.body?.version) || 1 });
       const r = await client.publishHtml({ title: page.name, html, pageId: id });
+      res.json({ version_number: r.versionNumber, version_id: r.versionId });
+    } catch (error) {
+      res.status(notFound(error) ? 404 : 502).json({ error: message(error) });
+    }
+  });
+  // The person takes back an agent's last change: core sends the version before, and what it believes people see now.
+  app.post("/internal/item/:id/put-back", express.json({ limit: "16mb" }), async (req, res) => {
+    const client = guard(req, res);
+    if (!client) return;
+    const id = String(req.params.id);
+    const { kind, title, content, live } = (req.body ?? {}) as Record<string, unknown>;
+    if (typeof content !== "string" || typeof title !== "string" || (kind !== "page" && kind !== "deck")) return res.status(400).json({ error: say(req, "The version is missing.", "Version manquante.") });
+    try {
+      const now = await readLive(client, id);
+      if (now.kind !== kind || now.live.sha256 !== live) return res.status(409).json({ error: say(req, "The page changed since.", "La page a changé depuis.") });
+      const r = await publishContent(client, { kind, ref: id, title, content }, options.editorBase, now.live.version);
       res.json({ version_number: r.versionNumber, version_id: r.versionId });
     } catch (error) {
       res.status(notFound(error) ? 404 : 502).json({ error: message(error) });

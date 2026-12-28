@@ -2,7 +2,7 @@ import express, { type Express, type Request, type Response } from "express";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { Agent, Role, Store, User } from "./db.ts";
 import { ITEM_KINDS, type Folder, type Library, type Viewer } from "./library.ts";
-import type { VersionStore } from "./versions.ts";
+import type { Version, VersionStore } from "./versions.ts";
 import { proposalStatusLabel, reviewOfProposal, TASK_STATUSES, taskStatusLabel, Work, WorkError, type Proposal, type Task, type TaskStatus } from "./work.ts";
 import { esc, icons, page } from "./views.ts";
 import { reviewOf, type Pick } from "./review.ts";
@@ -21,6 +21,7 @@ import type { Here } from "./here.ts";
 import { live, locale, shownName, tr } from "./lang/index.ts";
 import type { Live } from "./live.ts";
 import { withPageData } from "./preview-data.ts";
+import { whyNotSmall, type WhyAsk } from "./small-change.ts";
 
 /**
  * Side by side, each page is drawn at a desktop width and scaled down to its half of the screen, so a rich
@@ -66,6 +67,8 @@ export interface WorkDeps {
   themes?: Themes;
   /** Invites someone into a project by e-mail (adds a team member right away; anyone else gets a link). */
   invite?: (a: Actor, project: Folder, email: string, role: string) => Promise<ProjectInviteResult>;
+  /** Publishes a page's content as this person, if the page people see is still the one described (the history's "Annuler ce changement"). */
+  putBack?: (a: Actor, item: { kind: string; ref: string; title: string; content: string; live: string }) => Promise<void>;
   /** The project's Google Drive block, at the top of Réglages du projet > Stockage (connections-routes.ts). */
   cloud?: (a: Actor, project: Folder, req: Request) => string;
 }
@@ -80,7 +83,17 @@ const ITEM_FILE: Record<string, string> = { page: "index.html", deck: "deck.json
 const SAID_KINDS = new Set(["page", "deck"]);
 /** Next to a deck's deck.json in a proposal: the page it makes, ready to publish. */
 const RENDER_FILE = "render.html";
+/** Someone's words, as the agent passed them on: one line, no control characters. */
+const oneLine = (v: unknown) => (typeof v === "string" ? v.replace(/[\s\p{Cc}]+/gu, " ").trim().slice(0, 500) : "");
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
+/** Tells whether two copies hold the same thing. A deck is data: its spacing does not count. The connector does the same. */
+const fingerprint = (kind: string, content: string) => {
+  try {
+    return sha256(kind === "deck" ? JSON.stringify(JSON.parse(content)) : content);
+  } catch {
+    return "";
+  }
+};
 
 /**
  * Chat tickets: the person keeps or refuses an agent's proposal with the buttons of the card shown in the
@@ -378,18 +391,22 @@ export function mountWork(app: Express, deps: WorkDeps): void {
     if (p.project_id) project(a, p.project_id);
     return p;
   };
+  /** Why this person may not say yes to a change of a page or deck in this project. Null: they may. */
+  const noYesIn = (a: Actor, projectId: string | null): string | null => {
+    if (a.agent) return "Only a person can confirm a proposal.";
+    const proj = projectId ? library.folder(projectId) : null;
+    const rules = proj ? work.rules(proj.id) : null;
+    if (rules?.confirm === "leads" && !isLead(a, proj)) return "Only the project's leads can confirm here.";
+    if (!has(a, proj, "confirm")) return "Your role in this project does not let you confirm.";
+    return null;
+  };
   const canConfirm = (a: Actor, p: Proposal): string | null => {
     if (p.kind === SKILL_KIND) return skills.whyNot(a, p);
     if (p.kind === ROLES_KIND) {
       if (a.agent) return "Only a person can confirm a proposal.";
       return mayChangeRoles(a, p.ref) ? null : "Only the project's leads can confirm here.";
     }
-    if (a.agent) return "Only a person can confirm a proposal.";
-    const proj = p.project_id ? library.folder(p.project_id) : null;
-    const rules = proj ? work.rules(proj.id) : null;
-    if (rules?.confirm === "leads" && !isLead(a, proj)) return "Only the project's leads can confirm here.";
-    if (!has(a, proj, "confirm")) return "Your role in this project does not let you confirm.";
-    return null;
+    return noYesIn(a, p.project_id);
   };
   const agentLabelOf = (agentId: string | null, personId: string): { label: string; agent: boolean } => {
     const person = store.userById(personId);
@@ -458,6 +475,9 @@ export function mountWork(app: Express, deps: WorkDeps): void {
       })(),
       // Their words, when they answered in the agent's chat.
       said: p.said,
+      // What they asked for in the chat, and why that change waits for a yes all the same.
+      asked: p.asked,
+      why_ask: p.why_ask,
       created_at: p.created_at,
       updated_at: p.updated_at,
       focus: focusOf.get(p.id) ?? null,
@@ -592,6 +612,48 @@ export function mountWork(app: Express, deps: WorkDeps): void {
     }
   }));
 
+  /** Someone from outside the team sees the project's pages: a guest, or a person with the client role. */
+  const hasOutsiders = (workspaceId: string, proj: Folder): boolean => {
+    const people = library.access.members(proj.id);
+    const guests = new Set(store.members(workspaceId).filter((m) => m.role === "guest").map((m) => m.id));
+    return people.some((m) => m.role === "client" || guests.has(m.user_id));
+  };
+  /** What the connector says of the page people see now: whether anyone with the link opens it, and what it holds. */
+  const liveOf = (v: unknown) => {
+    const o = (v ?? {}) as { public?: unknown; sha256?: unknown };
+    return { public: o.public !== false, sha256: typeof o.sha256 === "string" ? o.sha256 : "" };
+  };
+  /**
+   * A change the person asked for in the chat: can it go out without a question? Null: yes. "off": the
+   * project asks every time (no reason to show). Otherwise the reason, shown with the question.
+   * The server checks everything here but one thing: that the person really asked. Their words, as the agent
+   * passes them on, stay in the history and in their inbox, and "annule" puts the page back.
+   */
+  const whyNotDirect = async (a: Actor, proj: Folder | null, item: { kind: string; ref: string; file: string; content: string; live: ReturnType<typeof liveOf>; waiting: boolean }): Promise<WhyAsk | "off" | null> => {
+    if (!a.agent || !proj || !SAID_KINDS.has(item.kind)) return "off";
+    const rules = work.rules(proj.id);
+    if (rules.agents !== "small" || noYesIn({ ...a, agent: null }, proj.id)) return "off";
+    if (rules.publish === "proposal") return "everything";
+    if (item.waiting) return "waiting";
+    if (item.live.public) return "public";
+    if (hasOutsiders(a.workspaceId, proj)) return "guests";
+    const published = await versions.readAt(a.workspaceId, item.kind, item.ref, item.file, "main");
+    // Changed in Dada Page since the last version we know: the comparison below would miss it.
+    if (published === null || fingerprint(item.kind, published) !== item.live.sha256) return "moved";
+    return whyNotSmall(item.kind, published, item.content);
+  };
+  /** The people who may say yes to a proposal get one line; the task it is for waits with it. */
+  const askPeople = (a: Actor, p: Proposal, proj: Folder | null, taskId: string | null, isNew: boolean) => {
+    const leads = proj ? work.rules(proj.id).confirm === "leads" : false;
+    const confirmers = !notifier ? [] : p.kind === SKILL_KIND ? skills.confirmers(a.workspaceId, p) : p.kind === ROLES_KIND ? roleConfirmers(a.workspaceId, p.ref) : notifier.confirmersOf(a.workspaceId, proj, leads);
+    if (taskId) {
+      const t = work.task(taskId)!;
+      // Whoever is asked to confirm the change is not asked a second time to validate its task.
+      if (t.status !== "review") told.status(t, work.setStatus(t.id, "review", who(a), `proposition ${p.id}`), a, confirmers);
+    }
+    if (isNew) notifier?.proposalOpened(p, whoOf(a), confirmers);
+  };
+
   /** Propose a change. An agent's change to an item that already has a published version always comes here. */
   app.post("/id/api/proposals", json, api(async (a, req, res) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
@@ -615,6 +677,12 @@ export function mountWork(app: Express, deps: WorkDeps): void {
     if (skillProject === undefined && hidden(a, ref)) throw new WorkError(404, "No such item.");
     mustBe(a, proj, "propose");
     const existing = work.openProposalFor(a.workspaceId, kind, ref, { person: a.user.id, agent: a.agent?.id ?? null });
+    // The person asked for this very change in the chat: a small one may go out at once.
+    const asked = oneLine(b.asked_for);
+    const why = asked ? await whyNotDirect(a, proj, { kind, ref, file, content: b.content as string, live: liveOf(b.live), waiting: Boolean(existing) }) : "off";
+    const direct = asked !== "" && why === null && b.ask !== true;
+    // Not this one: the connector comes back with { ask: true } and the task the change belongs to.
+    if (asked && !direct && b.ask !== true) return { direct: false };
     const id = existing?.id ?? work.newProposalId();
     const branch = existing?.branch ?? `prop/${id}`;
     await versions.propose({
@@ -676,16 +744,67 @@ export function mountWork(app: Express, deps: WorkDeps): void {
         agent_id: a.agent?.id ?? null,
       });
     }
-    const rules = proj ? work.rules(proj.id) : null;
-    const confirmers = !notifier ? [] : p.kind === SKILL_KIND ? skills.confirmers(a.workspaceId, p) : p.kind === ROLES_KIND ? roleConfirmers(a.workspaceId, p.ref) : notifier.confirmersOf(a.workspaceId, proj, rules?.confirm === "leads");
-    if (taskId) {
-      const t = work.task(taskId)!;
-      // Whoever is asked to confirm the change is not asked a second time to validate its task.
-      if (t.status !== "review") told.status(t, work.setStatus(taskId, "review", who(a), `proposition ${p.id}`), a, confirmers);
+    if (direct) {
+      res.status(201);
+      return { proposal: proposalJson(work.goDirect(p.id, a.user.id, asked)), direct: true };
     }
-    if (!existing) notifier?.proposalOpened(p, whoOf(a), confirmers);
+    if (a.agent) work.setAsked(p.id, asked || p.asked, why === "off" ? null : why);
+    p = work.proposal(p.id)!;
+    askPeople(a, p, proj, taskId, !existing);
     res.status(existing ? 200 : 201);
     return { proposal: proposalJson(p), revised: Boolean(existing), ...(a.agent ? { can_say_yes: canSayYes(a, p) } : {}) };
+  }));
+
+  /** The last change of a page or deck (its history, newest first), when it can be taken back; otherwise why not. */
+  const lastChange = ([now, before]: Version[]): { sha: string; agent: string; by: string; before: string } | string => {
+    if (now?.undoes) return "The last change was already taken back.";
+    if (!now?.agent) return now ? `${now.person.name} changed it last, not an agent.` : "Nothing was published here yet.";
+    if (!before) return "This is its first version: there is nothing to go back to.";
+    return { sha: now.sha, agent: now.agent.id, by: now.agent.name, before: before.sha };
+  };
+  /** "annule", written in the chat: the version before this agent's last change comes back, as a new version. */
+  app.post("/id/api/undo", json, api(async (a, req, res) => {
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    const kind = String(b.kind ?? "");
+    const ref = String(b.ref ?? "");
+    const words = oneLine(b.said);
+    if (!a.agent) throw new WorkError(403, "People take a change back from the page's history.");
+    if (!SAID_KINDS.has(kind) || !words) throw new WorkError(400, "Send kind (page or deck), ref and the person's words.");
+    if (hidden(a, ref)) throw new WorkError(404, "No such item.");
+    const proj = projectOfItem(a.workspaceId, kind, ref);
+    mustBe(a, proj, "propose");
+    const no = noYesIn({ ...a, agent: null }, proj?.id ?? null);
+    if (no) throw new WorkError(403, no);
+    const older = `Older versions are in the page's history: ${deps.publicUrl ?? ""}/id/versions/${kind}/${encodeURIComponent(ref)}`;
+    const last = lastChange(await versions.history(a.workspaceId, kind, ref, 2));
+    if (typeof last === "string") throw new WorkError(409, `${last} ${older}`);
+    if (last.agent !== a.agent.id) throw new WorkError(409, `${last.by} made the last change, not you. ${older}`);
+    const file = ITEM_FILE[kind]!;
+    const published = await versions.readAt(a.workspaceId, kind, ref, file, "main");
+    if (published === null || fingerprint(kind, published) !== liveOf(b.live).sha256) throw new WorkError(409, `Someone changed it in Dada Page since your last change. ${older}`);
+    const content = await versions.readAt(a.workspaceId, kind, ref, file, last.before);
+    if (content === null) throw new WorkError(409, `The version before is missing. ${older}`);
+    const id = work.newProposalId();
+    const branch = `prop/${id}`;
+    const title = library.itemByRef(a.workspaceId, kind as never, ref)?.title ?? ref;
+    await versions.propose({ workspaceId: a.workspaceId, kind, ref, file, title, content, person: a.user, agent: a.agent, branch, extraTrailers: [`Proposal: ${id}`] });
+    work.addProposal({
+      id,
+      workspace_id: a.workspaceId,
+      project_id: proj?.id ?? null,
+      kind,
+      ref,
+      file,
+      title,
+      summary: tr("Remet la version d'avant."),
+      branch,
+      base_sha: last.sha,
+      task_id: null,
+      person_id: a.user.id,
+      agent_id: a.agent.id,
+    });
+    res.status(201);
+    return { proposal: proposalJson(work.goDirect(id, a.user.id, words, last.sha)) };
   }));
 
   app.get("/id/api/proposals", api((a, req) => {
@@ -865,6 +984,12 @@ export function mountWork(app: Express, deps: WorkDeps): void {
       told.decided(d, person);
       return { proposal: proposalJson(work.proposal(p.id)!), from_chat: true };
     }
+    // It was going out at once and the page moved in between: nothing was published, nothing stays.
+    if (action === "cancel") {
+      if (!a.agent || a.agent.id !== p.agent_id || !work.cancelDirect(p.id)) throw new WorkError(409, "Nothing to cancel here.");
+      await versions.dropBranch(a.workspaceId, p.branch);
+      return { cancelled: true };
+    }
     if (action === "confirm" || action === "refuse") {
       const why = canConfirm(a, p);
       if (why) throw new WorkError(403, why);
@@ -901,7 +1026,14 @@ export function mountWork(app: Express, deps: WorkDeps): void {
         content,
         person,
         agent,
-        extraTrailers: [`Proposal: ${p.id}`, ...(confirmer ? [`Confirmed-by: ${confirmer.name} <${confirmer.email}>`] : []), ...(p.said ? [`Said-in-chat: ${p.said}`] : [])],
+        extraTrailers: [
+          `Proposal: ${p.id}`,
+          // Published at once: nobody confirmed it, the person asked for it and the project allows it.
+          ...(confirmer && !p.direct ? [`Confirmed-by: ${confirmer.name} <${confirmer.email}>`] : []),
+          ...(p.said ? [`Said-in-chat: ${p.said}`] : []),
+          ...(p.asked ? [`Asked-in-chat: ${p.asked}`] : []),
+          ...(p.undoes ? [`Undo-of: ${p.undoes}`] : []),
+        ],
       });
       await versions.dropBranch(a.workspaceId, p.branch);
       const done = work.markPushed(p.id, v?.sha ?? null);
@@ -911,7 +1043,8 @@ export function mountWork(app: Express, deps: WorkDeps): void {
         // One line for whoever confirmed: the change is out. Not another one for its task.
         told.status(t, work.setStatus(done.task_id, "done", who(a), tr("proposition publiée")), a, done.decided_by ? [done.decided_by] : []);
       }
-      notifier?.proposalPushed(done, whoOf(a), pressedInChat.delete(p.id));
+      if (p.direct) notifier?.changedOnRequest(done, whoOf(a), work.proposals(a.workspaceId, { kind: p.kind, ref: p.ref, status: ["pushed"] }).filter((x) => x.direct && x.id !== p.id));
+      else notifier?.proposalPushed(done, whoOf(a), pressedInChat.delete(p.id));
       return { proposal: proposalJson(done) };
     }
     throw new WorkError(404, "Unknown action.");
@@ -2178,10 +2311,12 @@ ${teamSel}${who}${foot}${legend}${pending}</form>`;
       full: true,
       embed: embedded(req),
       body: tr`${projectHeader(a, p, "rules", req)}<form method="post" action="/id/projects/${esc(p.id)}/rules${q(req)}" style="max-width:620px">
-<h2 style="margin-top:0">Les personnes</h2>
+<h2 style="margin-top:0">Les agents</h2>
+${opt("agents", "ask", tr("Demandent avant chaque changement"), tr("Une question dans le chat. Un « oui » suffit."), r.agents === "ask")}
+${opt("agents", "small", tr("Publient seuls les petits changements qu'on leur demande"), `${tr("Un mot, un prix, une image. Dire « annule » remet la page comme avant.")}${r.publish === "proposal" ? ` ${tr("Sans effet tant que les personnes passent aussi par une proposition.")}` : ""}`, r.agents === "small")}
+<h2>Les personnes</h2>
 ${opt("publish", "direct", tr("Publient directement"), tr("Pour une petite équipe. Chaque changement reste dans l'historique."), r.publish === "direct")}
 ${opt("publish", "proposal", tr("Passent aussi par une proposition"), tr("Pour un projet client ou open source : rien ne change sans confirmation."), r.publish === "proposal")}
-<p class="small" style="text-align:left;margin:10px 0 0">Les agents, eux, passent toujours par une proposition. Une fois confirmée, l'agent la publie lui-même.</p>
 <h2>Qui confirme</h2>
 ${opt("confirm", "members", tr("Les éditeurs et les responsables"), tr("Toute personne qui peut modifier le projet. Jamais l'agent lui-même."), r.confirm === "members")}
 ${opt("confirm", "leads", tr("Les responsables seulement"), tr("Propriétaire, admins, la personne qui a créé le projet et les responsables nommés dans Membres."), r.confirm === "leads")}
@@ -2191,7 +2326,7 @@ ${lead ? tr`<div class="actions"><button class="btn primary inline">Enregistrer<
   app.post("/id/projects/:id/rules", form, sameOrigin, html((a, req, res) => {
     const p = project(a, String(req.params.id));
     if (!isLead(a, p)) throw new WorkError(403, tr("Seuls les responsables du projet peuvent changer ces règles."));
-    work.setRules(p.id, { publish: req.body.publish, confirm: req.body.confirm });
+    work.setRules(p.id, { publish: req.body.publish, confirm: req.body.confirm, agents: req.body.agents });
     res.redirect(`/id/projects/${p.id}/rules${q(req)}`);
   }));
 
@@ -2423,10 +2558,10 @@ ${props.length ? tr`<h2>Propositions</h2><table>${props.map((x) => proposalRow(x
           return n === 1 ? tr`${esc(confirmers[0]!.name)} peut confirmer.` : tr`${n} personnes peuvent confirmer. Une seule suffit.`;
         })()}</span></div>`
       : decider
-        ? `<div class="rv-who">${avatar({ key: decider.email, name: decider.name, owner: null }, 20)}<span><b>${esc(decider.name)}</b> ${p.status === "refused" ? tr("a refusé") : tr("a confirmé")}${p.decided_at ? ` · ${esc(when(p.decided_at))}` : ""}</span></div>`
+        ? `<div class="rv-who">${avatar({ key: decider.email, name: decider.name, owner: null }, 20)}<span><b>${esc(decider.name)}</b> ${p.status === "refused" ? tr("a refusé") : p.direct ? tr("l'a demandé") : tr("a confirmé")}${p.decided_at ? ` · ${esc(when(p.decided_at))}` : ""}</span></div>`
         : "";
     // A yes or a no written in the agent's chat: the words the agent passed on.
-    const said = !open && p.said ? tr`<p class="rv-said">Réponse de ${esc(decider?.name ?? "?")} dans le chat : « ${esc(p.said)} »</p>` : "";
+    const said = p.direct && p.asked ? tr`<p class="rv-said">${esc(decider?.name ?? "?")} l'a demandé dans le chat : « ${esc(p.asked)} »</p>` : !open && p.said ? tr`<p class="rv-said">Réponse de ${esc(decider?.name ?? "?")} dans le chat : « ${esc(p.said)} »</p>` : "";
     const events = [
       tr`<li>${whoLine(author)} propose · ${esc(when(p.created_at))}</li>`,
       p.updated_at !== p.created_at && open ? tr`<li>Mise à jour · ${esc(when(p.updated_at))}</li>` : "",
@@ -2481,6 +2616,24 @@ ${deciding ? tr`<div class="rv-float">${noteFields}<p class="rv-recap"${picking 
     res.redirect(`/id/proposals/${p.id}${q(req)}`);
   }));
 
+  /** "Annuler ce changement": the version before the agent's last change comes back, as a new version signed by the person. */
+  app.post("/id/versions/:kind/:ref/undo", form, sameOrigin, html(async (a, req, res) => {
+    const kind = String(req.params.kind);
+    const ref = String(req.params.ref);
+    if (a.agent || !deps.putBack || !SAID_KINDS.has(kind) || !rightsOn(a, ref).has("view")) throw new WorkError(404, tr("Page introuvable."));
+    const proj = projectOfItem(a.workspaceId, kind, ref);
+    if (noYesIn(a, proj?.id ?? null)) throw new WorkError(403, tr("Ton rôle dans ce projet ne permet pas d'annuler ce changement."));
+    const last = lastChange(await versions.history(a.workspaceId, kind, ref, 2));
+    if (typeof last === "string" || last.sha !== req.body?.version) throw new WorkError(409, tr("La page a changé depuis que tu as ouvert son historique. Recharge-le."));
+    const file = ITEM_FILE[kind]!;
+    const [published, content] = await Promise.all([last.sha, last.before].map((sha) => versions.readAt(a.workspaceId, kind, ref, file, sha)));
+    if (published == null || content == null) throw new WorkError(409, tr("La version d'avant est introuvable."));
+    const title = library.itemByRef(a.workspaceId, kind as never, ref)?.title ?? ref;
+    await deps.putBack(a, { kind, ref, title, content, live: fingerprint(kind, published) });
+    await versions.record({ workspaceId: a.workspaceId, kind, ref, file, title, content, person: a.user, agent: null, extraTrailers: [`Undo-of: ${last.sha}`] });
+    res.redirect(303, `/id/versions/${encodeURIComponent(kind)}/${encodeURIComponent(ref)}${q(req)}`);
+  }));
+
   /** The versions history of one page, deck or document: a big preview, the list on the side (Google Docs / Figma style). */
   app.get("/id/versions/:kind/:ref", html(async (a, req) => {
     const kind = String(req.params.kind);
@@ -2524,8 +2677,17 @@ ${deciding ? tr`<div class="rv-float">${noteFields}<p class="rv-recap"${picking 
       const qs = params.toString();
       return `/id/versions/${esc(kind)}/${esc(ref)}${qs ? `?${esc(qs)}` : ""}`;
     };
+    // Under a version: what the person asked their agent, in their words, or the version it took back.
+    const wordsOf = (v: (typeof history)[number]) => {
+      const back = v.undoes ? numbered.find((x) => x.v.sha === v.undoes) : undefined;
+      const text = back ? tr`Annule la version ${back.n}` : v.undoes ? tr("Annule un changement") : v.asked ? tr`« ${v.asked} »` : "";
+      return text ? `<span class="l3" title="${esc(text)}">${esc(text)}</span>` : "";
+    };
+    // The change people see now can be taken back in one click when an agent made it.
+    const proj = projectOfItem(a.workspaceId, kind, ref);
+    const undoable = SAID_KINDS.has(kind) && Boolean(deps.putBack) && typeof lastChange(history) !== "string" && !noYesIn(a, proj?.id ?? null);
     const row = (x: (typeof numbered)[number], extra = "") =>
-      tr`<a class="row${x.v.sha === selSha ? " sel" : ""}" href="${link({ v: x.n === history.length ? null : x.v.sha })}">${avatar(x.who)}<span class="bd"><span class="l1">Version ${x.n}${x.n === history.length ? tr` <span class="now">Actuelle</span>` : ""}${extra}<span class="tm">${esc(timeOf(x.v.date))}</span></span><span class="l2">${whoLine(x.who)}</span></span></a>`;
+      tr`<a class="row${x.v.sha === selSha ? " sel" : ""}" href="${link({ v: x.n === history.length ? null : x.v.sha })}">${avatar(x.who)}<span class="bd"><span class="l1">Version ${x.n}${x.n === history.length ? tr` <span class="now">Actuelle</span>` : ""}${extra}<span class="tm">${esc(timeOf(x.v.date))}</span></span><span class="l2">${whoLine(x.who)}</span>${wordsOf(x.v)}</span></a>`;
     // Group by day, then fold a run of versions by the same one within an hour into one session.
     let list = "";
     let day = "";
@@ -2558,7 +2720,7 @@ ${deciding ? tr`<div class="rv-float">${noteFields}<p class="rv-recap"${picking 
       : "";
     const title = kind === SKILL_KIND ? `Skill · ${ref === TEAM_SCOPE ? tr("équipe") : (library.folder(ref)?.name ?? ref)}` : (item?.title ?? ref);
     const stage = sel
-      ? tr`<div class="vw-bar"><span class="ttl">Version ${sel.n}</span>${sel.n === history.length ? tr`<span class="now">Actuelle</span>` : ""}<span class="meta">${sel.who.owner ? tr`${esc(sel.who.name)} pour ${esc(sel.who.owner)}` : esc(sel.who.name)} · ${esc(dayLabel(sel.v.date).toLowerCase())} à ${esc(timeOf(sel.v.date))}</span><span class="sp"></span>${sel.n !== history.length ? tr`<a class="btn sm" href="${link({ v: null })}">Voir l'actuelle</a>` : ""}${item?.url ? tr`<a class="btn sm" href="${esc(item.url)}" target="_top">Ouvrir</a>` : ""}</div><div class="vw-canvas"><div class="pane">${previewOf(kind, previewable(a, kind, ref, content), tr`Version ${sel.n}`)}</div></div>`
+      ? tr`<div class="vw-bar"><span class="ttl">Version ${sel.n}</span>${sel.n === history.length ? tr`<span class="now">Actuelle</span>` : ""}<span class="meta">${sel.who.owner ? tr`${esc(sel.who.name)} pour ${esc(sel.who.owner)}` : esc(sel.who.name)} · ${esc(dayLabel(sel.v.date).toLowerCase())} à ${esc(timeOf(sel.v.date))}</span><span class="sp"></span>${sel.n !== history.length ? tr`<a class="btn sm" href="${link({ v: null })}">Voir l'actuelle</a>` : undoable ? tr`<form method="post" action="/id/versions/${esc(kind)}/${esc(ref)}/undo${q(req)}"><input type="hidden" name="version" value="${esc(sel.v.sha)}"><button class="btn sm">Annuler ce changement</button></form>` : ""}${item?.url ? tr`<a class="btn sm" href="${esc(item.url)}" target="_top">Ouvrir</a>` : ""}</div><div class="vw-canvas"><div class="pane">${previewOf(kind, previewable(a, kind, ref, content), tr`Version ${sel.n}`)}</div></div>`
       : tr`<div class="vw-bar"><span class="ttl">${esc(title)}</span></div><div class="vw-canvas"><p class="vw-muted">Pas encore de version enregistrée.</p></div>`;
     return page({
       title: `Versions · ${title}`,

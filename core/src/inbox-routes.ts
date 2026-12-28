@@ -292,6 +292,28 @@ export class Notifier {
       });
   }
 
+  /**
+   * A small change went out at once, because the person asked for it in the chat. They already know: one quiet
+   * line per page, brought up to date by the next one, so nothing an agent does in their name goes unseen.
+   */
+  changedOnRequest(p: Proposal, by: Who, earlier: Proposal[]): void {
+    for (const x of earlier) if (x.decided_by) this.inbox.doneFor(p.workspace_id, { kind: "proposal", id: x.id }, x.decided_by);
+    if (!p.decided_by) return;
+    this.inbox.notify({
+      workspaceId: p.workspace_id,
+      recipient: p.decided_by,
+      reason: "decided",
+      subject: { kind: "proposal", id: p.id },
+      title: p.title,
+      summary: p.undoes ? tr`${by.name} a remis la version d'avant, à ta demande` : tr`${by.name} a fait un petit changement, à ta demande`,
+      excerpt: p.asked ? tr`« ${p.asked} »` : "",
+      link: `/id/proposals/${p.id}`,
+      place: this.projectName(p.project_id),
+      projectId: p.project_id,
+      actor: by,
+    });
+  }
+
   // ---------- rules ----------
 
   /** An agent cannot follow a rule: everyone who may answer hears about it. */
