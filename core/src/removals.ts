@@ -22,7 +22,8 @@ import { ChatTickets } from "./work-routes.ts";
  */
 export type RemovalKind = "delete" | "empty";
 export type RemovalState = "waiting" | "done" | "refused" | "changed";
-export type RemovalEntry = Entry & { pages: number };
+/** `media`: the photos, videos and sounds a folder holds. Deleted with it, never erased (archives.ts). */
+export type RemovalEntry = Entry & { pages: number; media: number };
 
 export interface Removal {
   id: string;
@@ -68,11 +69,13 @@ const MOST = 200;
 /** An older question is no longer what the person has in mind. */
 const LIVES_MS = 7 * 24 * 3600 * 1000;
 
-type Target = { folder: Folder; pages: Item[] } | { page: Item };
-const isFolder = (t: Target): t is { folder: Folder; pages: Item[] } => "folder" in t;
+type FolderTarget = { folder: Folder; pages: Item[]; media: number };
+type Target = FolderTarget | { page: Item };
+const isFolder = (t: Target): t is FolderTarget => "folder" in t;
 const idOf = (t: Target) => (isFolder(t) ? t.folder.id : t.page.id);
 const refsOf = (t: Target) => [...new Set((isFolder(t) ? t.pages : [t.page]).map((i) => i.ref))].sort();
-const printOf = (targets: Target[]) => createHash("sha256").update(JSON.stringify(targets.map((t) => [idOf(t), refsOf(t)]).sort())).digest("hex");
+const mediaOf = (t: Target) => (isFolder(t) ? t.media : 0);
+const printOf = (targets: Target[]) => createHash("sha256").update(JSON.stringify(targets.map((t) => [idOf(t), refsOf(t), ...(mediaOf(t) ? [mediaOf(t)] : [])]).sort())).digest("hex");
 
 export class Removals {
   constructor(
@@ -108,11 +111,11 @@ export class Removals {
     if (r.status !== "waiting") return { state: r.status, entries: [], pages: 0 };
     const targets = this.current(viewer, r);
     if (!targets) return { state: "changed", entries: [], pages: 0 };
-    const entries = targets.map((t) => ({ ...(isFolder(t) ? this.library.entryForFolder(t.folder) : this.library.entryForItem(t.page)), pages: refsOf(t).length }));
+    const entries = targets.map((t) => ({ ...(isFolder(t) ? this.library.entryForFolder(t.folder) : this.library.entryForItem(t.page)), pages: refsOf(t).length, media: mediaOf(t) }));
     return { state: "waiting", entries, pages: new Set(targets.flatMap(refsOf)).size };
   }
 
-  async answer(viewer: Viewer, r: Removal, yes: boolean, said: string | null): Promise<{ removal: Removal; titles: string[]; failed: string[] }> {
+  async answer(viewer: Viewer, r: Removal, yes: boolean, said: string | null): Promise<{ removal: Removal; titles: string[]; failed: string[]; kept: string[] }> {
     if (r.status !== "waiting") throw new LibraryError(409, r.status === "done" ? "Already done." : "The person already said no.");
     const targets = yes ? this.current(viewer, r) : [];
     if (!targets) throw new LibraryError(409, "What it was about has changed since. Ask again.");
@@ -120,9 +123,10 @@ export class Removals {
     const closed = this.db.prepare("UPDATE lib_removals SET status = ?, said = ?, decided_at = ? WHERE id = ? AND status = 'waiting'").run(yes ? "done" : "refused", said, new Date().toISOString(), r.id);
     if (Number(closed.changes) !== 1) throw new LibraryError(409, "Already answered.");
     const titles = new Map(targets.map((t) => [idOf(t), isFolder(t) ? t.folder.name : t.page.title]));
-    const failed = r.kind === "empty" && targets.length ? (await this.archives.empty(viewer, [...titles.keys()])).failed : targets.flatMap((t) => (this.putAway(viewer, t) ? [] : [idOf(t)]));
-    const names = (keep: boolean) => [...titles].filter(([id]) => failed.includes(id) !== keep).map(([, title]) => title);
-    return { removal: { ...r, status: yes ? "done" : "refused", said }, titles: names(true), failed: names(false) };
+    const { failed, kept }: { failed: string[]; kept: string[] } = r.kind === "empty" && targets.length ? await this.archives.empty(viewer, [...titles.keys()]) : { failed: targets.flatMap((t) => (this.putAway(viewer, t) ? [] : [idOf(t)])), kept: [] };
+    const names = (ids: string[]) => ids.map((id) => titles.get(id)!);
+    const done = [...titles.keys()].filter((id) => !failed.includes(id) && !kept.includes(id));
+    return { removal: { ...r, status: yes ? "done" : "refused", said }, titles: names(done), failed: names(failed), kept: names(kept) };
   }
 
   private putAway(viewer: Viewer, t: Target): boolean {
@@ -160,7 +164,7 @@ export class Removals {
       if (folder) {
         library.mayDeleteFolder(viewer, folder.id);
         const live = items.filter((i) => library.pathOf(i.folder_id).some((f) => f.id === folder.id));
-        return { folder, pages: live };
+        return { folder, pages: live, media: library.mediaBelow(folder) };
       }
       const page = items.find((i) => i.id === id) ?? items.find((i) => i.ref === id);
       if (!page) throw new LibraryError(404, `Nothing with the id "${id}" in the library.`);
@@ -175,11 +179,14 @@ export class Removals {
 
   private toErase(viewer: Viewer, ids?: string[]): Target[] {
     const { library } = this;
-    const all: Target[] = [...library.deletedFolders(viewer).map((folder) => ({ folder, pages: library.pagesToErase(folder) })), ...library.deletedPages(viewer).map((page) => ({ page }))];
+    const all: Target[] = [...library.deletedFolders(viewer).map((folder) => ({ folder, pages: library.pagesToErase(folder), media: library.mediaBelow(folder) })), ...library.deletedPages(viewer).map((page) => ({ page }))];
     const mine = all.filter((t) => library.mayErase(viewer, t));
-    if (!ids) return mine;
+    // Photos are never erased: a folder with nothing else has nothing to lose.
+    const onlyMedia = (t: Target) => isFolder(t) && t.media > 0 && !t.pages.length;
+    if (!ids) return mine.filter((t) => !onlyMedia(t));
     return [...new Set(ids)].map((id) => {
       const t = mine.find((x) => idOf(x) === id);
+      if (t && onlyMedia(t)) throw new LibraryError(409, "This folder holds only photos and videos: they are never erased. The person can restore it.");
       if (t) return t;
       if (all.some((x) => idOf(x) === id)) throw new LibraryError(403, "Only a lead of the project can erase this for good.");
       throw new LibraryError(404, `Nothing with the id "${id}" in the archives.`);
@@ -236,11 +243,11 @@ export function removalRoutes(deps: RemovalDeps): Router {
       const pressed = tickets.valid(r.id, agent.id, b.ticket);
       if (!pressed && !said) throw new LibraryError(403, "This button is no longer valid. Ask again.");
       if (!pressed && r.kind === "empty" && b.answer === "yes") throw new LibraryError(403, "Emptying the archives cannot be undone: the person presses the button themselves, on the card or in Dada Page.");
-      const { removal, titles, failed } = await removals.answer(viewer, r, b.answer === "yes", pressed ? null : said);
+      const { removal, titles, failed, kept } = await removals.answer(viewer, r, b.answer === "yes", pressed ? null : said);
       tickets.drop(r.id);
       // They pressed it: they know. Otherwise, a line in their inbox says what was deleted on their word.
       if (!pressed && titles.length) deps.told?.(viewer, removal, titles, agent);
-      return { id: r.id, kind: r.kind, state: removal.status, titles, failed };
+      return { id: r.id, kind: r.kind, state: removal.status, titles, failed, kept };
     }),
   );
   return api;

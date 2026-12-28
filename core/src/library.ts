@@ -551,9 +551,47 @@ export class Library {
   deleteFolder(viewer: Viewer, id: string, opts: { contents?: boolean } = {}): void {
     const inside = this.mayDeleteFolder(viewer, id);
     const items = this.db.prepare("SELECT folder_id FROM lib_items WHERE workspace_id = ? AND folder_id IS NOT NULL AND deleted_at IS NULL").all(viewer.workspaceId) as { folder_id: string }[];
-    const empty = inside.size === 1 && !items.some((i) => inside.has(i.folder_id));
+    const media = this.mediaCounts(viewer.workspaceId);
+    const empty = inside.size === 1 && !items.some((i) => inside.has(i.folder_id)) && !media.has(id);
     if (!empty && !opts.contents) throw new LibraryError(409, "This folder is not empty. Move what it holds first.");
     this.db.prepare("UPDATE lib_folders SET deleted_at = ?, deleted_by = ? WHERE id = ?").run(new Date().toISOString(), viewer.userId, id);
+  }
+
+  /** The media library keeps its own table; it is not there when the library runs alone. */
+  private hasMedia(): boolean {
+    return !!this.db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'mediatheque_items'").get();
+  }
+
+  /** How many photos, videos and sounds were sent to each folder (not those of its sub-folders). */
+  mediaCounts(workspaceId: string): Map<string, number> {
+    if (!this.hasMedia()) return new Map();
+    const rows = this.db.prepare("SELECT folder_id, COUNT(*) AS n FROM mediatheque_items WHERE workspace_id = ? AND folder_id IS NOT NULL AND deleted = 0 AND source_kind = 'upload' GROUP BY folder_id").all(workspaceId) as { folder_id: string; n: number }[];
+    return new Map(rows.map((r) => [r.folder_id, r.n]));
+  }
+
+  /** The thumbnails of the last three of them, for the folder's card. */
+  mediaThumbs(workspaceId: string): Map<string, string[]> {
+    const out = new Map<string, string[]>();
+    if (!this.hasMedia()) return out;
+    const rows = this.db
+      .prepare(
+        `SELECT folder_id, file_id, file_name FROM (
+           SELECT m.folder_id, f.id AS file_id, f.name AS file_name, ROW_NUMBER() OVER (PARTITION BY m.folder_id ORDER BY m.created_at DESC, m.id) AS place
+           FROM mediatheque_items m JOIN media_files f ON f.id = COALESCE(m.thumb_file, CASE WHEN m.kind = 'image' THEN m.preview_file END) AND f.state = 'complete'
+           WHERE m.workspace_id = ? AND m.folder_id IS NOT NULL AND m.deleted = 0 AND m.source_kind = 'upload'
+         ) WHERE place <= 3 ORDER BY folder_id, place`,
+      )
+      .all(workspaceId) as { folder_id: string; file_id: string; file_name: string }[];
+    for (const r of rows) out.set(r.folder_id, [...(out.get(r.folder_id) ?? []), `/id/media/${r.file_id}/${encodeURIComponent(r.file_name)}`]);
+    return out;
+  }
+
+  /** How many photos, videos and sounds a folder holds, sub-folders included, in the archives or not. */
+  mediaBelow(folder: Folder): number {
+    const counts = this.mediaCounts(folder.workspace_id);
+    if (!counts.size) return 0;
+    const every = this.db.prepare("SELECT * FROM lib_folders WHERE workspace_id = ?").all(folder.workspace_id) as unknown as Folder[];
+    return [...below(every, [folder.id])].reduce((sum, id) => sum + (counts.get(id) ?? 0), 0);
   }
 
   /** Refuses what this person may not delete. Gives the folder and those inside. */

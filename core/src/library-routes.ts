@@ -158,6 +158,9 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
       const byId = new Map(folders.map((f) => [f.id, f]));
       const sets = new Set(library.setFolders(viewer));
       const favorites = library.favorites(viewer);
+      const media = library.mediaCounts(viewer.workspaceId);
+      // Pictures for the folders' cards: an agent has no use for them.
+      const thumbs = res.locals.browser ? library.mediaThumbs(viewer.workspaceId) : new Map<string, string[]>();
       return {
         folders: folders.map((f) => ({
           ...library.entryForFolder(f, byId),
@@ -167,6 +170,8 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
           icon: f.icon,
           restricted: !!f.restricted,
           favorite: favorites.has(f.id),
+          media: media.get(f.id) ?? 0,
+          ...(thumbs.has(f.id) ? { thumbs: thumbs.get(f.id) } : {}),
           ...(f.parent_id ? {} : { role: library.roleAt(viewer, f.id), open: library.access.isOpen(f), archived: !!f.archived_at }),
         })),
         items: items.map((i) => ({ ...library.entryForItem(i, byId), ref: i.ref, updated_at: i.updated_at })),
