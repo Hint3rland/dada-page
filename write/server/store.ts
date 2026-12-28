@@ -61,6 +61,11 @@ export class FileStore {
   async touch(id: string, title: string): Promise<void> {
     const index = await this.index();
     index[id] = { id, title, updatedAt: new Date().toISOString() };
+    await this.writeIndex();
+  }
+
+  private async writeIndex(): Promise<void> {
+    const index = await this.index();
     const write = async () => {
       const tmp = path.join(this.dir, "index.json.tmp");
       await fs.writeFile(tmp, JSON.stringify(index, null, 2));
@@ -68,6 +73,13 @@ export class FileStore {
     };
     this.writing = this.writing.then(write, write);
     await this.writing;
+  }
+
+  /** Erases a document for good. */
+  async remove(id: string): Promise<void> {
+    await fs.rm(this.file(id), { force: true });
+    delete (await this.index())[id];
+    await this.writeIndex();
   }
 
   async list(): Promise<DocSummary[]> {

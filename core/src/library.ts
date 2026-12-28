@@ -34,9 +34,11 @@ export interface Folder {
   created_at: string;
   /** When a project was archived: hidden from the project list, nothing is deleted. */
   archived_at?: string | null;
-  /** When the folder was put in the trash: hidden from everybody with all it holds, until someone restores it. */
+  /** When the folder was deleted, which puts it in the archives: hidden from everybody with all it holds, until someone restores it. */
   deleted_at?: string | null;
   deleted_by?: string | null;
+  /** When the archives were emptied: the row stays so that the folder never opens again, what it held is gone. */
+  erased_at?: string | null;
 }
 
 export interface Item {
@@ -50,6 +52,10 @@ export interface Item {
   created_by: string;
   created_at: string;
   updated_at: string;
+  /** Put in the archives, by whom, then erased for good: the same as for a folder. */
+  deleted_at?: string | null;
+  deleted_by?: string | null;
+  erased_at?: string | null;
 }
 
 export interface Viewer {
@@ -166,6 +172,9 @@ export class Library {
     if (!cols.includes("archived_at")) db.exec("ALTER TABLE lib_folders ADD COLUMN archived_at TEXT");
     if (!cols.includes("deleted_at")) db.exec("ALTER TABLE lib_folders ADD COLUMN deleted_at TEXT");
     if (!cols.includes("deleted_by")) db.exec("ALTER TABLE lib_folders ADD COLUMN deleted_by TEXT");
+    if (!cols.includes("erased_at")) db.exec("ALTER TABLE lib_folders ADD COLUMN erased_at TEXT");
+    const itemCols = (db.prepare("PRAGMA table_info(lib_items)").all() as { name: string }[]).map((c) => c.name);
+    for (const c of ["deleted_at", "deleted_by", "erased_at"]) if (!itemCols.includes(c)) db.exec(`ALTER TABLE lib_items ADD COLUMN ${c} TEXT`);
     this.access = new ProjectAccess(db);
   }
 
@@ -213,6 +222,8 @@ export class Library {
       if (!rows.length) return { filed: false, rights: capsIn(viewer.workspaceId, null) };
       const rights = new Set<Cap>();
       for (const row of rows) {
+        // In the archives: nobody opens it, whatever their role.
+        if (row.deleted_at) continue;
         // A page can be listed twice (as a page and as a deck): the place where it is filed wins.
         if (!row.folder_id && rows.some((r) => r.workspace_id === row.workspace_id && r.folder_id)) continue;
         for (const cap of capsIn(row.workspace_id, row.folder_id)) rights.add(cap);
@@ -255,7 +266,7 @@ export class Library {
     if (!rights.has("edit")) throw new LibraryError(403, "Your role in this project lets you read and comment, not change things.");
   }
 
-  /** Every folder of the team, without those in the trash (nor what they hold). */
+  /** Every folder of the team, without those in the archives (nor what they hold). */
   allFolders(workspaceId: string): Folder[] {
     const every = this.db.prepare("SELECT * FROM lib_folders WHERE workspace_id = ?").all(workspaceId) as unknown as Folder[];
     const gone = every.some((f) => f.deleted_at) ? below(every, every.filter((f) => f.deleted_at).map((f) => f.id)) : new Set<string>();
@@ -300,7 +311,7 @@ export class Library {
   }
 
   canSeeItem(viewer: Viewer, item: Item): boolean {
-    if (item.workspace_id !== viewer.workspaceId) return false;
+    if (item.workspace_id !== viewer.workspaceId || item.deleted_at) return false;
     if (!item.folder_id) return viewer.role !== "guest";
     return this.canSeeFolder(viewer, item.folder_id);
   }
@@ -365,7 +376,7 @@ export class Library {
   tree(viewer: Viewer): { folders: Folder[]; items: Item[] } {
     const folders = this.visibleFolders(viewer);
     const items = (
-      this.db.prepare("SELECT * FROM lib_items WHERE workspace_id = ? ORDER BY updated_at DESC").all(viewer.workspaceId) as unknown as Item[]
+      this.db.prepare("SELECT * FROM lib_items WHERE workspace_id = ? AND deleted_at IS NULL ORDER BY updated_at DESC").all(viewer.workspaceId) as unknown as Item[]
     ).filter((i) => (i.folder_id ? folders.has(i.folder_id) : viewer.role !== "guest"));
     return { folders: [...folders.values()], items };
   }
@@ -534,7 +545,7 @@ export class Library {
   }
 
   /**
-   * Puts a folder in the trash. Everything it holds goes with it: nobody sees or opens it any more, and
+   * Puts a folder in the archives. Everything it holds goes with it: nobody sees or opens it any more, and
    * restoreFolder brings all of it back as it was. A folder that holds something needs `contents: true`.
    */
   deleteFolder(viewer: Viewer, id: string, opts: { contents?: boolean } = {}): void {
@@ -542,7 +553,7 @@ export class Library {
     this.mustBeAllowed(viewer, id, folder.parent_id ? "edit" : "settings");
     const all = this.allFolders(viewer.workspaceId);
     const inside = below(all, [id]);
-    const items = this.db.prepare("SELECT folder_id FROM lib_items WHERE workspace_id = ? AND folder_id IS NOT NULL").all(viewer.workspaceId) as { folder_id: string }[];
+    const items = this.db.prepare("SELECT folder_id FROM lib_items WHERE workspace_id = ? AND folder_id IS NOT NULL AND deleted_at IS NULL").all(viewer.workspaceId) as { folder_id: string }[];
     const empty = inside.size === 1 && !items.some((i) => inside.has(i.folder_id));
     if (!empty && !opts.contents) throw new LibraryError(409, "This folder is not empty. Move what it holds first.");
     const seen = this.visibleFolders(viewer);
@@ -550,14 +561,14 @@ export class Library {
     this.db.prepare("UPDATE lib_folders SET deleted_at = ?, deleted_by = ? WHERE id = ?").run(new Date().toISOString(), viewer.userId, id);
   }
 
-  /** The folders in the trash that this person may bring back, the last deleted first. */
+  /** The folders in the archives that this person may bring back, the last deleted first. */
   deletedFolders(viewer: Viewer): Folder[] {
-    const rows = this.db.prepare("SELECT * FROM lib_folders WHERE workspace_id = ? AND deleted_at IS NOT NULL ORDER BY deleted_at DESC").all(viewer.workspaceId) as unknown as Folder[];
+    const rows = this.db.prepare("SELECT * FROM lib_folders WHERE workspace_id = ? AND deleted_at IS NOT NULL AND erased_at IS NULL ORDER BY deleted_at DESC").all(viewer.workspaceId) as unknown as Folder[];
     const seen = this.visibleFolders(viewer);
-    return rows.filter((f) => (!f.parent_id || seen.has(f.parent_id)) && this.mayRestore(viewer, f));
+    return rows.filter((f) => (!f.parent_id || seen.has(f.parent_id)) && this.capsInArchives(viewer, f).has(f.parent_id ? "edit" : "settings"));
   }
 
-  /** Brings a folder back from the trash, with everything it held, to the place it had. */
+  /** Brings a folder back from the archives, with everything it held, to the place it had. */
   restoreFolder(viewer: Viewer, id: string): Folder {
     const folder = this.deletedFolders(viewer).find((f) => f.id === id);
     if (!folder) throw new LibraryError(404, "Folder not found.");
@@ -565,13 +576,101 @@ export class Library {
     return this.folder(id)!;
   }
 
-  /** The same right as to delete it: "edit" for a folder, "settings" for a project. A restricted folder stays unknown to others. */
-  private mayRestore(viewer: Viewer, f: Folder): boolean {
+  /** The person's rights on a folder of the archives. A restricted folder stays unknown to others. */
+  private capsInArchives(viewer: Viewer, f: Folder): Set<Cap> {
     const role = this.projectRoleIn(viewer, f);
-    if (!role) return false;
-    if (role === LEAD) return true;
-    if (f.parent_id && f.restricted && f.created_by !== viewer.userId && !this.accessOf(f.id).includes(viewer.userId)) return false;
-    return this.access.capsOf(viewer.workspaceId, this.projectIdOf(f.id), role).has(f.parent_id ? "edit" : "settings");
+    if (!role) return new Set();
+    if (role === LEAD) return new Set(CAPS);
+    if (f.parent_id && f.restricted && f.created_by !== viewer.userId && !this.accessOf(f.id).includes(viewer.userId)) return new Set();
+    return this.access.capsOf(viewer.workspaceId, this.projectIdOf(f.id), role);
+  }
+
+  /**
+   * Puts a page of any kind in the archives: nobody opens it any more, a link to it included. A page the library
+   * does not know yet (published and never filed) gets its line here.
+   */
+  deletePage(viewer: Viewer, input: { kind: string; ref: string; title: string; url?: string | null }): Item {
+    if (!(ITEM_KINDS as readonly string[]).includes(input.kind)) throw new LibraryError(400, `kind must be one of ${ITEM_KINDS.join(", ")}.`);
+    const kind = input.kind as ItemKind;
+    this.mustHold(viewer, kind, input.ref);
+    let rows = this.itemsByRef(input.ref, sameThing(kind)).filter((i) => i.workspace_id === viewer.workspaceId);
+    if (!rows.length) rows = [this.upsertItem(viewer, input)];
+    const put = this.db.prepare("UPDATE lib_items SET deleted_at = ?, deleted_by = ? WHERE id = ?");
+    const now = new Date().toISOString();
+    for (const row of rows) put.run(now, viewer.userId, row.id);
+    return this.item((rows.find((i) => i.folder_id) ?? rows[0]!).id)!;
+  }
+
+  /** The pages in the archives that this person may bring back, the last deleted first. Those of a deleted folder wait for it. */
+  deletedPages(viewer: Viewer): Item[] {
+    const rows = this.db.prepare("SELECT * FROM lib_items WHERE workspace_id = ? AND deleted_at IS NOT NULL AND erased_at IS NULL ORDER BY deleted_at DESC, folder_id IS NULL").all(viewer.workspaceId) as unknown as Item[];
+    const once = new Set<string>();
+    return rows.filter((i) => {
+      if (once.has(i.ref) || !this.allowed(viewer, i.folder_id, "edit")) return false;
+      once.add(i.ref);
+      return true;
+    });
+  }
+
+  /** Brings a page back from the archives, where it was. */
+  restorePage(viewer: Viewer, id: string): Item {
+    const item = this.deletedPages(viewer).find((i) => i.id === id);
+    if (!item) throw new LibraryError(404, "Item not found.");
+    for (const row of this.itemsByRef(item.ref, sameThing(item.kind))) {
+      if (row.workspace_id === viewer.workspaceId) this.db.prepare("UPDATE lib_items SET deleted_at = NULL, deleted_by = NULL WHERE id = ?").run(row.id);
+    }
+    return this.item(id)!;
+  }
+
+  /**
+   * Who may erase for good: whoever leads the project (the team's owner and admins outside any project), and
+   * someone who deleted a page they had made.
+   */
+  mayErase(viewer: Viewer, at: { folder: Folder } | { page: Item }): boolean {
+    if ("folder" in at) return this.capsInArchives(viewer, at.folder).has("settings");
+    const { page } = at;
+    return this.allowed(viewer, page.folder_id, "settings") || (page.created_by === viewer.userId && page.deleted_by === viewer.userId);
+  }
+
+  /** Every page of a folder and below it, in the archives or not, that is still to erase. */
+  pagesToErase(folder: Folder): Item[] {
+    const every = this.db.prepare("SELECT * FROM lib_folders WHERE workspace_id = ?").all(folder.workspace_id) as unknown as Folder[];
+    const inside = below(every, [folder.id]);
+    const rows = this.db.prepare("SELECT * FROM lib_items WHERE workspace_id = ? AND folder_id IS NOT NULL AND erased_at IS NULL").all(folder.workspace_id) as unknown as Item[];
+    return rows.filter((i) => inside.has(i.folder_id!));
+  }
+
+  /**
+   * Whether nobody may open this page any more, from any side (its public link too): it is in the archives, or in a
+   * folder that is. A page listed twice counts where it is filed; one the library does not know is not gone.
+   */
+  isGone(ref: string, kinds: readonly ItemKind[] = ITEM_KINDS): boolean {
+    const rows = this.itemsByRef(ref, kinds);
+    const live = rows.filter((row) => {
+      if (row.deleted_at || this.pathOf(row.folder_id).some((f) => f.deleted_at)) return false;
+      return row.folder_id !== null || !rows.some((r) => r.workspace_id === row.workspace_id && r.folder_id);
+    });
+    return rows.length > 0 && !live.length;
+  }
+
+  /** The archives forget a page: its line stays, empty, so that it never opens again. */
+  forgetPage(item: Item): void {
+    const now = new Date().toISOString();
+    for (const row of this.itemsByRef(item.ref, sameThing(item.kind))) {
+      if (row.workspace_id !== item.workspace_id) continue;
+      this.db.prepare("UPDATE lib_items SET title = '', url = NULL, deleted_at = COALESCE(deleted_at, ?), erased_at = ? WHERE id = ?").run(now, now, row.id);
+      this.db.prepare("DELETE FROM lib_links WHERE from_id = ? OR to_id = ?").run(row.id, row.id);
+    }
+  }
+
+  /** The same for a folder and those inside, once all their pages are erased. */
+  forgetFolder(folder: Folder): void {
+    const every = this.db.prepare("SELECT * FROM lib_folders WHERE workspace_id = ?").all(folder.workspace_id) as unknown as Folder[];
+    const now = new Date().toISOString();
+    for (const id of below(every, [folder.id])) {
+      this.db.prepare("UPDATE lib_folders SET name = '', description = NULL, deleted_at = COALESCE(deleted_at, ?), erased_at = ? WHERE id = ?").run(now, now, id);
+      for (const table of ["lib_favorites", "lib_sets"]) this.db.prepare(`DELETE FROM ${table} WHERE folder_id = ?`).run(id);
+    }
   }
 
   // ---------- favourites: the projects and folders each person keeps in their side menu ----------

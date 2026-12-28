@@ -51,6 +51,8 @@
  "\"Sans titre\"": "\"Untitled\"",
  "'Confirmer '": "'Confirm '",
  "\"Enregistré\"": "\"Saved\"",
+ ">Renommer</button><div class=\"dx-sep\">": ">Rename</button><div class=\"dx-sep\">",
+ ">Supprimer</button>`": ">Delete</button>`",
  ">Exporter…<": ">Export…<",
  "'Confirmer'": "'Confirm'",
  "' acceptés'": "' accepted'",

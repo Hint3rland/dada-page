@@ -1,28 +1,178 @@
-From e41ec160d13c3c0b8ef9b6d7c08b07985a5e0143 Mon Sep 17 00:00:00 2001
+From 9aa3b4ab89a5367a9799855c62794f32ca4aeaa4 Mon Sep 17 00:00:00 2001
 From: christophedbr <88616489+christophedbr@users.noreply.github.com>
-Date: Sun, 27 Dec 2026 16:46:04 +0000
+Date: Mon, 28 Dec 2026 12:31:52 +0000
 Subject: [PATCH] =?UTF-8?q?Dada:=20favoris=20dans=20le=20menu=20lat=C3=A9r?=
  =?UTF-8?q?al,=20menu=20=C2=AB=20=E2=8B=AF=20=C2=BB=20partout,=20suppressi?=
- =?UTF-8?q?on=20avec=20restauration?=
+ =?UTF-8?q?on=20dans=20les=20Archives?=
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
 
 ---
- apps/web/src/dada/cover-picker.tsx |   2 +-
- apps/web/src/dada/dada-shell.tsx   |  81 +++++---
- apps/web/src/dada/folder-menu.css  |  49 +++++
- apps/web/src/dada/folder-menu.tsx  | 270 ++++++++++++++++++++++++++
- apps/web/src/dada/folder-tree.tsx  | 291 ++++-------------------------
- apps/web/src/dada/folders.ts       |  55 +++++-
- apps/web/src/dada/i18n.ts          |  16 +-
- apps/web/src/dada/icons.tsx        |   1 +
- tests/browser/dada-favorites.ts    | 134 +++++++++++++
- 9 files changed, 619 insertions(+), 280 deletions(-)
+ apps/web/src/dada/archives.tsx                | 134 ++++++++
+ apps/web/src/dada/cover-picker.tsx            |   2 +-
+ apps/web/src/dada/dada-shell.tsx              | 168 +++++++---
+ apps/web/src/dada/folder-menu.css             |  54 ++++
+ apps/web/src/dada/folder-menu.tsx             | 258 ++++++++++++++++
+ apps/web/src/dada/folder-tree.tsx             | 291 +++---------------
+ apps/web/src/dada/folders.ts                  | 102 +++++-
+ apps/web/src/dada/i18n.ts                     |  36 ++-
+ apps/web/src/dada/icons.tsx                   |   1 +
+ apps/web/src/dada/page-menu.tsx               |  71 +++++
+ src/application/dada-project-rights.ts        |  57 +++-
+ src/local/create-local-application-layer.ts   |   5 +-
+ src/local/create-local-runtime.ts             |  14 +-
+ src/local/dada-pages.ts                       | 159 ++++++++++
+ tests/browser/dada-favorites.ts               | 225 ++++++++++++++
+ tests/conformance/dada-project-rights.test.ts |  86 +++++-
+ 16 files changed, 1358 insertions(+), 305 deletions(-)
+ create mode 100644 apps/web/src/dada/archives.tsx
  create mode 100644 apps/web/src/dada/folder-menu.css
  create mode 100644 apps/web/src/dada/folder-menu.tsx
+ create mode 100644 apps/web/src/dada/page-menu.tsx
+ create mode 100644 src/local/dada-pages.ts
  create mode 100644 tests/browser/dada-favorites.ts
 
+diff --git a/apps/web/src/dada/archives.tsx b/apps/web/src/dada/archives.tsx
+new file mode 100644
+index 0000000..86844a1
+--- /dev/null
++++ b/apps/web/src/dada/archives.tsx
+@@ -0,0 +1,134 @@
++import { useEffect, useRef, useState } from "react";
++import { createPortal } from "react-dom";
++
++import { runChange, useMenuBox } from "./folder-menu.tsx";
++import { archiveProject, type Archives, emptyArchives, type LibraryTree, loadArchives, PAGES_EVENT, restoreFolder, restorePage } from "./folders.ts";
++import { t } from "./i18n.ts";
++import { Icon } from "./icons.tsx";
++import { toast } from "./pond.tsx";
++import { ProjectIcon } from "./project-icons.tsx";
++import { KindIcon, type ThumbKind } from "./thumb.tsx";
++import "./folder-menu.css";
++
++/** « 2 dossiers, 5 pages » */
++function amount(folders: number, pages: number): string {
++  return [
++    folders > 0 ? `${folders} ${t(folders === 1 ? "dossier" : "dossiers")}` : "",
++    pages > 0 ? `${pages} ${t(pages === 1 ? "page" : "pages")}` : "",
++  ].filter(Boolean).join(", ");
++}
++
++/**
++ * At the bottom of the home page, folded: everything deleted, projects, folders and pages, each with « Restaurer »,
++ * and « Vider les archives » for those who may. The projects put aside before are in the list too, and emptying
++ * leaves them alone.
++ */
++export function ArchiveList({ onChanged, onOpen, tree }: {
++  readonly onChanged: () => Promise<void>;
++  readonly onOpen: (folderId: string) => void;
++  readonly tree: LibraryTree;
++}) {
++  const [shown, setShown] = useState(false);
++  const [asking, setAsking] = useState<DOMRect | null>(null);
++  const [busy, setBusy] = useState(false);
++  const [away, setAway] = useState<Archives>({ folders: [], pages: [] });
++  const button = useRef<HTMLButtonElement>(null);
++  useEffect(() => {
++    let current = true;
++    const load = (): void => { void loadArchives().then((list) => { if (current) setAway(list); }); };
++    load();
++    window.addEventListener(PAGES_EVENT, load);
++    return () => { current = false; window.removeEventListener(PAGES_EVENT, load); };
++  }, [tree]);
++
++  const projects = tree.folders.filter((folder) => folder.parent_id === null && folder.archived === true).toSorted((a, b) => a.title.localeCompare(b.title, "fr"));
++  const restored = (title: string): string => t("« {title} » restauré.", { title });
++  const lines = [
++    ...away.folders.map((folder) => ({ entry: folder, icon: folder.parent_id === null ? <ProjectIcon folder={folder} /> : <Icon name="folder" />, restore: () => restoreFolder(folder.id) })),
++    ...away.pages.map((page) => ({ entry: page, icon: <KindIcon kind={(page.kind === "page" ? "canvas" : page.kind) as ThumbKind} />, restore: () => restorePage(page.id, page.ref) })),
++  ].toSorted((a, b) => b.entry.deleted_at.localeCompare(a.entry.deleted_at));
++  const count = lines.length + projects.length;
++  if (count === 0) return null;
++
++  const folders = away.folders.filter((folder) => folder.can_erase);
++  const pages = away.pages.filter((page) => page.can_erase);
++  const mine = [...folders, ...pages];
++  const empty = async (): Promise<void> => {
++    setAsking(null);
++    setBusy(true);
++    toast(t("Les archives se vident…"));
++    let failed = 0;
++    const done = await runChange(onChanged, async () => { failed = (await emptyArchives(mine.map((entry) => entry.id))).failed.length; });
++    setAway(await loadArchives());
++    setBusy(false);
++    if (done) toast(failed === 0 ? t("C'est effacé.") : t("{n} éléments n'ont pas pu être effacés. Ils sont encore dans les Archives.", { n: failed }));
++  };
++
++  return (
++    <section className="dada-away">
++      <div className="dada-away__head">
++        <button aria-expanded={shown} className="dada-away__tab" onClick={() => setShown(!shown)} type="button">
++          <Icon name="archive" size={14} /><span>{t("Archives")}</span><span>{count}</span><Icon name="chev" size={12} />
++        </button>
++        {shown && mine.length > 0 ? (
++          <button aria-haspopup="dialog" className="dada-b" disabled={busy} onClick={(event) => setAsking(event.currentTarget.getBoundingClientRect())} ref={button} type="button">{t("Vider les archives")}</button>
++        ) : null}
++      </div>
++      {shown ? (
++        <ul>
++          {lines.map(({ entry, icon, restore }) => (
++            <li key={entry.id}>
++              <span className="dada-away__name">{icon}<span>{entry.title || t("Sans titre")}</span></span>
++              <small>{entry.path.join(" / ")}</small>
++              <button className="dada-b" disabled={busy} onClick={() => { void runChange(onChanged, restore, restored(entry.title)); }} type="button">{t("Restaurer")}</button>
++            </li>
++          ))}
++          {projects.map((folder) => (
++            <li key={folder.id}>
++              <button className="dada-away__name" onClick={() => onOpen(folder.id)} type="button"><ProjectIcon folder={folder} /><span>{folder.title}</span></button>
++              <small>{t("projet archivé")}</small>
++              <button className="dada-b" onClick={() => { void runChange(onChanged, () => archiveProject(folder.id, false), restored(folder.title)); }} type="button">{t("Restaurer")}</button>
++            </li>
++          ))}
++        </ul>
++      ) : null}
++      {asking === null ? null : createPortal(
++        <EmptyQuestion
++          anchor={asking}
++          button={button}
++          inside={amount(folders.length, pages.length + folders.reduce((sum, folder) => sum + folder.pages, 0))}
++          onClose={() => setAsking(null)}
++          onYes={() => void empty()}
++          stays={[
++            t("Les photos et vidéos de la médiathèque restent."),
++            mine.length < lines.length ? t("Le reste de la liste reste aussi : un responsable du projet peut l'effacer.") : "",
++            projects.length > 0 ? t("Les projets archivés restent aussi.") : "",
++          ].filter(Boolean).join(" ")}
++        />, document.body)}
++    </section>
++  );
++}
++
++function EmptyQuestion({ anchor, button, inside, onClose, onYes, stays }: {
++  readonly anchor: DOMRect;
++  readonly button: React.RefObject<HTMLButtonElement | null>;
++  readonly inside: string;
++  readonly onClose: () => void;
++  readonly onYes: () => void;
++  readonly stays: string;
++}) {
++  const box = useMenuBox({ anchor, button, onClose, step: "delete" });
++  return (
++    <div aria-label={t("Vider les archives")} className="dada-pswitch__menu dada-pedit" role="dialog" {...box}>
++      <div className="dada-fmenu__delete">
++        <strong>{t("Vider les archives ?")}</strong>
++        <p>{t("Effacé pour toujours, pour toute l'équipe : {inside}. Personne ne pourra plus le restaurer.", { inside })}</p>
++        <p>{stays}</p>
++        <div className="dada-fmenu__acts">
++          <button className="dada-b" onClick={onClose} type="button">{t("Annuler")}</button>
++          <button className="dada-b dada-b--primary" onClick={onYes} type="button">{t("Effacer pour toujours")}</button>
++        </div>
++      </div>
++    </div>
++  );
++}
 diff --git a/apps/web/src/dada/cover-picker.tsx b/apps/web/src/dada/cover-picker.tsx
 index 6795f60..704d69f 100644
 --- a/apps/web/src/dada/cover-picker.tsx
@@ -37,14 +187,19 @@ index 6795f60..704d69f 100644
    const current = covers?.get(target.ref);
    const [found, setFound] = useState<readonly CoverMedia[] | null>(null);
 diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
-index d56a5fa..9134087 100644
+index d56a5fa..77092cb 100644
 --- a/apps/web/src/dada/dada-shell.tsx
 +++ b/apps/web/src/dada/dada-shell.tsx
-@@ -31,13 +31,14 @@ import { CoverArt, KindCover, KindIcon, kindOf, Thumb } from "./thumb.tsx";
+@@ -29,15 +29,18 @@ import { DadaSettings, quickSettings, sectionOf, type Section } from "./settings
+ import { DadaShare } from "./share.tsx";
+ import { CoverArt, KindCover, KindIcon, kindOf, Thumb } from "./thumb.tsx";
  import { CardMeta } from "./card-meta.tsx";
- import { CoverButton, folderMosaic } from "./cover-picker.tsx";
+-import { CoverButton, folderMosaic } from "./cover-picker.tsx";
++import { CoverButton, type CoverTarget, folderMosaic } from "./cover-picker.tsx";
  import { type CoverTask, useCovers, wantCover } from "./covers.ts";
-+import { FavoriteStar, FolderMore, PutAway } from "./folder-menu.tsx";
++import { ArchiveList } from "./archives.tsx";
++import { FavoriteStar, FolderMore } from "./folder-menu.tsx";
++import { PageMore, PageRename, putAway } from "./page-menu.tsx";
  import { FolderTree } from "./folder-tree.tsx";
  import { OrgSwitcher } from "./org-switcher.tsx";
  import { type EditTarget, NOTE_TAG, NoteEditor } from "./note-editor.tsx";
@@ -52,11 +207,22 @@ index d56a5fa..9134087 100644
  import { publishFiles } from "./publish.ts";
  import { findPageMedia, mediaHref, type PageMedia } from "./page-media.ts";
 -import { archiveProject, cachedTree, createFolder, filedAnywhere, type LibraryFolder, type LibraryTree, loadTree, PAGE_DRAG_TYPE, pagesIn, projectOf, renameFolder, setFolderIcon, subtree, UNFILED, wayBack, type WayBack } from "./folders.ts";
-+import { archiveProject, cachedTree, createFolder, filedAnywhere, isInTrash, type LibraryFolder, type LibraryTree, loadTree, PAGE_DRAG_TYPE, pagesIn, projectOf, renameFolder, RESTORED_EVENT, setFolderIcon, subtree, UNFILED, wayBack, type WayBack } from "./folders.ts";
++import { archiveProject, cachedTree, createFolder, filedAnywhere, isInTrash, type LibraryFolder, type LibraryTree, loadTree, PAGE_DRAG_TYPE, pagesIn, PAGES_EVENT, type PageRef, type PagesChange, projectOf, renameFolder, setFolderIcon, subtree, UNFILED, wayBack, type WayBack } from "./folders.ts";
  import { ProjectIcon, ProjectLookPicker } from "./project-icons.tsx";
  import "./dada.css";
  import "./motion.css";
-@@ -450,6 +451,14 @@ export function DadaShell({
+@@ -319,7 +322,9 @@ export function DadaShell({
+   useEffect(() => {
+     const onClick = (event: MouseEvent): void => {
+       if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+-      const link = event.composedPath().find((node): node is HTMLAnchorElement => node instanceof HTMLAnchorElement && node.hasAttribute("href"));
++      // A button on a card (its « ⋯ ») is not a click on the card.
++      const hit = event.composedPath().find((node) => node instanceof HTMLButtonElement || (node instanceof HTMLAnchorElement && node.hasAttribute("href")));
++      const link = hit instanceof HTMLAnchorElement ? hit : undefined;
+       if (link === undefined || (link.target !== "" && link.target !== "_self")) return;
+       const doc = docOfLink(link.getAttribute("href") ?? "", treeRef.current);
+       if (doc === null) return;
+@@ -450,6 +455,14 @@ export function DadaShell({
  
    // One selected row at a time (owner, 22 Dec): on the inbox, the members or the media, that row and not the project too.
    const onTopRow = corePath?.startsWith("/id/inbox") === true || corePath?.startsWith("/id/mediatheque") === true || coreTab === "/proposals" || coreTab === "/members";
@@ -71,7 +237,7 @@ index d56a5fa..9134087 100644
    const sideLabel = sideOpen ? t("Replier la barre latérale") : t("Ouvrir la barre latérale");
    const sideTitle = sideOpen ? t("Replier (Cmd + B)") : t("Ouvrir (Cmd + B)");
    // One menu everywhere (owner, 21 Dec): the same rows at the same place, open with names or compact with icons.
-@@ -490,18 +499,13 @@ export function DadaShell({
+@@ -490,18 +503,13 @@ export function DadaShell({
        <div className="dada-side__rule" />
        {tree !== null ? (
          <FolderTree
@@ -93,7 +259,27 @@ index d56a5fa..9134087 100644
        <SideFoot compact={!sideOpen && !mobileSide} hasCore={hasCore} onBilling={() => openSettings("/review/settings/billing")} onUpdates={() => openSettings("/review/settings/updates")} usage={usage}>
          <WhoMenu here={settingsPath} name={whoName} onSettings={openSettings} plan={footPlanLabel(usage)} sections={quickSettings(hasCore, usage.plan !== null || usage.agent !== null)} />
        </SideFoot>
-@@ -591,7 +595,9 @@ export function DadaShell({
+@@ -557,8 +565,11 @@ export function DadaShell({
+             doc={route.doc}
+             back={tree === null ? null : wayBack(tree, docItem?.folder_id ?? null, cameFrom)}
+             navigate={navigate}
++            onTreeChanged={refreshTree}
+             title={docItem?.title ?? ""}
+           />
++        ) : route.artifactId !== null && isInTrash(route.artifactId) ? (
++          <Empty art="folder" text={t("Tu peux la restaurer en bas de l'Accueil.")} title={t("Cette page est dans les Archives")} />
+         ) : route.artifactId !== null && route.projectId !== null ? (
+           // The last pages opened stay alive (hidden), so coming back to a tab shows it at once (18 Dec).
+           alivePages.map((page) => (
+@@ -575,6 +586,7 @@ export function DadaShell({
+                 onEdit={setEditing}
+                 projectName={projectName(page.projectId)}
+                 back={tree === null ? null : wayBack(tree, tree.items.find((item) => item.ref === page.artifactId)?.folder_id ?? null, cameFrom)}
++                onTreeChanged={refreshTree}
+                 session={session}
+                 theme={theme}
+                 versionId={page.versionId}
+@@ -591,7 +603,9 @@ export function DadaShell({
              onMenu={() => setMobileSide(true)}
              onNew={(event) => openNew(event, "right")}
              onOpenSide={null}
@@ -103,7 +289,7 @@ index d56a5fa..9134087 100644
              projectName={route.folderId === UNFILED ? t("À ranger") : route.folderId != null ? (tree?.folders.find((folder) => folder.id === route.folderId)?.title ?? t("Dossier")) : route.projectId === null ? null : projectName(route.projectId)}
              projects={route.projectId === null ? activeProjects : activeProjects.filter((project) => project.id === route.projectId)}
            />
-@@ -600,12 +606,18 @@ export function DadaShell({
+@@ -600,12 +614,18 @@ export function DadaShell({
        {newOpen ? (
          <NewPageMenu
            anchor={newOpen}
@@ -125,7 +311,7 @@ index d56a5fa..9134087 100644
            projectId={currentFolderProject}
          />
        ) : null}
-@@ -700,12 +712,16 @@ function Library({
+@@ -700,12 +720,16 @@ function Library({
    onMenu,
    onNew,
    onOpenSide,
@@ -142,7 +328,7 @@ index d56a5fa..9134087 100644
    readonly navigate: (route: Route) => void;
    readonly onFolders: (folderId: string) => void;
    readonly now: number;
-@@ -735,11 +751,13 @@ function Library({
+@@ -735,11 +759,13 @@ function Library({
      void loadTree().then((loaded) => { if (current) setLibTree(loaded); });
      return () => { current = false; };
    }, []);
@@ -153,15 +339,15 @@ index d56a5fa..9134087 100644
    const filed = useMemo(() => folder === null ? (loose && libTree !== null ? filedAnywhere(libTree) : null) : unfiled ? filedAnywhere(folder.tree) : feed ? pagesIn(folder.tree, folder.id)
      : new Set(folder.tree.items.filter((entry) => entry.folder_id === folder.id).map((entry) => entry.ref)), [feed, folder, libTree, loose, unfiled]);
 -  const items = allItems === null || filed === null ? allItems : allItems.filter((item) => loose ? !filed.has(item.artifact.id) : filed.has(item.artifact.id));
-+  const items = allItems === null || filed === null ? allItems : allItems.filter((item) => loose ? !filed.has(item.artifact.id) && !isInTrash(item.artifact.id) : filed.has(item.artifact.id));
++  const items = allItems === null ? null : allItems.filter((item) => !isInTrash(item.artifact.id) && (filed === null || filed.has(item.artifact.id) !== loose));
    const [query, setQuery] = useState("");
    const writeDocs = useMemo(() => {
      const tree = folder?.tree ?? libTree;
-@@ -773,6 +791,19 @@ function Library({
+@@ -773,6 +799,19 @@ function Library({
    const projectsRef = useRef(projects);
    projectsRef.current = projects;
    const [error, setError] = useState<string | null>(null);
-+  // A folder came back from the trash: its pages too. The page server forgets what it knew after 5 seconds.
++  // A page has another name, or came back from the archives. The page server forgets what it knew after 5 seconds.
 +  const [reload, setReload] = useState(0);
 +  useEffect(() => {
 +    let later: number | undefined;
@@ -171,22 +357,36 @@ index d56a5fa..9134087 100644
 +      window.clearTimeout(later);
 +      later = window.setTimeout(() => setReload((n) => n + 1), 5500);
 +    };
-+    window.addEventListener(RESTORED_EVENT, again);
-+    return () => { window.removeEventListener(RESTORED_EVENT, again); window.clearTimeout(later); };
++    window.addEventListener(PAGES_EVENT, again);
++    return () => { window.removeEventListener(PAGES_EVENT, again); window.clearTimeout(later); };
 +  }, []);
  
    useEffect(() => {
      let current = true;
-@@ -789,7 +820,7 @@ function Library({
+@@ -789,7 +828,21 @@ function Library({
        current = false;
        window.clearTimeout(timer);
      };
 -  }, [cacheKey, query]);
 +  }, [cacheKey, query, reload]);
++
++  // The « ⋯ » of a card or a line. Without core there is nothing to delete with: only the cover.
++  const more = (page: PageRef, cover: CoverTarget, className: string): ReactNode => libTree === null
++    ? <CoverButton target={cover} />
++    : <PageMore className={className} cover={cover} onChanged={onTreeChanged} page={page} size={15} />;
++  const moreOfItem = ({ artifact }: LibraryItem, className: string): ReactNode => {
++    const kind = kindOf(artifact.tags) === "deck" ? "deck" : "page";
++    return more({ kind, ref: artifact.id, title: artifact.name, url: routeHref({ artifactId: artifact.id, projectId: artifact.projectId, versionId: null }) },
++      { kind, projectId: artifact.projectId, ref: artifact.id, title: artifact.name, versionId: artifact.currentVersionId }, className);
++  };
++  const moreOfDoc = (entry: { readonly kind: string; readonly ref: string; readonly title: string; readonly url?: string | undefined }, className: string): ReactNode => {
++    const kind = entry.kind as DocKind;
++    return more({ kind, ref: entry.ref, title: entry.title, url: entry.url }, { kind, ref: entry.ref, title: entry.title }, className);
++  };
  
    const title = projectName === null ? t("Accueil") : projectName === "Default" ? t("Général") : projectName;
    const open = (items ?? []).reduce((sum, item) => sum + item.commentCount, 0);
-@@ -922,6 +953,8 @@ function Library({
+@@ -922,6 +975,8 @@ function Library({
            </span>
          ))}
          <span className="dada-b dada-crumb__cur">{here === undefined ? null : here.parent_id === null ? <ProjectIcon folder={here} /> : <Icon name="folder" />}{title}</span>
@@ -195,7 +395,7 @@ index d56a5fa..9134087 100644
          {here?.parent_id === null && here.archived === true ? (
            <button className="dada-archived-tag" onClick={() => { void archiveProject(here.id, false).then(onTreeChanged); }} title={t("Remettre le projet dans la liste")} type="button">
              <Icon name="archive" size={13} /><span>{t("Archivé")}</span><b>{t("Restaurer")}</b>
-@@ -941,7 +974,7 @@ function Library({
+@@ -941,7 +996,7 @@ function Library({
            {subfolders.length > 0 ? (
              <div className="dada-subfolders">
                {subfolders.map((entry) => (
@@ -204,15 +404,102 @@ index d56a5fa..9134087 100644
                ))}
              </div>
            ) : null}
-@@ -1057,6 +1090,7 @@ function Library({
+@@ -978,7 +1033,7 @@ function Library({
+               {writeDocs.map((entry) => (
+                 <a className="dada-card" href={`/id/library/go/${encodeURIComponent(entry.id)}`} key={entry.id}>
+                   <CoreCover kind={entry.kind} reference={entry.ref} />
+-                  <CoverButton target={{ kind: coreKind(entry.kind), ref: entry.ref, title: entry.title }} />
++                  {moreOfDoc(entry, "dada-coverbtn")}
+                   <span className="dada-card__body">
+                     <span className="dada-card__title">{entry.title || t("Sans titre")}</span>
+                     <span className="dada-card__meta"><CardMeta kind={coreKind(entry.kind)} now={now} source={{ kind: coreKind(entry.kind), ref: entry.ref }} /></span>
+@@ -1004,7 +1059,7 @@ function Library({
+                 >
+                   <PickBox on={picked.ids.has(item.artifact.id)} onPick={(range) => picked.toggle(item.artifact.id, range)} />
+                   <Thumb artifactId={item.artifact.id} kind={kindOf(item.artifact.tags)} projectId={item.artifact.projectId} title={item.artifact.name} versionId={item.artifact.currentVersionId} />
+-                  <CoverButton target={{ kind: kindOf(item.artifact.tags) === "deck" ? "deck" : "page", projectId: item.artifact.projectId, ref: item.artifact.id, title: item.artifact.name, versionId: item.artifact.currentVersionId }} />
++                  {moreOfItem(item, "dada-coverbtn")}
+                   <span className="dada-card__body">
+                     <span className="dada-card__title">{item.artifact.name}</span>
+                     <span className="dada-card__meta">
+@@ -1025,7 +1080,7 @@ function Library({
+                     <td className="dada-table__name"><a href={`/id/library/go/${encodeURIComponent(entry.id)}`}><KindIcon kind={coreKind(entry.kind)} />{entry.title || t("Sans titre")}</a></td>
+                     <td className="dada-hm dada-muted">—</td>
+                     <td className="dada-hm dada-muted">{t("Équipe")}</td>
+-                    <td className="dada-muted">—</td>
++                    <td className="dada-muted dada-table__last">—{libTree === null ? null : moreOfDoc(entry, "dada-b dada-b--icon dada-table__more")}</td>
+                   </tr>
+                 ))}
+                 {items.map((item) => (
+@@ -1051,12 +1106,13 @@ function Library({
+                     </td>
+                     <td className="dada-hm dada-muted">{item.versionCount}</td>
+                     <td className="dada-hm dada-muted">{accessLabel(item.artifact.accessSetting)}</td>
+-                    <td className="dada-muted">{formatRelativeTime(item.artifact.createdAt, now)}</td>
++                    <td className="dada-muted dada-table__last">{formatRelativeTime(item.artifact.createdAt, now)}{libTree === null ? null : moreOfItem(item, "dada-b dada-b--icon dada-table__more")}</td>
+                   </tr>
+                 ))}
                </tbody>
              </table>
            )}
-+          {folder === null && cardTree !== null && query === "" ? <PutAway onChanged={onTreeChanged} onOpen={onFolders} tree={cardTree} /> : null}
++          {folder === null && cardTree !== null && query === "" ? <ArchiveList onChanged={onTreeChanged} onOpen={onFolders} tree={cardTree} /> : null}
          </div>
        </div>
        <SelectionBar
-@@ -1595,13 +1629,15 @@ function CoreCover({ kind, reference }: { readonly kind: string; readonly refere
+@@ -1116,6 +1172,7 @@ function PageView({
+   projectId,
+   projectName,
+   back,
++  onTreeChanged,
+   session,
+   theme,
+   versionId,
+@@ -1133,6 +1190,7 @@ function PageView({
+   readonly projectName: string;
+   /** The library folder that holds the page: Back goes there. */
+   readonly back: WayBack | null;
++  readonly onTreeChanged: () => Promise<void>;
+   readonly session: Session;
+   readonly theme: "dawn" | "moon";
+   readonly versionId: string | null;
+@@ -1365,6 +1423,16 @@ function PageView({
+     else navigate({ artifactId: null, folderId: null, projectId: projectName === "Default" ? null : projectId, versionId: null });
+   };
+ 
++  // Another name, given here or on its card.
++  useEffect(() => {
++    const onName = (event: Event): void => {
++      const change = (event as CustomEvent<PagesChange>).detail;
++      if (change?.ref === artifactId) setDetails((current) => current === null ? current : { ...current, artifact: { ...current.artifact, name: change.title } });
++    };
++    window.addEventListener(PAGES_EVENT, onName);
++    return () => window.removeEventListener(PAGES_EVENT, onName);
++  }, [artifactId]);
++
+   /** A click on someone's face: show where they are (their slide, their part of the page). */
+   const followHere = (person: HerePerson): void => {
+     if (deckLive) { deckRef.current?.contentWindow?.postMessage({ id: person.id, type: "dada-here:follow" }, window.location.origin); return; }
+@@ -1397,7 +1465,18 @@ function PageView({
+           onArtifactChanged={(artifact) => setDetails((current) => current === null ? current : { ...current, artifact })}
+           version={selected}
+         />
+-        <button aria-label={t("Infos")} className={`dada-b dada-b--icon ${panel === "info" ? "is-on" : ""}`} data-tip={t("Infos, exporter, télécharger")} onClick={() => togglePanel("info")} type="button"><Icon name="dots" /></button>
++        {hasCore && details !== null ? (
++          <PageMore
++            className={`dada-b dada-b--icon ${panel === "info" ? "is-on" : ""}`}
++            onChanged={onTreeChanged}
++            onInfo={() => togglePanel("info")}
++            onLeave={goBack}
++            page={{ kind: coreKind, ref: artifactId, title: name, url: routeHref({ artifactId, projectId, versionId: null }) }}
++            tip={t("Plus d'actions")}
++          />
++        ) : (
++          <button aria-label={t("Infos")} className={`dada-b dada-b--icon ${panel === "info" ? "is-on" : ""}`} data-tip={t("Infos, exporter, télécharger")} onClick={() => togglePanel("info")} type="button"><Icon name="dots" /></button>
++        )}
+       </header>
+       {isOld && selected !== null ? (
+         <div className="dada-banner dada-banner--bar">
+@@ -1595,13 +1674,15 @@ function CoreCover({ kind, reference }: { readonly kind: string; readonly refere
    return <span className="dada-thumb dada-thumb--cover">{cover === undefined ? <KindCover kind={brick} /> : <CoverArt cover={cover} kind={brick} />}</span>;
  }
  
@@ -231,7 +518,7 @@ index d56a5fa..9134087 100644
    const inside = useMemo(() => subtree(tree, folderId), [tree, folderId]);
    const pages = useMemo(() => tree.items.filter((item) => item.folder_id !== null && inside.has(item.folder_id)), [tree, inside]);
    const covers = useCovers();
-@@ -1640,7 +1676,8 @@ function FolderCard({ folderId, onOpen, tasks, title, tree }: {
+@@ -1640,7 +1721,8 @@ function FolderCard({ folderId, onOpen, tasks, title, tree }: {
            </span>
          ))}
        </span>
@@ -241,7 +528,7 @@ index d56a5fa..9134087 100644
        <span className="dada-fcard__name">
          <svg aria-hidden="true" className={`dada-fcard__ico is-${main}`} height="16" viewBox="0 0 18 18" width="16"><path d="M2 4.5a1.5 1.5 0 0 1 1.5-1.5h3.2l1.6 1.8h6.2A1.5 1.5 0 0 1 16 6.3v7.2a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 2 13.5z" fill="currentColor" /></svg>
          <span>{title}</span>
-@@ -1816,7 +1853,7 @@ function NewPageMenu({ anchor, folderId, onClose, onConnector, onCreated, onFold
+@@ -1816,7 +1898,7 @@ function NewPageMenu({ anchor, folderId, onClose, onConnector, onCreated, onFold
          <Icon name="sheet" /><span>{busy === "sheet" ? t("Création…") : "Sheet"}</span><kbd>{t("tableau, kanban, frise")}</kbd>
        </button>
        <div className="dada-newmenu__sep" />
@@ -250,7 +537,7 @@ index d56a5fa..9134087 100644
          <form className="dada-newmenu__name" onSubmit={(event) => {
            event.preventDefault();
            const name = String(new FormData(event.currentTarget).get("name") ?? "").trim();
-@@ -1827,11 +1864,11 @@ function NewPageMenu({ anchor, folderId, onClose, onConnector, onCreated, onFold
+@@ -1827,11 +1909,11 @@ function NewPageMenu({ anchor, folderId, onClose, onConnector, onCreated, onFold
          }}>
            <Icon name="folder" />
            {/* eslint-disable-next-line jsx-a11y/no-autofocus */}
@@ -264,18 +551,89 @@ index d56a5fa..9134087 100644
          </button>
        )}
        <button className="dada-newmenu__it" disabled={busy !== null} onClick={() => fileRef.current?.click()} role="menuitem" type="button">
+@@ -1916,12 +1998,12 @@ function ProjectSwitch({ current, onChanged, onHome, onPick, tree }: {
+             <input aria-label={t("Nom du projet")} autoFocus defaultValue={current.title} name="name" />
+           </form>
+           <ProjectLookPicker folder={current} onPick={(value) => { void setFolderIcon(current.id, value).then(onChanged); }} />
+-          <div className="dada-pswitch__sep" />
+-          {/* Archive: the project leaves the lists, nothing is deleted, and it comes back from « Archivés ». */}
+-          <button className="dada-pedit__archive" onClick={() => {
+-            const archived = current.archived !== true;
+-            void archiveProject(current.id, archived).then(onChanged).finally(() => { setEditing(false); if (archived) onHome(); });
+-          }} type="button"><Icon name="archive" /><span>{current.archived === true ? t("Restaurer le projet") : t("Archiver le projet")}</span></button>
++          {current.archived === true ? (
++            <>
++              <div className="dada-pswitch__sep" />
++              <button className="dada-pedit__archive" onClick={() => { void archiveProject(current.id, false).then(onChanged).finally(() => setEditing(false)); }} type="button"><Icon name="archive" /><span>{t("Restaurer le projet")}</span></button>
++            </>
++          ) : null}
+         </div>,
+         document.body,
+       ) : null}
+@@ -2076,10 +2158,11 @@ const DOC_BAR_MIN = 300;
+  * brick's own tools on the right. The brick fills the column and says how wide its tools are (core's /id/nav.js,
+  * « dada-column »); our bar lies over the rest of its line. A brick that says nothing keeps its bar under ours.
+  */
+-function DocView({ back, doc, navigate, title }: {
++function DocView({ back, doc, navigate, onTreeChanged, title }: {
+   readonly back: WayBack | null;
+   readonly doc: string;
+   readonly navigate: (route: Route) => void;
++  readonly onTreeChanged: () => Promise<void>;
+   readonly title: string;
+ }) {
+   const src = docSrc(doc) ?? "";
+@@ -2090,6 +2173,15 @@ function DocView({ back, doc, navigate, title }: {
+   const box = useRef<HTMLDivElement>(null);
+   const [tools, setTools] = useState<number | null>(null);
+   const [width, setWidth] = useState(0);
++  const [naming, setNaming] = useState<DOMRect | null>(null);
++  // « Renommer » and « Supprimer » are in the « ⋯ » of the brick's own bar, which asks for them here.
++  const page: PageRef = { kind: doc.slice(0, doc.indexOf(":")) as DocKind, ref: doc.slice(doc.indexOf(":") + 1), title: shown, url: src };
++  const askRef = useRef<(what: unknown) => void>(() => undefined);
++  askRef.current = (what) => {
++    const bar = box.current?.getBoundingClientRect();
++    if (what === "rename" && bar !== undefined) setNaming(new DOMRect(bar.right - 40, bar.top, 32, 40));
++    if (what === "delete") putAway({ onChanged: onTreeChanged, onLeave: goBack, page });
++  };
+   useEffect(() => {
+     const el = box.current;
+     if (el === null) return undefined;
+@@ -2100,7 +2192,8 @@ function DocView({ back, doc, navigate, title }: {
+   useEffect(() => {
+     const onMessage = (event: MessageEvent): void => {
+       if (event.source !== ref.current?.contentWindow || event.origin !== window.location.origin) return;
+-      const data = event.data as { type?: string; tools?: unknown } | null;
++      const data = event.data as { type?: string; tools?: unknown; what?: unknown } | null;
++      if (data?.type === "dada-page-menu") askRef.current(data.what);
+       if (data?.type === "dada-column" && typeof data.tools === "number") setTools(Math.ceil(data.tools));
+     };
+     window.addEventListener("message", onMessage);
+@@ -2124,6 +2217,7 @@ function DocView({ back, doc, navigate, title }: {
+         <span className="dada-sp" />
+         <a className="dada-b dada-b--icon" href={src} rel="noopener" target="_blank" title={t("Ouvrir dans un nouvel onglet")}><Icon name="ext" /></a>
+       </header>
++      {naming === null ? null : <PageRename anchor={naming} onChanged={onTreeChanged} onClose={() => setNaming(null)} page={page} />}
+       <iframe className="dada-docframe" data-dada-column="" key={src} onLoad={onLoad} ref={ref} src={src} title={shown} />
+     </div>
+   );
 diff --git a/apps/web/src/dada/folder-menu.css b/apps/web/src/dada/folder-menu.css
 new file mode 100644
-index 0000000..e6006e7
+index 0000000..039a315
 --- /dev/null
 +++ b/apps/web/src/dada/folder-menu.css
-@@ -0,0 +1,49 @@
+@@ -0,0 +1,54 @@
 +/* The star and the « ⋯ » of projects and folders, their menu, and what was put away at the bottom of the home page. */
 +.dada-fcard .dada-star { right: 46px; }
 +.dada-star[aria-pressed="true"] { opacity: 1; }
 +.dada-star[aria-pressed="true"] svg { fill: currentColor; }
-+.dada-fcard .dada-coverbtn[aria-expanded="true"] { opacity: 1; }
++:is(.dada-card, .dada-fcard) .dada-coverbtn[aria-expanded="true"] { opacity: 1; }
 +.dada-fcard:focus-within .dada-coverbtn { opacity: 1; }
++/* In the list, at the end of the line. */
++.dada-table__last { position: relative; }
++.dada-table__more { background: var(--d-bg); opacity: 0; position: absolute; right: 4px; top: 50%; transform: translateY(-50%); }
++tr:hover .dada-table__more, .dada-table__more:focus-visible, .dada-table__more[aria-expanded="true"] { opacity: 1; }
++@media (hover: none) { .dada-table__more { opacity: 1; } }
 +/* The star stays alone in the corner until the pointer brings the « ⋯ » beside it. */
 +@media (hover: hover) {
 +  .dada-fcard .dada-star { transition: opacity var(--d-dur-fast, 140ms), right var(--d-dur-fast, 140ms); }
@@ -299,7 +657,7 @@ index 0000000..e6006e7
 +.dada-app--3col.is-compact .dada-fav__none { height: 0; margin: 0; opacity: 0; overflow: hidden; }
 +
 +.dada-away { margin: 28px 0 12px; }
-+.dada-away__tabs { display: flex; gap: 4px; }
++.dada-away__head { align-items: center; display: flex; justify-content: space-between; max-width: 640px; min-height: 30px; }
 +.dada-away__tab { align-items: center; background: none; border: 0; border-radius: var(--d-radius-sm); color: var(--d-ink-3); cursor: pointer; display: inline-flex; font: 500 13px/1 var(--d-font); gap: 7px; height: 30px; padding: 0 8px; }
 +.dada-away__tab:hover, .dada-away__tab[aria-expanded="true"] { background: var(--d-hover); color: var(--d-ink-2); }
 +.dada-away__tab[aria-expanded="true"] > svg:last-child { transform: rotate(90deg); }
@@ -321,10 +679,10 @@ index 0000000..e6006e7
 +}
 diff --git a/apps/web/src/dada/folder-menu.tsx b/apps/web/src/dada/folder-menu.tsx
 new file mode 100644
-index 0000000..e40a94e
+index 0000000..5794d9a
 --- /dev/null
 +++ b/apps/web/src/dada/folder-menu.tsx
-@@ -0,0 +1,270 @@
+@@ -0,0 +1,258 @@
 +import { useEffect, useLayoutEffect, useRef, useState } from "react";
 +import { createPortal } from "react-dom";
 +
@@ -336,8 +694,6 @@ index 0000000..e40a94e
 +  deleteFolder,
 +  type LibraryFolder,
 +  type LibraryTree,
-+  loadDeleted,
-+  type DeletedFolder,
 +  renameFolder,
 +  restoreFolder,
 +  setFavorite,
@@ -406,8 +762,14 @@ index 0000000..e40a94e
 +  readonly cover?: CoverTarget;
 +}
 +
-+/** The « ⋯ » button and its menu. */
-+export function FolderMore({ className, size = 16, ...props }: MenuProps & { readonly className: string; readonly size?: number }) {
++/** The « ⋯ » button; `menu` draws what it opens. */
++export function MoreButton({ className, menu, size = 16, tip }: {
++  readonly className: string;
++  readonly size?: number;
++  /** In the bar of an open page, the small black label says it. */
++  readonly tip?: string;
++  readonly menu: (at: { readonly anchor: DOMRect; readonly button: React.RefObject<HTMLButtonElement | null>; readonly onClose: () => void }) => React.ReactNode;
++}) {
 +  const [anchor, setAnchor] = useState<DOMRect | null>(null);
 +  const button = useRef<HTMLButtonElement>(null);
 +  return (
@@ -417,34 +779,33 @@ index 0000000..e40a94e
 +        aria-haspopup="menu"
 +        aria-label={t("Plus d'actions")}
 +        className={className}
-+        onClick={(event) => { event.stopPropagation(); setAnchor(anchor === null ? event.currentTarget.getBoundingClientRect() : null); }}
++        // A card is a link: the button must not open it.
++        onClick={(event) => { event.preventDefault(); event.stopPropagation(); setAnchor(anchor === null ? event.currentTarget.getBoundingClientRect() : null); }}
 +        onKeyDown={(event) => event.stopPropagation()}
 +        ref={button}
-+        title={t("Plus d'actions")}
 +        type="button"
++        {...(tip === undefined ? { title: t("Plus d'actions") } : { "data-tip": tip })}
 +      >
 +        <Icon name="dots" size={size} />
 +      </button>
-+      {anchor === null ? null : createPortal(<FolderMenu {...props} anchor={anchor} button={button} onClose={() => setAnchor(null)} />, document.body)}
++      {anchor === null ? null : createPortal(menu({ anchor, button, onClose: () => setAnchor(null) }), document.body)}
 +    </>
 +  );
 +}
 +
-+type Step = "menu" | "name" | "look" | "cover" | "delete";
-+
-+function FolderMenu({ anchor, button, cover, folder, onChanged, onClose, onLeave, tree }: MenuProps & {
++/** A menu under its button: whole on the screen, closed by Escape or a click elsewhere, walked with the arrows. */
++export function useMenuBox({ active = true, anchor, button, onClose, step }: {
++  /** False while something else takes its place (the cover picker). */
++  readonly active?: boolean;
 +  readonly anchor: DOMRect;
-+  readonly button: React.RefObject<HTMLButtonElement | null>;
++  readonly button: React.RefObject<HTMLElement | null>;
 +  readonly onClose: () => void;
++  readonly step: string;
 +}) {
-+  const [step, setStep] = useState<Step>("menu");
 +  const box = useRef<HTMLDivElement>(null);
 +  const [at, setAt] = useState({ left: anchor.left, top: anchor.bottom + 4 });
-+  const isProject = folder.parent_id === null;
-+  const archived = folder.archived === true;
-+
 +  useEffect(() => {
-+    if (step === "cover") return;
++    if (!active) return;
 +    const onDown = (event: PointerEvent): void => {
 +      const target = event.target as Node;
 +      if (box.current?.contains(target) !== true && button.current?.contains(target) !== true) onClose();
@@ -453,9 +814,7 @@ index 0000000..e40a94e
 +    window.addEventListener("pointerdown", onDown, true);
 +    window.addEventListener("keydown", onKey, true);
 +    return () => { window.removeEventListener("pointerdown", onDown, true); window.removeEventListener("keydown", onKey, true); };
-+  }, [button, onClose, step]);
-+
-+  // Under the button, moved so that it stays whole on the screen.
++  }, [active, button, onClose]);
 +  useLayoutEffect(() => {
 +    const el = box.current;
 +    if (el === null) return;
@@ -466,11 +825,61 @@ index 0000000..e40a94e
 +    setAt({ left: Math.max(8, left), top: Math.max(8, top) });
 +  }, [anchor, step]);
 +  useEffect(() => { if (step === "menu" || step === "delete") box.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true }); }, [step]);
++  const onKeyDown = (event: React.KeyboardEvent): void => {
++    event.stopPropagation();
++    if (step !== "menu" || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
++    event.preventDefault();
++    const items = [...(box.current?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
++    const now = items.indexOf(document.activeElement as HTMLButtonElement);
++    items[(now + (event.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
++  };
++  // Clicks inside a portal still reach the card in React: they stop here.
++  const quiet = (event: React.MouseEvent): void => event.stopPropagation();
++  return { onClick: quiet, onDoubleClick: quiet, onKeyDown, ref: box, style: at };
++}
++
++/** One line to give another name. */
++export function NameForm({ icon, label, onClose, onName, title }: {
++  readonly icon: React.ReactNode;
++  readonly label: string;
++  readonly onClose: () => void;
++  readonly onName: (name: string) => void;
++  readonly title: string;
++}) {
++  return (
++    <form className="dada-pedit__name dada-fmenu__name" onSubmit={(event) => {
++      event.preventDefault();
++      const name = String(new FormData(event.currentTarget).get("name") ?? "").trim();
++      onClose();
++      if (name !== "" && name !== title) onName(name);
++    }}>
++      {icon}
++      {/* eslint-disable-next-line jsx-a11y/no-autofocus */}
++      <input aria-label={label} autoFocus defaultValue={title} name="name" onFocus={(event) => event.currentTarget.select()} />
++    </form>
++  );
++}
++
++/** The « ⋯ » of a project or a folder. */
++export function FolderMore({ className, size = 16, ...props }: MenuProps & { readonly className: string; readonly size?: number }) {
++  return <MoreButton className={className} menu={(at) => <FolderMenu {...props} {...at} />} size={size} />;
++}
++
++type Step = "menu" | "name" | "look" | "cover" | "delete";
++
++function FolderMenu({ anchor, button, cover, folder, onChanged, onClose, onLeave, tree }: MenuProps & {
++  readonly anchor: DOMRect;
++  readonly button: React.RefObject<HTMLButtonElement | null>;
++  readonly onClose: () => void;
++}) {
++  const [step, setStep] = useState<Step>("menu");
++  const box = useMenuBox({ active: step !== "cover", anchor, button, onClose, step });
++  const isProject = folder.parent_id === null;
 +
 +  const remove = (): void => {
 +    onClose();
 +    onLeave(folder);
-+    void runChange(onChanged, () => deleteFolder(folder.id, tree), t(isProject ? "Projet « {title} » supprimé." : "Dossier « {title} » supprimé.", { title: folder.title }), () => restoreFolder(folder.id));
++    void runChange(onChanged, () => deleteFolder(folder.id, tree), t("« {title} » est dans les Archives.", { title: folder.title }), () => restoreFolder(folder.id));
 +  };
 +  const pages = countIn(tree, folder.id);
 +  const folders = subtree(tree, folder.id).size - 1;
@@ -483,20 +892,10 @@ index 0000000..e40a94e
 +
 +  const go = (path: string): void => { onClose(); window.location.assign(path); };
 +  const id = encodeURIComponent(folder.id);
-+  // Clicks inside a portal still reach the card in React: they stop here.
-+  const quiet = { onClick: (event: React.MouseEvent) => event.stopPropagation(), onDoubleClick: (event: React.MouseEvent) => event.stopPropagation() };
 +
 +  if (step === "menu") {
-+    const onArrow = (event: React.KeyboardEvent): void => {
-+      event.stopPropagation();
-+      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-+      event.preventDefault();
-+      const items = [...(box.current?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
-+      const now = items.indexOf(document.activeElement as HTMLButtonElement);
-+      items[(now + (event.key === "ArrowDown" ? 1 : items.length - 1)) % items.length]?.focus();
-+    };
 +    return (
-+      <div className="dada-fo__menu dada-fmenu" key="menu" onKeyDown={onArrow} ref={box} role="menu" style={at} {...quiet}>
++      <div className="dada-fo__menu dada-fmenu" key="menu" role="menu" {...box}>
 +        <button onClick={() => { onClose(); toggleFavorite(folder, onChanged); }} role="menuitem" type="button">{favoriteLabel(folder)}</button>
 +        <button onClick={() => setStep("name")} role="menuitem" type="button">{t("Renommer")}</button>
 +        {isProject ? <button onClick={() => setStep("look")} role="menuitem" type="button">{t("Icône et couleur")}</button> : null}
@@ -507,13 +906,9 @@ index 0000000..e40a94e
 +        <button onClick={() => go(`/id/export/${id}/zip`)} role="menuitem" type="button">{isProject ? t("Exporter le projet (.zip)") : t("Exporter le dossier (.zip)")}</button>
 +        {/* Copy or move it, whole, to another organisation of the same person (core: /id/transfer). */}
 +        <button onClick={() => go(coreHref(`/id/transfer/send/${id}`))} role="menuitem" type="button">{t("Envoyer vers une organisation…")}</button>
-+        {isProject ? (
-+          <button onClick={() => {
-+            onClose();
-+            void runChange(onChanged, () => archiveProject(folder.id, !archived),
-+              archived ? t("« {title} » restauré.", { title: folder.title }) : t("« {title} » archivé.", { title: folder.title }),
-+              () => archiveProject(folder.id, archived));
-+          }} role="menuitem" type="button">{archived ? t("Restaurer le projet") : t("Archiver le projet")}</button>
++        {/* A project put aside before « Supprimer » and the archives. */}
++        {folder.archived === true ? (
++          <button onClick={() => { onClose(); void runChange(onChanged, () => archiveProject(folder.id, false), t("« {title} » restauré.", { title: folder.title }), () => archiveProject(folder.id, true)); }} role="menuitem" type="button">{t("Restaurer le projet")}</button>
 +        ) : null}
 +        {/* Nothing inside: it goes at once, the toast brings it back. */}
 +        <button className="is-danger" onClick={() => { if (inside === "") remove(); else setStep("delete"); }} role="menuitem" type="button">{isProject ? t("Supprimer le projet") : t("Supprimer le dossier")}</button>
@@ -522,24 +917,21 @@ index 0000000..e40a94e
 +  }
 +
 +  return (
-+    <div className="dada-pswitch__menu dada-pedit" key={step} onKeyDown={(event) => event.stopPropagation()} ref={box} style={at} {...quiet}>
++    <div className="dada-pswitch__menu dada-pedit" key={step} {...box}>
 +      {step === "name" ? (
-+        <form className="dada-pedit__name dada-fmenu__name" onSubmit={(event) => {
-+          event.preventDefault();
-+          const name = String(new FormData(event.currentTarget).get("name") ?? "").trim();
-+          onClose();
-+          if (name !== "" && name !== folder.title) void runChange(onChanged, () => renameFolder(folder.id, name), t("Renommé en « {name} ».", { name }), () => renameFolder(folder.id, folder.title));
-+        }}>
-+          {isProject ? <ProjectIcon folder={folder} size={18} /> : <Icon name="folder" size={18} />}
-+          {/* eslint-disable-next-line jsx-a11y/no-autofocus */}
-+          <input aria-label={isProject ? t("Nom du projet") : t("Nom du dossier")} autoFocus defaultValue={folder.title} name="name" onFocus={(event) => event.currentTarget.select()} onKeyDown={(event) => { if (event.key === "Escape") onClose(); }} />
-+        </form>
++        <NameForm
++          icon={isProject ? <ProjectIcon folder={folder} size={18} /> : <Icon name="folder" size={18} />}
++          label={isProject ? t("Nom du projet") : t("Nom du dossier")}
++          onClose={onClose}
++          onName={(name) => { void runChange(onChanged, () => renameFolder(folder.id, name), t("Renommé en « {name} ».", { name }), () => renameFolder(folder.id, folder.title)); }}
++          title={folder.title}
++        />
 +      ) : step === "look" ? (
 +        <ProjectLookPicker folder={folder} onPick={(value) => { void runChange(onChanged, () => setFolderIcon(folder.id, value)); }} />
 +      ) : (
 +        <div className="dada-fmenu__delete">
 +          <strong>{t("Supprimer « {title} » ?", { title: folder.title })}</strong>
-+          <p>{t("Tout ce qu'il contient disparaît aussi, pour toute l'équipe : {inside}. Tu pourras le restaurer en bas de l'Accueil.", { inside })}</p>
++          <p>{t("Il part dans les Archives avec tout ce qu'il contient, pour toute l'équipe : {inside}. Tu pourras le restaurer en bas de l'Accueil.", { inside })}</p>
 +          <div className="dada-fmenu__acts">
 +            <button className="dada-b" onClick={onClose} type="button">{t("Annuler")}</button>
 +            <button className="dada-b dada-b--primary" onClick={remove} type="button">{t("Supprimer")}</button>
@@ -547,52 +939,6 @@ index 0000000..e40a94e
 +        </div>
 +      )}
 +    </div>
-+  );
-+}
-+
-+/** At the bottom of the home page: the archived projects and what was deleted, folded, each with « Restaurer ». */
-+export function PutAway({ onChanged, onOpen, tree }: {
-+  readonly onChanged: () => Promise<void>;
-+  readonly onOpen: (folderId: string) => void;
-+  readonly tree: LibraryTree;
-+}) {
-+  const [shown, setShown] = useState<"archived" | "deleted" | null>(null);
-+  const [deleted, setDeleted] = useState<readonly DeletedFolder[]>([]);
-+  useEffect(() => {
-+    let current = true;
-+    void loadDeleted().then((list) => { if (current) setDeleted(list); });
-+    return () => { current = false; };
-+  }, [tree]);
-+  const archived = tree.folders.filter((folder) => folder.parent_id === null && folder.archived === true).toSorted((a, b) => a.title.localeCompare(b.title, "fr"));
-+  if (archived.length === 0 && deleted.length === 0) return null;
-+  const tab = (key: "archived" | "deleted", label: string, count: number): React.ReactNode => count === 0 ? null : (
-+    <button aria-expanded={shown === key} className="dada-away__tab" onClick={() => setShown(shown === key ? null : key)} type="button">
-+      <Icon name={key === "archived" ? "archive" : "trash"} size={14} /><span>{label}</span><span>{count}</span><Icon name="chev" size={12} />
-+    </button>
-+  );
-+  const line = (folder: DeletedFolder | LibraryFolder, open: (() => void) | null, restore: () => void): React.ReactNode => {
-+    const name = <>{folder.parent_id === null ? <ProjectIcon folder={folder} /> : <Icon name="folder" />}<span>{folder.title}</span></>;
-+    return (
-+      <li key={folder.id}>
-+        {open === null ? <span className="dada-away__name">{name}</span> : <button className="dada-away__name" onClick={open} type="button">{name}</button>}
-+        <small>{"path" in folder ? folder.path.join(" / ") : ""}</small>
-+        <button className="dada-b" onClick={restore} type="button">{t("Restaurer")}</button>
-+      </li>
-+    );
-+  };
-+  return (
-+    <section className="dada-away">
-+      <div className="dada-away__tabs">
-+        {tab("archived", t("Archivés"), archived.length)}
-+        {tab("deleted", t("Supprimés"), deleted.length)}
-+      </div>
-+      {shown === "archived" && archived.length > 0 ? (
-+        <ul>{archived.map((folder) => line(folder, () => onOpen(folder.id), () => { void runChange(onChanged, () => archiveProject(folder.id, false), t("« {title} » restauré.", { title: folder.title })); }))}</ul>
-+      ) : null}
-+      {shown === "deleted" && deleted.length > 0 ? (
-+        <ul>{deleted.map((folder) => line(folder, null, () => { void runChange(onChanged, () => restoreFolder(folder.id), t("« {title} » restauré.", { title: folder.title })); }))}</ul>
-+      ) : null}
-+    </section>
 +  );
 +}
 diff --git a/apps/web/src/dada/folder-tree.tsx b/apps/web/src/dada/folder-tree.tsx
@@ -971,7 +1317,7 @@ index a06a494..fef6272 100644
 -  return <div className="dada-fo__menu" ref={ref} role="menu">{children}</div>;
 -}
 diff --git a/apps/web/src/dada/folders.ts b/apps/web/src/dada/folders.ts
-index e69e207..8560b9a 100644
+index e69e207..c93e152 100644
 --- a/apps/web/src/dada/folders.ts
 +++ b/apps/web/src/dada/folders.ts
 @@ -13,6 +13,8 @@ export interface LibraryFolder {
@@ -992,12 +1338,13 @@ index e69e207..8560b9a 100644
        items: body.items.map((item) => ({ folder_id: item.folder_id, id: item.id, kind: item.kind, ref: item.ref, title: item.title, updated_at: item.updated_at, url: item.url })),
      };
      return cached;
-@@ -77,12 +79,14 @@ async function send(method: string, path: string, body?: unknown): Promise<unkno
+@@ -77,12 +79,15 @@ async function send(method: string, path: string, body?: unknown): Promise<unkno
  function frenchError(message: string): string {
    if (/empty/iu.test(message)) return t("Ce dossier n'est pas vide.");
    if (/exists|already/iu.test(message)) return t("Un dossier porte déjà ce nom ici.");
 +  if (/restricted folder/iu.test(message)) return t("Il contient un dossier réservé que tu ne vois pas. Demande à un responsable du projet.");
 +  if (/your role/iu.test(message)) return t("Ton rôle dans ce projet ne le permet pas.");
++  if (/lead of the project/iu.test(message)) return t("Seul un responsable du projet peut l'effacer pour toujours.");
    if (/sign in/iu.test(message)) return t("Connecte-toi d'abord.");
    return t("Ça n'a pas marché. Réessaie.");
  }
@@ -1009,50 +1356,100 @@ index e69e207..8560b9a 100644
  }
  
  export function renameFolder(id: string, name: string): Promise<unknown> {
-@@ -102,8 +106,49 @@ export function archiveProject(id: string, archived: boolean): Promise<unknown>
+@@ -97,13 +102,98 @@ export function setFolderIcon(id: string, icon: string): Promise<unknown> {
+   return send("PATCH", `/folders/${encodeURIComponent(id)}`, { icon });
+ }
+ 
+-/** Archives a project, or brings it back. Nothing is deleted. */
++/** Brings back a project put aside before « Supprimer » existed, or puts it aside. */
+ export function archiveProject(id: string, archived: boolean): Promise<unknown> {
    return send("PATCH", `/folders/${encodeURIComponent(id)}`, { archived });
  }
  
 -export function deleteFolder(id: string): Promise<unknown> {
 -  return send("DELETE", `/folders/${encodeURIComponent(id)}`);
 +/**
-+ * Pages in a folder deleted since the interface was opened. The list of pages comes from another server, which can
++ * Pages put in the archives since the interface was opened. The list of pages comes from another server, which can
 + * give them for a few more seconds: without this they would show up as pages kept in no folder.
 + */
 +const inTrash = new Set<string>();
 +export const isInTrash = (ref: string): boolean => inTrash.has(ref);
-+/** Told to the lists of pages when a folder comes back: they load again. */
-+export const RESTORED_EVENT = "dada-folder-restored";
++/** Told to the lists and to the open pages when a page has another name or comes back. */
++export const PAGES_EVENT = "dada-pages-changed";
++export type PagesChange = { readonly ref: string; readonly title: string } | null;
++const tellPages = (detail: PagesChange): void => { window.dispatchEvent(new CustomEvent<PagesChange>(PAGES_EVENT, { detail })); };
 +
-+/** Puts a folder and all it holds in the trash. `tree` is the tree before. */
++/** Puts a folder and all it holds in the archives. `tree` is the tree before. */
 +export async function deleteFolder(id: string, tree: LibraryTree): Promise<void> {
 +  await send("DELETE", `/folders/${encodeURIComponent(id)}`, { contents: true });
 +  for (const ref of pagesIn(tree, id)) inTrash.add(ref);
 +}
 +
-+/** A folder in the trash, with the names of the folders above it. */
-+export interface DeletedFolder {
-+  readonly id: string;
++/** A page of any kind, as its menu needs it. */
++export interface PageRef {
++  readonly kind: "page" | "deck" | "write" | "sheet" | "board";
++  readonly ref: string;
 +  readonly title: string;
-+  readonly parent_id: string | null;
-+  readonly path: readonly string[];
-+  readonly icon?: string | null;
++  readonly url?: string | undefined;
 +}
 +
-+export async function loadDeleted(): Promise<readonly DeletedFolder[]> {
++/** Puts a page in the archives; gives what brings it back. */
++export async function deletePage(page: PageRef): Promise<{ readonly id: string }> {
++  const done = await send("DELETE", "/pages", page) as { readonly id: string };
++  inTrash.add(page.ref);
++  return done;
++}
++
++export async function restorePage(id: string, ref: string): Promise<void> {
++  await send("POST", `/items/${encodeURIComponent(id)}/restore`);
++  inTrash.delete(ref);
++  tellPages(null);
++}
++
++export async function renamePage(page: PageRef, title: string): Promise<void> {
++  await send("PATCH", "/pages", { ...page, title });
++  tellPages({ ref: page.ref, title });
++}
++
++/** A line of the archives, with the names of the folders above it. */
++interface Archived {
++  readonly id: string;
++  readonly title: string;
++  readonly path: readonly string[];
++  readonly deleted_at: string;
++  /** This person may erase it for good. */
++  readonly can_erase: boolean;
++}
++export interface ArchivedFolder extends Archived {
++  readonly parent_id: string | null;
++  readonly icon?: string | null;
++  /** How many pages go with it. */
++  readonly pages: number;
++}
++export interface ArchivedPage extends Archived {
++  readonly kind: string;
++  readonly ref: string;
++}
++export interface Archives { readonly folders: readonly ArchivedFolder[]; readonly pages: readonly ArchivedPage[] }
++
++export async function loadArchives(): Promise<Archives> {
 +  try {
 +    const response = await fetch("/id/api/library/deleted", { credentials: "same-origin", headers: { accept: "application/json" } });
-+    return response.ok ? ((await response.json()) as { folders: DeletedFolder[] }).folders : [];
-+  } catch {
-+    return [];
-+  }
++    if (response.ok) return (await response.json()) as Archives;
++  } catch { /* offline: nothing to show */ }
++  return { folders: [], pages: [] };
++}
++
++/** Erases these for good. */
++export function emptyArchives(ids: readonly string[]): Promise<{ readonly erased: readonly string[]; readonly failed: readonly string[] }> {
++  return send("POST", "/deleted/empty", { ids }) as Promise<{ readonly erased: readonly string[]; readonly failed: readonly string[] }>;
 +}
 +
 +export async function restoreFolder(id: string): Promise<void> {
 +  await send("POST", `/folders/${encodeURIComponent(id)}/restore`);
 +  const tree = await loadTree();
 +  if (tree !== null) for (const item of tree.items) inTrash.delete(item.ref);
-+  window.dispatchEvent(new Event(RESTORED_EVENT));
++  tellPages(null);
 +}
 +
 +/** Keeps a project or a folder in this person's side menu, or takes it out. */
@@ -1062,7 +1459,7 @@ index e69e207..8560b9a 100644
  
  /** Files a page into a folder (creates its library entry if it has none). */
 diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
-index dabb20c..37b7511 100644
+index dabb20c..85a184c 100644
 --- a/apps/web/src/dada/i18n.ts
 +++ b/apps/web/src/dada/i18n.ts
 @@ -486,7 +486,6 @@ const EN: Readonly<Record<string, string>> = {
@@ -1073,7 +1470,29 @@ index dabb20c..37b7511 100644
    "Nouveau dossier": "New folder",
    "C'est annulé.": "Undone.",
    "Ça n'a pas marché.": "That didn't work.",
-@@ -838,4 +837,19 @@ const EN: Readonly<Record<string, string>> = {
+@@ -643,7 +642,6 @@ const EN: Readonly<Record<string, string>> = {
+   "« {title} » rangée dans {name}.": "“{title}” filed in {name}.",
+   "Dossier déplacé dans {name}.": "Folder moved to {name}.",
+   "Renommé en « {name} ».": "Renamed to “{name}”.",
+-  "Dossier « {title} » supprimé.": "Folder “{title}” deleted.",
+   "Fichier {path} illisible.": "File {path} unreadable.",
+   "Relis la page « {name} » sur Dada Page (version {n}).": "Review the page “{name}” on Dada Page (version {n}).",
+   "Toute la page": "Whole page",
+@@ -731,13 +729,10 @@ const EN: Readonly<Record<string, string>> = {
+   "Modifier le projet": "Edit project",
+   "Icône, couleur et nom": "Icon, colour and name",
+   "Restaurer le projet": "Restore project",
+-  "Archiver le projet": "Archive project",
+   "Icône et couleur": "Icon and colour",
+-  "« {title} » archivé.": "“{title}” archived.",
+   "« {title} » restauré.": "“{title}” restored.",
+   "Voir tous les dossiers et pages": "See all folders and pages",
+   "Dossiers et pages": "Folders and pages",
+-  "Archivés": "Archived",
+   "envoyer des questions à l'agent": "send questions to the agent",
+   "obtenir des réponses instantanées de l'IA": "get instant answers from AI",
+   "enregistrer des données partagées avec l'équipe (vos réponses, votes, modifications)": "save data shared with the team (your answers, votes, changes)",
+@@ -838,4 +833,35 @@ const EN: Readonly<Record<string, string>> = {
    "Taille": "Size",
    "Ouvrir seule": "Open on its own",
    "Télécharger le fichier": "Download the file",
@@ -1081,16 +1500,32 @@ index dabb20c..37b7511 100644
 +  "Ajouter aux favoris": "Add to favorites",
 +  "Retirer des favoris": "Remove from favorites",
 +  "Survole un projet ou un dossier et clique sur l'étoile pour le garder ici.": "Hover a project or a folder and click the star to keep it here.",
-+  "Projet « {title} » supprimé.": "Project “{title}” deleted.",
 +  "Supprimer le projet": "Delete project",
 +  "Supprimer le dossier": "Delete folder",
 +  "Supprimer « {title} » ?": "Delete “{title}”?",
-+  "Tout ce qu'il contient disparaît aussi, pour toute l'équipe : {inside}. Tu pourras le restaurer en bas de l'Accueil.": "Everything in it goes too, for the whole team: {inside}. You can restore it at the bottom of Home.",
-+  "Supprimés": "Deleted",
 +  "Projet": "Project",
 +  "page": "page",
 +  "pages": "pages",
 +  "Il contient un dossier réservé que tu ne vois pas. Demande à un responsable du projet.": "It holds a restricted folder you can't see. Ask a project lead.",
++  "« {title} » est dans les Archives.": "“{title}” is in the Archives.",
++  "Il part dans les Archives avec tout ce qu'il contient, pour toute l'équipe : {inside}. Tu pourras le restaurer en bas de l'Accueil.": "It goes to the Archives with everything in it, for the whole team: {inside}. You can restore it at the bottom of Home.",
++  "Seul un responsable du projet peut l'effacer pour toujours.": "Only a project lead can erase it for good.",
++  "Nom de la page": "Page name",
++  "Infos et export": "Info and export",
++  "Archives": "Archives",
++  "projet archivé": "archived project",
++  "Vider les archives": "Empty the archives",
++  "Vider les archives ?": "Empty the archives?",
++  "Effacé pour toujours, pour toute l'équipe : {inside}. Personne ne pourra plus le restaurer.": "Erased for good, for the whole team: {inside}. Nobody can restore it any more.",
++  "Les photos et vidéos de la médiathèque restent.": "The photos and videos of the media library stay.",
++  "Le reste de la liste reste aussi : un responsable du projet peut l'effacer.": "The rest of the list stays too: a project lead can erase it.",
++  "Les projets archivés restent aussi.": "Archived projects stay too.",
++  "Effacer pour toujours": "Erase for good",
++  "Les archives se vident…": "Emptying the archives…",
++  "C'est effacé.": "Erased.",
++  "{n} éléments n'ont pas pu être effacés. Ils sont encore dans les Archives.": "{n} items could not be erased. They are still in the Archives.",
++  "Cette page est dans les Archives": "This page is in the Archives",
++  "Tu peux la restaurer en bas de l'Accueil.": "You can restore it at the bottom of Home.",
 +  "Ton rôle dans ce projet ne le permet pas.": "Your role in this project doesn't allow this.",
  };
 diff --git a/apps/web/src/dada/icons.tsx b/apps/web/src/dada/icons.tsx
@@ -1105,15 +1540,439 @@ index a608c83..d0efa3c 100644
    trash: "<path d=\"M 3.875 4.375 L 14.125 4.375 L 13.5 13.5 A 2.25 2.25 0 0 1 11.25 15.625 L 6.75 15.625 A 2.25 2.25 0 0 1 4.5 13.5 Z\"/><path d=\"M 2.375 4.375 H 15.625\"/><path d=\"M 6.625 4.375 L 6.625 2.875 A 0.5 0.5 0 0 1 7.125 2.375 L 10.875 2.375 A 0.5 0.5 0 0 1 11.375 2.875 L 11.375 4.375\"/>",
    toc: "<path d=\"M 2.375 2.375 H 7.375\"/><path d=\"M 4.625 6.375 L 13.375 6.375 A 2.25 2.25 0 0 1 15.625 8.625 L 15.625 13.375 A 2.25 2.25 0 0 1 13.375 15.625 L 4.625 15.625 A 2.25 2.25 0 0 1 2.375 13.375 L 2.375 8.625 A 2.25 2.25 0 0 1 4.625 6.375 Z\"/>",
    grip: "<g fill=\"currentColor\" stroke=\"none\"><path d=\"M 5.5 4.25 A 1.25 1.25 0 1 0 8 4.25 A 1.25 1.25 0 1 0 5.5 4.25 Z\"/><path d=\"M 10 4.25 A 1.25 1.25 0 1 0 12.5 4.25 A 1.25 1.25 0 1 0 10 4.25 Z\"/><path d=\"M 5.5 9 A 1.25 1.25 0 1 0 8 9 A 1.25 1.25 0 1 0 5.5 9 Z\"/><path d=\"M 10 9 A 1.25 1.25 0 1 0 12.5 9 A 1.25 1.25 0 1 0 10 9 Z\"/><path d=\"M 5.5 13.75 A 1.25 1.25 0 1 0 8 13.75 A 1.25 1.25 0 1 0 5.5 13.75 Z\"/><path d=\"M 10 13.75 A 1.25 1.25 0 1 0 12.5 13.75 A 1.25 1.25 0 1 0 10 13.75 Z\"/></g>"
+diff --git a/apps/web/src/dada/page-menu.tsx b/apps/web/src/dada/page-menu.tsx
+new file mode 100644
+index 0000000..a381bad
+--- /dev/null
++++ b/apps/web/src/dada/page-menu.tsx
+@@ -0,0 +1,71 @@
++import { useRef, useState } from "react";
++import { createPortal } from "react-dom";
++
++import { CoverPicker, type CoverTarget } from "./cover-picker.tsx";
++import { MoreButton, NameForm, runChange, useMenuBox } from "./folder-menu.tsx";
++import { deletePage, type PageRef, renamePage, restorePage } from "./folders.ts";
++import { t } from "./i18n.ts";
++import { KindIcon } from "./thumb.tsx";
++
++/**
++ * What one can do with a page, of any kind: the same « ⋯ » menu on its card and once it is open. A Doc, a Sheet or
++ * a Canvas has its own « ⋯ » in its bar: it asks for « Renommer » and « Supprimer » here ("dada-page-menu").
++ */
++interface PageMenuProps {
++  readonly page: PageRef;
++  readonly onChanged: () => Promise<void>;
++  /** On a card: « Changer la couverture » is in the menu too. */
++  readonly cover?: CoverTarget;
++  /** On an open Web page or Deck: its panel. */
++  readonly onInfo?: () => void;
++  /** The page on screen has just been put in the archives: go elsewhere. */
++  readonly onLeave?: () => void;
++}
++
++export function PageMore({ className, size = 16, tip, ...props }: PageMenuProps & { readonly className: string; readonly size?: number; readonly tip?: string }) {
++  return <MoreButton className={className} menu={(at) => <PageMenu {...props} {...at} />} size={size} {...(tip === undefined ? {} : { tip })} />;
++}
++
++/** Puts the page in the archives at once: the toast brings it back. */
++export function putAway({ onChanged, onLeave, page }: PageMenuProps): void {
++  let id = "";
++  void runChange(onChanged, async () => { ({ id } = await deletePage(page)); onLeave?.(); }, t("« {title} » est dans les Archives.", { title: page.title }), () => restorePage(id, page.ref));
++}
++
++/** « Renommer », alone, under a point of the screen. */
++export function PageRename({ anchor, onChanged, onClose, page }: PageMenuProps & { readonly anchor: DOMRect; readonly onClose: () => void }) {
++  const none = useRef<HTMLButtonElement>(null);
++  return createPortal(<PageMenu anchor={anchor} button={none} first="name" onChanged={onChanged} onClose={onClose} page={page} />, document.body);
++}
++
++function PageMenu({ anchor, button, cover, first = "menu", onChanged, onClose, onInfo, onLeave, page }: PageMenuProps & {
++  readonly anchor: DOMRect;
++  readonly button: React.RefObject<HTMLButtonElement | null>;
++  readonly first?: "menu" | "name";
++  readonly onClose: () => void;
++}) {
++  const [step, setStep] = useState<"menu" | "name" | "cover">(first);
++  const box = useMenuBox({ active: step !== "cover", anchor, button, onClose, step });
++  if (step === "cover" && cover !== undefined) return <CoverPicker anchor={anchor} onClose={onClose} target={cover} />;
++  if (step === "name") {
++    return (
++      <div className="dada-pswitch__menu dada-pedit" key="name" {...box}>
++        <NameForm
++          icon={<KindIcon kind={page.kind === "page" ? "canvas" : page.kind} size={18} />}
++          label={t("Nom de la page")}
++          onClose={onClose}
++          onName={(name) => { void runChange(onChanged, () => renamePage(page, name), t("Renommé en « {name} ».", { name }), () => renamePage(page, page.title)); }}
++          title={page.title}
++        />
++      </div>
++    );
++  }
++  return (
++    <div className="dada-fo__menu dada-fmenu" key="menu" role="menu" {...box}>
++      <button onClick={() => setStep("name")} role="menuitem" type="button">{t("Renommer")}</button>
++      {cover === undefined ? null : <button onClick={() => setStep("cover")} role="menuitem" type="button">{t("Changer la couverture")}</button>}
++      {onInfo === undefined ? null : <button onClick={() => { onClose(); onInfo(); }} role="menuitem" type="button">{t("Infos et export")}</button>}
++      <button className="is-danger" onClick={() => { onClose(); putAway({ onChanged, page, ...(onLeave === undefined ? {} : { onLeave }) }); }} role="menuitem" type="button">{t("Supprimer")}</button>
++    </div>
++  );
++}
+diff --git a/src/application/dada-project-rights.ts b/src/application/dada-project-rights.ts
+index d4c8ad6..d2ec72b 100644
+--- a/src/application/dada-project-rights.ts
++++ b/src/application/dada-project-rights.ts
+@@ -24,7 +24,7 @@ import {StagedUploadService} from "./staged-upload.js";
+  *
+  * - On only in a Dada install: DADA_OPEN_LOG_URL and DADA_INTERNAL_SECRET set (the address of core).
+  * - The install's own keys (the connector's service token) are not people: they pass.
+- * - Public links need no account and do not come through here.
++ * - Public links need no account. They stay closed while the page is in the archives (core knows it).
+  * - Core does not answer: the page stays closed.
+  */
+ 
+@@ -50,9 +50,13 @@ export type AskPageRights = (
+   refs: readonly string[],
+ ) => Promise<ReadonlyMap<string, PageRights>>;
+ 
++/** Asks core which of these pages are in the archives, or erased. */
++export type AskGonePages = (refs: readonly string[]) => Promise<ReadonlySet<string>>;
++
+ /** What the guard needs to know about the install. */
+ export interface ProjectRightsDependencies {
+   readonly ask: AskPageRights;
++  readonly askGone: AskGonePages;
+   /** The person behind a principal, or null when it is not a person of the install. */
+   readonly findPerson: (
+     memberId: string,
+@@ -91,11 +95,34 @@ export function askCoreFrom(
+   };
+ }
+ 
++const goneSchema = z.object({gone: z.array(z.string())});
++
++/** The same, for the pages in the archives. */
++export function askGoneFrom(
++  environment: Readonly<Record<string, string | undefined>>,
++): AskGonePages | null {
++  const journal = environment["DADA_OPEN_LOG_URL"]?.trim();
++  const secret = environment["DADA_INTERNAL_SECRET"]?.trim();
++  if (!journal || !secret) return null;
++  const url = new URL("/id/api/library/gone", journal);
++  return async (refs) => {
++    const response = await fetch(url, {
++      body: JSON.stringify({refs}),
++      headers: {"content-type": "application/json", "x-dada-internal-secret": secret},
++      method: "POST",
++      signal: AbortSignal.timeout(2_000),
++    });
++    if (!response.ok) throw new Error(`core answered ${response.status}`);
++    return new Set(goneSchema.parse(await response.json()).gone);
++  };
++}
++
+ /** Answers "may this principal do that with this page?", with a short memory. */
+ export class ProjectRights {
+   readonly #dependencies: ProjectRightsDependencies;
+   readonly #answers = new Map<string, {readonly page: PageRights; readonly until: number}>();
+   readonly #authors = new Map<string, number>();
++  readonly #gone = new Map<string, {readonly gone: boolean; readonly until: number}>();
+ 
+   constructor(dependencies: ProjectRightsDependencies) {
+     this.#dependencies = dependencies;
+@@ -135,6 +162,20 @@ export class ProjectRights {
+     ).map(([id]) => id));
+   }
+ 
++  /** In the archives? When core does not answer, the last answer holds: a public link does not depend on it. */
++  async isGone(artifactId: string): Promise<boolean> {
++    const now = this.#dependencies.now();
++    const hit = this.#gone.get(artifactId);
++    if (hit !== undefined && hit.until > now) return hit.gone;
++    const gone = await this.#dependencies.askGone([artifactId]).then(
++      (answer) => answer.has(artifactId),
++      () => hit?.gone ?? false,
++    );
++    if (this.#gone.size > maximumRemembered) this.#gone.clear();
++    this.#gone.set(artifactId, {gone, until: now + answerLifetimeMilliseconds});
++    return gone;
++  }
++
+   /** Remembers who just published a new page. */
+   published(principal: Principal, artifactId: string): void {
+     if (this.#authors.size > maximumRemembered) this.#authors.clear();
+@@ -216,6 +257,13 @@ export function projectRightsLayer(projectRights: ProjectRights) {
+       () => run(command),
+     );
+ 
++  /** Without an account: the page is not in the archives. */
++  const open = (artifactId: string) =>
++    Effect.flatMap(Effect.promise(() => projectRights.isGone(artifactId)), (gone) =>
++      gone
++        ? Effect.fail(new ArtifactNotFound({message: "The artifact does not exist."}))
++        : Effect.void);
++
+   const management = Layer.effect(
+     ArtifactManagementService,
+     Effect.map(ArtifactManagementService, (inner) =>
+@@ -283,6 +331,13 @@ export function projectRightsLayer(projectRights: ProjectRights) {
+     Effect.map(ContentAccessService, (inner) =>
+       ContentAccessService.of({
+         ...inner,
++        authorizeVersionContent: (command) =>
++          Effect.flatMap(inner.authorizeVersionContent(command), (found) =>
++            found === null ? Effect.succeed(null) : Effect.as(open(found.artifactId), found)),
++        resolveArtifactLink: (artifactId) =>
++          Effect.flatMap(open(artifactId), () => inner.resolveArtifactLink(artifactId)),
++        resolvePublicArtifact: (artifactId) =>
++          Effect.flatMap(open(artifactId), () => inner.resolvePublicArtifact(artifactId)),
+         issueContentBootstrap: guard("view", inner.issueContentBootstrap),
+         issuePreviewLease: guard("view", inner.issuePreviewLease),
+       })),
+diff --git a/src/local/create-local-application-layer.ts b/src/local/create-local-application-layer.ts
+index cdbd110..58f9abe 100644
+--- a/src/local/create-local-application-layer.ts
++++ b/src/local/create-local-application-layer.ts
+@@ -46,6 +46,7 @@ import {ExpiredStagingCleanupService} from
+   "../application/expired-staging-cleanup.js";
+ import {
+   askCoreFrom,
++  askGoneFrom,
+   ProjectRights,
+   projectRightsLayer,
+ } from "../application/dada-project-rights.js";
+@@ -1197,9 +1198,11 @@ export function createApplicationLayer(
+   );
+   // Dada Page: each page follows the person's role in its project (core knows it).
+   const askCore = askCoreFrom(process.env);
+-  if (askCore === null) return application;
++  const askGone = askGoneFrom(process.env);
++  if (askCore === null || askGone === null) return application;
+   const projectRights = new ProjectRights({
+     ask: askCore,
++    askGone,
+     findPerson: async (memberId) => {
+       const member = await identityRepository.findMember(
+         adapters.installationId,
+diff --git a/src/local/create-local-runtime.ts b/src/local/create-local-runtime.ts
+index 985aa1c..4e2d090 100644
+--- a/src/local/create-local-runtime.ts
++++ b/src/local/create-local-runtime.ts
+@@ -27,6 +27,7 @@ import { LocalBlobStore } from "../storage/local-blob-store.js";
+ import { LocalStagingStore } from "../storage/local-staging-store.js";
+ import { SqliteArtifactRepository } from "../storage/sqlite-artifact-repository.js";
+ import { SqliteIdentityRepository } from "../storage/sqlite-identity-repository.js";
++import {dadaPages} from "./dada-pages.js";
+ import {
+   createLocalApplicationLayer,
+   type LinkedApplicationAdapters,
+@@ -116,7 +117,7 @@ export interface LocalRuntimeConfig {
+ }
+ 
+ export interface LocalRuntime {
+-  readonly app: ReturnType<typeof createHttpApp>;
++  readonly app: Pick<ReturnType<typeof createHttpApp>, "fetch">;
+   cleanupStaging(limit: number): Promise<ExpiredStagingCleanupReport>;
+   close(): Promise<void>;
+ }
+@@ -330,13 +331,22 @@ export async function createLocalRuntime(
+     const closeCleanupSchedule = stagingCleanupPolicy.schedule === "background"
+       ? startStagingCleanupSchedule(applicationRuntime, stagingCleanupPolicy)
+       : null;
++    // Dada Page: renaming and erasing a page, asked by core.
++    const pages = dadaPages({
++      blobsDirectory: path.join(config.dataDirectory, "blobs"),
++      databasePath,
++      now: () => runtimeClock.now(),
++    }, process.env["DADA_INTERNAL_SECRET"]);
+     return {
+-      app,
++      app: pages === null ? app : {
++        fetch: async (request, ...rest) => await pages.fetch(request) ?? app.fetch(request, ...rest),
++      },
+       cleanupStaging: (limit) => runStagingCleanupPass(applicationRuntime, limit),
+       close: async () => {
+         if (closeCleanupSchedule !== null) await closeCleanupSchedule();
+         if (gitHistoryWorker !== null) await gitHistoryWorker.close();
+         if (gitHistoryMonitor !== null) await gitHistoryMonitor.close();
++        await pages?.close();
+         await applicationRuntime.dispose();
+       },
+     };
+diff --git a/src/local/dada-pages.ts b/src/local/dada-pages.ts
+new file mode 100644
+index 0000000..fc65d2e
+--- /dev/null
++++ b/src/local/dada-pages.ts
+@@ -0,0 +1,159 @@
++import {timingSafeEqual} from "node:crypto";
++import {rename, rm} from "node:fs/promises";
++import path from "node:path";
++import {DatabaseSync} from "node:sqlite";
++
++import {z} from "zod";
++
++import {normalizeArtifactSearchText} from "../application/artifact-tags.js";
++
++/**
++ * Dada Page: core asks, with the secret of the install, to rename a page or to erase it for good.
++ * Core has checked what the person may do. Nobody else has the secret.
++ *
++ *   POST /api/v1/dada/pages/rename  {artifactId, name}
++ *   POST /api/v1/dada/pages/erase   {artifactId}   its files, versions and comments; its line stays, empty and deleted
++ */
++
++const root = "/api/v1/dada/pages/";
++const renameSchema = z.object({artifactId: z.string().min(1), name: z.string().trim().min(1).max(200)});
++const eraseSchema = z.object({artifactId: z.string().min(1)});
++const digestSchema = z.object({sha256: z.string().regex(/^[a-f0-9]{64}$/u)});
++/** The time for a publication that found one of these files to be written down. */
++const publicationMilliseconds = 1_000;
++
++interface DadaPagesDependencies {
++  readonly blobsDirectory: string;
++  readonly databasePath: string;
++  readonly now: () => Date;
++}
++
++/** Answers core's requests, and leaves the others (null). */
++export function dadaPages(
++  dependencies: DadaPagesDependencies,
++  secret: string | undefined,
++): {readonly close: () => Promise<void>; readonly fetch: (request: Request) => Promise<Response | null>} | null {
++  if (!secret) return null;
++  const database = new DatabaseSync(dependencies.databasePath, {
++    enableForeignKeyConstraints: true,
++    timeout: 5_000,
++  });
++  const removals = new Set<Promise<void>>();
++  return {
++    close: async () => {
++      await Promise.all(removals);
++      database.close();
++    },
++    fetch: async (request) => {
++      const {pathname} = new URL(request.url);
++      if (!pathname.startsWith(root)) return null;
++      if (request.method !== "POST" || !same(request.headers.get("x-dada-internal-secret"), secret)) {
++        return Response.json({error: "Not found."}, {status: 404});
++      }
++      const body: unknown = await request.json().catch(() => null);
++      switch (pathname.slice(root.length)) {
++        case "rename": {
++          const command = renameSchema.safeParse(body);
++          if (!command.success) return Response.json({error: "Give artifactId and name."}, {status: 400});
++          const {artifactId, name} = command.data;
++          const {changes} = database
++            .prepare("UPDATE artifacts SET name = ?, search_name = ? WHERE id = ? AND deleted_at IS NULL")
++            .run(name, normalizeArtifactSearchText(name), artifactId);
++          return changes === 0
++            ? Response.json({error: "No such page."}, {status: 404})
++            : Response.json({ok: true});
++        }
++        case "erase": {
++          const command = eraseSchema.safeParse(body);
++          if (!command.success) return Response.json({error: "Give artifactId."}, {status: 400});
++          const digests = erase(database, dependencies, command.data.artifactId);
++          // The page is gone: core does not wait for the disk.
++          const removal = removeUnused(database, dependencies, digests);
++          removals.add(removal);
++          void removal.finally(() => {
++            removals.delete(removal);
++          });
++          return Response.json({ok: true});
++        }
++        default:
++          return Response.json({error: "Not found."}, {status: 404});
++      }
++    },
++  };
++}
++
++/** Forgets the page. Returns the files its versions used. */
++function erase(
++  database: DatabaseSync,
++  dependencies: DadaPagesDependencies,
++  artifactId: string,
++): readonly string[] {
++  const digests = digestSchema.array().parse(database.prepare(`
++    SELECT DISTINCT entry.sha256 FROM manifest_entries entry
++    JOIN versions version ON version.id = entry.version_id WHERE version.artifact_id = ?
++  `).all(artifactId)).map((row) => row.sha256);
++  database.exec("BEGIN IMMEDIATE");
++  try {
++    database.prepare(`
++      UPDATE artifacts SET name = '', search_name = '', access_setting = 'account_required',
++        deleted_at = COALESCE(deleted_at, ?) WHERE id = ?
++    `).run(dependencies.now().toISOString(), artifactId);
++    database.prepare(
++      "DELETE FROM manifest_entries WHERE version_id IN (SELECT id FROM versions WHERE artifact_id = ?)",
++    ).run(artifactId);
++    for (const table of ["artifact_tags", "content_bootstraps", "content_sessions", "comment_threads"]) {
++      database.prepare(`DELETE FROM ${table} WHERE artifact_id = ?`).run(artifactId);
++    }
++    database.exec("COMMIT");
++  } catch (error) {
++    database.exec("ROLLBACK");
++    throw error;
++  }
++  return digests;
++}
++
++/** The same file can serve several pages. Those nobody uses are set aside, looked at again, then removed. */
++async function removeUnused(
++  database: DatabaseSync,
++  dependencies: DadaPagesDependencies,
++  digests: readonly string[],
++): Promise<void> {
++  const used = (digest: string) => database.prepare(`
++    SELECT 1 FROM manifest_entries WHERE sha256 = ?
++    UNION ALL SELECT 1 FROM staged_upload_files file
++      JOIN staged_uploads upload ON upload.id = file.upload_id
++      WHERE file.sha256 = ? AND upload.status = 'open' LIMIT 1
++  `).get(digest, digest) !== undefined;
++  const alone = digests.filter((digest) => !used(digest));
++  if (alone.length === 0) return;
++  const at = (digest: string) => path.join(dependencies.blobsDirectory, digest.slice(0, 2), digest);
++  const aside = (digest: string) => path.join(path.dirname(at(digest)), `.${digest}.erased.tmp`);
++  try {
++    await Promise.all(alone.map((digest) => move(at(digest), aside(digest))));
++    await new Promise((resolve) => {
++      setTimeout(resolve, publicationMilliseconds);
++    });
++    await Promise.all(alone.map((digest) =>
++      used(digest)
++        ? move(aside(digest), at(digest))
++        : rm(aside(digest), {force: true})
++    ));
++  } catch (error) {
++    console.error("Dada Page: some files of an erased page stay on the disk.", error);
++  }
++}
++
++/** A file already gone is no trouble. */
++async function move(from: string, to: string): Promise<void> {
++  try {
++    await rename(from, to);
++  } catch (error) {
++    if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
++  }
++}
++
++function same(given: string | null, secret: string): boolean {
++  const a = Buffer.from(given ?? "");
++  const b = Buffer.from(secret);
++  return a.length === b.length && timingSafeEqual(a, b);
++}
 diff --git a/tests/browser/dada-favorites.ts b/tests/browser/dada-favorites.ts
 new file mode 100644
-index 0000000..884a868
+index 0000000..0ac248a
 --- /dev/null
 +++ b/tests/browser/dada-favorites.ts
-@@ -0,0 +1,134 @@
-+// Checks and captures: favourites in the side menu, the « ⋯ » of an open folder, delete and restore.
+@@ -0,0 +1,225 @@
++// Checks and captures: favourites in the side menu, the « ⋯ » of folders and pages, the archives.
 +// Needs core's test/dev-nav.ts running (port 4779, /tmp/devnav/info.json). /id/* is sent to it.
 +import {mkdir, readFile} from "node:fs/promises";
++import {createServer} from "node:http";
 +import {chromium, type Page} from "@playwright/test";
 +import {createTestInstallation, removeTestInstallation, startTestServer} from "../support/runtime-harness.js";
 +import {publishNew} from "../support/publishing.js";
@@ -1121,12 +1980,27 @@ index 0000000..884a868
 +const out = process.argv[2] ?? "/tmp/favorites-shots";
 +const info = JSON.parse(await readFile("/tmp/devnav/info.json", "utf8")) as {port: number; cookie: string; project: string; set: string};
 +const core = `http://localhost:${info.port}`;
++process.env["DADA_INTERNAL_SECRET"] = "s3cret";
 +const installation = await createTestInstallation();
 +const server = await startTestServer(installation);
-+const browser = await chromium.launch({headless: true, executablePath: process.env.CHROMIUM_PATH});
++const browser = await chromium.launch({headless: true, executablePath: process.env["CHROMIUM_PATH"] ?? "/opt/pw-browsers/chromium"});
++// Where core sends what it asks of the page server; Dada Doc is not here, its answer is made up.
++const asked: string[] = [];
++const bricks = createServer((request, response) => {
++  void (async () => {
++    asked.push(`${request.method} ${request.url}`);
++    const chunks: Buffer[] = [];
++    for await (const chunk of request) chunks.push(chunk as Buffer);
++    const answer = request.url?.startsWith("/api/") === true
++      ? await fetch(`${server.baseUrl}${request.url}`, {body: Buffer.concat(chunks).toString("utf8"), headers: {"content-type": "application/json", "x-dada-internal-secret": String(request.headers["x-dada-internal-secret"])}, method: "POST"})
++      : new Response("{}");
++    response.writeHead(answer.status, {"content-type": "application/json"}).end(await answer.text());
++  })();
++});
++await new Promise<void>((done) => { bricks.listen(4781, () => { done(); }); });
 +const errors: string[] = [];
 +const api = (method: string, path: string, body?: unknown) =>
-+  fetch(`${core}${path}`, {method, headers: {cookie: info.cookie, origin: core, "content-type": "application/json"}, body: body === undefined ? undefined : JSON.stringify(body)}).then((r) => r.json()) as Promise<any>;
++  fetch(`${core}${path}`, {method, headers: {cookie: info.cookie, origin: core, "content-type": "application/json"}, ...(body === undefined ? {} : {body: JSON.stringify(body)})}).then((r) => r.json()) as Promise<any>;
 +
 +async function newPage(theme: "light" | "dark", lang: "fr" | "en", width = 1440, height = 900): Promise<Page> {
 +  const ctx = await browser.newContext({colorScheme: theme, viewport: {height, width}, deviceScaleFactor: 2});
@@ -1136,8 +2010,17 @@ index 0000000..884a868
 +  page.on("pageerror", (e) => { if (!/ViewTransition/.test(e.message)) errors.push(e.message); });
 +  await page.route(/\/id\//, async (route) => {
 +    const url = new URL(route.request().url());
-+    const response = await route.fetch({url: `${core}${url.pathname}${url.search}`, headers: {...route.request().headers(), cookie: info.cookie, origin: core}});
++    // A stream cannot be passed on this way.
++    if (url.pathname.endsWith("/stream")) { await route.abort(); return; }
++    const response = await route.fetch({url: `${core}${url.pathname}${url.search}`, headers: {...route.request().headers(), cookie: `${info.cookie}; dada-lang=${lang}`, origin: core}});
 +    await route.fulfill({response});
++  });
++  // Online the page server asks core what each person may see. Here there is one page: core says when it is gone.
++  await page.route(/\/api\/v1\/artifacts\?/, async (route) => {
++    const response = await route.fetch();
++    const list = await response.json() as {artifacts: {artifact: {id: string}}[]};
++    const {items} = await api("GET", "/id/api/library/tree") as {items: {ref: string}[]};
++    await route.fulfill({json: {...list, artifacts: list.artifacts.filter((entry) => items.some((item) => item.ref === entry.artifact.id))}, response});
 +  });
 +  return page;
 +}
@@ -1203,13 +2086,78 @@ index 0000000..884a868
 +  await page.waitForFunction(() => ![...document.querySelectorAll(".dada-fcard__name, .dada-side .dada-fo")].some((el) => el.textContent?.includes("Les scènes")));
 +  check((await page.locator(".dada-crumb__cur").innerText()).includes("Film Nord"), "deleting the open folder goes to the folder above");
 +  await page.locator(".dada-si", {hasText: "Accueil"}).click();
-+  await page.locator(".dada-away__tab", {hasText: "Supprimés"}).click();
++  await page.locator(".dada-away__tab", {hasText: "Archives"}).click();
 +  check(await page.locator(".dada-card", {hasText: "Lecteur du film"}).count() === 0, "its pages do not show up on the home page");
 +  await shot(page, "5-restaurer");
 +  await page.locator(".dada-away li", {hasText: "Les scènes"}).locator(".dada-b").click();
 +  await page.waitForFunction(() => document.querySelectorAll(".dada-side .dada-fo").length === 4);
 +  await page.locator(".dada-away").waitFor({state: "detached"});
 +  check(true, "restored, still a favourite, nothing left in the list");
++  // A page: another name, the archives and back, from its card and once open.
++  const pageCard = (name: string) => page.locator(".dada-card").filter({has: page.locator(".dada-card__title", {hasText: new RegExp(`^${name}$`)})});
++  const menu = page.locator(".dada-fmenu");
++  await page.goto(`${server.baseUrl}/review?folder=${info.set}`);
++  await pageCard("Lecteur du film").hover();
++  await pageCard("Lecteur du film").locator("[aria-haspopup=menu]").click();
++  check(page.url().includes("folder="), "the « ⋯ » of a card does not open the page");
++  await shot(page, "9-page-menu-carte");
++  await menu.getByText("Renommer").click();
++  await page.locator(".dada-fmenu__name input").fill("Lecteur v2");
++  await page.keyboard.press("Enter");
++  await pageCard("Lecteur v2").waitFor();
++  check(asked.includes("POST /api/v1/dada/pages/rename"), "renamed where the page is kept");
++  for (const name of ["Lecteur v2", "Suivi des plans", "Plans de caméra", "Film Nord — Le parti pris"]) {
++    await pageCard(name).hover();
++    await pageCard(name).locator("[aria-haspopup=menu]").click();
++    await menu.locator(".is-danger").click();
++    await pageCard(name).waitFor({state: "detached"});
++    await page.locator(".d-toast", {hasText: `« ${name} » est dans les Archives`}).getByRole("button", {name: "Annuler"}).click();
++    await pageCard(name).waitFor();
++    check(true, `${name}: to the archives from its card, and back`);
++  }
++  await pageCard("Lecteur v2").click();
++  await page.locator(".dada-top--page [aria-haspopup=menu]").click();
++  await shot(page, "10-page-ouverte");
++  await menu.locator(".is-danger").click();
++  await pageCard("Suivi des plans").waitFor();
++  check(await pageCard("Lecteur v2").count() === 0, "deleting the open page goes back to its folder");
++  await pageCard("Suivi des plans").click();
++  const sheet = page.frameLocator(".dada-docframe");
++  await sheet.locator("#exportBtn").click();
++  await sheet.locator("[data-what=rename]").waitFor();
++  await shot(page, "11-sheet-ouvert");
++  await sheet.locator("[data-what=rename]").click();
++  await page.locator(".dada-fmenu__name input").fill("Suivi des plans 2");
++  await shot(page, "12-renommer");
++  await page.keyboard.press("Enter");
++  await page.locator(".dada-pagename", {hasText: "Suivi des plans 2"}).waitFor();
++  await sheet.locator("#exportBtn").click();
++  await sheet.locator("[data-what=delete]").click();
++  await pageCard("Plans de caméra").waitFor();
++  check(await pageCard("Suivi des plans 2").count() === 0, "a Sheet too, from its own « ⋯ »");
++  await page.getByRole("button", {name: "Liste"}).click();
++  await page.waitForTimeout(800);
++  await page.locator(".dada-table tr", {hasText: "Plans de caméra"}).hover();
++  await page.locator(".dada-table tr", {hasText: "Plans de caméra"}).locator("[aria-haspopup=menu]").click();
++  await shot(page, "13-liste");
++  await page.keyboard.press("Escape");
++  await page.getByRole("button", {name: "Galerie"}).click();
++  // A folder with its pages, then the archives emptied.
++  const budget = await api("POST", "/id/api/sheet", {folder_id: info.project, title: "Budget de tournage"});
++  await api("DELETE", "/id/api/library/pages", {kind: "sheet", ref: budget.sheet.id, title: "Budget de tournage"});
++  await api("DELETE", `/id/api/library/folders/${info.set}`, {contents: true});
++  await page.locator(".dada-si", {hasText: "Accueil"}).click();
++  await page.reload();
++  await page.locator(".dada-away__tab", {hasText: "Archives"}).click();
++  await page.locator(".dada-away").scrollIntoViewIfNeeded();
++  await shot(page, "14-archives");
++  await page.locator(".dada-away__head .dada-b").click();
++  await shot(page, "15-vider");
++  asked.length = 0;
++  await page.locator(".dada-fmenu__delete .dada-b--primary").click();
++  await page.locator(".d-toast", {hasText: "C'est effacé."}).waitFor();
++  await page.locator(".dada-away").waitFor({state: "detached"});
++  check(asked.filter((line) => line.endsWith("/erase")).length === 1 && asked.some((line) => line.startsWith("DELETE /internal/doc/")), "emptied, and erased where the pages are kept");
 +  // An empty project goes at once; Annuler brings it back.
 +  await card("Test").hover();
 +  await card("Test").locator("[aria-haspopup=menu]").click();
@@ -1239,12 +2187,134 @@ index 0000000..884a868
 +  await shot(phone, "8-telephone");
 +} finally {
 +  await browser.close();
++  bricks.close();
 +  await server.stop();
 +  await removeTestInstallation(installation);
 +}
 +if (errors.length > 0) { console.error(errors); process.exit(1); }
 +console.log("done");
 +process.exit(0);
+diff --git a/tests/conformance/dada-project-rights.test.ts b/tests/conformance/dada-project-rights.test.ts
+index de77de9..c6c0051 100644
+--- a/tests/conformance/dada-project-rights.test.ts
++++ b/tests/conformance/dada-project-rights.test.ts
+@@ -1,4 +1,6 @@
+-import {createServer, type Server} from "node:http";
++import {readdir} from "node:fs/promises";
++import {createServer, get, type Server} from "node:http";
++import {join} from "node:path";
+ 
+ import {Effect, Redacted} from "effect";
+ import {afterEach, beforeEach, describe, expect, test} from "vitest";
+@@ -47,6 +49,8 @@ describe("Dada project rights", () => {
+   let people: Map<string, Principal>;
+   /** "e-mail page" -> rights; a page nobody filed is open to the team only. */
+   let filed: Map<string, Map<string, readonly string[]>>;
++  /** The pages in the archives. */
++  let archived: Set<string>;
+   let coreUp: boolean;
+   /** Moves the clock forward, past what the server remembers. */
+   let later: number;
+@@ -55,12 +59,19 @@ describe("Dada project rights", () => {
+   beforeEach(async () => {
+     people = new Map();
+     filed = new Map();
++    archived = new Set();
+     coreUp = true;
+     later = 0;
+     core = createServer((request, response) => {
+       const chunks: Uint8Array[] = [];
+       request.on("data", (chunk: Uint8Array) => chunks.push(chunk));
+       request.on("end", () => {
++        if (coreUp && request.url === "/id/api/library/gone") {
++          const {refs} = askedSchema.parse(JSON.parse(Buffer.concat(chunks).toString("utf8")));
++          response.writeHead(200, {"content-type": "application/json"})
++            .end(JSON.stringify({gone: refs.filter((ref) => archived.has(ref))}));
++          return;
++        }
+         if (
+           !coreUp || request.url !== "/id/api/library/rights" ||
+           request.headers["x-dada-internal-secret"] !== "s3cret"
+@@ -238,6 +249,79 @@ describe("Dada project rights", () => {
+     })).status).toBe(200);
+   });
+ 
++  test("a public link closes while the page is in the archives, and opens again", async () => {
++    const shared = (await publishNew(server, installation, {
++      accessSetting: "public_link",
++      content: "<!doctype html><title>Affiche</title>",
++      idempotencyKey: "dada-project-rights-archived",
++    })).body;
++    const visit = () => fetch(`${server.baseUrl}/artifacts/${shared.artifact.id}`, {redirect: "manual"});
++    const file = (await visit()).headers.get("location") ?? "";
++    expect((await visitContent(file)).status).toBe(200);
++    archived.add(shared.artifact.id);
++    later += 6_000;
++    expect((await visit()).status).toBe(404);
++    expect((await visitContent(file)).status).toBe(404);
++    // Core silent: what it said last still holds.
++    coreUp = false;
++    later += 6_000;
++    expect((await visit()).status).toBe(404);
++    coreUp = true;
++    archived.clear();
++    later += 6_000;
++    expect((await visit()).status).toBe(302);
++    expect((await visitContent(file)).status).toBe(200);
++  });
++
++  test("core renames a page, and erases one for good without touching a file another page uses", async () => {
++    const twin = (await publishNew(server, installation, {
++      accessSetting: "account_required",
++      content: "<!doctype html><title>Repérages</title>",
++      idempotencyKey: "dada-project-rights-twin",
++    })).body;
++    const next = await newVersion("nora", page);
++    const files = async () => (await readdir(join(installation.dataDirectory, "blobs"), {recursive: true}))
++      .filter((name) => name.length > 60).length;
++    const before = await files();
++    const ask = (action: string, body: Input, secret = "s3cret") =>
++      fetch(`${server.baseUrl}/api/v1/dada/pages/${action}`, {
++        body: JSON.stringify(body),
++        headers: {"content-type": "application/json", "x-dada-internal-secret": secret},
++        method: "POST",
++      }).then((answer) => answer.status);
++    const artifactId = page.artifact.id;
++    expect(await ask("erase", {artifactId}, "guess")).toBe(404);
++    expect(await ask("rename", {artifactId, name: "Repérages à Lyon"})).toBe(200);
++    expect(await (await call("nora", "GET", `/api/v1/artifacts/${artifactId}`)).text()).toContain("Repérages à Lyon");
++    expect(await ask("rename", {artifactId: "art_none", name: "x"})).toBe(404);
++    expect(await ask("erase", {artifactId})).toBe(200);
++    filed.set(artifactId, new Map());
++    later += 6_000;
++    expect((await call("nora", "GET", `/api/v1/artifacts/${artifactId}`)).status).toBe(404);
++    expect((await call("nora", "GET", `/api/v1/artifacts/${artifactId}/versions/${next.body.version.id}`)).status).toBe(404);
++    // Version 2 had its own file; version 1 shared its file with the other page.
++    await expect.poll(files, {timeout: 5_000}).toBe(before - 1);
++    expect((await call("nora", "GET", `/api/v1/artifacts/${twin.artifact.id}/versions/${twin.version.id}/file?path=index.html`)).status).toBe(200);
++    // Asked again after a lost answer: nothing more to do.
++    expect(await ask("erase", {artifactId})).toBe(200);
++  });
++
++  /** Opens an address of the content domain on the test server. */
++  function visitContent(address: string) {
++    return new Promise<{readonly status: number}>((resolve, reject) => {
++      const target = new URL(address);
++      get({
++        headers: {host: target.host},
++        host: "127.0.0.1",
++        path: target.pathname,
++        port: new URL(server.baseUrl).port,
++      }, (answer) => {
++        answer.resume();
++        resolve({status: answer.statusCode ?? 0});
++      }).on("error", reject);
++    });
++  }
++
+   function as(name: string): TestInstallation {
+     return {...installation, apiToken: name};
+   }
 -- 
 2.43.0
 

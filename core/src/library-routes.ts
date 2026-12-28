@@ -7,6 +7,7 @@ import { errorBox, esc, page } from "./views.ts";
 import { mentionsRouter, type MentionDeps } from "./mentions.ts";
 import { NAV_CSS, navScript } from "./nav-script.ts";
 import { embedAnnotateScript } from "./embed-annotate.ts";
+import { archiveRoutes, type PageKeepers } from "./archives.ts";
 import { Covers, coversRouter } from "./covers.ts";
 import { SCRIPT_CACHE, live, tr, trScript } from "./lang/index.ts";
 
@@ -21,8 +22,8 @@ import { SCRIPT_CACHE, live, tr, trScript } from "./lang/index.ts";
  *   GET    /resolve/:id                  one project, folder or item
  *   POST   /folders                      {name, parent_id?} or {path: "Projet/Dossier"} (creates missing parents)
  *   PATCH  /folders/:id                  {name?, parent_id?, icon?, description?}
- *   DELETE /folders/:id                  {contents?}  to the trash; a folder that holds something needs contents: true
- *   GET    /deleted                      the folders in the trash that the caller may bring back
+ *   DELETE /folders/:id                  {contents?}  to the archives; a folder that holds something needs contents: true, from a browser
+ *   GET    /deleted, DELETE /pages, …    the archives: archives.ts
  *   POST   /folders/:id/restore          brings a folder back with everything it held
  *   PUT    /folders/:id/favorite         {on}  keeps the folder in the caller's own side menu
  *   PUT    /folders/:id/access           {restricted, members: [email or user id]}
@@ -65,6 +66,10 @@ export interface LibraryDeps {
   sameOrigin: (req: Request, res: Response, next: NextFunction) => void;
   /** @mentions in comments: who to suggest, and the e-mails. */
   mentions?: Omit<MentionDeps, "store" | "library">;
+  /** The bricks that keep the pages' content: without them, no archives of pages. */
+  keepers?: () => PageKeepers;
+  /** Answers the page server: which of these pages nobody may open any more, by their public link either. */
+  internalCall: (req: Request) => boolean;
   /** Sites that show Dada pages in a frame and may ask for annotations (DADA_EMBED_ORIGINS). */
   embedOrigins?: readonly string[];
 }
@@ -84,6 +89,7 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
   const authenticate = async (req: Request, res: Response, next: NextFunction) => {
     try {
       let user = await deps.bearerUser(req);
+      const browser = !user;
       if (!user) {
         user = deps.currentUser(req);
         // Browser writes must come from this site.
@@ -97,6 +103,7 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
       const viewer = viewerFor(user, req);
       if (!viewer) return res.status(401).json({ error: "Sign in first." });
       res.locals.viewer = viewer;
+      res.locals.browser = browser;
       next();
     } catch (error) {
       next(error);
@@ -107,6 +114,7 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
   const v = (res: Response) => res.locals.viewer as Viewer;
   const covers = new Covers(library.db, library);
   api.use("/covers", coversRouter(covers, v));
+  if (deps.keepers) api.use(archiveRoutes({ library, keepers: deps.keepers, nameOf: (id) => store.userById(id)?.name ?? "", viewer: v, inBrowser: (res) => res.locals.browser === true }));
   const handle = (fn: (req: Request, res: Response) => unknown) => (req: Request, res: Response) => {
     try {
       const out = fn(req, res);
@@ -258,15 +266,12 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
     "/folders/:id",
     json,
     handle((req, res) => {
-      library.deleteFolder(v(res), String(req.params.id), { contents: (req.body as { contents?: unknown } | undefined)?.contents === true });
+      const contents = (req.body as { contents?: unknown } | undefined)?.contents === true;
+      // An agent may take away an empty folder; it never deletes a page.
+      if (contents && !res.locals.browser) throw new LibraryError(403, "Only a person can delete a folder that holds something, in Dada Page.");
+      library.deleteFolder(v(res), String(req.params.id), { contents });
       return { ok: true };
     }),
-  );
-  api.get(
-    "/deleted",
-    handle((_req, res) => ({
-      folders: library.deletedFolders(v(res)).map((f) => ({ ...library.entryForFolder(f), parent_id: f.parent_id, icon: f.icon, deleted_at: f.deleted_at })),
-    })),
   );
   api.post(
     "/folders/:id/restore",
@@ -431,6 +436,12 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
       return { set: start ? { ...start, can_edit: true } : null };
     }),
   );
+  // Asked by the page server before it shows a page by its public link: no person is behind that visit.
+  app.post("/id/api/library/gone", json, (req, res) => {
+    if (!deps.internalCall(req)) return res.status(404).json({ error: "Not found." });
+    const refs: unknown[] = Array.isArray(req.body?.refs) ? req.body.refs.slice(0, 500) : [];
+    res.set("cache-control", "no-store").json({ gone: refs.filter((ref) => typeof ref === "string" && library.isGone(ref)) });
+  });
   app.use("/id/api/library", api);
 
   // The floating tab bar of sets, the same in every brick: <script src="/id/nav.js" data-ref="…" data-kind="…" defer>.

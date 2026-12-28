@@ -18,6 +18,7 @@ import { signInRoutes } from "./signin.ts";
 import { socialFromEnv, type SocialProvider } from "./social.ts";
 import { Library, type Folder } from "./library.ts";
 import { mountLibrary } from "./library-routes.ts";
+import type { PageKeepers } from "./archives.ts";
 import { agentLabel, mountAgents } from "./agents.ts";
 import { mountVersions, VersionStore } from "./versions.ts";
 import { Work, WorkError } from "./work.ts";
@@ -982,6 +983,29 @@ export async function createApp(
         return null;
       }
     };
+  // Renaming or erasing a page, where it is kept. Core has checked the person's rights.
+  const told = async (r: globalThis.Response, who: string): Promise<void> => {
+    if (!r.ok) throw new Error(`${who} answered ${r.status}`);
+  };
+  const tellPageServer = async (action: "rename" | "erase", body: object): Promise<void> => {
+    if (!config.internalSecret) throw new Error("DADA_INTERNAL_SECRET is not set");
+    const r = await fetch(`${config.artifactServerUrl}/api/v1/dada/pages/${action}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-dada-internal-secret": config.internalSecret },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(60_000),
+    });
+    if (!r.ok) throw new Error(`the page server answered ${r.status}`);
+  };
+  const pageServer: PageKeepers["artifacts"] = {
+    rename: (ref, title) => tellPageServer("rename", { artifactId: ref, name: title }),
+    erase: (ref) => tellPageServer("erase", { artifactId: ref }),
+  };
+  const docServer: PageKeepers["docs"] = {
+    rename: async (viewer, ref, title) =>
+      told(await toConnector(`/internal/doc/${encodeURIComponent(ref)}/title`, store.userById(viewer.userId)!, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ title }), signal: AbortSignal.timeout(20_000) }), "Dada Doc"),
+    erase: async (viewer, ref) => told(await toConnector(`/internal/doc/${encodeURIComponent(ref)}`, store.userById(viewer.userId)!, { method: "DELETE", signal: AbortSignal.timeout(20_000) }), "Dada Doc"),
+  };
   mountLibrary(app, {
     store,
     library,
@@ -992,6 +1016,8 @@ export async function createApp(
     bearerUser,
     mentions: { mailer, product: PRODUCT, publicUrl: config.publicUrl, notifier },
     embedOrigins: config.embedOrigins,
+    internalCall: (req) => Boolean(config.internalSecret) && secretsEqual(req.get("x-dada-internal-secret") ?? "", config.internalSecret!),
+    keepers: () => ({ sheets, canvases, artifacts: pageServer, docs: docServer }),
   });
   // Living pages: shared data and questions to the agent, for published pages.
   const aiConfig = aiConfigFromEnv(process.env);

@@ -128,6 +128,10 @@ interface Activity {
   at: number;
 }
 
+/** Shown beside the menu of the app: renaming and deleting the page are done by the app around it. */
+const inColumn = () => document.documentElement.hasAttribute("data-dada-column");
+const askApp = (what: "rename" | "delete") => window.parent.postMessage({ type: "dada-page-menu", what }, location.origin);
+
 export function DocPage({ id }: { id: string }) {
   const { doc, provider } = useMemo(() => {
     const doc = new Y.Doc();
@@ -485,6 +489,12 @@ export function DocPage({ id }: { id: string }) {
           >
             {(close) => (
               <>
+                {inColumn() && (
+                  <button className="menu-item" onClick={() => (close(), askApp("rename"))}>
+                    <Icon name="pen" />
+                    <span>{tr("Renommer")}</span>
+                  </button>
+                )}
                 <button className="menu-item" onClick={() => (close(), setPanel("agent"))}>
                   <Icon name="link" />
                   <span>{tr("Inviter un agent")}</span>
@@ -517,6 +527,15 @@ export function DocPage({ id }: { id: string }) {
                   <span>{tr("Raccourcis clavier")}</span>
                   <kbd>⌘/</kbd>
                 </button>
+                {inColumn() && (
+                  <>
+                    <div className="menu-sep" />
+                    <button className="menu-item is-danger" onClick={() => (close(), askApp("delete"))}>
+                      <Icon name="trash" />
+                      <span>{tr("Supprimer")}</span>
+                    </button>
+                  </>
+                )}
               </>
             )}
           </TopMenu>

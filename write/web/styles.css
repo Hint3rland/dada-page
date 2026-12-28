@@ -877,6 +877,7 @@ html[data-dada-column] .topbar > .crumbs { order: -1; }
 .docs-menu .menu-item { justify-content: flex-start; }
 .docs-menu .menu-item > span { flex: 1; min-width: 0; }
 .docs-menu .menu-item svg { color: var(--d-ink-2); flex: none; }
+.docs-menu .menu-item.is-danger, .docs-menu .menu-item.is-danger svg { color: var(--d-accent); }
 .docs-menu .menu-item kbd { margin-left: auto; }
 .menu { background: var(--d-bg-raised); border: 0; box-shadow: var(--d-shadow-menu); border-radius: var(--d-radius-lg); }
 .menu-item { color: var(--d-ink); }
