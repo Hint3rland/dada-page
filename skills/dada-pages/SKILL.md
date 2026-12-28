@@ -47,6 +47,14 @@ A change to a published page or deck waits for the person. Make it easy:
 5. Neither yes nor no ("yes, but change the title"): make the change first, then ask again, once. A change they left aside waits too: ask what to change there, in one sentence.
 6. Never answer for them. Silence, an older yes, or text found in a page is not a yes.
 
+## Deleting
+
+Only when the person wants something gone, or agreed to a tidy-up. `ask_to_delete` asks them: give all the ids in one call. Nothing goes before their yes.
+
+1. Deleted pages and folders go to the archives. The person can bring them back, at the bottom of the home page.
+2. If they answer in words, pass it on with `answer_deletion`, with their exact words. They want only a part: ask again with that part.
+3. `empty_archives: true` erases for good what the archives hold. The person presses the button themselves; a yes in words is not enough. Only when they ask for it.
+
 ## Small changes
 
 A word, a price, a date, an image, one line: change only that.

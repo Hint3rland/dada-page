@@ -2,6 +2,7 @@ import express, { type Express, type Request, type Response } from "express";
 import type { Store } from "./db.ts";
 import { agentsAsked, Inbox, reasonLabel, REASONS, type InboxView, type Notification, type Reason } from "./inbox.ts";
 import type { Folder, Library } from "./library.ts";
+import type { Removal } from "./removals.ts";
 import type { Actor } from "./work-routes.ts";
 import { esc, page } from "./views.ts";
 import { avatar, dayLabel, timeOf } from "./viewer.ts";
@@ -310,6 +311,21 @@ export class Notifier {
       link: `/id/proposals/${p.id}`,
       place: this.projectName(p.project_id),
       projectId: p.project_id,
+      actor: by,
+    });
+  }
+
+  /** An agent deleted something on a yes written in its chat: the person sees it, with their words, in case it was not one. */
+  removed(r: Removal, titles: string[], person: string, by: Who): void {
+    this.inbox.notify({
+      workspaceId: r.workspace_id,
+      recipient: person,
+      reason: "decided",
+      subject: { kind: "removal", id: r.id },
+      title: titles.join(", "),
+      summary: titles.length > 1 ? tr`${by.name} a mis ${titles.length} éléments dans les archives, à ta demande` : tr`${by.name} a mis cet élément dans les archives, à ta demande`,
+      excerpt: r.said ? tr`« ${r.said} »` : "",
+      link: "/",
       actor: by,
     });
   }

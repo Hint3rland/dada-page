@@ -84,6 +84,19 @@ describe.skipIf(!hasFfmpeg)("mediatheque", () => {
     expect(mtq.list(v, { folder: aube.id, deep: false }).total).toBe(0);
   });
 
+  it("a folder that holds only photos is not empty: deleting it needs a yes, and it comes back with them", async () => {
+    const { mtq, library, v, actor, scenes, send } = setup();
+    const f = await send("Plan large.jpg", fx("big.jpg"));
+    const item = mtq.add(v, actor, { file_id: f.id, folder_id: scenes.id });
+    await mtq.idle();
+    expect(library.mediaCounts(v.workspaceId).get(scenes.id)).toBe(1);
+    expect(() => library.deleteFolder(v, scenes.id)).toThrow(/not empty/);
+    library.deleteFolder(v, scenes.id, { contents: true });
+    expect(mtq.list(v, {}).total).toBe(0);
+    library.restoreFolder(v, scenes.id);
+    expect(mtq.get(v, item.id).folder_path).toEqual(["Le Lac", "3 · Scènes"]);
+  });
+
   it("an iPhone photo (HEIC) gets a JPEG thumbnail and preview; its original stays as it is", async () => {
     if (!hasHeif) return;
     const { mtq, v, actor, scenes, send } = setup();

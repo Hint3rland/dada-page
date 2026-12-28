@@ -18,6 +18,8 @@ It is a remote MCP server built on the [MCP Apps](https://github.com/modelcontex
 | `edit_page` | Changes a word, a price, an image or a line in a page, without sending it whole. When the person asked for it in the chat and the project allows it, a small change is published at once; otherwise it waits for a yes. |
 | `undo_change` | The person wrote "undo" ("annule"): puts back the version before the agent's last change. |
 | `answer_proposal` | The person answered in words: passes them on, then publishes or drops the changes. |
+| `ask_to_delete` | Asks the person to delete pages or folders, or to empty the archives, on the same card: what goes, "Keep" or "Delete". Core says what goes and does it only on their yes, with their rights. |
+| `answer_deletion` | The person answered in words: passes them on. Enough for the archives, where everything can come back; emptying them needs the press of a button. |
 | `list_documents`, `create_document`, `read_document`, `add_content`, `replace_block`, `delete_blocks`, `rename_document` | Dada Doc, forwarded to the Doc (Write) server when `WRITE_MCP_URL` is set. Edits show live in people's editors. |
 | `read_page_data`, `write_page_data`, `check_page_requests`, `answer_page_request` | Living pages (core's `/id/api/live`), with the library: read and change what a page saved, and answer the questions people sent from a page. |
 | `list_folders`, `search_library`, `create_folder`, `move_to_folder` | Projects and folders (core's library), when `LIBRARY_URL` or `OAUTH_ISSUER` is set. `publish_page` and `create_deck` also take `folder` (a path such as `Nuit Blanche/Repérages`) and file what they publish. |

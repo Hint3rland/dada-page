@@ -161,7 +161,8 @@ export function mountShare(app: Express, deps: ShareDeps): void {
   const find = (token: string): Visit | null => {
     const link = /^[\w-]{22}$/.test(token) ? links.byToken(token) : null;
     const item = link && library.itemByRef(link.workspace_id, link.kind, link.ref);
-    if (!link || !item) return null;
+    // In the archives: the link waits closed, and works again if the page comes back.
+    if (!link || !item || library.isGone(item.ref, [item.kind])) return null;
     const active = store.members(link.workspace_id).filter((m) => m.status === "active");
     const by = active.find((m) => m.id === link.created_by) ?? active.find((m) => m.role === "owner");
     const user = by && store.userById(by.id);
