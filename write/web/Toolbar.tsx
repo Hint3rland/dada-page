@@ -170,6 +170,7 @@ const plural = (n: number, one: string, many: string) => `${n.toLocaleString(LOC
 export function BottomBar({
   editor,
   mode,
+  modes,
   onMode,
   fontLabel,
   onFonts,
@@ -177,6 +178,8 @@ export function BottomBar({
 }: {
   editor: Editor;
   mode: Mode;
+  /** The modes this person has the right to. */
+  modes: readonly Mode[];
   onMode: (m: Mode) => void;
   fontLabel: string;
   onFonts: () => void;
@@ -247,7 +250,7 @@ export function BottomBar({
 
   return (
     <div className="dw-tools" role="toolbar" aria-label={tr("Outils")} onMouseDown={(e) => e.preventDefault()}>
-      {mode !== "comment" && (
+      {mode !== "comment" && modes.includes("edit") && (
         <>
           <button className="dw-tb" onClick={table} data-tip={tr("Tableau")} aria-label={tr("Tableau")} type="button">
             <Icon name="sheet" />
@@ -283,8 +286,8 @@ export function BottomBar({
         </>
       )}
       {extra}
-      <div className="dw-switch" role="radiogroup" aria-label={tr("Mode")}>
-        {MODES.map((m) => (
+      {modes.length === 1 ? <span className="dw-only">{tr("Sélectionne un passage pour le commenter")}</span> : <div className="dw-switch" role="radiogroup" aria-label={tr("Mode")}>
+        {MODES.filter((m) => modes.includes(m.id)).map((m) => (
           <button
             key={m.id}
             role="radio"
@@ -298,7 +301,7 @@ export function BottomBar({
             <Icon name={m.icon} />
           </button>
         ))}
-      </div>
+      </div>}
     </div>
   );
 }

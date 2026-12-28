@@ -10,12 +10,12 @@ import * as Y from "yjs";
 
 /**
  * The real server, in front of a stand-in for core. Camille works in the project, Léa only reads it,
- * Nora is in the team but not in the project, Sam is a guest of another project.
+ * Nora is in the team but not in the project, Sam is a guest of another project. Paul may suggest, Inès only comments.
  */
 const EDITOR = ["view", "comment", "propose", "edit"];
-const ROLES: Record<string, string[]> = { camille: EDITOR, lea: ["view"], nora: [], sam: [] };
+const ROLES: Record<string, string[]> = { camille: EDITOR, lea: ["view"], nora: [], sam: [], paul: ["view", "comment", "propose"], ines: ["view", "comment"] };
 /** Documents no project holds yet: the team's, never a guest's. */
-const LOOSE: Record<string, string[]> = { camille: EDITOR, lea: [], nora: EDITOR, sam: [] };
+const LOOSE: Record<string, string[]> = { camille: EDITOR, lea: [], nora: EDITOR, sam: [], paul: [], ines: [] };
 const filed = new Set<string>();
 
 let core: Server;
@@ -143,6 +143,29 @@ describe("a document in a project", () => {
     }
     camille.close();
     lea.close();
+  });
+
+  it("takes the comments of someone who may only comment, and nothing else", async () => {
+    const wait = () => new Promise((r) => setTimeout(r, 300));
+    const camille = await open("camille", doc);
+    const ines = await open("ines", doc);
+    ines.document.getMap("threads").set("t1", "Bien");
+    await wait();
+    expect(camille.document.getMap("threads").get("t1")).toBe("Bien");
+    ines.document.getMap("meta").set("title", "Changé par Inès");
+    await wait();
+    expect(camille.title()).toBe("Contrat");
+    // Refused for good: what she sends next does not carry the first change along.
+    ines.document.getMap("threads").set("t2", "Encore");
+    await wait();
+    expect([camille.title(), camille.document.getMap("threads").has("t2")]).toEqual(["Contrat", false]);
+    ines.close();
+    const paul = await open("paul", doc);
+    paul.document.getArray("pages").push([{ id: "x" }]);
+    await wait();
+    expect(camille.document.getArray("pages").length).toBe(0);
+    paul.close();
+    camille.close();
   });
 
   it("goes back to a version only for someone who may edit", async () => {

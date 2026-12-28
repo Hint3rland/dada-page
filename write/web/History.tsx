@@ -44,7 +44,7 @@ function label(v: Version, all: Version[]) {
   return null;
 }
 
-export function HistoryPanel({ docId, onClose }: { docId: string; onClose: () => void }) {
+export function HistoryPanel({ docId, mayRestore, onClose }: { docId: string; mayRestore: boolean; onClose: () => void }) {
   const [versions, setVersions] = useState<Version[] | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -123,7 +123,7 @@ export function HistoryPanel({ docId, onClose }: { docId: string; onClose: () =>
           )}
           <span className="dw-hist__spacer" />
           {error && <span className="dw-hist__error">{error}</span>}
-          {current && !isLatest && (
+          {mayRestore && current && !isLatest && (
             <button className="primary" disabled={busy} onClick={restore}>
               {busy ? tr("Restauration…") : tr("Restaurer cette version")}
             </button>

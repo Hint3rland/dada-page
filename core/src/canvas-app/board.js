@@ -142,6 +142,7 @@ function undo() {
 }
 /** One change made here: show it now, remember the way back, send it. */
 function change(ops, toastText) {
+  if (BOOT.can !== "edit") { renderAll(); return toast(tr("Tu peux lire ce Canvas, pas le modifier."), false); }
   const ids = ops.map((o) => o.op === "put" ? o.node.id : o.id);
   // arrows tied to a removed node go with it; a removed page takes what lies on it
   for (const o of ops) if (o.op === "del") {
@@ -526,6 +527,10 @@ function toggleSide() { const a = $("app"); a.classList.toggle("closed"); $("ope
 $("closeSide").onclick = toggleSide; $("openSide").onclick = toggleSide;
 if (innerWidth < 700) toggleSide(); // on a phone the board gets the whole screen
 $("back").href = BOOT.back || "/";
+// What this person may do here (the server checks it again); invited to this page only, nothing leads elsewhere.
+const hide = (els) => els.forEach((el) => { el.style.display = "none"; });
+if (BOOT.can !== "edit") hide([...document.querySelectorAll(".tools .sepv"), ...document.querySelectorAll("[data-tool]")].filter((b) => !["select", "hand"].includes(b.dataset.tool)));
+if (BOOT.alone) hide([$("back"), $("askBtn"), document.querySelector('[data-tool="frame"]')]);
 
 /* ---------- menus ---------- */
 const menu = $("menu");
@@ -541,7 +546,7 @@ function openFrameMenu(e, btn) {
   openMenu(tr`<button data-a="big">Ouvrir en grand</button><button data-a="use">Utiliser la page ici<small>double-clic</small></button><button data-a="pick">Changer de page…</button>
   <hr><button data-a="phone">Taille téléphone<small>390 × 844</small></button><button data-a="desktop">Taille bureau<small>1280 × 800</small></button>
   <hr><button data-a="ok">✓ Marquer comme retenue</button><button data-a="no">Marquer comme écartée</button><button data-a="none">Sans statut</button>
-  <hr>${e.ref ? tr('<button data-a="lib">Ouvrir dans la bibliothèque</button><button data-a="link">Copier le lien de la page</button>') : ""}<button data-a="agent">Demander à l'agent sur cette page</button>`, btn, (a) => {
+  <hr>${e.ref ? tr('<button data-a="lib">Ouvrir dans la bibliothèque</button><button data-a="link">Copier le lien de la page</button>') : ""}${BOOT.alone ? "" : tr('<button data-a="agent">Demander à l\'agent sur cette page</button>')}`, btn, (a) => {
     if (a === "big" && e.ref) { const box = $("big").querySelector(".box"); box.classList.toggle("wide", e.device === "desktop" || e.w > 700); $("bigFrame").src = `/id/canvas-frame/${encodeURIComponent(e.ref)}`; $("big").classList.add("open"); }
     if (a === "use") { exitLive(); live = e.id; DOM.get(e.id)?.el.classList.add("live"); }
     if (a === "pick") openPicker(e);
@@ -560,7 +565,7 @@ function copy(text, msg) { navigator.clipboard?.writeText(text).then(() => toast
 $("shareBtn").onclick = async () => (await window.dadaShare?.open({ kind: "board", ref: BOOT.id, anchor: $("shareBtn") })) || copy(`${location.origin}${location.pathname}`, tr("Lien du canvas copié. Les membres qui voient ce projet peuvent l'ouvrir."));
 
 /* ---------- versions ---------- */
-if (BOOT.item_id) { $("exportBtn").dataset.export = BOOT.item_id; if (BOOT.folder) $("exportBtn").dataset.exportProject = BOOT.folder.id; } else $("exportBtn").hidden = true;
+if (BOOT.item_id && BOOT.can_take) { $("exportBtn").dataset.export = BOOT.item_id; if (BOOT.folder) $("exportBtn").dataset.exportProject = BOOT.folder.id; } else hide([$("exportBtn")]);
 $("verBtn").onclick = async (ev) => {
   ev.stopPropagation(); const btn = ev.currentTarget;
   let list = [];
@@ -644,7 +649,7 @@ function openBubble(p, isNew, keep) {
   const r = stage.getBoundingClientRect(), sx = r.left + view.x + p.x * view.z, sy = r.top + view.y + p.y * view.z;
   const draft = keep ? bubble.querySelector("#cmtIn")?.value ?? "" : "";
   bubble.innerHTML = tr`${p.thread?.length ? tr`<div class="tools2"><span class="sp"></span><button class="b" data-c="resolve" style="height:26px;font-size:12.5px">${p.resolved ? tr("Rouvrir") : tr("✓ Résoudre")}</button><button class="b icon" data-c="del" title="Supprimer le fil" style="height:26px;width:26px">${svgI("x")}</button></div>` : ""}<div class="msgs">${(p.thread || []).map((m) => `<div class="msg">${avatar(m.name, m.agent)}<div><b>${esc(m.agent ? `${m.agent}` : m.name)}</b><small>${esc(ago(m.at))}</small><p>${esc(m.text)}</p></div></div>`).join("")}</div>
-   <input id="cmtIn" placeholder="${isNew ? tr("Écrire un commentaire…") : tr("Répondre…")}"><div class="send"><label><input type="checkbox" id="toAgent"> Envoyer à l'agent</label><span class="sp"></span><button class="b primary" id="cmtSend" style="height:28px">Envoyer</button></div>`;
+   <input id="cmtIn" placeholder="${isNew ? tr("Écrire un commentaire…") : tr("Répondre…")}"><div class="send"><label${BOOT.alone ? ' style="display:none"' : ""}><input type="checkbox" id="toAgent"> Envoyer à l'agent</label><span class="sp"></span><button class="b primary" id="cmtSend" style="height:28px">Envoyer</button></div>`;
   bubble.style.left = `${Math.min(sx + 22, innerWidth - 340)}px`; bubble.style.top = `${Math.max(60, Math.min(sy - 20, innerHeight - 300))}px`; bubble.classList.add("open");
   const inp = bubble.querySelector("#cmtIn"); inp.value = draft; if (!keep) inp.focus();
   const sendIt = () => {
@@ -705,7 +710,7 @@ setTimeout(() => ($("hint").style.opacity = 0), 7000);
   const want = decodeURIComponent(location.hash.slice(1));
   curPg = byId(want)?.type === "page" ? want : pages()[0]?.id;
   renderAll(); requestAnimationFrame(() => fit(null, false));
-  $("folder").textContent = BOOT.folder ? BOOT.folder.name : tr("Hors projet");
+  $("folder").textContent = BOOT.folder ? BOOT.folder.name : BOOT.alone ? "" : tr("Hors projet");
 })();
 addEventListener("resize", () => applyView());
 /* ---------- who else is here (here.js) ----------

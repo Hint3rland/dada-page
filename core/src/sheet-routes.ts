@@ -391,14 +391,19 @@ export function mountSheets(app: Express, deps: SheetDeps): void {
     if (!a) return res.redirect(`/id/login?next=${encodeURIComponent(req.originalUrl)}`);
     const id = String(req.params.id);
     try {
-      const { item } = mayOpen(a, id);
+      const { item, rights } = mayOpen(a, id);
       const sheet = sheets.info(a, id);
+      const alone = item !== null && !library.seesPlace(viewer(a), item);
       const folder = item?.folder_id ? library.folder(item.folder_id) : null;
       const boot = {
         id,
         title: sheet.title,
         item_id: item?.id ?? null,
-        folder: folder ? { id: folder.id, name: folder.name } : null,
+        can: rights.has("edit") ? "edit" : rights.has("comment") ? "comment" : "view",
+        // Invited to this page only: nothing here names or opens the rest of the team.
+        alone,
+        can_take: item === null || library.mayTake(viewer(a), item),
+        folder: folder && !alone ? { id: folder.id, name: folder.name } : null,
         me: { id: a.user.id, ref: `u:${a.user.id}`, name: a.user.name || a.user.email },
         back: folder ? `/review?folder=${encodeURIComponent(folder.id)}` : "/review",
       };

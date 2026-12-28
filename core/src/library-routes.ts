@@ -201,7 +201,10 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
       const ref = String(req.query.ref ?? "");
       if (!(ITEM_KINDS as readonly string[]).includes(kind) || !ref) throw new LibraryError(400, "Give kind and ref.");
       const { filed, rights } = library.rightsOn(viewer, ref, [kind]);
-      return { filed, rights: [...rights] };
+      const item = library.itemByRef(viewer.workspaceId, kind, ref);
+      // Invited to this page only: its screen shows nothing that leads elsewhere.
+      const alone = rights.size > 0 && item !== null && !library.seesPlace(viewer, item);
+      return { filed, rights: [...rights], ...(alone ? { alone, download: library.mayTake(viewer, item) } : {}) };
     }),
   );
   /** The same for many pages at once (at most 500): { pages: { <ref>: { filed, rights } } }. The page server asks before it shows one. */
@@ -319,7 +322,7 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
         url: body.url as string | undefined,
         folderId: folderParam(viewer, body),
       });
-      return library.entryForItem(item);
+      return library.entryForItem(item, library.visibleFolders(viewer));
     }),
   );
   api.patch(
@@ -329,7 +332,7 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
       const viewer = v(res);
       const body = (req.body ?? {}) as Record<string, unknown>;
       const item = library.updateItem(viewer, String(req.params.id), { folderId: folderParam(viewer, body), title: body.title as string | undefined });
-      return library.entryForItem(item);
+      return library.entryForItem(item, library.visibleFolders(viewer));
     }),
   );
   api.put(
@@ -508,7 +511,7 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
     const wanted = str(req.query.kind);
     let item: Item | null = null;
     if (ref) for (const kind of kinds) if ((!wanted || wanted === kind) && (item = library.itemByRef(who.viewer.workspaceId, kind, ref))) break;
-    const folderId = item && library.canSeeItem(who.viewer, item) ? item.folder_id : null;
+    const folderId = item && library.seesPlace(who.viewer, item) ? item.folder_id : null;
     res.redirect(folderId ? `/review?folder=${encodeURIComponent(folderId)}` : "/review");
   });
   app.get("/id/library/go/:id", (req, res) => {

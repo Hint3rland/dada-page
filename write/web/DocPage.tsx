@@ -24,7 +24,8 @@ import { me } from "./identity.js";
 import { whoIsHere, type Person } from "./presence.js";
 import { TopMenu } from "./TopMenu.js";
 import { currentPageId, type PageInfo } from "./pages.js";
-import { backlinks, goUrl, libraryAvailable, openShare, registerDocument, saveLinks, searchTargets, type LibraryEntry } from "./library.js";
+import { NOT_ALLOWED } from "../shared/limits.js";
+import { backlinks, goUrl, libraryAvailable, openShare, placeIn, registerDocument, saveLinks, searchTargets, type LibraryEntry, type Place } from "./library.js";
 import { KIND_LABELS, kindIcon, schema } from "../shared/schema.js";
 import { LANG, LOCALE, tr } from "./lang.js";
 
@@ -132,7 +133,25 @@ interface Activity {
 const inColumn = () => document.documentElement.hasAttribute("data-dada-column");
 const askApp = (what: "rename" | "delete") => window.parent.postMessage({ type: "dada-page-menu", what }, location.origin);
 
+/** A document. When the server turns down a change (this person may not make it), it opens again as the server has it. */
 export function DocPage({ id }: { id: string }) {
+  const [turn, setTurn] = useState(0);
+  const [note, setNote] = useState(false);
+  useEffect(() => {
+    if (!turn) return;
+    setNote(true);
+    const t = setTimeout(() => setNote(false), 4000);
+    return () => clearTimeout(t);
+  }, [turn]);
+  return (
+    <>
+      <OpenDoc key={turn} id={id} onTurnedDown={() => setTurn((n) => n + 1)} />
+      {note && <div className="toast" role="status">{tr("Tu n'as pas le droit de faire ce changement ici.")}</div>}
+    </>
+  );
+}
+
+function OpenDoc({ id, onTurnedDown }: { id: string; onTurnedDown: () => void }) {
   const { doc, provider } = useMemo(() => {
     const doc = new Y.Doc();
     const wsUrl = `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${url("/collab")}`;
@@ -213,12 +232,22 @@ export function DocPage({ id }: { id: string }) {
   const [activity, setActivity] = useState<Activity | null>(null);
   const [panel, setPanel] = useState<"agent" | null>(null);
   const [copied, setCopied] = useState(false);
-  const [mode, setMode] = useState<Mode>("edit");
+  // What this person may do here. Not known yet: nothing is written.
+  const [place, setPlace] = useState<Place | null>(null);
+  useEffect(() => {
+    let alive = true;
+    placeIn(id).then((p) => alive && setPlace(p));
+    return () => void (alive = false);
+  }, [id]);
+  const mayEdit = place?.edit === true;
+  const modes = useMemo<Mode[]>(() => (place?.edit ? ["edit", "suggest", "comment"] : place?.suggest ? ["suggest", "comment"] : ["comment"]), [place]);
+  const [picked, setMode] = useState<Mode>("edit");
+  const mode = modes.includes(picked) ? picked : modes[0]!;
   const [fonts, setFonts] = useState<DocFonts>({});
   const [folderId, setFolderId] = useState<string | undefined>();
   const [fontsOpen, setFontsOpen] = useState(false);
   useEffect(() => (loadFont(fonts.titles), loadFont(fonts.body)), [fonts.titles, fonts.body]);
-  useThemeSheet(folderId);
+  useThemeSheet(place && !place.alone ? folderId : undefined);
   const [meta, setMeta] = useState<{ createdAt?: string; createdBy?: string }>({});
 
   // Title, kept in the shared document so everyone sees the same one.
@@ -254,10 +283,13 @@ export function DocPage({ id }: { id: string }) {
   useEffect(() => {
     const onAllowed = ({ scope }: { scope: string }) => (setRefused(false), setReading(scope === "readonly"));
     const onRefused = () => setRefused(true);
+    const onClosed = ({ event }: { event: { reason?: string } }) => event.reason === NOT_ALLOWED && onTurnedDown();
+    provider.on("close", onClosed);
     provider.on("authenticated", onAllowed);
     provider.on("authenticationFailed", onRefused);
     if (provider.authorizedScope) setReading(provider.authorizedScope === "readonly");
     return () => {
+      provider.off("close", onClosed);
       provider.off("authenticated", onAllowed);
       provider.off("authenticationFailed", onRefused);
     };
@@ -265,13 +297,13 @@ export function DocPage({ id }: { id: string }) {
 
   // Who started the document and when, shown under the title.
   useEffect(() => {
-    if (!synced || reading) return;
+    if (!synced || reading || !mayEdit) return;
     const m = doc.getMap("meta");
     doc.transact(() => {
       if (!m.get("created_at")) m.set("created_at", new Date().toISOString());
       if (!m.get("created_by")) m.set("created_by", me().name);
     });
-  }, [doc, synced, reading]);
+  }, [doc, synced, reading, mayEdit]);
 
   // ⌘/ : keyboard shortcuts.
   const [keysOpen, setKeysOpen] = useState(false);
@@ -291,7 +323,7 @@ export function DocPage({ id }: { id: string }) {
   const [itemId, setItemId] = useState<string | null>(null);
   const [incoming, setIncoming] = useState<LibraryEntry[] | null>(null);
   useEffect(() => {
-    if (!synced || reading) return;
+    if (!synced || reading || !mayEdit) return;
     let lastSent = "";
     let timer: ReturnType<typeof setTimeout> | undefined;
     let item: string | null = null;
@@ -303,7 +335,7 @@ export function DocPage({ id }: { id: string }) {
       if (key === lastSent) return;
       const meta = doc.getMap("meta");
       const folderId = meta.get("folder_id") as string | undefined;
-      item = await registerDocument(id, t, folderId);
+      item = await registerDocument(id, t, place?.alone ? undefined : folderId);
       if (!item || stopped) return;
       // Filed once; after that the library decides where it lives.
       if (folderId) meta.delete("folder_id");
@@ -322,7 +354,7 @@ export function DocPage({ id }: { id: string }) {
       clearTimeout(timer);
       doc.off("update", onUpdate);
     };
-  }, [doc, id, synced, reading]);
+  }, [doc, id, synced, reading, mayEdit, place?.alone]);
   useEffect(() => {
     if (!itemId) return;
     let alive = true;
@@ -399,11 +431,11 @@ export function DocPage({ id }: { id: string }) {
   const agentUrl = `${location.origin}${url("/mcp")}`;
 
   return (
-    <div className={`doc live-b ${reading || refused ? "is-reading" : ""}`}>
+    <div className={`doc live-b ${reading || refused ? "is-reading" : ""} ${mayEdit ? "" : "is-fixed"}`}>
       <style>{glowCss}</style>
       <header className="topbar">
         <div className="crumbs">
-          {libraryAvailable() ? (
+          {place?.alone ? null : libraryAvailable() ? (
             // Back to the folder that holds this document, like every other brick.
             <a className="icon-btn" data-dada-nav-extra="" href={`/id/library/back?kind=write&ref=${encodeURIComponent(id)}`} title={tr("Retour")} aria-label={tr("Retour au dossier")}>
               <Icon name="back" />
@@ -495,15 +527,17 @@ export function DocPage({ id }: { id: string }) {
                     <span>{tr("Renommer")}</span>
                   </button>
                 )}
-                <button className="menu-item" onClick={() => (close(), setPanel("agent"))}>
-                  <Icon name="link" />
-                  <span>{tr("Inviter un agent")}</span>
-                </button>
+                {!place?.alone && (
+                  <button className="menu-item" onClick={() => (close(), setPanel("agent"))}>
+                    <Icon name="link" />
+                    <span>{tr("Inviter un agent")}</span>
+                  </button>
+                )}
                 <button className="menu-item" onClick={() => (close(), setHistoryOpen(true))}>
                   <Icon name="history" />
                   <span>{tr("Historique des versions")}</span>
                 </button>
-                {libraryAvailable() && (
+                {libraryAvailable() && place?.download && (
                   <>
                     <div className="menu-sep" />
                     <div className="dw-menu__head">{tr("Exporter")}</div>
@@ -577,7 +611,7 @@ export function DocPage({ id }: { id: string }) {
           rows={1}
           placeholder={tr("Sans titre")}
           value={title}
-          readOnly={reading || refused}
+          readOnly={reading || refused || !mayEdit}
           onChange={(e) => changeTitle(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
@@ -593,7 +627,7 @@ export function DocPage({ id }: { id: string }) {
           </span>
           {meta.createdBy && <span className="pill">{meta.createdBy}</span>}
         </div>
-        <PageEditor key={pageId} doc={doc} docId={id} provider={provider} pageId={pageId} title={title} focusRef={focusEditor} mode={mode} reading={reading || refused} onMode={setMode} onFonts={() => setFontsOpen(true)} fontLabel={fonts.body ?? tr("Thème")} />
+        {place && <PageEditor key={pageId} doc={doc} docId={id} provider={provider} pageId={pageId} title={title} focusRef={focusEditor} mode={mode} modes={modes} alone={place.alone} reading={reading || refused} onMode={setMode} onFonts={() => setFontsOpen(true)} fontLabel={fonts.body ?? tr("Thème")} />}
         {incoming && (
           <section className="backlinks">
             <div className="backlinks-title">{tr("Liens vers cette page")}</div>
@@ -628,7 +662,7 @@ export function DocPage({ id }: { id: string }) {
           }}
         />
       )}
-      {historyOpen && <HistoryPanel docId={id} onClose={() => setHistoryOpen(false)} />}
+      {historyOpen && <HistoryPanel docId={id} mayRestore={mayEdit} onClose={() => setHistoryOpen(false)} />}
     </div>
   );
 }
@@ -838,6 +872,8 @@ function PageEditor({
   title,
   focusRef,
   mode,
+  modes,
+  alone,
   reading,
   docId,
   onMode,
@@ -850,6 +886,9 @@ function PageEditor({
   title: string;
   focusRef: React.RefObject<() => void>;
   mode: Mode;
+  modes: readonly Mode[];
+  /** Invited to this page only. */
+  alone: boolean;
   /** This person may only read: no tools, no typing. */
   reading: boolean;
   docId: string;
@@ -858,6 +897,7 @@ function PageEditor({
   fontLabel: string;
 }) {
   const self = me();
+  const mayEdit = modes.includes("edit");
   const dark = usePrefersColorScheme() === "dark";
   // A line at the bottom while a picture is sent, or why it failed.
   const [uploadNote, setUploadNote] = useState<{ text: string; busy: boolean } | null>(null);
@@ -939,7 +979,8 @@ function PageEditor({
           if (c.userId !== self.name) continue;
           const text = commentText(c.body);
           const agents = await agentNames();
-          const askedAgent = taggedIn(text, agents).length > 0 || /@(agent|ia|claude|chatgpt)\b/i.test(text);
+          // Invited to this page only: no agent of the team works for them.
+          const askedAgent = !alone && (taggedIn(text, agents).length > 0 || /@(agent|ia|claude|chatgpt)\b/i.test(text));
           if (askedAgent) doc.getMap("agent_requests").set(tid, { at: Date.now(), from: self.name, pageId, done: false });
           const people = (await searchTaggable("", presentRef.current)).filter((p) => p.kind === "person").map((p) => p.name);
           const tagged = taggedIn(text, people);
@@ -947,7 +988,7 @@ function PageEditor({
         }
       }
     });
-  }, [threadStore, doc, pageId, self.name, title]);
+  }, [threadStore, doc, pageId, self.name, title, alone]);
 
   // Suggestion mode: changes stay to be accepted, like track changes.
   useSuggestMode(editor, mode === "suggest", doc, self);
@@ -973,7 +1014,7 @@ function PageEditor({
   // page it lands next to the nearest block. Inside the text, BlockNote does it.
   const [dragging, setDragging] = useState(false);
   useEffect(() => {
-    if (mode === "comment" || reading) return;
+    if (mode === "comment" || reading || !mayEdit) return;
     const hasFiles = (e: DragEvent) => !!e.dataTransfer && Array.from(e.dataTransfer.types).includes("Files");
     let leaveTimer: ReturnType<typeof setTimeout> | undefined;
     const over = (e: DragEvent) => {
@@ -1048,7 +1089,7 @@ function PageEditor({
       window.removeEventListener("dragover", over);
       window.removeEventListener("drop", drop, true);
     };
-  }, [editor, mode, reading]);
+  }, [editor, mode, reading, mayEdit]);
 
   // "@": link a project, a folder, a page or a document.
   const getMentionItems = async (query: string): Promise<DefaultReactSuggestionItem[]> => {
@@ -1103,8 +1144,8 @@ function PageEditor({
   return (
     <div ref={wrapRef} className={`editor-wrap mode-${mode}${dragging ? " is-dropping" : ""}`}>
       <BlockNoteView editor={editor} editable={!reading} theme={dark ? "dark" : "light"} formattingToolbar={false} comments={false} slashMenu={false} sideMenu={false}>
-        {!reading && <BlockMenu />}
-        {!reading && <SuggestionMenuController triggerCharacter="/" getItems={getSlashItems} />}
+        {!reading && mayEdit && <BlockMenu />}
+        {!reading && mayEdit && <SuggestionMenuController triggerCharacter="/" getItems={getSlashItems} />}
         {!reading && <SelectionBubble mode={mode} />}
         <FloatingComposerController floatingComposer={Composer} />
         <FloatingThreadController />
@@ -1117,16 +1158,17 @@ function PageEditor({
         </div>
       )}
       <Outline editor={editor} title={title} />
-      <Footnotes editor={editor} wrapRef={wrapRef} readOnly={reading || mode === "comment"} />
-      {!reading && <SuggestionCard editor={editor} doc={doc} wrapRef={wrapRef} avatar={(n) => avatarUrl(n, isAgentName(n) ? "#d9634c" : n === self.name ? self.color : undefined)} />}
+      <Footnotes editor={editor} wrapRef={wrapRef} readOnly={reading || !mayEdit || mode === "comment"} />
+      {!reading && <SuggestionCard editor={editor} doc={doc} me={self.name} mayAccept={mayEdit} wrapRef={wrapRef} avatar={(n) => avatarUrl(n, isAgentName(n) ? "#d9634c" : n === self.name ? self.color : undefined)} />}
       {!reading && <BottomBar
         editor={editor}
         mode={mode}
+        modes={modes}
         onMode={onMode}
         fontLabel={fontLabel}
         onFonts={onFonts}
         extra={
-          suggestionCount > 0 && (
+          mayEdit && suggestionCount > 0 && (
             <>
               <Dropdown
                 icon="suggest"

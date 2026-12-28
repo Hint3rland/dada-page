@@ -75,6 +75,23 @@ export interface MentionTarget {
   path: string;
 }
 
+/** What this person may do with a document. */
+export interface Place {
+  edit: boolean;
+  suggest: boolean;
+  /** Invited to this document only: nothing on the screen leads to the rest of the team. */
+  alone: boolean;
+  download: boolean;
+}
+const EVERYTHING: Place = { edit: true, suggest: true, alone: false, download: true };
+
+/** Asks core. Alone, without core, everyone does everything. The server checks each change again. */
+export async function placeIn(documentId: string): Promise<Place> {
+  const r = await call<{ rights: string[]; alone?: boolean; download?: boolean }>(`/rights?kind=write&ref=${encodeURIComponent(documentId)}`);
+  if (!r) return available === false ? EVERYTHING : { edit: false, suggest: false, alone: false, download: false };
+  return { edit: r.rights.includes("edit"), suggest: r.rights.includes("propose"), alone: r.alone === true, download: !r.alone || r.download === true };
+}
+
 /** For the "@" menu: the library when there is one, else this editor's documents. */
 export async function searchTargets(q: string): Promise<MentionTarget[]> {
   const found = await call<{ results: LibraryEntry[] }>(`/search?q=${encodeURIComponent(q)}&limit=8`);
