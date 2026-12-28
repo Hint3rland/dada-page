@@ -104,6 +104,7 @@ export function mountExport(app: Express, deps: ExportRouteDeps): void {
         return sendExport(res, await exporter.exportFolder(a, found.folder));
       }
       if (format === "zip") throw new ExportError(400, tr`Un ${KIND_LABEL[found.item.kind]} ne s'exporte pas en .zip.`);
+      if (!exporter.mayTake(a, found.item)) throw new ExportError(403, tr("Cette page se lit en ligne seulement."));
       const files = await exporter.exportItem(a, found.item, format as ExportFormat);
       if (!files.length) throw new ExportError(404, tr("Rien à exporter dans ce format."));
       const [f] = files as [ExportFile];

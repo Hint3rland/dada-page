@@ -66,6 +66,8 @@ export interface SignInDeps extends PageContext {
    * first visit through the hub opens their account and the team space, named after the organisation.
    */
   hubSignIn?: { orgName: string };
+  /** Someone invited to one page only: they may go to its address, and nowhere else. */
+  mayStay?: (user: User, next: string) => boolean;
   bridge: ArtifactServerBridge;
   mailer: Mailer | null;
   social: SocialProvider[];
@@ -157,6 +159,7 @@ export function signInRoutes(deps: SignInDeps): SignIn {
 
   const afterSignIn = (user: User, next: string): string => {
     const target = safeNext(next);
+    if (deps.mayStay?.(user, target)) return target;
     if (!user.name) return `/id/welcome?next=${encodeURIComponent(target)}`;
     if (store.membershipsOf(user.id).length) return target;
     if (target.startsWith("/id/invite/")) return target;

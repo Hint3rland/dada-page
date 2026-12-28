@@ -9,11 +9,13 @@ import { timingSafeEqual } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as Y from "yjs";
-import { documentCover, getTitle, prepareInsert, setTitle } from "./doc-ops.js";
+import { documentCover, getTitle, pmSchema, prepareInsert, setTitle } from "./doc-ops.js";
 import { createMcpServer } from "./mcp.js";
 import { FileStore, isValidId } from "./store.js";
 import { Access, type Right } from "./access.js";
 import { History } from "./history.js";
+import { mayApply } from "./limits.js";
+import { NOT_ALLOWED } from "../shared/limits.js";
 import { FontStore, SUGGESTED, findFont, searchFonts } from "./fonts.js";
 import { importedState, linkRewriter, unpackDoc } from "./transfer.js";
 
@@ -98,7 +100,16 @@ collab = new Server({
     const rights = await access.rights({ cookie }, documentName);
     if (!rights.has("view")) throw new Error("No such document.");
     connectionConfig.readOnly = readOnly(rights);
-    return { cookie };
+    return { cookie, rights };
+  },
+  /** Each change of someone who may not edit is checked before it reaches the document (see limits.ts). */
+  async beforeSync({ type, payload, document, documentName, connection, context }) {
+    if (type === 0 || connection.readOnly) return; // 0: they only say what they have
+    const known = context as { cookie?: string; rights: Set<Right> };
+    // Core not answering is not a refusal: what it said last still counts.
+    const rights = (known.rights = await access.rights({ cookie: known.cookie }, documentName).catch(() => known.rights));
+    if (rights.has("edit")) return;
+    if (!mayApply(document, payload, rights, pmSchema())) throw Object.assign(new Error("Change refused."), { code: 4403, reason: NOT_ALLOWED });
   },
   async onLoadDocument({ documentName, document }) {
     if (!isValidId(documentName) || erased.has(documentName)) throw new Error("Invalid document id");

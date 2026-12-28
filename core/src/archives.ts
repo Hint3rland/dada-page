@@ -175,7 +175,7 @@ export function archiveRoutes(deps: ArchiveDeps): Router {
       return { id: library.deletePage(viewer, { ...page, title: page.title || page.ref }).id };
     }, { people: true }),
   );
-  api.patch("/pages", json, handle(async (viewer, req) => library.entryForItem(await archives.rename(viewer, pageOf(req))), { people: true }));
+  api.patch("/pages", json, handle(async (viewer, req) => library.entryForItem(await archives.rename(viewer, pageOf(req)), library.visibleFolders(viewer)), { people: true }));
   api.post("/items/:id/restore", json, handle((viewer, req) => library.entryForItem(library.restorePage(viewer, String(req.params.id))), { people: true }));
   api.post(
     "/deleted/empty",

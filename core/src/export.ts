@@ -151,6 +151,11 @@ export class Exporter {
     throw new ExportError(404, tr("Rien à exporter ici, ou vous n'y avez pas accès."));
   }
 
+  /** Someone invited to a page only may be forbidden to download it. */
+  mayTake(a: Actor, item: Item): boolean {
+    return this.d.library.mayTake(this.viewer(a), item);
+  }
+
   // ---------- reading each brick ----------
 
   async markdownOf(a: Actor, item: Item): Promise<{ title: string; markdown: string }> {

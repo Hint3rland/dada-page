@@ -78,14 +78,21 @@ export class MediaAccess {
   mayOpen(viewer: Viewer, fileId: string): boolean {
     if (this.workspaceOf(fileId) !== viewer.workspaceId) return false;
     if (viewer.role === "owner" || viewer.role === "admin") return true;
-    return this.places(fileId).some((p) => this.library.canSeeFolder(viewer, p.folder_id));
+    return this.places(fileId).some((p) => this.library.canSeeFolder(viewer, p.folder_id)) || this.invitedNear(viewer.userId, fileId);
+  }
+  /** Someone invited to a page sees the private files of its project, like whoever reads it by its link (sealForLink). */
+  private invitedNear(userId: string, fileId: string): boolean {
+    const grants = this.library.pageGrants(userId);
+    if (!grants.length) return false;
+    const projects = new Set(grants.map((g) => this.library.projectIdOf(this.library.itemByRef(g.workspace_id, g.kind, g.ref)?.folder_id ?? null)));
+    return this.places(fileId).some((p) => projects.has(p.project_id));
   }
 
   /** The same, for a person known by their id: their place in the team that owns the file counts. */
   personMayOpen(userId: string, fileId: string): boolean {
     const workspaceId = this.workspaceOf(fileId);
     const m = workspaceId && (this.db.prepare("SELECT role FROM memberships WHERE workspace_id = ? AND user_id = ? AND status = 'active'").get(workspaceId, userId) as { role: Viewer["role"] } | undefined);
-    return !!m && this.mayOpen({ userId, workspaceId, role: m.role }, fileId);
+    return m ? this.mayOpen({ userId, workspaceId, role: m.role }, fileId) : this.invitedNear(userId, fileId);
   }
 
   /** Keys for the private files among these that the person may open. */

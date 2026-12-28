@@ -139,9 +139,17 @@ function localApply(op) {
   else if (op.op === "cell") { const r = ITEMS.get(op.row); if (r) { const cells = { ...(r.cells || {}) }; const v = op.value; v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length) ? delete cells[op.col] : (cells[op.col] = v); ITEMS.set(r.id, { ...r, cells }); } }
   else if (op.op === "del") ITEMS.delete(op.id);
 }
+/* What this person may do here. The server checks it again. */
+const mayEdit = BOOT.can === "edit";
+const isTalk = (op) => (op.op === "put" ? op.item.type === "comment" : op.op === "patch" && ITEMS.get(op.id)?.type === "comment");
+const hide = (...ids) => ids.forEach((id) => { $(id).hidden = true; $(id).style.display = "none"; });
+if (!mayEdit) { document.body.classList.add("fixed"); hide("insChip", "insRow", "insCol", "importBtn", "addView"); $("title").removeAttribute("contenteditable"); }
+if (BOOT.can === "view") hide("cmtCell");
+if (BOOT.alone) hide("back", "folder", "listsBtn", "askBtn");
 /** Shows a change at once, then sends it. On error, reload what the server has. */
 async function send(ops, undo) {
   if (!ops.length) return;
+  if (!mayEdit && !(BOOT.can === "comment" && ops.every(isTalk))) { toast(BOOT.can === "comment" ? tr("Tu peux commenter ce Sheet, pas le modifier.") : tr("Tu peux lire ce Sheet, pas le modifier.")); render(); return; }
   ops.forEach(localApply);
   render();
   inflight++;
@@ -336,7 +344,7 @@ function renderTable() {
 }
 function paintCellbar() {
   const row = sel && ITEMS.get(sel.r), col = sel && ITEMS.get(sel.c);
-  if (!row || !col) { $("cref").textContent = ""; $("cval").innerHTML = tr('<span class="muted">Cliquez une cellule. Tapez @ pour une personne, une étiquette, une date ou un lien vers un Doc, un Deck, une page.</span>'); return; }
+  if (!row || !col) { $("cref").textContent = ""; $("cval").innerHTML = !mayEdit ? "" : tr('<span class="muted">Cliquez une cellule. Tapez @ pour une personne, une étiquette, une date ou un lien vers un Doc, un Deck, une page.</span>'); return; }
   const ri = visibleRows().indexOf(row), ci = cols().indexOf(col);
   $("cref").textContent = `${ci >= 0 ? colName(ci) : ""}${ri + 1}`;
   const html = cellHTML(col, row);
@@ -621,6 +629,7 @@ async function linkPicker(td, row, col) {
   draw("");
 }
 function openEditor(td, row, col) {
+  if (!mayEdit) return;
   if (col.kind === "status" || col.kind === "tags" || col.kind === "people") return chipPicker(td, row, col);
   if (col.kind === "date") return datePicker(td, row, col);
   if (col.kind === "link") return linkPicker(td, row, col);
@@ -731,9 +740,9 @@ document.addEventListener("keydown", (e) => {
 function rowMenu(anchor, row) {
   openPop(anchor, tr`<div class="lbl">${esc(rowName(row) || tr("Ligne"))}</div>
     <button class="opt" data-a="cmt">${ic("cmt")}<span>Commenter</span><span class="sub">C</span></button>
-    <button class="opt" data-a="below">${ic("below")}<span>Insérer une ligne dessous</span></button>
-    <button class="opt" data-a="ask">${ic("people")}<span>Demander à l'agent sur cette ligne</span></button>
-    <hr><button class="opt danger" data-a="del">${ic("trash")}<span>Supprimer la ligne</span></button>`, 260);
+    ${mayEdit ? tr`<button class="opt" data-a="below">${ic("below")}<span>Insérer une ligne dessous</span></button>` : ""}
+    ${BOOT.alone ? "" : tr`<button class="opt" data-a="ask">${ic("people")}<span>Demander à l'agent sur cette ligne</span></button>`}
+    ${mayEdit ? tr`<hr><button class="opt danger" data-a="del">${ic("trash")}<span>Supprimer la ligne</span></button>` : ""}`, 260);
   pop.querySelectorAll(".opt").forEach((b) => (b.onclick = () => {
     closePop();
     const a = b.dataset.a;
@@ -959,7 +968,7 @@ function openBubble(rowId, colId, refresh) {
   const col = ITEMS.get(colId);
   let h = `<div class="lbl" style="font-size:11.5px;color:var(--d-ink-3);margin-bottom:6px">${esc(rowName(row) || tr("Ligne"))}${col ? ` · ${esc(col.name)}` : ""}</div>`;
   for (const t of m?.thread || []) h += `<div class="msg">${t.agent ? `<span class="av agent">${esc(initials(t.agent))}</span>` : `<span class="av" style="background:${hue(t.name)}">${esc(initials(t.name))}</span>`}<div><span class="who">${esc(t.agent || t.name)}</span><small>${esc(ago(t.at))}</small><p>${esc(t.text)}</p></div></div>`;
-  h += tr`<textarea placeholder="${m ? tr("Répondre…") : tr("Écrire un commentaire…")}"></textarea><div class="row"><label><input type="checkbox" id="toAgent"> Envoyer à l'agent</label><span class="sp"></span>${m ? tr('<button class="b" id="resolve">Résoudre</button>') : ""}<button class="b primary" id="cmtSend">Envoyer</button></div>`;
+  h += tr`<textarea placeholder="${m ? tr("Répondre…") : tr("Écrire un commentaire…")}"></textarea><div class="row"><label${BOOT.alone ? ' style="display:none"' : ""}><input type="checkbox" id="toAgent"> Envoyer à l'agent</label><span class="sp"></span>${m ? tr('<button class="b" id="resolve">Résoudre</button>') : ""}<button class="b primary" id="cmtSend">Envoyer</button></div>`;
   bubble.innerHTML = h; bubble.classList.add("open");
   const td = document.querySelector(`tr[data-row="${CSS.escape(rowId)}"] td[data-c="${CSS.escape(colId || "")}"]`) || document.querySelector(`tr[data-row="${CSS.escape(rowId)}"]`);
   const a = (td || $("view")).getBoundingClientRect();
@@ -991,7 +1000,7 @@ function openPanel(mode, focus) {
 function closePanel() { $("panel").classList.remove("open"); panelMode = null; ["listsBtn", "verBtn", "cmtBtn"].forEach((b) => $(b).classList.remove("on")); }
 $("panelClose").onclick = closePanel;
 $("listsBtn").onclick = () => (panelMode === "lists" ? closePanel() : openPanel("lists"));
-if (BOOT.item_id) { $("exportBtn").dataset.export = BOOT.item_id; if (BOOT.folder) $("exportBtn").dataset.exportProject = BOOT.folder.id; } else $("exportBtn").hidden = true;
+if (BOOT.item_id && BOOT.can_take) { $("exportBtn").dataset.export = BOOT.item_id; if (BOOT.folder) $("exportBtn").dataset.exportProject = BOOT.folder.id; } else hide("exportBtn");
 $("verBtn").onclick = () => (panelMode === "versions" ? closePanel() : openPanel("versions"));
 $("cmtBtn").onclick = () => (panelMode === "comments" ? closePanel() : openPanel("comments"));
 async function renderPanel() {

@@ -50,13 +50,9 @@ position:fixed;margin:0;inset:auto;width:400px;max-width:calc(100vw - 16px);max-
 .dsh .guests{padding:4px 0}
 .dsh .guests .field,.dsh .head+.field{margin:0 8px 4px}
 .dsh .guests>.hint{padding:2px 14px 6px}
-.dsh .wait{min-height:36px;padding-right:4px}
+.dsh .item>.quiet{margin-right:-4px}
 .dsh .wait .av{background:none;color:var(--ink3);font-size:10px;box-shadow:none;border:1px dashed var(--ink3)}
-.dsh .wait .tx{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink2)}
-.dsh .item.wait>.val{color:var(--ink3);font-size:12px}
-.dsh .rm{display:grid;place-items:center;width:28px;height:28px;margin-left:-6px;border-radius:6px;color:var(--ink3)}
-.dsh .rm:hover{background:var(--hover);color:var(--ink)}
-.dsh .rm svg{width:14px;height:14px}
+.dsh .wait .tx b{font-weight:400;color:var(--ink2)}.dsh .wait .tx small{color:var(--ink3)}
 .dsh .hint{padding:6px 2px 2px;font-size:12px;color:var(--ink2)}
 .dsh section>.hint{padding:6px 8px 2px}
 .dsh .hint.bad{color:light-dark(#a3261c,#ff9b90)}
@@ -75,13 +71,13 @@ position:fixed;margin:0;inset:auto;width:400px;max-width:calc(100vw - 16px);max-
 .dsh .menu.small{width:200px}
 .dsh .opt{display:flex;align-items:center;gap:10px;width:100%;min-height:32px;padding:6px 8px;border-radius:6px;text-align:left}
 .dsh .opt:hover,.dsh .opt:focus-visible{background:var(--hover);outline:0}
+.dsh .apart{position:relative;margin-top:13px}.dsh .apart::before{content:"";position:absolute;inset:-7px 2px auto;height:1px;background:var(--line)}
 .dsh .opt:disabled{opacity:.45;cursor:default}
 .dsh .opt>svg{color:var(--ink2)}.dsh .opt>.tick{width:16px;height:16px;color:var(--ink)}
 .dsh .day{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 @media (max-width:480px){.dsh .field input{font-size:16px}}
 @media (prefers-reduced-motion:reduce){.dsh,.dsh *{animation:none;transition:none}}`;
 const DRAWINGS = {
-  x: "<path d='M 4.75 4.75 L 13.25 13.25 M 13.25 4.75 L 4.75 13.25'/>",
   down: "<path d='M 4.875 7 L 8.125 10.25 A 1.25 1.25 0 0 0 9.875 10.25 L 13.125 7'/>",
   left: "<path d='M 11 4.875 L 7.75 8.125 A 1.25 1.25 0 0 0 7.75 9.875 L 11 13.125'/>",
   check: "<path d='M 3.875 9.375 L 6.25 11.75 A 1.125 1.125 0 0 0 7.75 11.75 L 14.125 5.375'/>",
@@ -167,7 +163,7 @@ async function open({ kind, ref, anchor }) {
   const isLive = () => Boolean(share.link?.active && !share.link.ended);
   const LOCKS = () => [
     { id: "off", icon: "lock", name: share.project ? tr("Personnes du projet seulement") : tr("L'équipe seulement"), sub: tr("Aucun lien pour l'extérieur") },
-    { id: "email", icon: "mail", name: tr("Certaines adresses e-mail"), sub: share.can_mail ? tr("Chacun reçoit un code pour ouvrir") : tr("Ce serveur n'envoie pas d'e-mails"), off: !share.can_mail },
+    { id: "email", icon: "mail", name: tr("Certaines adresses e-mail"), sub: share.can_mail ? tr("Chacun avec son code et ses droits") : tr("Ce serveur n'envoie pas d'e-mails"), off: !share.can_mail },
     { id: "password", icon: "key", name: tr("Avec un mot de passe"), sub: tr("Sans compte, en lecture seule") },
     { id: "public", icon: "globe", name: tr("Toute personne qui a le lien"), sub: tr("Sans compte, en lecture seule") },
   ];
@@ -178,8 +174,19 @@ async function open({ kind, ref, anchor }) {
     `<form class="field" data-form="${name}"><input type="text" inputmode="email" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="send" name="${name}" placeholder="${text}" aria-label="${text}">${more}<button class="enter" hidden aria-label="${tr("Inviter")}">${tr("Entrée")}${icon("enter")}</button></form>`;
   /** Someone who has not come yet. */
   const waiting = (email, end, sub) =>
-    `<div class="item wait"><span class="av" aria-hidden="true">${email.startsWith("@") ? "@" : esc(initials(email))}</span><span class="tx">${esc(email)}</span><span class="val">${sub}</span>${end}</div>`;
-  const remove = (email) => `<button type="button" class="rm" data-remove="${esc(email)}" aria-label="${tr`Retirer ${esc(email)}`}">${icon("x")}</button>`;
+    `<div class="item wait"><span class="av" aria-hidden="true">${email.startsWith("@") ? "@" : esc(initials(email))}</span><span class="tx"><b>${esc(email)}</b><small>${sub}</small></span>${end}</div>`;
+  /** What someone may do here, and the menu that changes it. */
+  const pickOne = (name, label, who = "") => `<button type="button" class="quiet" data-menu="${name}"${who && ` data-who="${esc(who)}"`} aria-haspopup="menu">${esc(label)}${icon("down")}</button>`;
+  const LEVELS = [
+    { id: "edit", name: tr("Modifier"), sub: tr("Change le contenu") },
+    { id: "suggest", name: tr("Suggérer"), sub: tr("Propose, l'équipe accepte ou refuse") },
+    { id: "comment", name: tr("Commenter"), sub: tr("Lit et laisse des commentaires") },
+    { id: "view", name: tr("Lire"), sub: tr("Lit, rien d'autre") },
+  ].filter((x) => x.id === "edit" || x.id === "view" || kind === "write" || (kind === "sheet" && x.id === "comment"));
+  const levelOf = (entry) => share.link.levels[entry] ?? "view";
+  const levelName = (id) => LEVELS.find((x) => x.id === id).name;
+  /** The level given to the next address. */
+  let level = "view";
   const guests = () => (share.link?.active && share.link.guests) || [];
   const guestFace = (email) => face({ id: email, name: email });
   const peopleRow = () => {
@@ -197,9 +204,9 @@ async function open({ kind, ref, anchor }) {
     const lock = LOCKS().find((x) => x.id === lockNow());
     let html = `<button type="button" class="item" data-menu="lock" aria-haspopup="menu"><span class="sq${isLive() ? " on" : ""}">${icon(lock.icon)}</span><span class="tx"><b>${lock.name}</b><small>${lock.sub}</small></span>${icon("down", "go")}</button>`;
     if (lock.id === "email")
-      html += `<div class="guests">${field("entry", tr("Inviter par e-mail"))}${noteAt("link")}${l.allowed
+      html += `<div class="guests">${field("entry", tr("Inviter par e-mail"), pickOne("level", levelName(level)))}${noteAt("link")}${l.allowed
         .filter((a) => !l.guests.includes(a))
-        .map((a) => waiting(a, remove(a), a.startsWith("@") ? tr("Tout le domaine") : tr("En attente")))
+        .map((a) => waiting(a, pickOne("level", levelName(levelOf(a)), a), a.startsWith("@") ? tr("Tout le domaine") : tr("En attente")))
         .join("")}</div>`;
     if (lock.id === "password")
       html += `<div class="in"><form class="field" data-password><input name="password" autocomplete="off" spellcheck="false" maxlength="128" aria-label="${tr("Mot de passe")}" value="${esc(l.password)}"><button type="button" class="quiet" data-copy-password>${tr("Copier")}</button></form></div>`;
@@ -217,8 +224,8 @@ async function open({ kind, ref, anchor }) {
     const mayInvite = people?.your_rights.includes("members");
     const row = (picture, name, sub, end) => `<div class="item">${picture}<span class="tx"><b>${esc(name)}</b>${sub ? `<small>${esc(sub)}</small>` : ""}</span>${end}</div>`;
     return `<section><div class="head"><button type="button" data-back aria-label="${tr("Retour")}">${icon("left")}</button>${tr("Qui a accès")}</div>
-${mayInvite ? `${field("email", tr("Inviter dans tout le projet"), `<button type="button" class="quiet" data-menu="role" aria-haspopup="menu">${esc(role.label)}${icon("down")}</button>`)}${noteAt("invite")}${people.invites.map((i) => waiting(i.email, "", tr`En attente · ${esc(label(i.role))}`)).join("")}` : ""}
-${(people?.members ?? []).map((m) => row(face(m), m.name, m.email, `<span class="val">${esc(m.role_label)}</span>`)).join("")}${guests().map((g) => row(guestFace(g), g, "", `<span class="val">${tr("Cette page seulement")}</span>${share.link.allowed.includes(g) ? remove(g) : ""}`)).join("")}</section>`;
+${mayInvite ? `${field("email", tr("Inviter dans tout le projet"), pickOne("role", role.label))}${noteAt("invite")}${people.invites.map((i) => waiting(i.email, `<span class="val">${esc(label(i.role))}</span>`, tr("En attente"))).join("")}` : ""}
+${(people?.members ?? []).map((m) => row(face(m), m.name, m.email, mayInvite && !m.fixed ? pickOne("member", m.role_label, m.id) : `<span class="val">${esc(m.role_label)}</span>`)).join("")}${guests().map((g) => row(guestFace(g), g, tr("Cette page seulement"), share.link.allowed.includes(g) ? pickOne("level", levelName(levelOf(g)), g) : `<span class="val">${levelName("view")}</span>`)).join("")}</section>`;
   };
   const FIELDS = ["email", "entry", "password"];
   const paint = () => {
@@ -258,6 +265,33 @@ ${(people?.members ?? []).map((m) => row(face(m), m.name, m.email, `<span class=
     menu = null;
   }
   const MENUS = {
+    level: ({ dataset: { who } }) => ({
+      list: [
+        ...(who?.startsWith("@") ? LEVELS.slice(-1) : LEVELS).map((x) => ({ ...x, on: x.id === (who ? levelOf(who) : level) })),
+        ...(who ? [{ id: "remove", name: tr("Retirer"), apart: true }] : []),
+      ],
+      pick: (id) => {
+        const back = view === "people" ? "[data-back]" : "[name=entry]";
+        if (id === "remove") return void save({ allowed: share.link.allowed.filter((x) => x !== who) }, back);
+        if (who) return void save({ levels: { [who]: id } }, back);
+        level = id;
+        $("[data-menu=level]").firstChild.data = levelName(level);
+        $("[name=entry]").focus();
+      },
+    }),
+    member: ({ dataset: { who } }) => ({
+      list: people.roles.map((r) => ({ id: r.id, name: r.label, sub: r.description, on: r.id === people.members.find((m) => m.id === who).role })),
+      pick: async (id) => {
+        note = null;
+        try {
+          await call(peopleUrl, "POST", { user: who, role: id });
+        } catch (e) {
+          note = { at: "invite", text: e.message, bad: true };
+        }
+        await loadPeople();
+        paint();
+      },
+    }),
     role: () => ({ small: true, list: people.roles.map((r) => ({ id: r.id, name: r.label, on: r === role })), pick: (id) => ((role = people.roles.find((r) => r.id === id)), ($("[data-menu=role]").firstChild.data = role.label), $("[name=email]").focus()) }),
     lock: () => ({
       list: LOCKS().map((x) => ({ ...x, on: x.id === lockNow() })),
@@ -284,11 +318,11 @@ ${(people?.members ?? []).map((m) => row(face(m), m.name, m.email, `<span class=
     const again = menu?.from === from;
     closeMenu();
     if (again) return;
-    const { list, pick, small } = MENUS[from.dataset.menu]();
+    const { list, pick, small } = MENUS[from.dataset.menu](from);
     const el = document.createElement("div");
     el.className = `menu${small ? " small" : ""}`;
     el.setAttribute("role", "menu");
-    el.innerHTML = list.map((o) => `<button type="button" class="opt" role="menuitemradio" aria-checked="${o.on}" data-pick="${esc(o.id)}"${o.off ? " disabled" : ""}>${o.icon ? icon(o.icon) : ""}<span class="tx"><b style="font-weight:${o.sub ? 500 : 400}">${esc(o.name)}</b>${o.sub ? `<small>${esc(o.sub)}</small>` : ""}</span>${o.on ? icon("check", "tick") : ""}</button>`).join("");
+    el.innerHTML = list.map((o) => `<button type="button" class="opt${o.apart ? " apart" : ""}" ${o.apart ? `role="menuitem"` : `role="menuitemradio" aria-checked="${o.on}"`} data-pick="${esc(o.id)}"${o.off ? " disabled" : ""}>${o.icon ? icon(o.icon) : ""}<span class="tx"><b style="font-weight:${o.sub ? 500 : 400}">${esc(o.name)}</b>${o.sub ? `<small>${esc(o.sub)}</small>` : ""}</span>${o.on ? icon("check", "tick") : ""}</button>`).join("");
     box.appendChild(el);
     const r = from.getBoundingClientRect();
     el.style.left = `${Math.max(8, Math.min(r.right - el.offsetWidth, innerWidth - el.offsetWidth - 8))}px`;
@@ -328,7 +362,7 @@ ${(people?.members ?? []).map((m) => row(face(m), m.name, m.email, `<span class=
   const allow = () => {
     const field = $("[name=entry]");
     const added = field?.value.split(/[\s,;]+/).filter(Boolean) ?? [];
-    if (added.length) void save({ allowed: [...share.link.allowed, ...added] }, "[name=entry]");
+    if (added.length) void save({ allowed: [...share.link.allowed, ...added], levels: Object.fromEntries(added.filter((x) => !x.startsWith("@")).map((x) => [x.toLowerCase(), level])) }, "[name=entry]");
   };
 
   // The page behind has its own shortcuts: typing here must not reach them.
@@ -370,7 +404,6 @@ ${(people?.members ?? []).map((m) => row(face(m), m.name, m.email, `<span class=
     }
     if ("copy" in b.dataset) void copy(isLive() ? share.link.url : share.app_url, b.querySelector("span"));
     if ("copyPassword" in b.dataset) void copy($("[name=password]").value, b);
-    if (b.dataset.remove) void save({ allowed: share.link.allowed.filter((x) => x !== b.dataset.remove) }, view === "people" ? "[data-back]" : "[name=entry]");
   });
   box.addEventListener("input", (e) => {
     if (note?.at === "link" && (e.target.name === "entry" || e.target.name === "password")) {

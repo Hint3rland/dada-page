@@ -161,11 +161,24 @@ export interface PageRights {
   rights: Set<Cap>;
 }
 
+/** One page where someone may do more than their place in the team allows, because they were invited to it (share-links.ts). */
+export interface PageGrant {
+  workspace_id: string;
+  kind: ItemKind;
+  ref: string;
+  caps: readonly Cap[];
+  /** Whether they may take a copy away. */
+  download: boolean;
+}
+
 /** A Deck is published as a page: the same id can be listed under both kinds. */
 const sameThing = (kind: ItemKind): readonly ItemKind[] => (kind === "page" || kind === "deck" ? ["page", "deck"] : [kind]);
+const isFor = (g: PageGrant, i: Item): boolean => g.workspace_id === i.workspace_id && g.kind === i.kind && g.ref === i.ref;
 
 export class Library {
   readonly access: ProjectAccess;
+  /** The pages someone was invited to. Set by the app; it adds rights on those pages only, never on a folder. */
+  pageGrants: (userId: string) => PageGrant[] = () => [];
   constructor(readonly db: DatabaseSync) {
     db.exec(SCHEMA);
     const cols = (db.prepare("PRAGMA table_info(lib_folders)").all() as { name: string }[]).map((c) => c.name);
@@ -217,6 +230,7 @@ export class Library {
       }
       return known.get(key)!;
     };
+    let grants: PageGrant[] | null = null;
     return (ref, kinds = ITEM_KINDS) => {
       const rows = this.itemsByRef(ref, kinds);
       if (!rows.length) return { filed: false, rights: capsIn(viewer.workspaceId, null) };
@@ -227,6 +241,7 @@ export class Library {
         // A page can be listed twice (as a page and as a deck): the place where it is filed wins.
         if (!row.folder_id && rows.some((r) => r.workspace_id === row.workspace_id && r.folder_id)) continue;
         for (const cap of capsIn(row.workspace_id, row.folder_id)) rights.add(cap);
+        for (const g of (grants ??= this.pageGrants(viewer.userId))) if (isFor(g, row)) for (const cap of g.caps) rights.add(cap);
       }
       return { filed: true, rights };
     };
@@ -311,9 +326,23 @@ export class Library {
   }
 
   canSeeItem(viewer: Viewer, item: Item): boolean {
+    return this.seesPlace(viewer, item) || (item.workspace_id === viewer.workspaceId && this.grantOn(viewer, item) !== undefined);
+  }
+  /** Sees where the page is filed. False for someone invited to the page only: they learn nothing of its folder. */
+  seesPlace(viewer: Viewer, item: Item): boolean {
     if (item.workspace_id !== viewer.workspaceId || item.deleted_at) return false;
     if (!item.folder_id) return viewer.role !== "guest";
     return this.canSeeFolder(viewer, item.folder_id);
+  }
+  private grantOn(viewer: Viewer, item: Item): PageGrant | undefined {
+    return this.pageGrants(viewer.userId).find((g) => isFor(g, item));
+  }
+  /** Whether they may download a page they see: the link of an invitation can forbid it. */
+  mayTake(viewer: Viewer, item: Item): boolean {
+    return this.seesPlace(viewer, item) || this.grantOn(viewer, item)?.download === true;
+  }
+  private mustEdit(viewer: Viewer, item: Item): void {
+    if (!this.grantOn(viewer, item)?.caps.includes("edit")) this.mustBeAllowed(viewer, item.folder_id, "edit");
   }
 
   /** The person's role in the project that holds this folder (the folder itself when it is a project). */
@@ -412,6 +441,8 @@ export class Library {
     };
   }
   entryForItem(i: Item, folders?: Map<string, Folder>): Entry {
+    // Invited to the page only: not a word of the folder it is in.
+    if (folders && i.folder_id && !folders.has(i.folder_id)) return this.entryForItem({ ...i, folder_id: null });
     return {
       id: i.id,
       kind: i.kind,
@@ -638,6 +669,8 @@ export class Library {
     this.mustHold(viewer, kind, input.ref);
     let rows = this.itemsByRef(input.ref, sameThing(kind)).filter((i) => i.workspace_id === viewer.workspaceId);
     if (!rows.length) rows = [this.upsertItem(viewer, input)];
+    // Editing a page one was invited to is not enough to take it away from the team.
+    for (const row of rows) this.mustBeAllowed(viewer, row.folder_id, "edit");
     const put = this.db.prepare("UPDATE lib_items SET deleted_at = ?, deleted_by = ? WHERE id = ?");
     const now = new Date().toISOString();
     for (const row of rows) put.run(now, viewer.userId, row.id);
@@ -761,7 +794,8 @@ export class Library {
     const existing = this.itemByRef(viewer.workspaceId, kind, ref);
     if (existing) {
       if (!this.canSeeItem(viewer, existing)) throw new LibraryError(404, "Item not found.");
-      this.mustBeAllowed(viewer, existing.folder_id, "edit");
+      this.mustEdit(viewer, existing);
+      if (input.folderId !== undefined && (input.folderId || null) !== existing.folder_id) this.mustBeAllowed(viewer, existing.folder_id, "edit");
       const folderId = input.folderId !== undefined ? input.folderId || null : existing.folder_id;
       this.db
         .prepare("UPDATE lib_items SET title = ?, url = COALESCE(?, url), folder_id = ?, updated_at = ? WHERE id = ?")
@@ -779,9 +813,10 @@ export class Library {
   updateItem(viewer: Viewer, id: string, patch: { folderId?: string | null; title?: string }): Item {
     const item = this.item(id);
     if (!item || !this.canSeeItem(viewer, item)) throw new LibraryError(404, "Item not found.");
-    this.mustBeAllowed(viewer, item.folder_id, "edit");
+    this.mustEdit(viewer, item);
     this.mustHold(viewer, item.kind, item.ref);
     const folderId = patch.folderId !== undefined ? patch.folderId || null : item.folder_id;
+    if (folderId !== item.folder_id) this.mustBeAllowed(viewer, item.folder_id, "edit");
     if (folderId) this.mustSeeFolder(viewer, folderId);
     if (folderId !== item.folder_id) this.mustBeAllowed(viewer, folderId, "edit");
     const title = patch.title !== undefined ? cleanName(patch.title) : item.title;
