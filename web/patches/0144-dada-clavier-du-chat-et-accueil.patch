@@ -1,0 +1,80 @@
+From 8460c2fba6d5b953bff46c8e565b8039b36fca75 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 11:19:45 +0000
+Subject: [PATCH] =?UTF-8?q?Dada:=20=C3=A9crire=20dans=20le=20chat=20ne=20d?=
+ =?UTF-8?q?=C3=A9clenche=20plus=20les=20raccourcis=20;=20=C2=AB=20Accueil?=
+ =?UTF-8?q?=20=C2=BB=20ram=C3=A8ne=20au=20projet?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- Letters typed in the agent's chat stay there: the shortcuts look at the real field, inside the chat's shadow root.
+- « Accueil » in a project leads to the project's home; from there, to all the projects.
+- A Doc, Sheet or Canvas just made knows its project: the button on its left leads back there, not to the home page.
+---
+ apps/web/src/dada/dada-shell.tsx | 13 ++++++++++---
+ apps/web/src/dada/pond.tsx       |  3 ++-
+ 2 files changed, 12 insertions(+), 4 deletions(-)
+
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index d56a5fa..015c469 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -396,7 +396,6 @@ export function DadaShell({
+     : projectOf(tree, coreProject !== null ? decodeURIComponent(coreProject) : corePath !== null && !corePath.startsWith("/id/versions/") ? null : routeProject);
+   // Inside a project the badge counts only that project's lines.
+   const projectUnread = useInboxCount(hasCore && sideProject !== null, corePath, sideProject?.id ?? null);
+-  const goHome = (): void => navigate({ artifactId: null, folderId: null, projectId: null, versionId: null });
+   const onLibraryView = settingsPath === null && corePath === null && route.artifactId === null;
+   const projectBase = sideProject === null ? null : `/id/projects/${encodeURIComponent(sideProject.id)}`;
+   const coreTab = projectBase === null || corePath === null || !(corePath.startsWith(`${projectBase}/`) || corePath.replace(/[?#].*$/, "") === projectBase) ? null : corePath.replace(/[?#].*$/, "").slice(projectBase.length);
+@@ -416,6 +415,14 @@ export function DadaShell({
+     : route.doc != null ? projectOf(tree, docItem?.folder_id ?? null)
+       : projectOf(tree, tree.items.find((item) => item.ref === route.artifactId)?.folder_id ?? null);
+   const hereProject = sideProject ?? pageProject;
++  // A Doc, Sheet or Canvas just made is not in the list yet: its folder is the one in the address, and the list is read again.
++  const docFolder = docItem !== null ? docItem.folder_id : route.folderId ?? null;
++  const docUnknown = tree !== null && route.doc != null && docItem === null ? route.doc : null;
++  useEffect(() => { if (docUnknown !== null) void refreshTree(); }, [docUnknown, refreshTree]);
++  // « Accueil » in a project leads to the project's home; from there, to all the projects (owner, 28 Dec).
++  const homeProject = hereProject !== null && !(onLibraryView && route.doc == null && route.folderId === hereProject.id) ? hereProject : null;
++  const homeTip = homeProject !== null ? t("Accueil du projet") : t("Tous les projets");
++  const goHome = (): void => navigate({ artifactId: null, folderId: homeProject?.id ?? null, projectId: null, versionId: null });
+   // Where the person is. The highlighted row, the chat's header and the pages' title all name it (owner, 21 Dec).
+   const place: { readonly id: string; readonly title: string } = hereProject !== null
+     ? { id: hereProject.id, title: hereProject.title }
+@@ -464,7 +471,7 @@ export function DadaShell({
+           <Icon name="side" />
+         </button>
+       </div>
+-      <button className={`dada-si ${onHome ? "is-sel" : ""}`} onClick={goHome} type="button">
++      <button className={`dada-si ${onHome ? "is-sel" : ""}`} onClick={goHome} title={homeTip} type="button">
+         <Icon name="home" /><span>{t("Accueil")}</span>
+       </button>
+       {hasCore ? (
+@@ -555,7 +562,7 @@ export function DadaShell({
+         ) : route.doc != null && docSrc(route.doc) !== null ? (
+           <DocView
+             doc={route.doc}
+-            back={tree === null ? null : wayBack(tree, docItem?.folder_id ?? null, cameFrom)}
++            back={tree === null ? null : wayBack(tree, docFolder, cameFrom)}
+             navigate={navigate}
+             title={docItem?.title ?? ""}
+           />
+diff --git a/apps/web/src/dada/pond.tsx b/apps/web/src/dada/pond.tsx
+index 995acb9..c56291a 100644
+--- a/apps/web/src/dada/pond.tsx
++++ b/apps/web/src/dada/pond.tsx
+@@ -397,7 +397,8 @@ export function Kbd({ keys }: { readonly keys: readonly string[] }) {
+ 
+ /** True when a key press comes from someone typing (a field, an editor), so single-key shortcuts stay quiet. */
+ export function isTyping(event: KeyboardEvent): boolean {
+-  const target = event.target;
++  // The agent's chat lives in a shadow root: from outside, event.target is only its container. The path names the real field.
++  const target = event.composedPath()[0] ?? event.target;
+   if (!(target instanceof HTMLElement)) return false;
+   return target.isContentEditable || target.matches("input, textarea, select, [contenteditable='true']");
+ }
+-- 
+2.43.0
+

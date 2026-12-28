@@ -117,3 +117,9 @@ Always rebuild `dist/web` before deploying.
 - The other screens (core, Médias, Sheet, Canvas, Docs, the Deck editor) follow the same choice. The interface keeps it on the device (`dada-lang` in localStorage) and in a cookie of the same name, which the server reads. No choice means English.
 - In those screens too, French is written in the code, through `tr`, and English comes from `core/src/lang/en.json`, `en-apps.json`, `en-scripts.json` and `write/web/en.ts`. A new text without its English line fails `core/test/lang.test.ts`. Names, comments and content written by people are never translated.
 - Agents read English: tool descriptions and the cards in Claude or ChatGPT (French when the agent app is in French).
+
+## Patch 0144 (28 Dec): typing in the agent's chat, home of the project
+
+- Letters typed in the agent's chat no longer trigger the one-key shortcuts (N, G, C, ?, Space). The chat lives in a shadow root, so `isTyping` now looks at the real field (`composedPath`), not at its container.
+- « Accueil » in the menu leads to the home of the project one is in. A second click, from there, leads to all the projects. Its tooltip says which.
+- A Doc, Sheet or Canvas just made was not in the list yet, so the button on its left said « Accueil » and left the project. It now leads back to the project, and the list is read again.
