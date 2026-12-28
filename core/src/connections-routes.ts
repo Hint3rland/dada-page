@@ -12,7 +12,7 @@ import { attachment } from "./media.ts";
 import type { Mediatheque } from "./mediatheque.ts";
 import { esc, page } from "./views.ts";
 import type { Actor } from "./work-routes.ts";
-import { decimal, tr, trScript } from "./lang/index.ts";
+import { decimal, lang, tr, trScript } from "./lang/index.ts";
 
 /**
  * Réglages > Outils reliés, a project's Drive (Réglages du projet > Stockage), and the API behind them.
@@ -189,7 +189,7 @@ export function mountConnections(app: Express, d: ConnectionRouteDeps): { cloudB
       drive_ && n
         ? tr`<form method="post" action="/id/connections/${esc(c.id)}/sources/remove${q(req)}" onsubmit="return confirm('Ne plus retrouver aucun de ces fichiers ? Rien n\\'est effacé sur le Drive.')"><input type="hidden" name="all" value="1"><button class="btn sm quiet">Tout retirer</button></form>`
         : "";
-    const tip = pick ? tr`<p class="cx-note">Astuce : dans le sélecteur, ouvrez un dossier puis appuyez sur Cmd+A (Ctrl+A sur PC) pour prendre tous ses fichiers d'un coup.</p>` : "";
+    const tip = pick ? tr`<p class="cx-note">Un dossier entier ne peut pas être choisi : ouvrez-le d'un double-clic, puis choisissez ses fichiers. Cmd+A (Ctrl+A sur PC) les prend tous d'un coup.</p>` : "";
     return tr`<div class="cx-sum"><span>${summary}</span>${n || pick ? tr`<button type="button" class="cx-link" data-open="cx-src-${esc(c.id)}">Modifier</button>` : ""}</div>
 <dialog class="cx-dlg" id="cx-src-${esc(c.id)}"><div class="cx-dlg-head"><b>${drive_ ? tr("Fichiers retrouvables") : tr("Notes retrouvables")}</b><span class="cx-sub">${esc(c.account)} · ${summary}</span><button type="button" class="cx-x" data-close aria-label="Fermer">×</button></div>
 ${n ? `<ul class="cx-list">${rows}</ul>` : tr`<p class="cx-note">Choisissez des fichiers de votre Drive : Dada lit leur texte pour que vous et vos agents les retrouviez. Ils restent sur le Drive.</p>`}
@@ -310,15 +310,18 @@ ${c.status !== "active" ? tr`<form method="post" action="/id/connections/google-
 <ol class="cx-steps"><li>Installez le plugin « Dada Page » dans Obsidian (<a href="https://github.com/Hint3rland/dada-page/tree/main/obsidian#install" target="_blank" rel="noopener">comment l'installer</a>).</li><li>Dans ses réglages, collez l'adresse <code>${esc(d.publicUrl)}</code> et la clé créée ici.</li><li>Choisissez les dossiers du coffre à retrouver dans Dada. Une copie Markdown de vos Docs et Sheets arrive dans le dossier « Dada Page » du coffre.</li></ol>`;
 
     const pickerJs = drive?.pickerReady
-      ? `<script>(()=>{let ready=null;const load=()=>ready||(ready=new Promise((ok,ko)=>{const s=document.createElement("script");s.src="https://apis.google.com/js/api.js";s.onload=()=>gapi.load("picker",{callback:ok,onerror:ko});s.onerror=ko;document.head.appendChild(s);}));
+      ? `<script>(()=>{
+// Google sizes its window for the whole frame, without its border: the right side was cut. Leave a margin.
+const size=()=>[Math.min(1051,innerWidth-16),Math.min(650,innerHeight-32)];
+let ready=null;const load=()=>ready||(ready=new Promise((ok,ko)=>{const s=document.createElement("script");s.src="https://apis.google.com/js/api.js";s.onload=()=>gapi.load("picker",{callback:ok,onerror:ko});s.onerror=ko;document.head.appendChild(s);}));
 document.querySelectorAll("[data-pick]").forEach(b=>b.addEventListener("click",async()=>{const id=b.dataset.pick;b.closest("dialog")?.close();b.disabled=true;try{const r=await fetch("/id/api/connections/"+id+"/picker",{credentials:"same-origin"});const p=await r.json();if(!r.ok)throw new Error(p.error||r.status);await load();
 const view=new google.picker.DocsView(google.picker.ViewId.DOCS).setIncludeFolders(true).setSelectFolderEnabled(false).setMode(google.picker.DocsViewMode.LIST);
-const picker=new google.picker.PickerBuilder().addView(view).enableFeature(google.picker.Feature.MULTISELECT_ENABLED).setOAuthToken(p.token).setDeveloperKey(p.apiKey).setAppId(p.appId).setOrigin(location.origin).setLocale("fr").setTitle("Fichiers à retrouver dans Dada")
+const picker=new google.picker.PickerBuilder().addView(view).enableFeature(google.picker.Feature.MULTISELECT_ENABLED).setOAuthToken(p.token).setDeveloperKey(p.apiKey).setAppId(p.appId).setOrigin(location.origin).setLocale("${lang()}").setSize(...size()).setTitle("Ouvrez un dossier, puis choisissez ses fichiers")
 .setCallback(async e=>{if(e.action!==google.picker.Action.PICKED){b.disabled=false;return}const ids=e.docs.map(x=>x.id);b.textContent="Lecture…";const s=await fetch("/id/api/connections/"+id+"/sources",{method:"POST",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify({ids})});const o=await s.json().catch(()=>({}));
 if(o.errors&&o.errors.length)alert(o.errors.join("\\n"));location.reload();}).build();picker.setVisible(true);}catch(err){alert("Le sélecteur Google n'a pas pu s'ouvrir : "+err.message);b.disabled=false}}));
 document.addEventListener("click",async e0=>{const b=e0.target.closest("[data-pick-folder]");if(!b)return;const id=b.dataset.pickFolder;b.disabled=true;try{const r=await fetch("/id/api/connections/"+id+"/picker",{credentials:"same-origin"});const p=await r.json();if(!r.ok)throw new Error(p.error||r.status);await load();
 const view=shared=>new google.picker.DocsView(google.picker.ViewId.FOLDERS).setIncludeFolders(true).setSelectFolderEnabled(true).setMimeTypes("application/vnd.google-apps.folder").setEnableDrives(shared);
-new google.picker.PickerBuilder().addView(view(false)).addView(view(true)).enableFeature(google.picker.Feature.SUPPORT_DRIVES).setOAuthToken(p.token).setDeveloperKey(p.apiKey).setAppId(p.appId).setOrigin(location.origin).setLocale("fr").setTitle("Dossier des sauvegardes")
+new google.picker.PickerBuilder().addView(view(false)).addView(view(true)).enableFeature(google.picker.Feature.SUPPORT_DRIVES).setOAuthToken(p.token).setDeveloperKey(p.apiKey).setAppId(p.appId).setOrigin(location.origin).setLocale("${lang()}").setSize(...size()).setTitle("Dossier des sauvegardes")
 .setCallback(async e=>{if(e.action===google.picker.Action.CANCEL){b.disabled=false;return}if(e.action!==google.picker.Action.PICKED)return;const s=await fetch("/id/connections/install-backup/folder",{method:"POST",credentials:"same-origin",headers:{"content-type":"application/json"},body:JSON.stringify({connection_id:id,folder_id:e.docs[0].id})});if(!s.ok){const o=await s.json().catch(()=>({}));alert(o.error||"Ce dossier n'a pas pu être choisi.")}location.reload();}).build().setVisible(true);}catch(err){alert("Le sélecteur Google n'a pas pu s'ouvrir : "+err.message);b.disabled=false}});})();</script>`
       : "";
 
@@ -331,7 +334,7 @@ new google.picker.PickerBuilder().addView(view(false)).addView(view(true)).enabl
 ${d.dadalandCard ? await d.dadalandCard(a, req) : ""}
 <section class="cx-card"><div class="cx-head"><span class="cx-ic">${DRIVE_ICON}</span><div class="t"><h2>Google Drive</h2><p>Originaux lourds des médias, copie de chaque projet la nuit, et fichiers choisis retrouvables dans Dada et par vos agents.</p></div></div>${driveBody}</section>
 ${await installCard(a, req, mineDrive)}
-<section class="cx-card"><div class="cx-head"><span class="cx-ic">${OBSIDIAN_ICON}</span><div class="t"><h2>Obsidian</h2><p>Vos notes retrouvables dans Dada et par vos agents, et une copie Markdown de vos Docs dans votre coffre. Marche où que soit le coffre : ordinateur, serveur, Obsidian Sync ou stockage privé.</p></div></div>${obsBody}</section>${DIALOG_JS}${trScript(BACKUP_JS)}${pickerJs}`,
+<section class="cx-card"><div class="cx-head"><span class="cx-ic">${OBSIDIAN_ICON}</span><div class="t"><h2>Obsidian</h2><p>Vos notes retrouvables dans Dada et par vos agents, et une copie Markdown de vos Docs dans votre coffre. Marche où que soit le coffre : ordinateur, serveur, Obsidian Sync ou stockage privé.</p></div></div>${obsBody}</section>${DIALOG_JS}${trScript(BACKUP_JS)}${trScript(pickerJs)}`,
     });
   };
 
