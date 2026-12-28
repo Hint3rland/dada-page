@@ -29,8 +29,9 @@ import { tr } from "./lang/index.ts";
  */
 
 const marked = new Marked({ gfm: true });
-// Raw HTML in a document is shown as text, never run.
-const safe = new Marked({ gfm: true, renderer: { html: (t: Tokens.HTML | Tokens.Tag) => escapeHtml(t.text) } });
+// Raw HTML in a document is shown as text, never run. A link that is not an address (javascript:…) keeps only its text.
+const ADDRESS = /^(?:https?:|mailto:|tel:|[/#?.]|[^:]*$)/i;
+const safe = new Marked({ gfm: true, renderer: { html: (t: Tokens.HTML | Tokens.Tag) => escapeHtml(t.text), link: (t: Tokens.Link) => (ADDRESS.test(t.href.trim()) ? false : escapeHtml(t.text)) } });
 
 export function markdownToHtml(md: string): string {
   return safe.parse(md, { async: false }) as string;

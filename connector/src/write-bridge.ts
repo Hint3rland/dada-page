@@ -92,6 +92,17 @@ export class WriteBridge {
     return (await r.json()) as { title: string; state: string };
   }
 
+  /** A picture or file kept with a document. Null when there is none. */
+  async file(documentId: string, name: string, internalSecret: string): Promise<Response | null> {
+    const r = await fetch(new URL(`/internal/docs/${encodeURIComponent(documentId)}/files/${encodeURIComponent(name)}`, this.url), {
+      headers: { "x-dada-internal-secret": internalSecret },
+      signal: AbortSignal.timeout(60_000),
+    });
+    if (r.status === 404) return null;
+    if (!r.ok) throw new Error(`Dada Doc answered ${r.status}`);
+    return r;
+  }
+
   /** A new document from a packed one (see write/server/transfer.ts): links rewritten by Write. */
   async importPacked(body: Buffer, internalSecret: string): Promise<{ id: string; url: string; title: string; links_changed: number }> {
     const r = await fetch(new URL("/internal/docs", this.url), {

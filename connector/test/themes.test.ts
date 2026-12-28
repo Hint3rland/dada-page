@@ -11,7 +11,7 @@ import { LibraryClient } from "../src/library.js";
 import express from "express";
 import { mountDeckEditor } from "../src/deck-editor.js";
 import { createServer } from "../src/server.js";
-import { setThemeFilesBase, ThemeClient } from "../src/themes.js";
+import { deckAssets, setThemeFilesBase, ThemeClient } from "../src/themes.js";
 
 /**
  * The theme tools against a real core (in memory), with a stand-in for artifact-server
@@ -172,6 +172,23 @@ describe("team themes through the connector", () => {
     expect(settings).toContain("Proposer à nouveau");
     // Without a session or from another site: refused.
     expect((await fetch(`${base}/id/deck/${pitch}/theme`, { method: "POST" })).status).toBe(401);
+  });
+
+  it("never opens an address written in a deck: theme files come from core only", async () => {
+    let opened = 0;
+    const elsewhere = express().get(/.*/, (_req, res) => void (opened++, res.type("png").send(Buffer.from(PNG)))).listen(0);
+    await new Promise((r) => elsewhere.once("listening", r));
+    const url = `http://127.0.0.1:${(elsewhere.address() as AddressInfo).port}/theme-files/${"a".repeat(40)}.png`;
+    const deck = { title: "x", slides: [], theme_data: { id: "t", name: "t", version: 1, spec: { logo: { url }, fonts: {} } } } as never;
+    try {
+      expect(await deckAssets(deck)).toEqual({});
+      setThemeFilesBase(undefined);
+      expect(await deckAssets(deck)).toEqual({});
+      expect(opened).toBe(0);
+    } finally {
+      setThemeFilesBase(`${base}/id`);
+      elsewhere.close();
+    }
   });
 
   it("dresses Web pages in the project's theme and offers its updates", async () => {

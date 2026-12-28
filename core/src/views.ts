@@ -16,7 +16,7 @@ export function esc(value: unknown): string {
 export const PRODUCT = process.env.DADA_PRODUCT_NAME?.trim() || "Dada Page";
 
 // The subset of design/tokens.css these pages use. Keep in step with that file.
-const TOKENS = `
+export const TOKENS = `
 :root{color-scheme:light dark;
 --d-bg:light-dark(#ffffff,#191919);--d-bg-side:light-dark(#f7f7f5,#202020);--d-bg-soft:light-dark(#f1f1ef,#262626);
 --d-hover:light-dark(rgba(55,53,47,.06),rgba(255,255,255,.055));
@@ -205,6 +205,7 @@ img.av.face{display:inline-block;background:none;border-radius:28%;object-fit:co
 .row .l1{display:flex;align-items:center;gap:6px;font-size:14px}
 .row .l2{font-size:13px;color:var(--d-ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .row .l2 b{font-weight:500;color:var(--d-ink)}
+.row .l3{display:block;font-size:13px;color:var(--d-ink-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .row .for{color:var(--d-ink-2)}
 .row .tm{margin-left:auto;font-size:12px;color:var(--d-ink-3);white-space:nowrap}
 .now{font-size:11px;font-weight:600;padding:1px 6px;border-radius:999px;background:light-dark(#e6f4ea,#1f3326);color:light-dark(#1e7b34,#7fd394)}
@@ -517,7 +518,7 @@ main.col table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
 `;
 
 // Fonts are served by core itself (OFL, from @fontsource): no call to a font service, nothing to block.
-const FONTS = `<style>@font-face{font-family:Inter;font-style:normal;font-weight:100 900;font-display:swap;src:url(/id/assets/inter.woff2) format("woff2")}
+export const FONTS = `<style>@font-face{font-family:Inter;font-style:normal;font-weight:100 900;font-display:swap;src:url(/id/assets/inter.woff2) format("woff2")}
 @font-face{font-family:"Instrument Serif";font-style:normal;font-weight:400;font-display:swap;src:url(/id/assets/display.woff2) format("woff2")}</style>`;
 
 const SCRIPT = `<script>

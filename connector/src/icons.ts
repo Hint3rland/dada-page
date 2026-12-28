@@ -52,7 +52,7 @@ export function icons(name: IconName, publicBase?: string): Icon[] {
 
 /** Which icon a tool shows: its format, or the logo for tools that serve the whole space. */
 export function toolIcon(tool: string): IconName {
-  if (/^(publish_page|list_pages|read_comments|read_page_data|write_page_data|check_page_requests|answer_page_request)$/.test(tool)) return "web";
+  if (/^(publish_page|edit_page|undo_change|list_pages|read_comments|read_page_data|write_page_data|check_page_requests|answer_page_request)$/.test(tool)) return "web";
   if (/deck/.test(tool)) return "deck";
   if (/canvas|area$|^place_page$/.test(tool)) return "canvas";
   if (/sheet|tag$|tags$/.test(tool) && !/tag_media/.test(tool)) return "sheet";

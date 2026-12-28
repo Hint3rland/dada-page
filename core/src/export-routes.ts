@@ -17,6 +17,8 @@ import { SCRIPT_CACHE, tr, trScript } from "./lang/index.ts";
 export interface ExportRouteDeps {
   exporter: Exporter;
   actor: (req: Request) => Promise<Actor | null>;
+  /** Adds the keys of private files to a page shown for printing (see media-access.ts). */
+  seal?: (a: Actor, html: string) => string;
 }
 
 /** filename="…" for old browsers, filename*=UTF-8''… for accents. */
@@ -25,7 +27,7 @@ function disposition(kind: "attachment" | "inline", name: string): string {
   return `${kind}; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(name)}`;
 }
 
-function send(res: Response, f: ExportFile): void {
+function sendExport(res: Response, f: ExportFile): void {
   if (f.print) {
     res.set(PRINT_HEADERS).set("Content-Disposition", disposition("inline", f.filename)).type("html").send(f.body);
     return;
@@ -34,6 +36,14 @@ function send(res: Response, f: ExportFile): void {
   // A page or deck downloaded as HTML is a file to keep, never run here.
   if (/html|svg/.test(f.contentType)) res.set("Content-Security-Policy", "sandbox");
   res.send(f.body);
+}
+
+/** One file as it is; a canvas with several pages as pictures: one .zip of pictures. */
+export async function sendExports(res: Response, files: ExportFile[]): Promise<void> {
+  if (files.length === 1) return sendExport(res, files[0]!);
+  const { zipSync, strToU8 } = await import("fflate");
+  const zip = zipSync(Object.fromEntries(files.map((f) => [f.filename, typeof f.body === "string" ? strToU8(f.body) : new Uint8Array(f.body)])));
+  sendExport(res, { filename: `${files[0]!.filename.replace(/ - [^-]*\.[a-z]+$/, "")}.zip`, contentType: "application/zip", body: Buffer.from(zip) });
 }
 
 const MENU_JS = readFileSync(new URL("./assets/export-menu.js", import.meta.url), "utf8");
@@ -91,16 +101,14 @@ export function mountExport(app: Express, deps: ExportRouteDeps): void {
       const format = String(req.params.format);
       if ("folder" in found) {
         if (format !== "zip") throw new ExportError(400, tr("Un projet s'exporte en .zip."));
-        return send(res, await exporter.exportFolder(a, found.folder));
+        return sendExport(res, await exporter.exportFolder(a, found.folder));
       }
       if (format === "zip") throw new ExportError(400, tr`Un ${KIND_LABEL[found.item.kind]} ne s'exporte pas en .zip.`);
       const files = await exporter.exportItem(a, found.item, format as ExportFormat);
       if (!files.length) throw new ExportError(404, tr("Rien à exporter dans ce format."));
-      if (files.length === 1) return send(res, files[0]!);
-      // A canvas with several pages as pictures: one .zip of pictures.
-      const { zipSync, strToU8 } = await import("fflate");
-      const zip = zipSync(Object.fromEntries(files.map((f) => [f.filename, typeof f.body === "string" ? strToU8(f.body) : new Uint8Array(f.body)])));
-      send(res, { filename: `${files[0]!.filename.replace(/ - [^-]*\.[a-z]+$/, "")}.zip`, contentType: "application/zip", body: Buffer.from(zip) });
+      const [f] = files as [ExportFile];
+      const printed = files.length === 1 && f.print && typeof f.body === "string" && deps.seal;
+      await sendExports(res, printed ? [{ ...f, body: printed(a, f.body as string) }] : files);
     } catch (error) {
       if (error instanceof ExportError) return res.status(error.status).send(page({ title: tr("Exporter"), body: errorBox(error.message) }));
       next(error);

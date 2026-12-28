@@ -69,5 +69,10 @@
  "\"Zone\"": "\"Area\"",
  "' »'": "'”'",
  "\"Action inconnue : list, open, add, remove ou move.\"": "\"Unknown action: list, open, add, remove or move.\"",
- "\"Donne to : la nouvelle place de l'onglet, à partir de 0.\"": "\"Give to: the tab's new place, from 0.\""
+ "\"Donne to : la nouvelle place de l'onglet, à partir de 0.\"": "\"Give to: the tab's new place, from 0.\"",
+ "\"Ouvrez un dossier, puis choisissez ses fichiers\"": "\"Open a folder, then choose its files\"",
+ "\"Dossier des sauvegardes\"": "\"Backup folder\"",
+ "\"Lecture…\"": "\"Reading…\"",
+ "\"Le sélecteur Google n'a pas pu s'ouvrir : \"": "\"The Google picker could not open: \"",
+ "\"Ce dossier n'a pas pu être choisi.\"": "\"This folder could not be chosen.\""
 }

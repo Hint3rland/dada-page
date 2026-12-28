@@ -19,6 +19,11 @@ export interface ProjectRules {
   project_id: string;
   /** "direct": members publish their own changes; "proposal": everything goes through a proposal. Agents always propose. */
   publish: "direct" | "proposal";
+  /**
+   * "ask": an agent's change waits for a yes. "small": a small change its person asked for goes out at once
+   * (see small-change.ts), and "undo" puts the page back. Off until a lead of the project turns it on.
+   */
+  agents: "ask" | "small";
   /** Who may confirm a proposal: any person in the project, or only its leads (team owners/admins + the project's creator). */
   confirm: "members" | "leads";
 }
@@ -90,6 +95,14 @@ export interface Proposal {
   review: string | null;
   /** The person's own words when they said yes or no in the agent's chat, as the agent passed them on. */
   said: string | null;
+  /** The person's own words when they asked for this change in the chat, as the agent passed them on. */
+  asked: string | null;
+  /** 1: a small change they asked for, published without a question (the project allows it). */
+  direct: number;
+  /** Why a change they asked for still waits for a yes (a key of WHY_ASK). */
+  why_ask: string | null;
+  /** The version this one takes back ("undo"). */
+  undoes: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -186,22 +199,27 @@ export class Work {
     const pcols = (db.prepare("PRAGMA table_info(proposals)").all() as { name: string }[]).map((c) => c.name);
     if (!pcols.includes("review")) db.exec("ALTER TABLE proposals ADD COLUMN review TEXT");
     if (!pcols.includes("said")) db.exec("ALTER TABLE proposals ADD COLUMN said TEXT");
+    if (!pcols.includes("asked"))
+      db.exec("ALTER TABLE proposals ADD COLUMN asked TEXT; ALTER TABLE proposals ADD COLUMN direct INTEGER NOT NULL DEFAULT 0; ALTER TABLE proposals ADD COLUMN why_ask TEXT; ALTER TABLE proposals ADD COLUMN undoes TEXT");
+    const rcols = (db.prepare("PRAGMA table_info(project_rules)").all() as { name: string }[]).map((c) => c.name);
+    if (!rcols.includes("agents")) db.exec("ALTER TABLE project_rules ADD COLUMN agents TEXT NOT NULL DEFAULT 'ask'");
   }
 
   // ---------- project rules ----------
   rules(projectId: string): ProjectRules {
     const row = this.db.prepare("SELECT * FROM project_rules WHERE project_id = ?").get(projectId) as ProjectRules | undefined;
-    return row ?? { project_id: projectId, publish: "direct", confirm: "members" };
+    return row ?? { project_id: projectId, publish: "direct", confirm: "members", agents: "ask" };
   }
-  setRules(projectId: string, patch: Partial<Pick<ProjectRules, "publish" | "confirm">>): ProjectRules {
+  setRules(projectId: string, patch: Partial<Pick<ProjectRules, "publish" | "confirm" | "agents">>): ProjectRules {
     const cur = this.rules(projectId);
     const next = {
       publish: patch.publish === "proposal" || patch.publish === "direct" ? patch.publish : cur.publish,
       confirm: patch.confirm === "leads" || patch.confirm === "members" ? patch.confirm : cur.confirm,
+      agents: patch.agents === "small" || patch.agents === "ask" ? patch.agents : cur.agents,
     };
     this.db
-      .prepare("INSERT INTO project_rules (project_id, publish, confirm) VALUES (?, ?, ?) ON CONFLICT(project_id) DO UPDATE SET publish = excluded.publish, confirm = excluded.confirm")
-      .run(projectId, next.publish, next.confirm);
+      .prepare("INSERT INTO project_rules (project_id, publish, confirm, agents) VALUES (?, ?, ?, ?) ON CONFLICT(project_id) DO UPDATE SET publish = excluded.publish, confirm = excluded.confirm, agents = excluded.agents")
+      .run(projectId, next.publish, next.confirm, next.agents);
     return this.rules(projectId);
   }
 
@@ -362,7 +380,7 @@ export class Work {
       .get(...[workspaceId, kind, ref, actor.person, ...(actor.agent ? [actor.agent] : [])]) as Proposal | undefined;
     return row ?? null;
   }
-  addProposal(p: Omit<Proposal, "status" | "decided_by" | "decided_at" | "pushed_sha" | "review" | "said" | "created_at" | "updated_at">): Proposal {
+  addProposal(p: Omit<Proposal, "status" | "decided_by" | "decided_at" | "pushed_sha" | "review" | "said" | "asked" | "direct" | "why_ask" | "undoes" | "created_at" | "updated_at">): Proposal {
     const at = now();
     this.db
       .prepare(
@@ -402,6 +420,20 @@ export class Work {
   /** Keeps the words of a yes or a no given in the agent's chat. */
   setSaid(id: string, words: string): void {
     this.db.prepare("UPDATE proposals SET said = ? WHERE id = ?").run(words, id);
+  }
+  /** The person asked for this change in the chat: their words, and why it waits for a yes all the same (null: no reason to show). */
+  setAsked(id: string, words: string | null, why: string | null): void {
+    this.db.prepare("UPDATE proposals SET asked = ?, why_ask = ? WHERE id = ?").run(words, why, id);
+  }
+  /** It goes out at once: confirmed by the project's rule and the person's own request. */
+  goDirect(id: string, by: string, words: string, undoes: string | null = null): Proposal {
+    this.decide(id, "confirmed", by);
+    this.db.prepare("UPDATE proposals SET asked = ?, direct = 1, undoes = ? WHERE id = ?").run(words, undoes, id);
+    return this.proposal(id)!;
+  }
+  /** It could not go out at once after all (the page had just moved): nothing happened, so nothing stays. False: too late, or not that kind. */
+  cancelDirect(id: string): boolean {
+    return Number(this.db.prepare("DELETE FROM proposals WHERE id = ? AND status = 'confirmed' AND direct = 1").run(id).changes) > 0;
   }
   markPushed(id: string, sha: string | null): Proposal {
     this.db.prepare("UPDATE proposals SET status = 'pushed', pushed_sha = ?, updated_at = ? WHERE id = ?").run(sha, now(), id);

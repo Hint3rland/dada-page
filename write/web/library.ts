@@ -28,6 +28,26 @@ export function libraryAvailable(): boolean {
   return available === true;
 }
 
+type SharePanel = { open: (what: { kind: string; ref: string; anchor?: Element }) => Promise<boolean> };
+let sharePanel: Promise<SharePanel | null> | undefined;
+
+/** Opens core's "Share" window. False when there is none here: then there is only the link to copy. */
+export async function openShare(documentId: string, anchor: Element): Promise<boolean> {
+  if (available === false) return false;
+  sharePanel ??= new Promise((done) => {
+    const script = document.createElement("script");
+    script.src = "/id/share.js";
+    script.onload = () => done((window as { dadaShare?: SharePanel }).dadaShare ?? null);
+    script.onerror = () => {
+      script.remove();
+      sharePanel = undefined; // try again at the next click
+      done(null);
+    };
+    document.head.append(script);
+  });
+  return (await (await sharePanel)?.open({ kind: "write", ref: documentId, anchor })) ?? false;
+}
+
 async function call<T>(path: string, init?: RequestInit): Promise<T | null> {
   if (available === false) return null;
   try {
