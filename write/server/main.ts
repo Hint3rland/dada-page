@@ -9,11 +9,13 @@ import { timingSafeEqual } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import * as Y from "yjs";
-import { documentCover, getTitle, prepareInsert, setTitle } from "./doc-ops.js";
+import { documentCover, getTitle, pmSchema, prepareInsert, setTitle } from "./doc-ops.js";
 import { createMcpServer } from "./mcp.js";
 import { FileStore, isValidId } from "./store.js";
 import { Access, type Right } from "./access.js";
 import { History } from "./history.js";
+import { mayApply } from "./limits.js";
+import { NOT_ALLOWED } from "../shared/limits.js";
 import { FontStore, SUGGESTED, findFont, searchFonts } from "./fonts.js";
 import { importedState, linkRewriter, unpackDoc } from "./transfer.js";
 
@@ -82,6 +84,9 @@ function authorsOf(update: Uint8Array, doc: { awareness?: { getStates(): Map<num
   return out;
 }
 
+/** Documents erased for good since the start: a connection that closes late does not save them again. */
+const erased = new Set<string>();
+
 /** Comments and suggestions live in the document too: whoever may write one keeps a writing connection. */
 const readOnly = (rights: Set<Right>) => !rights.has("edit") && !rights.has("comment") && !rights.has("propose");
 
@@ -95,16 +100,26 @@ collab = new Server({
     const rights = await access.rights({ cookie }, documentName);
     if (!rights.has("view")) throw new Error("No such document.");
     connectionConfig.readOnly = readOnly(rights);
-    return { cookie };
+    return { cookie, rights };
+  },
+  /** Each change of someone who may not edit is checked before it reaches the document (see limits.ts). */
+  async beforeSync({ type, payload, document, documentName, connection, context }) {
+    if (type === 0 || connection.readOnly) return; // 0: they only say what they have
+    const known = context as { cookie?: string; rights: Set<Right> };
+    // Core not answering is not a refusal: what it said last still counts.
+    const rights = (known.rights = await access.rights({ cookie: known.cookie }, documentName).catch(() => known.rights));
+    if (rights.has("edit")) return;
+    if (!mayApply(document, payload, rights, pmSchema())) throw Object.assign(new Error("Change refused."), { code: 4403, reason: NOT_ALLOWED });
   },
   async onLoadDocument({ documentName, document }) {
-    if (!isValidId(documentName)) throw new Error("Invalid document id");
+    if (!isValidId(documentName) || erased.has(documentName)) throw new Error("Invalid document id");
     const state = await store.load(documentName);
     if (state) Y.applyUpdate(document, state);
     if (state) await history.ensureStart(documentName, document).catch((e) => console.error("History:", e));
     return document;
   },
   async onChange({ documentName, document, update, context, transactionOrigin }) {
+    if (erased.has(documentName)) return;
     if (transactionOrigin === "restore") return;
     const agent = (context as { agent?: string } | undefined)?.agent;
     if (agent) return history.noteChange(documentName, agent, true);
@@ -113,9 +128,10 @@ collab = new Server({
     for (const a of authors) history.noteChange(documentName, a.name, a.agent);
   },
   async onDisconnect({ documentName, clientsCount }) {
-    if (clientsCount === 0) history.noteQuiet(documentName);
+    if (clientsCount === 0 && !erased.has(documentName)) history.noteQuiet(documentName);
   },
   async onStoreDocument({ documentName, document }) {
+    if (erased.has(documentName)) return;
     await store.save(documentName, Y.encodeStateAsUpdate(document), getTitle(document));
   },
 });
@@ -151,6 +167,34 @@ app.get("/internal/docs/:id/state", async (req, res) => {
   const doc = await currentDoc(req.params.id);
   if (!doc) return res.status(404).json({ error: "No such document." });
   res.set("cache-control", "no-store").json({ title: getTitle(doc) || "Sans titre", state: Buffer.from(Y.encodeStateAsUpdate(doc)).toString("base64") });
+});
+// The title of a document changed from its card, and a document erased for good (core has checked the person's rights).
+app.put("/internal/docs/:id/title", async (req, res) => {
+  if (!internalOk(req)) return res.status(404).json({ error: "Not found." });
+  const id = String(req.params.id);
+  const title = typeof req.body?.title === "string" ? req.body.title.trim().slice(0, 200) : "";
+  if (!title) return res.status(400).json({ error: "Give a title." });
+  if (!isValidId(id) || !(await store.exists(id))) return res.status(404).json({ error: "No such document." });
+  const connection = await collab.hocuspocus.openDirectConnection(id, {});
+  try {
+    await connection.transact((doc) => setTitle(doc, title));
+  } finally {
+    await connection.disconnect();
+  }
+  res.json({ ok: true });
+});
+app.delete("/internal/docs/:id", async (req, res) => {
+  if (!internalOk(req)) return res.status(404).json({ error: "Not found." });
+  const id = String(req.params.id);
+  if (!isValidId(id)) return res.status(400).json({ error: "Invalid document id." });
+  // A screen still open on it must not write it back.
+  erased.add(id);
+  collab.hocuspocus.closeConnections(id);
+  await history.remove(id);
+  await store.remove(id);
+  await fs.promises.rm(filesDir(id), { recursive: true, force: true });
+  // Fine too when it was gone already.
+  res.json({ ok: true });
 });
 // The body is a small JSON header (title, replace) then the document's state: see packDoc() in transfer.ts.
 app.post("/internal/docs", express.raw({ type: "application/x-dada-doc", limit: "200mb" }), async (req, res) => {

@@ -86,7 +86,7 @@ Fix yourself what is easy to undo (file, rename, merge two tags). Propose, witho
 
 ## Never
 
-- Delete without the person's yes. Prefer archiving.
+- Delete without the person's yes. `ask_to_delete` asks them, and puts it in the archives.
 - Touch original files (media, files on a disk).
 - Ask one question per message, or ask again what was refused in this project.
 - Share outside the team unless asked.

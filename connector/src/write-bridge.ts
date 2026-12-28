@@ -92,6 +92,17 @@ export class WriteBridge {
     return (await r.json()) as { title: string; state: string };
   }
 
+  /** Gives a document another title, or erases it for good. Core has checked the person's rights. */
+  async change(documentId: string, change: { title: string } | "erase", internalSecret: string): Promise<void> {
+    const at = `/internal/docs/${encodeURIComponent(documentId)}`;
+    const headers = { "x-dada-internal-secret": internalSecret, "content-type": "application/json" };
+    const signal = AbortSignal.timeout(20_000);
+    const r = await (change === "erase"
+      ? fetch(new URL(at, this.url), { method: "DELETE", headers, signal })
+      : fetch(new URL(`${at}/title`, this.url), { method: "PUT", headers, signal, body: JSON.stringify(change) }));
+    if (!r.ok) throw new Error(`Dada Doc answered ${r.status}`);
+  }
+
   /** A picture or file kept with a document. Null when there is none. */
   async file(documentId: string, name: string, internalSecret: string): Promise<Response | null> {
     const r = await fetch(new URL(`/internal/docs/${encodeURIComponent(documentId)}/files/${encodeURIComponent(name)}`, this.url), {

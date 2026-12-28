@@ -129,6 +129,13 @@ describe("connections http", () => {
     const picker = await api("GET", `/id/api/connections/${connectionId}/picker`);
     expect(picker.body).toMatchObject({ apiKey: "key", appId: "123" });
     expect(picker.body.token).toMatch(/^at_/);
+    // Google's window fits in the settings frame, and speaks the person's language.
+    const framed = await (await get("/id/connections?embed=1")).text();
+    expect(framed.match(/\.setSize\(\.\.\.size\(\)\)/g)).toHaveLength(2);
+    expect(framed).toContain("Ouvrez un dossier, puis choisissez ses fichiers");
+    const english = await (await fetch(`${base}/id/connections?embed=1`, { headers: { cookie: `${camille}; dada-lang=en` } })).text();
+    expect(english).toContain('setLocale("en")');
+    expect(english).toContain("Open a folder, then choose its files");
   });
 
   it("sends a project's heavy originals to the Drive and serves them back", async () => {

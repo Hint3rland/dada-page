@@ -877,6 +877,7 @@ html[data-dada-column] .topbar > .crumbs { order: -1; }
 .docs-menu .menu-item { justify-content: flex-start; }
 .docs-menu .menu-item > span { flex: 1; min-width: 0; }
 .docs-menu .menu-item svg { color: var(--d-ink-2); flex: none; }
+.docs-menu .menu-item.is-danger, .docs-menu .menu-item.is-danger svg { color: var(--d-accent); }
 .docs-menu .menu-item kbd { margin-left: auto; }
 .menu { background: var(--d-bg-raised); border: 0; box-shadow: var(--d-shadow-menu); border-radius: var(--d-radius-lg); }
 .menu-item { color: var(--d-ink); }
@@ -950,6 +951,7 @@ html[data-dada-column] .topbar > .crumbs { order: -1; }
 /* Write / Comment switch: one sliding background (Pond's swap) */
 .dw-switch { position: relative; display: flex; padding: 2px; border-radius: 9px; background: var(--d-bg-soft); }
 .dw-switch button { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border: 0; border-radius: 7px; background: none; color: var(--d-ink-2); font: 500 13px var(--d-font); transition: color var(--d-fast); }
+.dw-only { padding: 0 10px; color: var(--d-ink-2); font: 500 13px/30px var(--d-font); white-space: nowrap; }
 .dw-switch button.is-on { color: var(--d-ink); background: var(--d-bg-raised); box-shadow: 0 1px 2px rgba(0,0,0,.08), 0 0 0 1px var(--d-line); transition: background-color 200ms var(--d-snap), color var(--d-fast); }
 
 /* Chapter rail: a dash per heading, titles on hover */
@@ -1211,8 +1213,8 @@ button.status[data-tip]:hover::after { opacity: 1; transition-delay: 250ms; }
 .topbar:has([data-dada-nav-slot] dada-nav) > * { align-self: center; }
 .topbar:has([data-dada-nav-slot] dada-nav) > .crumbs { align-self: stretch; }
 
-/* Reading only (the person's role in the project): the tabs cannot be changed. */
-.is-reading .page-tools, .is-reading .tab-item.add { display: none !important; }
+/* Reading, commenting or suggesting only: the tabs cannot be changed. */
+.is-fixed .page-tools, .is-fixed .tab-item.add, .is-reading .page-tools, .is-reading .tab-item.add { display: none !important; }
 
 /* Dropping a picture or a file on the document. */
 .editor-wrap.is-dropping .bn-editor {

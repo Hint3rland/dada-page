@@ -18,6 +18,7 @@ import { signInRoutes } from "./signin.ts";
 import { socialFromEnv, type SocialProvider } from "./social.ts";
 import { Library, type Folder } from "./library.ts";
 import { mountLibrary } from "./library-routes.ts";
+import type { PageKeepers } from "./archives.ts";
 import { agentLabel, mountAgents } from "./agents.ts";
 import { mountVersions, VersionStore } from "./versions.ts";
 import { Work, WorkError } from "./work.ts";
@@ -158,6 +159,7 @@ export async function createApp(
       maxAge: 30 * 86400_000,
     });
   };
+  const chooseWorkspace = (res: Response, id: string) => res.cookie(WORKSPACE_COOKIE, id, { httpOnly: true, secure, sameSite: "lax", path: "/id", maxAge: 365 * 86400_000 });
   const currentUser = (req: Request): User | null => store.sessionUser(cookies(req)[SESSION_COOKIE]);
   /** The team in view: the one chosen with the team switcher, else the first. */
   const workspaceFor = (user: User, chosen: string | undefined) => {
@@ -166,13 +168,27 @@ export async function createApp(
     return pick ? { workspace: store.workspace(pick.workspace_id)!, role: pick.role } : null;
   };
   const currentWorkspace = (req: Request, user: User) => workspaceFor(user, cookies(req)[WORKSPACE_COOKIE]);
+  /**
+   * The same, and for someone who was only invited to a page (share-links.ts), that page's team: as a guest who sees
+   * no project. They are not a member: they reach the addresses their page is made of, and no agent acts for them.
+   */
+  let invitedTo: (userId: string) => string[] = () => [];
+  const PAGE_PATHS = /^\/id\/(library\/go|sheet|canvas|canvas-files|export|api\/(sheet|canvas|tags|here|share|mentions|themes\/resolve|library\/(rights|search|items|links|set-for|resolve)))(\/|$)/;
+  const placeOf = (req: Request, user: User) => {
+    const own = currentWorkspace(req, user);
+    const chosen = cookies(req)[WORKSPACE_COOKIE];
+    if ((own && (!chosen || own.workspace.id === chosen)) || !PAGE_PATHS.test(req.originalUrl.split("?")[0]!)) return own;
+    const ids = invitedTo(user.id).filter((id) => !store.membership(id, user.id));
+    const id = ids.find((x) => x === chosen) ?? (own ? undefined : ids[0]);
+    return id ? { workspace: store.workspace(id)!, role: "guest" as Role } : own;
+  };
   const requireUser = (req: Request, res: Response): User | null => {
     const user = currentUser(req);
     if (!user) {
       res.redirect(`/id/login?next=${encodeURIComponent(req.originalUrl)}`);
       return null;
     }
-    if (!currentWorkspace(req, user)) {
+    if (!placeOf(req, user)) {
       res.redirect(signIn.afterSignIn(user, req.originalUrl));
       return null;
     }
@@ -285,7 +301,7 @@ export async function createApp(
   // A self-host its owner may link to a Dada Page account (the hub), while it runs. Hosted organisations already are.
   const hubLink = config.mode === "selfhost" && !hub ? new HubLink(store, opts.linkHub !== undefined ? opts.linkHub : linkHubUrl(process.env)) : null;
   const linkedButton = hubLink ? (next: string) => (hubLink.get() ? hubButton(next) : "") : undefined;
-  const signIn = signInRoutes({ ...ctx, bridge, mailer, social, afterSpace, extraButtons: hub ? hubButton : linkedButton, hubSignIn: hub ? { orgName: process.env["DADA_ORG_NAME"]?.trim() || tr("Mon équipe") } : undefined });
+  const signIn = signInRoutes({ ...ctx, mayStay: (user, next) => PAGE_PATHS.test(next.split("?")[0]!) && invitedTo(user.id).length > 0, bridge, mailer, social, afterSpace, extraButtons: hub ? hubButton : linkedButton, hubSignIn: hub ? { orgName: process.env["DADA_ORG_NAME"]?.trim() || tr("Mon équipe") } : undefined });
   app.use(signIn.router);
   // Hosted organisations have a storage limit (base + the "Stockage" option); self-hosted installs do not.
   const quota = new StorageQuota(store, config.dataDir, Boolean(hub));
@@ -305,7 +321,7 @@ export async function createApp(
     const user = requireUser(req, res);
     if (!user) return;
     if (store.membership(String(req.params.ws), user.id)?.status === "active") {
-      res.cookie(WORKSPACE_COOKIE, String(req.params.ws), { httpOnly: true, secure, sameSite: "lax", path: "/id", maxAge: 365 * 86400_000 });
+      chooseWorkspace(res, String(req.params.ws));
     }
     res.redirect("/id");
   });
@@ -358,7 +374,7 @@ export async function createApp(
       const mine = library.access
         .projectsOfUser(user.id)
         .map((m) => ({ m, f: library.folder(m.project_id) }))
-        .filter((x) => x.f && x.f.workspace_id === workspace.id);
+        .filter((x) => x.f && x.f.workspace_id === workspace.id && !x.f.deleted_at);
       const cards = mine.map((x) => `<a class="card" href="/id/projects/${esc(x.f!.id)}"><b>${esc(x.f!.name)}</b><span>${esc(library.access.roleDef(workspace.id, x.f!.id, x.m.role)?.label ?? "")}</span></a>`).join("");
       return res.send(
         page({
@@ -983,16 +999,43 @@ export async function createApp(
         return null;
       }
     };
+  // Renaming or erasing a page, where it is kept. Core has checked the person's rights.
+  const told = async (r: globalThis.Response, who: string): Promise<void> => {
+    if (!r.ok) throw new Error(`${who} answered ${r.status}`);
+  };
+  const tellPageServer = async (action: "rename" | "erase", body: object): Promise<void> => {
+    if (!config.internalSecret) throw new Error("DADA_INTERNAL_SECRET is not set");
+    const r = await fetch(`${config.artifactServerUrl}/api/v1/dada/pages/${action}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-dada-internal-secret": config.internalSecret },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(60_000),
+    });
+    if (!r.ok) throw new Error(`the page server answered ${r.status}`);
+  };
+  const pageServer: PageKeepers["artifacts"] = {
+    rename: (ref, title) => tellPageServer("rename", { artifactId: ref, name: title }),
+    erase: (ref) => tellPageServer("erase", { artifactId: ref }),
+  };
+  const docServer: PageKeepers["docs"] = {
+    rename: async (viewer, ref, title) =>
+      told(await toConnector(`/internal/doc/${encodeURIComponent(ref)}/title`, store.userById(viewer.userId)!, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ title }), signal: AbortSignal.timeout(20_000) }), "Dada Doc"),
+    erase: async (viewer, ref) => told(await toConnector(`/internal/doc/${encodeURIComponent(ref)}`, store.userById(viewer.userId)!, { method: "DELETE", signal: AbortSignal.timeout(20_000) }), "Dada Doc"),
+  };
   mountLibrary(app, {
     store,
     library,
     currentUser,
-    currentWorkspace: (user, req) => currentWorkspace(req, user),
+    currentWorkspace: (user, req) => (req.get("authorization") || req.get("x-dada-internal-secret") ? currentWorkspace(req, user) : placeOf(req, user)),
     requireUser,
     sameOrigin,
     bearerUser,
     mentions: { mailer, product: PRODUCT, publicUrl: config.publicUrl, notifier },
     embedOrigins: config.embedOrigins,
+    internalCall: (req) => Boolean(config.internalSecret) && secretsEqual(req.get("x-dada-internal-secret") ?? "", config.internalSecret!),
+    keepers: () => ({ sheets, canvases, artifacts: pageServer, docs: docServer }),
+    agentOf: async (req) => (await actor(req))?.agent ?? null,
+    onRemoval: (viewer, removal, titles, agent) => notifier.removed(removal, titles, viewer.userId, { id: agent.id, name: agent.name, role: "agent" }),
   });
   // Living pages: shared data and questions to the agent, for published pages.
   const aiConfig = aiConfigFromEnv(process.env);
@@ -1010,7 +1053,7 @@ export async function createApp(
     themes,
     library,
     currentUser,
-    currentWorkspace: (user, req) => currentWorkspace(req, user),
+    currentWorkspace: (user, req) => placeOf(req, user),
     requireUser,
     sameOrigin,
     bearerUser,
@@ -1068,7 +1111,7 @@ export async function createApp(
       }
     }
     const user = currentUser(req);
-    const ws = user && currentWorkspace(req, user);
+    const ws = user && placeOf(req, user);
     if (!user || !ws) return null;
     if (req.method !== "GET" && req.get("origin") && req.get("origin") !== config.publicUrl) return null;
     return { user, workspaceId: ws.workspace.id, role: ws.role, agent: null };
@@ -1204,8 +1247,12 @@ export async function createApp(
   const secretBox = SecretBox.fromEnv(config.dataDir);
   const connections = new Connections(store.db, secretBox);
   // Docs, Sheets and Canvases shared by link with people who have no account.
+  const links = new ShareLinks(store.db, secretBox);
+  // A page in the archives opens for nobody.
+  library.pageGrants = (userId) => links.grantsOf(userId).filter((g) => !library.isGone(g.ref, [g.kind]));
+  invitedTo = (userId) => [...new Set(library.pageGrants(userId).map((g) => g.workspace_id))];
   mountShare(app, {
-    links: new ShareLinks(store.db, secretBox),
+    links,
     store,
     library,
     exporter,
@@ -1214,7 +1261,11 @@ export async function createApp(
     sameOrigin,
     form,
     currentUser,
-    currentWorkspace: (user, req) => currentWorkspace(req, user),
+    currentWorkspace: (user, req) => placeOf(req, user),
+    enter: (res, user, workspaceId) => {
+      if (user) setSession(res, user);
+      chooseWorkspace(res, workspaceId);
+    },
     docFile: async (user, ref, name) => {
       const r = await toConnector(`/internal/export/write/${encodeURIComponent(ref)}/files/${encodeURIComponent(name)}`, user, { signal: AbortSignal.timeout(60_000) });
       return r.ok ? r : null;
@@ -1457,7 +1508,7 @@ ${from}<p class="lead" style="text-align:center">C'est le même agent, avec le m
     body: tr`<div class="apps"><span class="ic">${/claude/i.test(clientName) ? icons.claude : `<b>${esc(clientName.slice(0, 1).toUpperCase())}</b>`}</span><span class="dots">· · ·</span><span class="ic">${logoSvg("width:30px;height:30px")}</span></div>
 <h1 style="text-align:center;font-size:28px">${esc(clientName)} veut rejoindre ${team ? esc(team) : esc(PRODUCT)} comme ton agent</h1>
 ${from}<p class="lead" style="text-align:center">Connecté en tant que <b>${esc(user?.name ?? "")}</b>. ${mine.length ? tr("Une reconnexion garde le même agent, avec le même identifiant.") : tr`Ce que fera l'agent s'affichera « ${esc(agentName)} · pour ${esc(user?.name ?? "toi")} ».`}</p>
-<ul class="perm">${perm(tr("Publier et mettre à jour des pages en ton nom"))}${perm(tr("Lire les pages et les commentaires de ton espace"))}${perm(tr("Jamais supprimer une page, ni changer qui y a accès"))}</ul>
+<ul class="perm">${perm(tr("Publier et mettre à jour des pages en ton nom"))}${perm(tr("Lire les pages et les commentaires de ton espace"))}${perm(tr("Jamais supprimer une page sans ton accord, ni changer qui y a accès"))}</ul>
 <form method="post" action="/id/interaction/${esc(uid)}/consent" style="display:flex;flex-direction:column;gap:12px">
 ${choice}
 <button class="btn primary" name="decision" value="allow">Autoriser</button>

@@ -166,7 +166,7 @@ export class Usage {
     const weekAgo = new Date(Date.now() - 7 * 86400_000).toISOString();
     const items: Record<string, number> = {};
     if (has("lib_items")) {
-      for (const r of this.store.db.prepare("SELECT kind, COUNT(*) AS n FROM lib_items GROUP BY kind").all() as { kind: string; n: number }[]) {
+      for (const r of this.store.db.prepare("SELECT kind, COUNT(*) AS n FROM lib_items WHERE deleted_at IS NULL GROUP BY kind").all() as { kind: string; n: number }[]) {
         if (/^[a-z]{1,20}$/.test(r.kind)) items[r.kind] = r.n;
       }
     }

@@ -162,7 +162,7 @@ export class MediaIndexer {
     for (const { workspace_id } of teams) {
       const done = this.deps.db.prepare("SELECT 1 FROM mediatheque_settings WHERE workspace_id = ? AND key = 'pages_indexed'").get(workspace_id);
       if (done) continue;
-      const items = this.deps.db.prepare("SELECT kind, ref, created_by FROM lib_items WHERE workspace_id = ? AND kind IN ('page', 'deck', 'write', 'board')").all(workspace_id) as {
+      const items = this.deps.db.prepare("SELECT kind, ref, created_by FROM lib_items WHERE workspace_id = ? AND erased_at IS NULL AND kind IN ('page', 'deck', 'write', 'board')").all(workspace_id) as {
         kind: string;
         ref: string;
         created_by: string;

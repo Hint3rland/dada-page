@@ -10,12 +10,12 @@ import * as Y from "yjs";
 
 /**
  * The real server, in front of a stand-in for core. Camille works in the project, Léa only reads it,
- * Nora is in the team but not in the project, Sam is a guest of another project.
+ * Nora is in the team but not in the project, Sam is a guest of another project. Paul may suggest, Inès only comments.
  */
 const EDITOR = ["view", "comment", "propose", "edit"];
-const ROLES: Record<string, string[]> = { camille: EDITOR, lea: ["view"], nora: [], sam: [] };
+const ROLES: Record<string, string[]> = { camille: EDITOR, lea: ["view"], nora: [], sam: [], paul: ["view", "comment", "propose"], ines: ["view", "comment"] };
 /** Documents no project holds yet: the team's, never a guest's. */
-const LOOSE: Record<string, string[]> = { camille: EDITOR, lea: [], nora: EDITOR, sam: [] };
+const LOOSE: Record<string, string[]> = { camille: EDITOR, lea: [], nora: EDITOR, sam: [], paul: [], ines: [] };
 const filed = new Set<string>();
 
 let core: Server;
@@ -145,6 +145,29 @@ describe("a document in a project", () => {
     lea.close();
   });
 
+  it("takes the comments of someone who may only comment, and nothing else", async () => {
+    const wait = () => new Promise((r) => setTimeout(r, 300));
+    const camille = await open("camille", doc);
+    const ines = await open("ines", doc);
+    ines.document.getMap("threads").set("t1", "Bien");
+    await wait();
+    expect(camille.document.getMap("threads").get("t1")).toBe("Bien");
+    ines.document.getMap("meta").set("title", "Changé par Inès");
+    await wait();
+    expect(camille.title()).toBe("Contrat");
+    // Refused for good: what she sends next does not carry the first change along.
+    ines.document.getMap("threads").set("t2", "Encore");
+    await wait();
+    expect([camille.title(), camille.document.getMap("threads").has("t2")]).toEqual(["Contrat", false]);
+    ines.close();
+    const paul = await open("paul", doc);
+    paul.document.getArray("pages").push([{ id: "x" }]);
+    await wait();
+    expect(camille.document.getArray("pages").length).toBe(0);
+    paul.close();
+    camille.close();
+  });
+
   it("goes back to a version only for someone who may edit", async () => {
     const restore = async (who: string) =>
       (await fetch(`${base}/api/docs/${doc}/history/none/restore`, { method: "POST", headers: { ...as(who), "content-type": "application/json" }, body: "{}" })).json();
@@ -212,5 +235,39 @@ describe("pictures in a document", () => {
     expect((await inside()).status).toBe(404);
     // Another document's address does not reach this file.
     expect((await fetch(`${base}${path.replace(doc, loose)}`, { headers: as("camille") })).status).toBe(404);
+  });
+});
+
+describe("a document renamed or erased by the app", () => {
+  const inside = (path: string, method: string, secret = "s3cret", body?: unknown) =>
+    fetch(`${base}/internal/docs/${path}`, { method, headers: { "x-dada-internal-secret": secret, "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) }).then((r) => r.status);
+
+  it("takes its new title while someone has it open", async () => {
+    const r = await fetch(`${base}/api/docs`, { method: "POST", headers: { ...as("camille"), "content-type": "application/json" }, body: JSON.stringify({ title: "Avant", folder_id: "fld_1" }) });
+    const { id } = (await r.json()) as { id: string };
+    const live = await open("camille", id);
+    expect(await inside(`${id}/title`, "PUT", "wrong", { title: "Non" })).toBe(404);
+    expect(await inside(`${id}/title`, "PUT", "s3cret", { title: " " })).toBe(400);
+    expect(await inside("none/title", "PUT", "s3cret", { title: "x" })).toBe(404);
+    expect(await inside(`${id}/title`, "PUT", "s3cret", { title: "Après" })).toBe(200);
+    await expect.poll(live.title).toBe("Après");
+    live.close();
+  });
+
+  it("is erased for good, even with a screen still open on it", async () => {
+    const r = await fetch(`${base}/api/docs`, { method: "POST", headers: { ...as("camille"), "content-type": "application/json" }, body: JSON.stringify({ title: "À effacer", folder_id: "fld_1" }) });
+    const { id } = (await r.json()) as { id: string };
+    const live = await open("camille", id);
+    expect(await inside(id, "DELETE", "wrong")).toBe(404);
+    expect((await inside(`${id}/state`, "GET"))).toBe(200);
+    expect(await inside(id, "DELETE")).toBe(200);
+    live.document.getMap("meta").set("title", "Trop tard");
+    await new Promise((done) => setTimeout(done, 1500));
+    live.close();
+    expect(await inside(`${id}/state`, "GET")).toBe(404);
+    expect(await open("camille", id).then((again) => (again.close(), again.scope))).toBe("refused");
+    // Asked again after a lost answer.
+    expect(await inside(id, "DELETE")).toBe(200);
+    expect(await inside(`${doc}/state`, "GET")).toBe(200);
   });
 });

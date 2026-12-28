@@ -11,7 +11,11 @@ export async function listen(app: express.Express) {
 /** A tiny browser: keeps cookies, does not follow redirects unless asked. */
 export class Browser {
   cookie = "";
-  constructor(private base: () => string) {}
+  /** `ip`: where this browser comes from, for the limits that count by address. */
+  constructor(private base: () => string, private ip?: string) {}
+  private headers(more: Record<string, string> = {}) {
+    return { cookie: this.cookie, ...(this.ip ? { "x-forwarded-for": this.ip } : {}), ...more };
+  }
   private keep(res: Response) {
     const jar = new Map(this.cookie.split("; ").filter(Boolean).map((c) => [c.slice(0, c.indexOf("=")), c.slice(c.indexOf("=") + 1)] as [string, string]));
     for (const line of res.headers.getSetCookie()) {
@@ -25,14 +29,14 @@ export class Browser {
     return res;
   }
   async get(path: string) {
-    return this.keep(await fetch(path.startsWith("http") ? path : `${this.base()}${path}`, { redirect: "manual", headers: { cookie: this.cookie } }));
+    return this.keep(await fetch(path.startsWith("http") ? path : `${this.base()}${path}`, { redirect: "manual", headers: this.headers() }));
   }
   async post(path: string, form: Record<string, string>) {
     return this.keep(
       await fetch(`${this.base()}${path}`, {
         method: "POST",
         redirect: "manual",
-        headers: { "content-type": "application/x-www-form-urlencoded", cookie: this.cookie },
+        headers: this.headers({ "content-type": "application/x-www-form-urlencoded" }),
         body: new URLSearchParams(form),
       }),
     );

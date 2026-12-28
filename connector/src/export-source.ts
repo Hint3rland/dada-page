@@ -25,6 +25,11 @@ import type { WriteBridge } from "./write-bridge.js";
  *   POST /internal/import/deck   application/x-dada-json {deck}          → {ref, url, title}
  *   POST /internal/import/write  application/x-dada-doc (Write's packing) → {ref, url, title}
  *
+ * From the cards of the app, for a document (core has checked the person's rights):
+ *
+ *   PUT    /internal/doc/:id/title  {title}   another title
+ *   DELETE /internal/doc/:id                  erased for good
+ *
  * Bodies are not JSON on purpose: pages and documents can be far over the 100 kB the MCP app accepts.
  */
 export interface ExportSourceOptions {
@@ -161,6 +166,18 @@ export function mountExportSource(app: Express, options: ExportSourceOptions): v
       fail(res, error);
     }
   });
+  const change = (what: (req: Request) => { title: string } | "erase") => async (req: Request, res: Response) => {
+    if (!guard(req, res)) return;
+    if (!options.write) return res.status(404).json({ error: "Dada Doc is not set up on this server." });
+    try {
+      await options.write.change(String(req.params.id), what(req), options.internalSecret);
+      res.json({ ok: true });
+    } catch (error) {
+      fail(res, error);
+    }
+  };
+  app.put("/internal/doc/:id/title", express.json({ limit: "16kb" }), change((req) => ({ title: String((req.body as { title?: unknown } | undefined)?.title ?? "") })));
+  app.delete("/internal/doc/:id", change(() => "erase"));
   app.use("/internal/import", imports);
   app.use("/internal/export", router);
 }

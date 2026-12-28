@@ -261,11 +261,12 @@ const CAPS_KEY = "io.modelcontextprotocol/clientCapabilities";
 const UI_EXTENSION = "io.modelcontextprotocol/ui";
 
 /** What the request says the agent app can show: cards (MCP Apps) and questions (elicitation). */
-function chatAbilities(ctx: unknown): { card: boolean; question: boolean; answer: ReturnType<typeof inputResponse> | null } {
-  const req = (ctx as { mcpReq?: { envelope?: Record<string, unknown>; inputResponses?: Record<string, unknown> } } | undefined)?.mcpReq;
+export function chatAbilities(ctx: unknown, key = ASK_KEY): { card: boolean; question: boolean; answer: ReturnType<typeof inputResponse> | null; state?: string } {
+  const req = (ctx as { mcpReq?: { envelope?: Record<string, unknown>; inputResponses?: Record<string, unknown>; requestState?: () => unknown } } | undefined)?.mcpReq;
   const caps = (req?.envelope?.[CAPS_KEY] ?? null) as { elicitation?: { form?: unknown } | Record<string, never>; extensions?: Record<string, unknown> } | null;
-  const answer = req?.inputResponses && ASK_KEY in req.inputResponses ? inputResponse(req.inputResponses, ASK_KEY) : null;
-  return { card: Boolean(caps?.extensions?.[UI_EXTENSION]), question: Boolean(caps?.elicitation), answer };
+  const answer = req?.inputResponses && key in req.inputResponses ? inputResponse(req.inputResponses, key) : null;
+  const state = answer ? req?.requestState?.() : undefined;
+  return { card: Boolean(caps?.extensions?.[UI_EXTENSION]), question: Boolean(caps?.elicitation), answer, ...(typeof state === "string" ? { state } : {}) };
 }
 
 const ASK_SCHEMA = {

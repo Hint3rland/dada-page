@@ -33,12 +33,15 @@ hermes mcp add dada-page --url https://pages.your-studio.com/connect/mcp --auth 
 - **Sign-in**: OAuth. Your agent gets an access token from Dada Page; the plugin stores no password and reads no other credential.
 - **Code on your machine**: none. The plugin is a server address and Markdown skills.
 - **Local files**: only when you ask. The `dada-web` skill can send a big file you choose (a video, an image) from your computer to your Dada Page,
-  with a fixed `curl` command written in the skill. Only the upload address comes from the server, and the skill checks it points at your Dada Page.
+  with a fixed `curl` command written in the skill. Only two values come from the server (the upload address and the part size). The command keeps them
+  as plain text, checks the address is your Dada Page over HTTPS, and sends parts of 16 MB at most.
   The agent asks you first, every time. Nothing else on your disk is read.
 - **Text from other people**: team skills and comments are written by your colleagues or guests. The skills tell the agent to use them only for
   the work in Dada Page, and to ask you before any local file, command, other service, sharing, deletion or role change.
 - **Background work**: none. No telemetry, no self-update.
-- **Bug reports**: the `report_bug` tool sends a short description of a failed tool to your Dada Page admins, and to the Dada Page team only if you ask for it.
+- **Sent to other people**: bug reports (`report_bug`, to your Dada Page admins, and to the Dada Page team only if you ask), prompts, code or parts of
+  the conversation that a team rule asks to write down, shares and invitations. The skills tell the agent to show you what goes where and wait for your yes.
+- **Guides**: the skills in this package are the pinned guides. `read_guide` returns the server's copy and is used only when an app cannot load skills.
 
 ## Privacy
 

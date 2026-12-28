@@ -24,8 +24,8 @@ export const reasonLabel: Record<Reason, string> = live({
   decided: "Proposition",
 });
 
-/** What a line is about: a comment thread, a task, a proposal or a question on the rules. */
-export type SubjectKind = "thread" | "task" | "proposal" | "rule";
+/** What a line is about: a comment thread, a task, a proposal, a question on the rules or something deleted. */
+export type SubjectKind = "thread" | "task" | "proposal" | "rule" | "removal";
 
 export interface Notification {
   id: string;

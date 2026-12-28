@@ -20,7 +20,7 @@ import type { Actor } from "./work-routes.ts";
  * In the app, for a signed-in person (never an agent: opening a page to the outside is a person's choice):
  *   GET /id/share.js                  the "Share" window: window.dadaShare.open({kind, ref})
  *   GET /id/api/share/:kind/:ref      what the window shows
- *   PUT /id/api/share/:kind/:ref      {active?, lock?, allowed?, password?, expires_at?, allow_download?}
+ *   PUT /id/api/share/:kind/:ref      {active?, lock?, allowed?, levels?, password?, expires_at?, allow_download?}
  *
  * For whoever has the link:
  *   GET  /id/s/:token                 the page, read only, or its lock. Someone of the team lands in the app
@@ -29,7 +29,8 @@ import type { Actor } from "./work-routes.ts";
  *   GET  /id/s/:token/get/:format     a download, when allowed
  *   GET  /id/s/:token/file/:name      a picture of the document
  *
- * The visitor's page runs no script at all (see VIEW_POLICY).
+ * The visitor's page runs no script at all (see VIEW_POLICY). Someone invited to comment, suggest or edit does not stay
+ * on it: once their code is accepted, they are signed in and go to the real page (see welcome).
  */
 export interface ShareDeps {
   links: ShareLinks;
@@ -42,6 +43,8 @@ export interface ShareDeps {
   form: express.RequestHandler;
   currentUser: (req: Request) => User | null;
   currentWorkspace: (user: User, req: Request) => { workspace: Workspace; role: Role } | null;
+  /** Opens a session for this person (null: they have one) and goes to this team. */
+  enter: (res: Response, user: User | null, workspaceId: string) => void;
   /** A file kept with a document, read through the connector. */
   docFile: (user: User, ref: string, name: string) => Promise<globalThis.Response | null>;
   /** Adds the keys of the project's private files to a page about to be shown (see media-access.ts). */
@@ -76,7 +79,7 @@ export function mountShare(app: Express, deps: ShareDeps): void {
     const caps = library.capsAt(viewer, item.folder_id);
     const link = links.of(item.workspace_id, item.kind as SharedKind, item.ref);
     const canLink = caps.has("edit");
-    const project = item.folder_id ? library.pathOf(item.folder_id)[0] : undefined;
+    const project = item.folder_id && library.seesPlace(viewer, item) ? library.pathOf(item.folder_id)[0] : undefined;
     return {
       title: item.title,
       app_url: `${deps.publicUrl}/id/library/go/${item.id}`,
@@ -93,6 +96,7 @@ export function mountShare(app: Express, deps: ShareDeps): void {
               ended: link.expires_at !== null && Date.parse(link.expires_at) <= Date.now(),
               lock: link.lock,
               allowed: link.allowed,
+              levels: link.levels,
               guests: links.guests(link),
               password: links.passwordOf(link),
               expires_at: link.expires_at,
@@ -131,7 +135,7 @@ export function mountShare(app: Express, deps: ShareDeps): void {
       for (const email of Array.isArray(b.allowed) ? b.allowed.map((x) => plainEmail(String(x))) : []) {
         const known = before.includes(email) ? null : store.userByEmail(email);
         const m = known && store.membership(item.workspace_id, known.id);
-        if (known && m?.status === "active" && library.canSeeItem({ userId: known.id, workspaceId: item.workspace_id, role: m.role }, item)) throw new ShareError(400, tr`${known.name || email} a déjà accès.`);
+        if (known && m?.status === "active" && library.seesPlace({ userId: known.id, workspaceId: item.workspace_id, role: m.role }, item)) throw new ShareError(400, tr`${known.name || email} a déjà accès.`);
       }
       const link = links.save({ workspaceId: item.workspace_id, kind: item.kind as SharedKind, ref: item.ref, by: viewer.userId }, b);
       const { mailer } = deps;
@@ -161,7 +165,8 @@ export function mountShare(app: Express, deps: ShareDeps): void {
   const find = (token: string): Visit | null => {
     const link = /^[\w-]{22}$/.test(token) ? links.byToken(token) : null;
     const item = link && library.itemByRef(link.workspace_id, link.kind, link.ref);
-    if (!link || !item) return null;
+    // In the archives: the link waits closed, and works again if the page comes back.
+    if (!link || !item || library.isGone(item.ref, [item.kind])) return null;
     const active = store.members(link.workspace_id).filter((m) => m.status === "active");
     const by = active.find((m) => m.id === link.created_by) ?? active.find((m) => m.role === "owner");
     const user = by && store.userById(by.id);
@@ -218,6 +223,29 @@ export function mountShare(app: Express, deps: ShareDeps): void {
     return null;
   };
 
+  const realPage = (v: Visit) => `/id/library/go/${encodeURIComponent(v.item.id)}`;
+  /** This account in the link's team: its member, or a guest with nothing yet. Null for someone put out of the team. */
+  const viewerIn = (v: Visit, user: User): Viewer | null => {
+    const m = store.membership(v.link.workspace_id, user.id);
+    return m && m.status !== "active" ? null : { userId: user.id, workspaceId: v.link.workspace_id, role: m?.role ?? "guest" };
+  };
+  /**
+   * Someone whose address may do more than read. Their pass says they proved it with a code, so the address's level goes
+   * to the account of this browser, else to the account of that address (made now if needed). An account that already
+   * belongs to a team is never opened from here: it signs in as usual. Null: the page to read.
+   */
+  const welcome = (v: Visit, req: Request, res: Response): string | null => {
+    const email = links.readPass(cookie(req, passCookie(v.link)))?.email;
+    if (!email || links.levelOf(v.link, email) === "view") return null;
+    const here = deps.currentUser(req);
+    const user = here ?? store.userByEmail(email) ?? store.createUser(email, email.split("@")[0]);
+    if (!viewerIn(v, user)) return null;
+    links.bind(v.link, email, user.id);
+    if (!here && store.membershipsOf(user.id).length) return `/id/login?next=${encodeURIComponent(realPage(v))}`;
+    deps.enter(res, here ? null : user, v.link.workspace_id);
+    return realPage(v);
+  };
+
   const viewPage = (v: Visit, body: string, kind: "doc" | "sheet" | "board"): string => {
     const base = `/id/s/${v.link.token}`;
     const downloads = v.link.allow_download ? formatsFor(v.item.kind).filter(NO_PDF) : [];
@@ -233,12 +261,15 @@ export function mountShare(app: Express, deps: ShareDeps): void {
       // Someone of the team goes to the real page, with their own rights.
       const found = req.query.view === "1" ? null : find(String(req.params.token));
       const user = found && deps.currentUser(req);
-      if (found && user) {
-        const m = store.membership(found.link.workspace_id, user.id);
-        if (m?.status === "active" && library.canSeeItem({ userId: user.id, workspaceId: found.link.workspace_id, role: m.role }, found.item)) return res.redirect(`/id/library/go/${encodeURIComponent(found.item.id)}`);
+      const viewer = found && user ? viewerIn(found, user) : null;
+      if (found && viewer && library.canSeeItem(viewer, found.item)) {
+        deps.enter(res, null, found.link.workspace_id);
+        return res.redirect(realPage(found));
       }
       const v = enter(req, res);
       if (!v) return;
+      const to = req.query.view === "1" ? null : welcome(v, req, res);
+      if (to) return res.redirect(to);
       if (v.item.kind === "write") {
         const doc = await exporter.markdownOf(v.reader, v.item);
         // The document's own pictures are behind the team's sign-in: they go through this link instead.
