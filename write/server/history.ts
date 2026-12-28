@@ -60,6 +60,14 @@ export class History {
     }
   }
 
+  /** Forgets every version of a document that is erased. */
+  async remove(docId: string): Promise<void> {
+    clearTimeout(this.pending.get(docId)?.timer);
+    this.pending.delete(docId);
+    await this.writing.get(docId)?.catch(() => undefined);
+    await fs.rm(this.folder(docId), { recursive: true, force: true });
+  }
+
   async load(docId: string, versionId: string): Promise<Y.Doc | null> {
     if (!/^v[0-9]{13}[a-z0-9]{0,4}$/.test(versionId)) return null;
     try {

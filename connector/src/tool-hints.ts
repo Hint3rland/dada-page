@@ -67,6 +67,10 @@ export const TOOL_HINTS: Record<string, Hint> = {
   check_move: R,
   // Only asks: an owner confirms on the page. But what follows leaves this team's space.
   start_move: { kind: "write", outside: true },
+  ask_to_delete: W, // asks the person in the chat; nothing goes without their yes
+  answer_deletion: D, // the person's yes, in words: to the archives
+  ask_to_delete_state: R, // the card only, hidden from the model
+  answer_deletion_card: D, // the card's buttons only: to the archives, or out of them for good
   make_set: W,
   add_tab: W,
   remove_tab: W,

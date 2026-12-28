@@ -1,6 +1,7 @@
 import { App, applyDocumentTheme, applyHostFonts, applyHostStyleVariables, type McpUiHostContext } from "@modelcontextprotocol/ext-apps";
 import "./decision-card.css";
 import { WHY_ASK } from "../src/why-ask.js";
+import { removalDetail, removalEffect, removalQuestion, type RemovalAsked } from "../src/removal-words.js";
 import { say, setLang } from "./lang.js";
 
 /**
@@ -9,6 +10,7 @@ import { say, setLang } from "./lang.js";
  * The detail of a change is one quiet link away, never a step to go through.
  * Once answered, one line stays, whichever way the answer came: these buttons, a "yes" written in the chat,
  * or a click in Dada Page. The card asks the server when it opens, and again while it waits.
+ * Deleting is asked here too: same card, "Keep" and "Delete" (see "Deleting" below).
  * It is the only card of the connector.
  */
 interface Asked {
@@ -111,8 +113,10 @@ app.ontoolresult = (result) => {
 
 /** The question, at once. Its buttons wake up when the server says it still stands. */
 function start(given: unknown) {
+  if (asked || removal) return;
+  if ((given as Partial<Removal> | null | undefined)?.request_id) return startRemoval(given as Removal);
   const data = given as Partial<Asked> | null | undefined;
-  if (asked || !data?.question || !data.changes?.length) return;
+  if (!data?.question || !data.changes?.length) return;
   asked = data as Asked;
   changes = asked.changes;
   if (!organisation && typeof kept?.toolInput?.organisation === "string") organisation = kept.toolInput.organisation;
@@ -158,11 +162,15 @@ async function open() {
     watch();
   } catch (error) {
     console.warn(error);
-    // No buttons that would not work. A word in the chat always does.
-    preview.hidden = buttons.hidden = listEl.hidden = true;
-    hintEl.textContent = say("Answer in the chat: yes, no, or what to change.", "Réponds dans le chat : oui, non, ou ce qu'il faut changer.");
-    hintEl.hidden = false;
+    inWords(say("Answer in the chat: yes, no, or what to change.", "Réponds dans le chat : oui, non, ou ce qu'il faut changer."));
   }
+}
+
+/** No buttons that would not work. A word in the chat always does. */
+function inWords(line: string) {
+  preview.hidden = buttons.hidden = listEl.hidden = true;
+  hintEl.textContent = line;
+  hintEl.hidden = false;
 }
 
 /** Answered some other way, or out of date: says so on one line. False while the question still stands. */
@@ -189,6 +197,7 @@ let last = 0;
 async function look() {
   if (closed || busy || document.hidden || Date.now() - last < 3000) return;
   last = Date.now();
+  if (removal) return void (await lookRemoval(true).catch(() => null));
   const now = await where(true).catch(() => null);
   if (now && !busy && !closed) settle(now);
 }
@@ -231,14 +240,15 @@ function drawList(all = changes.length <= SHOWN) {
       return row;
     }),
   );
-  if (!all) {
-    const row = Object.assign(document.createElement("li"), { className: "more" });
-    const more = Object.assign(document.createElement("button"), { className: "more", textContent: say(`See all ${changes.length} changes`, `Voir les ${changes.length} changements`) });
-    more.addEventListener("click", () => drawList(true));
-    row.append(more);
-    listEl.append(row);
-  }
+  if (!all) drawMore(say(`See all ${changes.length} changes`, `Voir les ${changes.length} changements`), () => drawList(true));
   listEl.hidden = false;
+}
+function drawMore(label: string, open: () => void) {
+  const row = Object.assign(document.createElement("li"), { className: "more" });
+  const more = Object.assign(document.createElement("button"), { className: "more", textContent: label });
+  more.addEventListener("click", open);
+  row.append(more);
+  listEl.append(row);
 }
 
 const waiting = (names: string[]) =>
@@ -317,8 +327,106 @@ async function answer(decision: "keep" | "refuse") {
   }
 }
 
-keepBtn.addEventListener("click", () => answer("keep"));
-refuseBtn.addEventListener("click", () => answer("refuse"));
+// ---------- Deleting: pages and folders to the archives, or the archives emptied ----------
+
+interface Removal extends RemovalAsked {
+  request_id: string;
+}
+/** The question, when it is about deleting. */
+let removal: Removal | null = null;
+let removalTicket = "";
+const removalVerb = (kind: Removal["kind"]) => (kind === "empty" ? say("Erase", "Effacer") : say("Delete", "Supprimer"));
+
+function startRemoval(data: Removal) {
+  if (!data.entries?.length) return;
+  removal = data;
+  if (!organisation && typeof kept?.toolInput?.organisation === "string") organisation = kept.toolInput.organisation;
+  const several = data.entries.length > 1;
+  questionEl.textContent = removalQuestion(data, say);
+  aboutEl.textContent = several ? removalEffect(data, say) : [removalDetail(data.entries[0]!, say), removalEffect(data, say)].filter(Boolean).join(". ");
+  card.classList.toggle("several", several);
+  if (several) drawRemovals();
+  refuseBtn.textContent = say("Keep", "Garder");
+  keepBtn.textContent = removalVerb(data.kind);
+  keepBtn.disabled = refuseBtn.disabled = true;
+  buttons.hidden = false;
+  card.hidden = false;
+  lookRemoval(false)
+    .then((settled) => settled || watch())
+    .catch((error) => {
+      console.warn(error);
+      inWords(data.kind === "empty" ? say("Empty the archives in Dada Page, at the bottom of the home page.", "Vide les archives dans Dada Page, en bas de l'accueil.") : say("Answer in the chat: yes or no.", "Réponds dans le chat : oui ou non."));
+    });
+}
+
+function drawRemovals(all = removal!.entries.length <= SHOWN) {
+  const { entries } = removal!;
+  listEl.replaceChildren(
+    ...(all ? entries : entries.slice(0, SHOWN - 1)).map((e) => {
+      const row = Object.assign(document.createElement("li"), { className: "plain" });
+      const text = Object.assign(document.createElement("span"), { className: "text" });
+      text.append(Object.assign(document.createElement("span"), { textContent: e.title }), Object.assign(document.createElement("span"), { className: "what", textContent: removalDetail(e, say) }));
+      row.append(text);
+      return row;
+    }),
+  );
+  if (!all) drawMore(say(`See all ${entries.length}`, `Voir les ${entries.length}`), () => drawRemovals(true));
+  listEl.hidden = false;
+}
+
+/** Asks where it stands. True once nothing waits any more: the card is folded. */
+async function lookRemoval(refresh: boolean): Promise<boolean> {
+  const res = await call("ask_to_delete_state", { request_id: removal!.request_id, ...(refresh ? { refresh } : {}) });
+  const now = res.structuredContent as { state?: string; ticket?: string } | undefined;
+  if (res.isError || !now?.state) throw new Error(words(res));
+  if (busy || closed) return closed;
+  if (now.state === "waiting") {
+    if (!refresh) {
+      if (!now.ticket) throw new Error("no ticket");
+      removalTicket = now.ticket;
+      keepBtn.disabled = refuseBtn.disabled = false;
+    }
+    return false;
+  }
+  if (now.state === "changed") fold(questionEl.textContent!, say("This question is out of date. Ask again in the chat.", "Cette question n'est plus à jour. Redemande dans le chat."));
+  else foldRemoval(now.state === "done");
+  return true;
+}
+
+function foldRemoval(done: boolean, failed: string[] = []) {
+  const { kind, entries } = removal!;
+  const names = entries.length > 3 ? say(`${entries.length} items`, `${entries.length} éléments`) : entries.map((e) => e.title).join(", ");
+  if (!done) return fold(say("Kept, nothing changed", "Gardé, rien n'a changé"), names);
+  const after = kind === "empty" ? "" : say("In the archives, at the bottom of the home page.", "Dans les archives, en bas de l'accueil.");
+  fold(kind === "empty" ? say("Erased", "Effacé") : say("Deleted", "Supprimé"), failed.length ? say(`Could not do: ${failed.join(", ")}.`, `Pas pu : ${failed.join(", ")}.`) : [names, after].filter(Boolean).join(". "));
+}
+
+async function answerRemoval(yes: boolean) {
+  if (!removal || !removalTicket || busy || closed) return;
+  busy = true;
+  const pressed = yes ? keepBtn : refuseBtn;
+  const label = pressed.textContent;
+  pressed.textContent = yes ? (removal.kind === "empty" ? say("Erasing…", "Effacement…") : say("Deleting…", "Suppression…")) : say("Keeping…", "Un instant…");
+  card.inert = true;
+  try {
+    const res = await call("answer_deletion_card", { request_id: removal.request_id, ticket: removalTicket, answer: yes ? "yes" : "no" });
+    const now = res.structuredContent as { state?: string; failed?: string[] } | undefined;
+    if (res.isError || !now?.state) throw new Error(words(res));
+    foldRemoval(now.state === "done", now.failed);
+    app.updateModelContext({ content: [{ type: "text", text: words(res) }] }).catch(() => {});
+  } catch (error) {
+    console.warn(error);
+    pressed.textContent = label;
+    busy = false;
+    if (!(await lookRemoval(true).catch(() => false))) aboutEl.textContent = say("That did not work. Try again.", "Cela n'a pas marché. Réessaie.");
+  } finally {
+    busy = false;
+    card.inert = false;
+  }
+}
+
+keepBtn.addEventListener("click", () => (removal ? answerRemoval(true) : answer("keep")));
+refuseBtn.addEventListener("click", () => (removal ? answerRemoval(false) : answer("refuse")));
 openEl.addEventListener("click", (event) => {
   event.preventDefault();
   if (link) app.openLink({ url: link });

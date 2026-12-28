@@ -108,12 +108,14 @@ export class Covers {
   list(viewer: Viewer): Record<string, CoverOut> {
     const rows = this.db.prepare("SELECT workspace_id, ref, kind, source, version, url, mime, CASE WHEN bytes IS NULL THEN NULL ELSE x'00' END AS bytes, text, updated_by, updated_at FROM lib_covers WHERE workspace_id = ?").all(viewer.workspaceId) as unknown as CoverRow[];
     const folders = this.library.visibleFolders(viewer);
-    const items = this.db.prepare("SELECT ref, folder_id FROM lib_items WHERE workspace_id = ?").all(viewer.workspaceId) as { ref: string; folder_id: string | null }[];
+    const items = this.db.prepare("SELECT ref, folder_id, deleted_at FROM lib_items WHERE workspace_id = ?").all(viewer.workspaceId) as { ref: string; folder_id: string | null; deleted_at: string | null }[];
+    const gone = new Set(items.filter((i) => i.deleted_at).map((i) => i.ref));
     const where = new Map(items.map((i) => [i.ref, i.folder_id]));
     const out: Record<string, CoverOut> = {};
     for (const row of rows) {
       let visible: boolean;
-      if (row.ref.startsWith("fld_") || folders.has(row.ref)) visible = folders.has(row.ref);
+      if (gone.has(row.ref)) visible = false;
+      else if (row.ref.startsWith("fld_") || folders.has(row.ref)) visible = folders.has(row.ref);
       else if (where.has(row.ref)) {
         const folderId = where.get(row.ref) ?? null;
         visible = folderId === null ? viewer.role !== "guest" : folders.has(folderId);

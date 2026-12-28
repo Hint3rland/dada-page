@@ -12,7 +12,9 @@ import { Browser, fakeBridge, signInWithCode } from "./helpers.ts";
 
 const PORT = Number(process.env.PORT ?? 4779);
 const base = `http://localhost:${PORT}`;
-const config = loadConfig({ DADA_PUBLIC_URL: base, DADA_DATA_DIR: ":memory:", DADA_INTERNAL_SECRET: "s3cret" });
+// Renaming or erasing a page: the check that drives this screen answers here (web: tests/browser/dada-favorites.ts).
+const BRICKS = "http://localhost:4781";
+const config = loadConfig({ DADA_PUBLIC_URL: base, DADA_DATA_DIR: ":memory:", DADA_INTERNAL_SECRET: "s3cret", ARTIFACT_SERVER_INTERNAL_URL: BRICKS, DADA_CONNECTOR_INTERNAL_URL: BRICKS });
 const store = new Store(":memory:");
 const mailer = new LogMailer();
 const { app } = await createApp(config, store, { mailer, bridge: fakeBridge() as unknown as ArtifactServerBridge, social: [] });

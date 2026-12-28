@@ -68,9 +68,9 @@ describe("keeping a proposal from the agent's chat", () => {
     const c = await connect(createServer({ client: core.artifacts, library: core.lib }));
     // A card means "Dada Page needs you": publishing, filing and following tasks never show one.
     const withCard = (await c.listTools()).tools.filter((t) => (t._meta?.ui as { resourceUri?: string } | undefined)?.resourceUri || t._meta?.["ui/resourceUri"]);
-    expect(withCard.map((t) => t.name).sort()).toEqual(["answer_proposal_card", "ask_to_publish", "ask_to_publish_state"]);
+    expect(withCard.map((t) => t.name).sort()).toEqual(["answer_deletion_card", "answer_proposal_card", "ask_to_delete", "ask_to_delete_state", "ask_to_publish", "ask_to_publish_state"]);
     // What the card calls is for the card, not the model.
-    for (const name of ["answer_proposal_card", "ask_to_publish_state"]) expect((withCard.find((t) => t.name === name)?._meta as { ui?: { visibility?: string[] } })?.ui?.visibility).toEqual(["app"]);
+    for (const name of ["answer_deletion_card", "answer_proposal_card", "ask_to_delete_state", "ask_to_publish_state"]) expect((withCard.find((t) => t.name === name)?._meta as { ui?: { visibility?: string[] } })?.ui?.visibility).toEqual(["app"]);
     expect((await c.listResources()).resources.filter((r) => r.uri.startsWith("ui://")).map((r) => r.uri)).toEqual([DECISION_CARD_URI]);
   });
 

@@ -27,6 +27,8 @@ h1 { margin: 0; font-size: 15px; font-weight: 500; line-height: 1.4; overflow-wr
 .list input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--fg); cursor: pointer; }
 .list .text { min-width: 0; display: flex; flex-wrap: wrap; gap: 0 10px; overflow-wrap: anywhere; }
 .list .what { color: var(--muted); }
+/* What a deletion takes away: nothing to tick. */
+.list li.plain { min-height: 40px; padding: 8px 0; }
 .list li.off .text { opacity: .55; }
 .list li.more { border-bottom: 0; }
 .list a { flex: none; }

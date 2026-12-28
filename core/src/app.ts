@@ -18,6 +18,7 @@ import { signInRoutes } from "./signin.ts";
 import { socialFromEnv, type SocialProvider } from "./social.ts";
 import { Library, type Folder } from "./library.ts";
 import { mountLibrary } from "./library-routes.ts";
+import type { PageKeepers } from "./archives.ts";
 import { agentLabel, mountAgents } from "./agents.ts";
 import { mountVersions, VersionStore } from "./versions.ts";
 import { Work, WorkError } from "./work.ts";
@@ -357,7 +358,7 @@ export async function createApp(
       const mine = library.access
         .projectsOfUser(user.id)
         .map((m) => ({ m, f: library.folder(m.project_id) }))
-        .filter((x) => x.f && x.f.workspace_id === workspace.id);
+        .filter((x) => x.f && x.f.workspace_id === workspace.id && !x.f.deleted_at);
       const cards = mine.map((x) => `<a class="card" href="/id/projects/${esc(x.f!.id)}"><b>${esc(x.f!.name)}</b><span>${esc(library.access.roleDef(workspace.id, x.f!.id, x.m.role)?.label ?? "")}</span></a>`).join("");
       return res.send(
         page({
@@ -982,6 +983,29 @@ export async function createApp(
         return null;
       }
     };
+  // Renaming or erasing a page, where it is kept. Core has checked the person's rights.
+  const told = async (r: globalThis.Response, who: string): Promise<void> => {
+    if (!r.ok) throw new Error(`${who} answered ${r.status}`);
+  };
+  const tellPageServer = async (action: "rename" | "erase", body: object): Promise<void> => {
+    if (!config.internalSecret) throw new Error("DADA_INTERNAL_SECRET is not set");
+    const r = await fetch(`${config.artifactServerUrl}/api/v1/dada/pages/${action}`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-dada-internal-secret": config.internalSecret },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(60_000),
+    });
+    if (!r.ok) throw new Error(`the page server answered ${r.status}`);
+  };
+  const pageServer: PageKeepers["artifacts"] = {
+    rename: (ref, title) => tellPageServer("rename", { artifactId: ref, name: title }),
+    erase: (ref) => tellPageServer("erase", { artifactId: ref }),
+  };
+  const docServer: PageKeepers["docs"] = {
+    rename: async (viewer, ref, title) =>
+      told(await toConnector(`/internal/doc/${encodeURIComponent(ref)}/title`, store.userById(viewer.userId)!, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ title }), signal: AbortSignal.timeout(20_000) }), "Dada Doc"),
+    erase: async (viewer, ref) => told(await toConnector(`/internal/doc/${encodeURIComponent(ref)}`, store.userById(viewer.userId)!, { method: "DELETE", signal: AbortSignal.timeout(20_000) }), "Dada Doc"),
+  };
   mountLibrary(app, {
     store,
     library,
@@ -992,6 +1016,10 @@ export async function createApp(
     bearerUser,
     mentions: { mailer, product: PRODUCT, publicUrl: config.publicUrl, notifier },
     embedOrigins: config.embedOrigins,
+    internalCall: (req) => Boolean(config.internalSecret) && secretsEqual(req.get("x-dada-internal-secret") ?? "", config.internalSecret!),
+    keepers: () => ({ sheets, canvases, artifacts: pageServer, docs: docServer }),
+    agentOf: async (req) => (await actor(req))?.agent ?? null,
+    onRemoval: (viewer, removal, titles, agent) => notifier.removed(removal, titles, viewer.userId, { id: agent.id, name: agent.name, role: "agent" }),
   });
   // Living pages: shared data and questions to the agent, for published pages.
   const aiConfig = aiConfigFromEnv(process.env);
@@ -1456,7 +1484,7 @@ ${from}<p class="lead" style="text-align:center">C'est le même agent, avec le m
     body: tr`<div class="apps"><span class="ic">${/claude/i.test(clientName) ? icons.claude : `<b>${esc(clientName.slice(0, 1).toUpperCase())}</b>`}</span><span class="dots">· · ·</span><span class="ic">${logoSvg("width:30px;height:30px")}</span></div>
 <h1 style="text-align:center;font-size:28px">${esc(clientName)} veut rejoindre ${team ? esc(team) : esc(PRODUCT)} comme ton agent</h1>
 ${from}<p class="lead" style="text-align:center">Connecté en tant que <b>${esc(user?.name ?? "")}</b>. ${mine.length ? tr("Une reconnexion garde le même agent, avec le même identifiant.") : tr`Ce que fera l'agent s'affichera « ${esc(agentName)} · pour ${esc(user?.name ?? "toi")} ».`}</p>
-<ul class="perm">${perm(tr("Publier et mettre à jour des pages en ton nom"))}${perm(tr("Lire les pages et les commentaires de ton espace"))}${perm(tr("Jamais supprimer une page, ni changer qui y a accès"))}</ul>
+<ul class="perm">${perm(tr("Publier et mettre à jour des pages en ton nom"))}${perm(tr("Lire les pages et les commentaires de ton espace"))}${perm(tr("Jamais supprimer une page sans ton accord, ni changer qui y a accès"))}</ul>
 <form method="post" action="/id/interaction/${esc(uid)}/consent" style="display:flex;flex-direction:column;gap:12px">
 ${choice}
 <button class="btn primary" name="decision" value="allow">Autoriser</button>

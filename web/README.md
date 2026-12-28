@@ -117,3 +117,17 @@ Always rebuild `dist/web` before deploying.
 - The other screens (core, Médias, Sheet, Canvas, Docs, the Deck editor) follow the same choice. The interface keeps it on the device (`dada-lang` in localStorage) and in a cookie of the same name, which the server reads. No choice means English.
 - In those screens too, French is written in the code, through `tr`, and English comes from `core/src/lang/en.json`, `en-apps.json`, `en-scripts.json` and `write/web/en.ts`. A new text without its English line fails `core/test/lang.test.ts`. Names, comments and content written by people are never translated.
 - Agents read English: tool descriptions and the cards in Claude or ChatGPT (French when the agent app is in French).
+
+## Patch 0144 (27 Dec): favourites in the side menu
+
+- The side menu lists only the projects and folders the person keeps as favourites, then « À ranger ». Every project is on the home page. What was deleted is there too, at the bottom, under « Archives ».
+- The star on a card (on hover) or « ⋯ » adds or removes a favourite. Favourites are personal and kept by core (`PUT /id/api/library/folders/:id/favorite`).
+- One « ⋯ » menu for a project or a folder (`dada/folder-menu.tsx`): in the side menu, on a card, and beside the name of the open folder. « Changer la couverture » of a folder is in it.
+- One « ⋯ » menu for a page of any kind (`dada/page-menu.tsx`): on its card, on its line in the list, and once open. « Renommer », « Changer la couverture », « Supprimer ». A Doc, a Sheet and a Canvas keep the « ⋯ » of their own bar: it asks the app with a message (`dada-page-menu`).
+- « Supprimer » puts a page, a folder with all it holds or a project in the archives (`dada/archives.tsx`): nobody sees or opens it, its public link closes, and « Restaurer » brings everything back as it was. For the public link of a Web page or a Deck, this server asks core (`POST /id/api/library/gone`, remembered 5 seconds); if core does not answer, the last answer holds.
+- « Vider les archives » erases for good, after a question. Only a lead of the project may, or someone for a page they made and deleted. Core (`core/src/archives.ts`) asks each brick to erase what it keeps; here `src/local/dada-pages.ts` (`POST /api/v1/dada/pages/erase` and `/rename`, with `DADA_INTERNAL_SECRET`). What fails stays in the archives. The photos and videos of the media library stay, and so do backups and the version history kept by core.
+- « Archiver le projet » is gone from the menus: there is one place to put things away. The projects archived before are listed in the archives, can be opened and restored, and emptying leaves them alone.
+- Deleting, emptying and renaming this way are for people in their browser: core refuses an agent. An agent asks its person first, in the chat (`core/src/removals.ts`, the connector's `ask_to_delete`).
+- To ship: core, connector and write first or together, then this server.
+- « Nouveau » on the home page also makes a project.
+- Check: `tests/browser/dada-favorites.ts` with core's `test/dev-nav.ts`.

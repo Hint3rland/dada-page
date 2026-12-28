@@ -195,7 +195,7 @@ export class MediaAccess {
       }
     }
     return [...folders].map((folder_id) => {
-      // A deleted folder has no project any more: it answers for itself (see Library.deleteFolder).
+      // A folder that is no longer there answers for itself.
       const project_id = this.library.projectIdOf(folder_id) ?? folder_id;
       return { folder_id, project_id, private: this.library.access.filesPrivate(project_id) };
     });
