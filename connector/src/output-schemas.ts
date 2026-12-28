@@ -64,6 +64,7 @@ export const OUTPUT_SCHEMAS: Record<string, z.ZodType> = {
     tasks: list("With project: its tasks.", task),
   }),
   check_project: shape({ ready: bool("true when someone else can take the project over."), ok: num("Checks passed."), total: num("Checks in all."), checks: list("Each check: id, state, fix_by, things."), link }),
+  list_openings: shape({ days: num("How many days back this looks."), pages: list("Pages with a link or an opening: page_id, name, kind, count, openings (name, email, via, version, at), link.") }),
   create_task: shape({ task: task.nullish(), existed: bool("true when a task with this key was already there."), project: str("The project's name.") }),
   take_task: shape({ task: task.nullish() }),
   update_task: shape({ task: task.nullish() }),

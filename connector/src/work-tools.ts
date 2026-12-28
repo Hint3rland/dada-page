@@ -147,6 +147,11 @@ async function readinessNote(library: LibraryClient, projectId: string): Promise
   }
 }
 
+interface OpeningsJson {
+  days: number;
+  pages: { ref: string; kind: string; title: string; link: string; count: number; openings: { name: string; email: string | null; via: string; version: number | null; at: string }[] }[];
+}
+
 export function registerWorkTools(server: McpServer, client: ArtifactServerClient, library: LibraryClient, editorBase?: string): void {
   server.registerTool(
     "list_tasks",
@@ -185,6 +190,36 @@ export function registerWorkTools(server: McpServer, client: ArtifactServerClien
         const p = await findProject(library, project);
         const r = await library.core<ReadinessJson>("GET", `/projects/${p.id}/readiness`);
         return ok(r.for_agent, { ready: r.ready, ok: r.ok, total: r.total, checks: r.checks.map((c) => ({ id: c.id, state: c.state, fix_by: c.fix_by, things: c.things })), link: r.link });
+      }),
+  );
+
+  server.registerTool(
+    "list_openings",
+    {
+      title: "Who opened a page",
+      description:
+        "Who opened a page, or the pages of a project, from outside the team, and when: guests, and visitors who came by a link (with their address when the page asks for it, else only how they came in). Use it when the person asks who saw or opened something. Visits of the team and of agents are never counted, and a visitor may refuse to be: no opening does not prove nobody read it. Give page_id, or project.",
+      inputSchema: z.object({
+        page_id: z.string().optional().describe("The id of a page, deck, document, sheet or canvas (find it with search_library)."),
+        project: z.string().optional().describe("Project name or id: all its pages."),
+        days: z.number().int().min(1).max(365).optional().describe("Only the last days, for example 7 for this week. Everything is kept for 365 days."),
+      }),
+    },
+    async ({ page_id, project, days }) =>
+      guard(async () => {
+        if (!page_id && !project) throw new Error("Give page_id or project.");
+        const place = page_id ? `ref=${encodeURIComponent(page_id)}` : `project=${encodeURIComponent((await findProject(library, project!)).id)}`;
+        const r = await library.core<OpeningsJson>("GET", `/openings?${place}${days ? `&days=${days}` : ""}`);
+        const span = days ? `in the last ${days} day(s)` : "in the last 12 months";
+        const lines = r.pages.map((p) => {
+          const shown = p.openings.slice(0, 20);
+          const who = shown.map((o) => `  - ${o.name}${o.email && o.email !== o.name ? ` (${o.email})` : ""}, ${o.at}${o.version ? `, version ${o.version}` : ""}`);
+          return [`- "${p.title}" [page_id ${p.ref}]: ${p.count ? `${p.count} opening(s)` : "not opened"}`, ...who, ...(p.count > shown.length ? [`  - and ${p.count - shown.length} earlier`] : [])].join("\n");
+        });
+        return ok(`${lines.length ? `Openings ${span}, times in UTC:\n${lines.join("\n")}` : `No opening ${span}.`}\nVisits of the team and of agents are not counted.`, {
+          days: r.days,
+          pages: r.pages.map((p) => ({ page_id: p.ref, name: p.title, kind: p.kind, count: p.count, openings: p.openings, link: library.link(p.link) })),
+        });
       }),
   );
 

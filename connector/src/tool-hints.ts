@@ -42,6 +42,7 @@ export const TOOL_HINTS: Record<string, Hint> = {
   // Tasks, proposals, skills, roles
   list_tasks: R,
   check_project: R,
+  list_openings: R,
   create_task: W,
   take_task: W,
   update_task: W,

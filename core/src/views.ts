@@ -1,6 +1,8 @@
 /** Plain server-rendered pages, in the shared Dada look (design/tokens.css). French first; strings sit in one place. */
 import { AsyncLocalStorage } from "node:async_hooks";
-import { lang, live, tr, trScript } from "./lang/index.ts";
+import { readFileSync } from "node:fs";
+import { whenWords } from "./assets/when.js";
+import { lang, live, locale, tr, trScript } from "./lang/index.ts";
 
 /**
  * Per request: is this page shown inside the app (a frame, or ?embed=1)? Then it draws no header of its own,
@@ -521,12 +523,19 @@ main.col table{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}
 export const FONTS = `<style>@font-face{font-family:Inter;font-style:normal;font-weight:100 900;font-display:swap;src:url(/id/assets/inter.woff2) format("woff2")}
 @font-face{font-family:"Instrument Serif";font-style:normal;font-weight:400;font-display:swap;src:url(/id/assets/display.woff2) format("woff2")}</style>`;
 
+/** whenWords(iso, locale), for a page's script. */
+export const WHEN_JS = readFileSync(new URL("./assets/when.js", import.meta.url), "utf8").replace("export function", "function");
+/** A moment, written in the server's usual time zone; the page's script writes it again in the reader's. */
+export const timeTag = (iso: string): string => `<time datetime="${esc(iso)}">${esc(whenWords(iso, locale(), "Europe/Paris"))}</time>`;
+const localTimes = () => `<script>(()=>{${WHEN_JS}
+(window.dadaTimes = () => { for (const t of document.querySelectorAll("time[datetime]")) t.textContent = whenWords(t.dateTime, "${locale()}"); })();})()</script>`;
+
 const SCRIPT = `<script>
 (()=>{/* Project tabs switch in place: no full reload, the address follows. */
 const sel='[data-swap] a[href],a[data-tab],.skw a.it[href]';const cache=new Map();
 const get=u=>{const c=cache.get(u);if(c&&Date.now()-c.t<15000)return c.p;const p=fetch(u,{credentials:'same-origin',headers:{accept:'text/html'}}).then(r=>{if(!r.ok||r.redirected)throw 0;return r.text()});p.catch(()=>cache.delete(u));cache.set(u,{t:Date.now(),p});return p};
 const show=(html,url,push)=>{const d=new DOMParser().parseFromString(html,'text/html');const nm=d.querySelector('main'),m=document.querySelector('main');if(!nm||!m)throw 0;
-m.className=nm.className;m.innerHTML=nm.innerHTML;document.title=d.title;const up=d.querySelector('link[rel="up"]'),cur=document.querySelector('link[rel="up"]');
+m.className=nm.className;m.innerHTML=nm.innerHTML;window.dadaTimes&&dadaTimes();document.title=d.title;const up=d.querySelector('link[rel="up"]'),cur=document.querySelector('link[rel="up"]');
 if(cur&&up)cur.setAttribute('href',up.getAttribute('href'));else if(up)document.head.appendChild(up.cloneNode());else if(cur)cur.remove();
 if(push)history.pushState({swap:1},'',url);try{parent!==window&&parent.postMessage({type:'dada-core-nav',path:location.pathname+location.search,title:d.title,up:up&&up.getAttribute('href')},location.origin)}catch(e){}};
 const go=(url,push)=>{const m=document.querySelector('main');m&&m.classList.add('swapping');
@@ -599,19 +608,19 @@ export function page(opts: { title: string; body: string; user?: { name: string 
   const main = opts.viewer ? `vw${opts.embed ? " embed" : ""}` : `col${opts.wide ? " wide" : ""}${opts.full ? " full" : ""}${opts.embed ? " embed" : ""}`;
   // The page one level up, for the app's back arrow when this page shows inside it.
   const up = opts.up ? `<link rel="up" href="${esc(opts.up)}">` : "";
-  if (opts.embed) return `${head(opts.title)}${up}<main class="${main}">${opts.body}</main>${trScript(SCRIPT)}</body></html>`;
+  if (opts.embed) return `${head(opts.title)}${up}<main class="${main}">${opts.body}</main>${trScript(SCRIPT)}${localTimes()}</body></html>`;
   const nav = opts.user
     ? tr`<nav><a href="/">Ouvrir Dada Page</a></nav>`
     : "";
   return `${head(opts.title)}${up}<div class="wrap"><header class="top">${brand}${nav}</header>
-<main class="${main}">${opts.body}</main></div>${trScript(SCRIPT)}</body></html>`;
+<main class="${main}">${opts.body}</main></div>${trScript(SCRIPT)}${localTimes()}</body></html>`;
 }
 
 /** Sign-in pages: one short column in the middle, like the mock-ups. */
 export function authPage(opts: { title: string; body: string; signedIn?: boolean }): string {
   const right = opts.signedIn ? tr`<nav><a href="/id/logout">Se déconnecter</a></nav>` : "";
   return `${head(opts.title)}<div class="wrap"><header class="top">${brand}${right}</header>
-<main class="mid"><div class="box">${opts.body}</div></main></div>${trScript(SCRIPT)}</body></html>`;
+<main class="mid"><div class="box">${opts.body}</div></main></div>${trScript(SCRIPT)}${localTimes()}</body></html>`;
 }
 
 export function errorBox(message: string | undefined): string {

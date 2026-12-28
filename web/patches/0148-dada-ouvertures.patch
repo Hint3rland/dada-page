@@ -1,0 +1,609 @@
+From e28debbd1521744a1dcbd92d0c6c51593eb67330 Mon Sep 17 00:00:00 2001
+From: christophedbr <88616489+christophedbr@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 16:58:08 +0000
+Subject: [PATCH] Dada: compter les ouvertures par lien public, et les montrer
+ dans Partager
+
+---
+ apps/web/src/dada/card-meta.tsx              |  14 +++
+ apps/web/src/dada/comments.tsx               |   2 +-
+ apps/web/src/dada/dada-shell.tsx             |   4 +-
+ apps/web/src/dada/dada.css                   |  12 ++
+ apps/web/src/dada/here.tsx                   |  23 ++--
+ apps/web/src/dada/i18n.ts                    |  11 ++
+ apps/web/src/dada/icons.tsx                  |   1 +
+ apps/web/src/dada/share.tsx                  |  88 ++++++++++++++-
+ apps/web/src/review/review-preview.tsx       |   2 +-
+ src/application/dada-open-log.ts             |  40 ++++++-
+ src/http/create-http-app.ts                  |  34 ++++++
+ tests/conformance/dada-link-openings.test.ts | 112 +++++++++++++++++++
+ 12 files changed, 318 insertions(+), 25 deletions(-)
+ create mode 100644 tests/conformance/dada-link-openings.test.ts
+
+diff --git a/apps/web/src/dada/card-meta.tsx b/apps/web/src/dada/card-meta.tsx
+index 4d7f9e2..73ecfa3 100644
+--- a/apps/web/src/dada/card-meta.tsx
++++ b/apps/web/src/dada/card-meta.tsx
+@@ -28,6 +28,20 @@ export function shortWhen(value: string, now: number): string {
+   return date.toLocaleDateString(lang === "en" ? "en-GB" : "fr-FR", sameYear ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" });
+ }
+ 
++/** « aujourd'hui à 11:26 », « hier à 14:02 », « le 3 déc. à 09:10 ». The same words as core's (assets/when.js). */
++export function whenWords(value: string, now = Date.now()): string {
++  const at = new Date(value);
++  const locale = lang === "en" ? "en-GB" : "fr-FR";
++  const midnight = (day: number | Date): number => new Date(day).setHours(0, 0, 0, 0);
++  const days = Math.round((midnight(now) - midnight(at)) / 86_400_000);
++  const time = at.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
++  if (days === 0) return t("aujourd'hui à {time}", { time });
++  if (days === 1) return t("hier à {time}", { time });
++  const sameYear = at.getFullYear() === new Date(now).getFullYear();
++  const date = at.toLocaleDateString(locale, { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) });
++  return t("le {date} à {time}", { date, time });
++}
++
+ // ---------- when things were last changed, looked up once and kept ----------
+ 
+ const known = new Map<string, string>();
+diff --git a/apps/web/src/dada/comments.tsx b/apps/web/src/dada/comments.tsx
+index 0bb4ea0..e048d43 100644
+--- a/apps/web/src/dada/comments.tsx
++++ b/apps/web/src/dada/comments.tsx
+@@ -246,7 +246,7 @@ function Tags({ meta, thread }: { readonly meta: PageMeta; readonly thread: Comm
+ }
+ 
+ /** A soft, steady colour per person, so a thread reads at a glance. */
+-function tint(name: string): string {
++export function tint(name: string): string {
+   const palette = ["#f6d9a8", "#cfe3f5", "#d8ecd0", "#f3d3d8", "#e3dbf5", "#f5e2c8"];
+   let hash = 0;
+   for (const char of name) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index a82910e..7b48e1f 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -1217,8 +1217,6 @@ function PageView({
+   const coreKind = details?.artifact.tags.includes("deck") ? "deck" : "page";
+   const allProposals = useOpenProposals(hasCore && details !== null, coreKind, artifactId);
+   const proposals = useMemo(() => allProposals.filter((p) => (p.status ?? "open") === "open"), [allProposals]);
+-  // Everyone on this page now, people and agents (their cursors are drawn in the page itself).
+-  const hereNow = useHereRoom(active && hasCore && details !== null, artifactId);
+   const streaming = useStreamingDraft(hasCore && details !== null, artifactId);
+   // The agent's draft shows on the page by itself; the person can look at the published page instead.
+   const [draftHidden, setDraftHidden] = useState(false);
+@@ -1227,6 +1225,8 @@ function PageView({
+ 
+   const currentVersionId = details?.artifact.currentVersionId ?? null;
+   const shownVersionId = versionId ?? currentVersionId;
++  // Everyone on this page now, people and agents (their cursors are drawn in the page itself).
++  const hereNow = useHereRoom(active && hasCore && details !== null, artifactId, (selected ?? (details?.current.version.id === shownVersionId ? details?.current : null))?.version.number ?? null);
+ 
+   const load = useCallback(async (): Promise<void> => {
+     try {
+diff --git a/apps/web/src/dada/dada.css b/apps/web/src/dada/dada.css
+index f982859..b95b637 100644
+--- a/apps/web/src/dada/dada.css
++++ b/apps/web/src/dada/dada.css
+@@ -171,6 +171,18 @@
+ .dada-share__row { align-items: center; background: none; border: 0; border-radius: var(--d-radius-sm); color: var(--d-ink); cursor: pointer; display: flex; font: 13px var(--d-font); justify-content: space-between; padding: 7px 8px; text-decoration: none; }
+ .dada-share__row:hover { background: var(--d-hover); }
+ .dada-share__row-act { align-items: center; color: var(--d-ink-2); display: inline-flex; gap: 6px; }
++.dada-share__openings { margin: 10px 4px 0; width: calc(100% - 8px); }
++div.dada-share__openings { cursor: default; }
++div.dada-share__openings:hover { background: none; }
++.dada-share__openings strong { font-weight: 500; }
++.dada-share__openings .d-step-arrow { color: var(--d-ink-2); flex: none; }
++.dada-share__openings .d-step-arrow svg { color: inherit; }
++.dada-share__seen { list-style: none; margin: 0 0 8px; max-height: 320px; overflow-y: auto; padding: 0 10px; }
++.dada-share__seen li { align-items: center; display: flex; font: 13px/1.3 var(--d-font); gap: 10px; min-height: 34px; }
++/* A person's colour is a light one, in the dark theme too. */
++.dada-share__seen .dc-avatar[style] { color: #37352f; }
++.dada-share__seen li > span:nth-child(2) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
++.dada-share__seen :is(small, time) { color: var(--d-ink-2); flex: none; font-size: 12px; }
+ 
+ /* Settings inside the shell */
+ .dada-settings { margin: 0 auto; max-width: 880px; padding: 0 var(--d-6) var(--d-8); width: 100%; }
+diff --git a/apps/web/src/dada/here.tsx b/apps/web/src/dada/here.tsx
+index 9cfbee6..e42110a 100644
+--- a/apps/web/src/dada/here.tsx
++++ b/apps/web/src/dada/here.tsx
+@@ -6,7 +6,7 @@
+  * the page view (which passes cursors to the page and the page's pointer back). Web pages draw the
+  * others' cursors themselves (their `dada` script); a Deck draws them with core's /id/here.js.
+  */
+-import { createContext, useContext, useEffect, useMemo, useState, type RefObject } from "react";
++import { createContext, useContext, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+ import { z } from "zod";
+ import { t } from "./i18n.ts";
+ 
+@@ -46,14 +46,16 @@ interface Room {
+ 
+ const rooms = new Map<string, Room>();
+ 
+-function open(ref: string): Room {
++/** `version`: the one on screen, for the list of who opened the page. */
++function open(ref: string, version: () => number | null): Room {
+   let room = rooms.get(ref);
+   if (room) return room;
+   const fresh: Room = { closed: false, me: null, people: [], retry: 1000, source: null, watchers: new Set() };
+   rooms.set(ref, fresh);
+   const connect = (): void => {
+     if (fresh.closed) return;
+-    const source = new EventSource(`/id/api/here/stream?ref=${encodeURIComponent(ref)}`);
++    const v = version();
++    const source = new EventSource(`/id/api/here/stream?ref=${encodeURIComponent(ref)}${v === null ? "" : `&v=${v}`}`);
+     fresh.source = source;
+     source.addEventListener("here", (event) => {
+       fresh.retry = 1000;
+@@ -90,11 +92,14 @@ export interface HereRoom { readonly me: string | null; readonly people: readonl
+ const NOBODY: HereRoom = { me: null, people: [] };
+ 
+ /** Everyone on this page, me included, live. Empty while `enabled` is false. */
+-export function useHereRoom(enabled: boolean, ref: string): HereRoom {
++export function useHereRoom(enabled: boolean, ref: string, version: number | null = null): HereRoom {
+   const [now, setNow] = useState<HereRoom>(NOBODY);
++  // Read when the stream opens: another version on screen does not open it again.
++  const shown = useRef(version);
++  shown.current = version;
+   useEffect(() => {
+     if (!enabled || ref === "") { setNow(NOBODY); return () => {}; }
+-    const room = open(ref);
++    const room = open(ref, () => shown.current);
+     const update = (): void => setNow({ me: room.me, people: room.people });
+     room.watchers.add(update);
+     update();
+@@ -112,8 +117,8 @@ export function useHereRoom(enabled: boolean, ref: string): HereRoom {
+ }
+ 
+ /** The others on this page (never me), live. */
+-export function useHere(enabled: boolean, ref: string): readonly HerePerson[] {
+-  const room = useHereRoom(enabled, ref);
++export function useHere(enabled: boolean, ref: string, version: number | null = null): readonly HerePerson[] {
++  const room = useHereRoom(enabled, ref, version);
+   return useMemo(() => room.people.filter((p) => p.id !== room.me), [room]);
+ }
+ 
+@@ -121,9 +126,9 @@ export function useHere(enabled: boolean, ref: string): readonly HerePerson[] {
+  * The Web page in its frame: its pointer goes to core, the others' cursors come back to it. The page
+  * speaks through the review frame ({type: "dada-live", payload: {__dada: 1, here}}).
+  */
+-export function useHereRelay(wanted: boolean, ref: string, frameRef: RefObject<HTMLIFrameElement | null>): void {
++export function useHereRelay(wanted: boolean, ref: string, version: number, frameRef: RefObject<HTMLIFrameElement | null>): void {
+   const enabled = useContext(HereOnScreen) && wanted;
+-  const people = useHere(enabled, ref);
++  const people = useHere(enabled, ref, version);
+   useEffect(() => {
+     frameRef.current?.contentWindow?.postMessage({ payload: { __dada: 1, event: "here", people }, type: "dada-live", v: 1 }, window.location.origin);
+   }, [people, frameRef]);
+diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
+index 00a691c..327cdfe 100644
+--- a/apps/web/src/dada/i18n.ts
++++ b/apps/web/src/dada/i18n.ts
+@@ -607,6 +607,17 @@ const EN: Readonly<Record<string, string>> = {
+   "Toute personne avec le lien": "Anyone with the link",
+   "Sans compte, en lecture.": "No account, read only.",
+   "Plus d'options": "More options",
++  "Pas encore ouvert": "Not opened yet",
++  "1 ouverture": "1 visit",
++  "{n} ouvertures": "{n} visits",
++  "Ouvertures": "Visits",
++  "La dernière : {name}, {when}": "Latest: {name}, {when}",
++  "Tu verras ici quand on l'ouvre.": "You will see here when someone opens it.",
++  "Et {n} plus anciennes.": "And {n} earlier ones.",
++  "L'équipe n'est pas comptée. Gardé 12 mois.": "The team is not counted. Kept for 12 months.",
++  "aujourd'hui à {time}": "today at {time}",
++  "hier à {time}": "yesterday at {time}",
++  "le {date} à {time}": "on {date} at {time}",
+   "Le lien n'a pas pu être copié. Sélectionne-le à la main.": "The link could not be copied. Select it by hand.",
+   "Toute personne qui a le lien peut maintenant ouvrir la page.": "Anyone with the link can now open the page.",
+   "Il faut maintenant un compte de l'équipe pour ouvrir la page.": "A team account is now needed to open the page.",
+diff --git a/apps/web/src/dada/icons.tsx b/apps/web/src/dada/icons.tsx
+index d0efa3c..1a2cbd0 100644
+--- a/apps/web/src/dada/icons.tsx
++++ b/apps/web/src/dada/icons.tsx
+@@ -33,6 +33,7 @@ const drawings = {
+   down: "<path d=\"M 4.875 7 L 8.125 10.25 A 1.25 1.25 0 0 0 9.875 10.25 L 13.125 7\"/>",
+   left: "<path d=\"M 11 4.875 L 7.75 8.125 A 1.25 1.25 0 0 0 7.75 9.875 L 11 13.125\"/>",
+   check: "<path d=\"M 3.875 9.375 L 6.25 11.75 A 1.125 1.125 0 0 0 7.75 11.75 L 14.125 5.375\"/>",
++  eye: "<path d=\"M 1.875 9 C 3.375 5.75 6 4.125 9 4.125 C 12 4.125 14.625 5.75 16.125 9 C 14.625 12.25 12 13.875 9 13.875 C 6 13.875 3.375 12.25 1.875 9 Z\"/><path d=\"M 6.75 9 A 2.25 2.25 0 1 0 11.25 9 A 2.25 2.25 0 1 0 6.75 9 Z\"/>",
+   dl: "<path d=\"M 9 2.375 V 10.75\"/><path d=\"M 5.5 7.25 L 8.125 9.875 A 1.25 1.25 0 0 0 9.875 9.875 L 12.5 7.25\"/><path d=\"M 2.375 11.25 L 2.375 13.375 A 2.25 2.25 0 0 0 4.625 15.625 L 13.375 15.625 A 2.25 2.25 0 0 0 15.625 13.375 L 15.625 11.25\"/>",
+   open: "<path d=\"M 8.375 14.625 L 4.625 14.625 A 2.25 2.25 0 0 1 2.375 12.375 L 2.375 5.625 A 2.25 2.25 0 0 1 4.625 3.375 L 13.375 3.375 A 2.25 2.25 0 0 1 15.625 5.625 L 15.625 8.75\"/><path d=\"M 2.375 6.625 H 15.625\"/><path d=\"M 10.625 13.125 H 15.625 M 13.125 10.625 V 15.625\"/>",
+   list: "<path d=\"M 2.375 4.5 A 1 1 0 1 0 4.375 4.5 A 1 1 0 1 0 2.375 4.5 Z\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M 6.625 4.5 H 15.625\"/><path d=\"M 2.375 9 A 1 1 0 1 0 4.375 9 A 1 1 0 1 0 2.375 9 Z\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M 6.625 9 H 15.625\"/><path d=\"M 2.375 13.5 A 1 1 0 1 0 4.375 13.5 A 1 1 0 1 0 2.375 13.5 Z\" fill=\"currentColor\" stroke=\"none\"/><path d=\"M 6.625 13.5 H 15.625\"/>",
+diff --git a/apps/web/src/dada/share.tsx b/apps/web/src/dada/share.tsx
+index 2e10ad4..2f084a1 100644
+--- a/apps/web/src/dada/share.tsx
++++ b/apps/web/src/dada/share.tsx
+@@ -1,13 +1,38 @@
+ import { useEffect, useState } from "react";
++import { z } from "zod";
+ 
+ import { api, type AccessSetting, type Artifact, type ArtifactDetails, type ArtifactVersion } from "@/api/client";
+ 
++import { whenWords } from "./card-meta.tsx";
++import { initials } from "./comment-bubble.tsx";
++import { tint } from "./comments.tsx";
+ import { Icon } from "./icons.tsx";
+ import { Swap } from "./pond.tsx";
+ import { Steps } from "./pond2.tsx";
+ import { lang, t } from "./i18n.ts";
+ 
+ type Copied = "link" | "version" | "raw" | "agent" | null;
++type Step = "main" | "more" | "openings";
++
++/** Who opened the page, from core: guests and visitors by the link, never the team. */
++const openingsSchema = z.object({
++  pages: z.array(z.object({
++    count: z.number(),
++    openings: z.array(z.object({ at: z.string(), email: z.string().nullable(), name: z.string(), version: z.number().nullable() })),
++  })),
++});
++type Openings = z.infer<typeof openingsSchema>["pages"][number];
++
++/** Null for the people who may not read them, and on a library without core. */
++async function readOpenings(ref: string): Promise<Openings | null> {
++  try {
++    const response = await fetch(`/id/api/openings?ref=${encodeURIComponent(ref)}`, { credentials: "same-origin", headers: { accept: "application/json" } });
++    if (!response.ok) return null;
++    return openingsSchema.parse(await response.json()).pages[0] ?? { count: 0, openings: [] };
++  } catch {
++    return null;
++  }
++}
+ 
+ /**
+  * Share, the Dada way: one short centred dialog. Who can open the page, one
+@@ -25,7 +50,8 @@ export function DadaShare({
+   readonly version: ArtifactVersion | null;
+ }) {
+   const [open, setOpen] = useState(false);
+-  const [more, setMore] = useState(false);
++  const [step, setStep] = useState<Step>("main");
++  const [openings, setOpenings] = useState<Openings | null>(null);
+   const [pending, setPending] = useState(false);
+   const [copied, setCopied] = useState<Copied>(null);
+   const [message, setMessage] = useState<string | null>(null);
+@@ -39,6 +65,14 @@ export function DadaShare({
+     return () => window.removeEventListener("keydown", onKey);
+   }, [open, pending]);
+ 
++  const artifactId = details?.artifact.id ?? null;
++  useEffect(() => {
++    if (!open || artifactId === null) return () => {};
++    let current = true;
++    void readOpenings(artifactId).then((found) => { if (current) setOpenings(found); });
++    return () => { current = false; };
++  }, [open, artifactId]);
++
+   useEffect(() => {
+     if (copied === null) return;
+     const timer = window.setTimeout(() => setCopied(null), 1800);
+@@ -84,7 +118,7 @@ export function DadaShare({
+ 
+   return (
+     <>
+-      <button aria-label={t("Partager")} className="dada-b dada-b--primary dada-b--share" disabled={details === null} onClick={() => { setOpen(true); setMore(false); setMessage(null); }} type="button">
++      <button aria-label={t("Partager")} className="dada-b dada-b--primary dada-b--share" disabled={details === null} onClick={() => { setOpen(true); setStep("main"); setMessage(null); }} type="button">
+         <Icon name="share" /><span>{t("Partager")}</span>
+       </button>
+       {open && details !== null ? (
+@@ -95,10 +129,12 @@ export function DadaShare({
+               <button aria-label={t("Fermer")} className="dada-b dada-b--icon" onClick={() => setOpen(false)} type="button"><Icon name="x" /></button>
+             </div>
+ 
+-            <Steps depth={more ? 1 : 0} step={more ? "more" : "main"}>
+-              {more ? (
++            <Steps depth={step === "main" ? 0 : 1} step={step}>
++              {step === "openings" && openings !== null ? (
++                <OpeningsList onBack={() => setStep("main")} openings={openings} />
++              ) : step === "more" ? (
+                 <>
+-                  <button className="dada-share__back" onClick={() => setMore(false)} type="button"><Icon name="chev" size={14} />{t("Plus d'options")}</button>
++                  <button className="dada-share__back" onClick={() => setStep("main")} type="button"><Icon name="chev" size={14} />{t("Plus d'options")}</button>
+                   <div className="dada-share__extra">
+                 {version !== null ? (
+                   <ShareRow copied={copied === "version"} label={t("Cette version précise")} onCopy={() => void copy(version.links.review, "version")} />
+@@ -138,8 +174,9 @@ export function DadaShare({
+             </div>
+             <p className="dada-share__note">{access === "public_link" ? t("S'ouvre sans compte et montre toujours la dernière version.") : t("Pour les membres de l'équipe. Montre toujours la dernière version.")}</p>
+             {message !== null ? <p className="dada-share__msg" role="status">{message}</p> : null}
++            {openings !== null && (openings.count > 0 || access === "public_link") ? <OpeningsRow onOpen={() => setStep("openings")} openings={openings} /> : null}
+ 
+-                  <button className="dada-share__more" onClick={() => setMore(true)} type="button">
++                  <button className="dada-share__more" onClick={() => setStep("more")} type="button">
+                     {t("Plus d'options")}<span className="d-step-arrow"><Icon name="chev" size={14} /></span>
+                   </button>
+                 </>
+@@ -152,6 +189,45 @@ export function DadaShare({
+   );
+ }
+ 
++/** « 5 ouvertures · La dernière : Sam, hier à 14:02 »: opens the list. */
++function OpeningsRow({ onOpen, openings }: { readonly onOpen: () => void; readonly openings: Openings }) {
++  const last = openings.openings[0];
++  const text = (
++    <>
++      <Icon name="eye" />
++      <span>
++        <strong>{openings.count === 0 ? t("Pas encore ouvert") : openings.count === 1 ? t("1 ouverture") : t("{n} ouvertures", { n: openings.count })}</strong>
++        <small>{last === undefined ? t("Tu verras ici quand on l'ouvre.") : t("La dernière : {name}, {when}", { name: last.name, when: whenWords(last.at) })}</small>
++      </span>
++    </>
++  );
++  return last === undefined
++    ? <div className="dada-share__option dada-share__openings">{text}</div>
++    : <button className="dada-share__option dada-share__openings" onClick={onOpen} type="button">{text}<span className="d-step-arrow"><Icon name="chev" size={14} /></span></button>;
++}
++
++function OpeningsList({ onBack, openings }: { readonly onBack: () => void; readonly openings: Openings }) {
++  const older = openings.count - openings.openings.length;
++  return (
++    <>
++      <button className="dada-share__back" onClick={onBack} type="button"><Icon name="chev" size={14} />{t("Ouvertures")}</button>
++      <ul className="dada-share__seen">
++        {openings.openings.map((one) => (
++          <li key={`${one.at} ${one.name}`}>
++            {one.email === null
++              ? <span aria-hidden="true" className="dc-avatar"><Icon name="link" size={12} /></span>
++              : <span aria-hidden="true" className="dc-avatar" style={{ background: tint(one.name) }}>{initials(one.name)}</span>}
++            <span>{one.name}</span>
++            {one.version === null ? null : <small>v{one.version}</small>}
++            <time dateTime={one.at}>{whenWords(one.at)}</time>
++          </li>
++        ))}
++      </ul>
++      <p className="dada-share__note">{older > 0 ? `${t("Et {n} plus anciennes.", { n: older })} ` : ""}{t("L'équipe n'est pas comptée. Gardé 12 mois.")}</p>
++    </>
++  );
++}
++
+ function ShareRow({ copied, label, onCopy }: { readonly copied: boolean; readonly label: string; readonly onCopy: () => void }) {
+   return (
+     <button className="dada-share__row" onClick={onCopy} type="button">
+diff --git a/apps/web/src/review/review-preview.tsx b/apps/web/src/review/review-preview.tsx
+index 1a7f495..437585a 100644
+--- a/apps/web/src/review/review-preview.tsx
++++ b/apps/web/src/review/review-preview.tsx
+@@ -237,7 +237,7 @@ function HtmlPreview({
+   // Living pages: the page's dada.* calls (shared data, questions to the agent).
+   const live = useLivePage(artifactId, frameRef);
+   // Who else is here: their cursors go to the page, the page's pointer goes to them.
+-  useHereRelay(true, artifactId, frameRef);
++  useHereRelay(true, artifactId, version.version.number, frameRef);
+ 
+   const postToFrame = useCallback((message: HostMessage): void => {
+     const frame = frameRef.current?.contentWindow;
+diff --git a/src/application/dada-open-log.ts b/src/application/dada-open-log.ts
+index 99d1848..e7e919b 100644
+--- a/src/application/dada-open-log.ts
++++ b/src/application/dada-open-log.ts
+@@ -11,16 +11,44 @@ export function reportContentOpen(
+   artifact: {readonly id: string; readonly name: string},
+   project: {readonly id: string; readonly name: string},
+ ): void {
++  report({
++    artifact: artifact.id,
++    name: artifact.name,
++    principal: principal.id,
++    project: project.name,
++  });
++}
++
++/** What core reads to leave out robots, link previews and repeats. It keeps none of it. */
++const visitorHeaders = ["user-agent", "x-forwarded-for", "sec-fetch-mode", "sec-fetch-dest", "sec-purpose", "purpose"];
++/** Core's cookie of a visitor who does not want their openings counted. */
++const refusal = /(?:^|;\s*)dada_no_views=1(?:;|$)/u;
++
++/**
++ * Dada Page: tells core that a page open to anyone with the link was opened. Core counts it, except
++ * for the team. `principal`: the id of the person signed in here, if any.
++ */
++export function reportLinkOpen(
++  artifactId: string,
++  version: number,
++  principal: string | null,
++  header: (name: string) => string | undefined,
++): void {
++  const headers: Record<string, string> = {};
++  for (const name of visitorHeaders) {
++    const value = header(name);
++    if (value !== undefined) headers[name] = value;
++  }
++  if (refusal.test(header("cookie") ?? "")) headers["cookie"] = "dada_no_views=1";
++  report({artifact: artifactId, headers, public: true, version, ...(principal === null ? {} : {principal})});
++}
++
++function report(opening: Readonly<Record<string, unknown>>): void {
+   const url = process.env["DADA_OPEN_LOG_URL"]?.trim();
+   const secret = process.env["DADA_INTERNAL_SECRET"]?.trim();
+   if (!url || !secret) return;
+   void fetch(url, {
+-    body: JSON.stringify({
+-      artifact: artifact.id,
+-      name: artifact.name,
+-      principal: principal.id,
+-      project: project.name,
+-    }),
++    body: JSON.stringify(opening),
+     headers: {"content-type": "application/json", "x-dada-internal-secret": secret},
+     method: "POST",
+     signal: AbortSignal.timeout(3_000),
+diff --git a/src/http/create-http-app.ts b/src/http/create-http-app.ts
+index a14ba3b..54ee5e1 100644
+--- a/src/http/create-http-app.ts
++++ b/src/http/create-http-app.ts
+@@ -18,6 +18,7 @@ import {
+ } from "../application/application-runtime.js";
+ import { StagedUploadService } from "../application/staged-upload.js";
+ import { AuthenticationService } from "../application/authentication.js";
++import { reportLinkOpen } from "../application/dada-open-log.js";
+ import {
+   digestIdentitySecret,
+   identitySecretsEqual,
+@@ -2588,6 +2589,14 @@ export function createHttpApp(
+       dependencies.contentDomain,
+       target.current.version.contentToken,
+     );
++    // Never kept by the browser: each opening passes here, and is counted by core.
++    context.header("Cache-Control", "private, no-store");
++    if (context.req.method === "GET") {
++      const version = target.current.version.number;
++      void signedInPrincipal(context, dependencies).then((principal) =>
++        reportLinkOpen(artifactId, version, principal, (name) => context.req.header(name))
++      );
++    }
+     return context.redirect(versionUrl, 302);
+   });
+ 
+@@ -2757,6 +2766,31 @@ function applicationCookieNames(
+     };
+ }
+ 
++/** Dada Page: who is signed in, on a route that needs nobody to be. Null for a visitor. */
++async function signedInPrincipal(
++  context: Context<HttpEnvironment>,
++  dependencies: HttpAppDependencies,
++): Promise<string | null> {
++  const session = sessionTokenSchema.safeParse(
++    getCookie(context, applicationCookieNames(dependencies).session),
++  );
++  if (!session.success) return null;
++  try {
++    const authenticated = await runHttpApplicationEffect(
++      context,
++      dependencies,
++      AuthenticationService.use((authentication) =>
++        authentication.authenticateApplicationSession(
++          Redacted.make(session.data, {label: "application-session"}),
++        )
++      ),
++    );
++    return authenticated.principal.id;
++  } catch {
++    return null;
++  }
++}
++
+ function usesSecureApplicationCookies(
+   dependencies: HttpAppDependencies,
+ ): boolean {
+diff --git a/tests/conformance/dada-link-openings.test.ts b/tests/conformance/dada-link-openings.test.ts
+new file mode 100644
+index 0000000..b7ef41b
+--- /dev/null
++++ b/tests/conformance/dada-link-openings.test.ts
+@@ -0,0 +1,112 @@
++import {createServer, type Server} from "node:http";
++
++import {afterEach, beforeEach, describe, expect, test, vi} from "vitest";
++import {z} from "zod";
++
++import {publishNew} from "../support/publishing.js";
++import {
++  createTestInstallation,
++  issueLocalBrowserLogin,
++  removeTestInstallation,
++  type RunningTestServer,
++  startTestServer,
++  type TestInstallation,
++} from "../support/runtime-harness.js";
++
++/** Dada Page: a page opened by its public link is told to core, which counts it. */
++
++const openingSchema = z.object({
++  artifact: z.string(),
++  headers: z.record(z.string(), z.string()).optional(),
++  principal: z.string().optional(),
++  public: z.boolean().optional(),
++  version: z.number().optional(),
++}).loose();
++
++describe("Dada link openings", () => {
++  let core: Server;
++  let installation: TestInstallation;
++  let server: RunningTestServer;
++  let told: z.infer<typeof openingSchema>[];
++
++  beforeEach(async () => {
++    told = [];
++    core = createServer((request, response) => {
++      const chunks: Uint8Array[] = [];
++      request.on("data", (chunk: Uint8Array) => chunks.push(chunk));
++      request.on("end", () => {
++        if (request.url === "/id/internal/library/opened" && request.headers["x-dada-internal-secret"] === "s3cret") {
++          told.push(openingSchema.parse(JSON.parse(Buffer.concat(chunks).toString("utf8"))));
++        }
++        response.writeHead(204).end();
++      });
++    });
++    await new Promise<void>((resolve) => {
++      core.listen(0, "127.0.0.1", () => {
++        resolve();
++      });
++    });
++    const {port} = z.object({port: z.number()}).parse(core.address());
++    process.env["DADA_OPEN_LOG_URL"] = `http://127.0.0.1:${port}/id/internal/library/opened`;
++    process.env["DADA_INTERNAL_SECRET"] = "s3cret";
++    installation = await createTestInstallation();
++    server = await startTestServer(installation);
++  });
++
++  afterEach(async () => {
++    delete process.env["DADA_OPEN_LOG_URL"];
++    delete process.env["DADA_INTERNAL_SECRET"];
++    await server.stop();
++    await removeTestInstallation(installation);
++    await new Promise((resolve) => {
++      core.close(resolve);
++    });
++  });
++
++  const publish = async (accessSetting: "account_required" | "public_link"): Promise<string> =>
++    (await publishNew(server, installation, {
++      accessSetting,
++      content: "<!doctype html><title>Moodboard</title>",
++      idempotencyKey: `dada-link-openings-${accessSetting}`,
++      name: "Moodboard",
++    })).body.artifact.id;
++  const open = (id: string, headers: Record<string, string>, method = "GET"): Promise<Response> =>
++    fetch(new URL(`/artifacts/${id}`, server.baseUrl), {headers, method, redirect: "manual"});
++
++  test("a visitor is told without their cookies, except the one that refuses to be counted", async () => {
++    const id = await publish("public_link");
++    const answer = await open(id, {cookie: "autre=1; dada_no_views=1", "user-agent": "Mozilla/5.0 Firefox/140.0"});
++    expect(answer.status).toBe(302);
++    expect(answer.headers.get("cache-control")).toBe("private, no-store");
++    await vi.waitFor(() => { expect(told).toHaveLength(1); });
++    expect(told[0]).toMatchObject({artifact: id, public: true, version: 1});
++    expect(told[0]?.headers).toMatchObject({cookie: "dada_no_views=1", "user-agent": "Mozilla/5.0 Firefox/140.0"});
++    expect(told[0]?.principal).toBeUndefined();
++  });
++
++  test("a signed-in person is told by their id; a wrong session is a visitor", async () => {
++    const id = await publish("public_link");
++    const token = await issueLocalBrowserLogin(server, installation);
++    const signedIn = await fetch(new URL(`/auth/local?token=${token}`, server.baseUrl), {redirect: "manual"});
++    const cookie = signedIn.headers.getSetCookie().map((one) => one.split(";")[0]).join("; ");
++    const name = cookie.split("; ").find((one) => one.includes("session"))?.split("=")[0] ?? "";
++    expect(name).not.toBe("");
++    await open(id, {cookie});
++    await vi.waitFor(() => { expect(told).toHaveLength(1); });
++    expect(told[0]?.principal).toMatch(/\S/u);
++    expect(told[0]?.headers?.["cookie"]).toBeUndefined();
++    expect((await open(id, {cookie: `${name}=${"x".repeat(43)}`})).status).toBe(302);
++    await vi.waitFor(() => { expect(told).toHaveLength(2); });
++    expect(told[1]?.principal).toBeUndefined();
++  });
++
++  test("a page of the team, or a look at the headers only, tells nothing", async () => {
++    const team = await publish("account_required");
++    const shared = await publish("public_link");
++    expect((await open(team, {})).headers.get("location")).toContain("/review?");
++    expect((await open(shared, {}, "HEAD")).status).toBe(302);
++    await open(shared, {});
++    await vi.waitFor(() => { expect(told).toHaveLength(1); });
++    expect(told[0]?.artifact).toBe(shared);
++  });
++});
+-- 
+2.43.0
+
