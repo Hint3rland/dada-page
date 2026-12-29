@@ -1,3 +1,5 @@
+@AGENTS.md
+
 # Dada Page
 
 The open source home for what agents make with people: Web pages, Decks, Docs, Canvas and Sheets,
