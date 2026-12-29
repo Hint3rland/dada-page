@@ -89,7 +89,7 @@ hr, .card { border-color: var(--theme-line); }
 
 ## How it looks: read `dada-design`
 
-Before you draw or restyle a page, read the guide `dada-design` (`read_guide`, name "dada-design"). It has ready blocks (head, menus, buttons, filters, cards, table, fields, gallery, dialog…) that follow the theme and work on a phone and on a computer, and one short file per subject. It also says how to follow the person's own style, and how to turn it into their own templates.
+Before you draw or restyle a page, read the `dada-design` skill that comes with this one. Only if your app cannot load skills, get the server's copy: `read_guide` with name "dada-design". It has ready blocks (head, menus, buttons, filters, cards, table, fields, gallery, dialog…) that follow the theme and work on a phone and on a computer, and one short file per subject. It also says how to follow the person's own style, and how to turn it into their own templates.
 
 In short: what the person clearly asks wins, then their project's skill and templates, then our blocks. Write for a phone first, use the width of a computer, one main button per area, and look at the page before you publish.
 
@@ -141,7 +141,7 @@ Rules that make a good living page:
 - **Handle refusals.** Every call can reject (`not_allowed`, `signed_out`, `too_big`, `rate_limited`): show a short message, never a blank page.
 - **Data stays when you publish a new version** (same `page_id`): keep using the same keys.
 
-You can read and change a page's data yourself with `read_page_data` and `write_page_data` (the open page updates within seconds), find questions with `check_page_requests`, and reply with `answer_page_request`. A complete example: `references/example-poll.html` (read it with read_guide, file "references/example-poll.html").
+You can read and change a page's data yourself with `read_page_data` and `write_page_data` (the open page updates within seconds), find questions with `check_page_requests`, and reply with `answer_page_request`. A complete example: `references/example-poll.html` (in this skill's folder; only if your app cannot load skills, `read_guide` with name "dada-web" and file "references/example-poll.html").
 
 ## Publishing and versions
 
