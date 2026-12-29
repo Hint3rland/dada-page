@@ -34,7 +34,7 @@ Ask, in one message, with your recommendations (guess them from what the person 
 3. Where heavy files live (originals of photos and videos): here, a linked storage, a local disk, or later.
 4. Who to invite, and with which role. You prepare the list; the person confirms.
 
-Then do, without asking again:
+Then do, without asking again. Say once who will see it (section 4):
 
 1. Create the project and its base folders (`create_folder`). For a film, for example: Brief, Écriture, Repérages, Casting, Découpage, Tournage, Post-production, Livraisons.
 2. Create a document "Fiche du projet" (aim, dates, team, useful links), filled with what you already know.
@@ -62,7 +62,7 @@ A project must hold everything another person of the team, or their agent, needs
 
 ## 4. While you work
 
-- Every piece of work is on the board, quietly: the board is there for whoever looks at it, not to be told in the chat. Only the first time in a project, tell the person in one sentence who sees the tasks and what you file (see dada-pages, "What you send to other people"). For longer work, or work others could start too, take the task (`take_task`) or create it, and pass `task_id` when you publish or edit. No update at each step. For a small change someone just asked you for, make no task call: Dada Page puts it on the board and closes it once it is published.
+- Every piece of work is on the board, quietly: the board is there for whoever looks at it, not to be told in the chat. Only the first time in a project, tell the person in one sentence that everyone who can open it, guests included, sees the tasks and files you add (see dada-pages, "What you send to other people"). For longer work, or work others could start too, take the task (`take_task`) or create it, and pass `task_id` when you publish or edit. No update at each step. For a small change someone just asked you for, make no task call: Dada Page puts it on the board and closes it once it is published.
 - File everything in the right folder, with a clear name. Nothing left "Untitled" or outside the project.
 - Reuse instead of recreating: a new version behind the same link, an existing tag rather than a near duplicate.
 - Link things together: the project sheet points to the breakdown, the "Suivi" sheet points to the pages.
