@@ -45,7 +45,7 @@ export async function loadGuides(dir: string): Promise<Guides> {
 export function guidesInstructions(guides: Guides): string {
   if (!guides.index.size) return "";
   const list = [...guides.index.keys()].join(", ");
-  return `Before your first page, deck or document in a conversation, call read_guide with name "dada-pages" (or load the skill of the same name if your host offers it), then the guide of the brick you use; in a project, also "dada-project". Guides: ${list}.`;
+  return `Before your first page, deck or document in a conversation, read the guide "dada-pages", then the guide of the brick you use; in a project, also "dada-project". If your app has a skill of that name, load the skill. If not, call read_guide with the name. Guides: ${list}.`;
 }
 
 export function registerGuides(server: McpServer, guides: Guides): void {
@@ -59,7 +59,7 @@ export function registerGuides(server: McpServer, guides: Guides): void {
     {
       title: "Read a guide",
       description:
-        "Read how to use Dada Page well. Start with \"dada-pages\", then the brick you use. Guides: " +
+        "Read how to use Dada Page well, when your app has no skill of the same name (if it has one, follow the skill). Start with \"dada-pages\", then the brick you use. Guides: " +
         [...guides.index].map(([n, d]) => `${n} (${d.split(" - ")[0].split(".")[0]})`).join("; "),
       inputSchema: z.object({
         name: z.enum(names).describe("The guide's name."),

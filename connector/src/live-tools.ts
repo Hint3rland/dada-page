@@ -7,7 +7,7 @@ import type { LibraryClient } from "./library.js";
  * people sent from a page ("demander à l'agent"). Served by core (/id/api/live).
  */
 
-export const LIVE_INSTRUCTIONS = `Pages can be living: a page saves shared data (votes, sign-ups, a planning) through dada.data and sends questions to you through dada.agent.ask (see read_guide "dada-web", section "Living pages"). Use read_page_data to see a page's data, write_page_data to change it (the page updates by itself), check_page_requests to find questions waiting for you, and answer_page_request to reply (the answer shows on the page). When the person asks you to look at their pages or what is waiting, call check_page_requests.`;
+export const LIVE_INSTRUCTIONS = `Pages can be living: a page saves shared data (votes, sign-ups, a planning) through dada.data and sends questions to you through dada.agent.ask (see the guide "dada-web", section "Living pages"). Use read_page_data to see a page's data, write_page_data to change it (the page updates by itself), check_page_requests to find questions waiting for you, and answer_page_request to reply (the answer shows on the page). When the person asks you to look at their pages or what is waiting, call check_page_requests.`;
 
 interface DataItem {
   key: string;

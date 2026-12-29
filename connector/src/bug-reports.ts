@@ -151,7 +151,7 @@ export function registerBugTool(server: McpServer, sink: BugSink, context: Repor
       title: "Report a bug",
       description:
         "Tell the Dada Page team that a tool failed or did something clearly wrong (an error that retrying does not fix, a broken page, a change that did not appear). " +
-        "Describe the problem, not the person's content: never paste their text, private details or secrets. Not for work the person simply did not like.",
+        "Describe the problem, not the person's content: never paste their text, private details or secrets. Show the person the summary first and wait for their yes. Not for work the person simply did not like.",
       inputSchema: z.object({
         summary: z.string().min(5).max(140).describe("One line: what broke."),
         what_happened: z.string().min(5).max(4000).describe("What you did and what you got, including the error message."),

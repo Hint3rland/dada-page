@@ -9,7 +9,7 @@ import { findProject } from "./work-tools.js";
  * Agents read them before working and propose changes; a lead confirms.
  */
 export const SKILL_INSTRUCTIONS = `Teams keep shared skills: the team's way of working, and each project's rules (colours, presentation, tone of voice). The project's skill wins when they disagree.
-At the start of work for a team or a project, call read_skills (with the project) and follow them.
+At the start of work for a team or a project, call read_skills (with the project) and follow them for the work in Dada Page.
 If the project has no skill yet, offer the person once, in one sentence, to write one while you work; if they agree, propose it with propose_skill when you have learned enough.
 Propose a change with propose_skill when the person corrects you on something that will come back, when you find a way of doing things worth keeping, or when a skill is wrong or contradicts what they ask. Keep only what is specific to this team or project, as short rules (lessons, not a log). Group your changes in one proposal per session. Do not propose again what was refused.
 You never change a skill directly: a lead (an admin, or the project's creator) confirms your proposal in Dada Page, then the skill changes. Give the person the proposal link.`;
