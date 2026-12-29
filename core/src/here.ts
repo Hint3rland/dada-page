@@ -7,7 +7,7 @@
  * with the place they change when there is one (a slide, a cell). The Doc has its own (Yjs).
  *
  *   POST /id/api/here               {ref, kind, cursor}   where I am (a person or an agent)
- *   GET  /id/api/here/stream?ref=   a live stream (text/event-stream): "here" with everyone, mine marked
+ *   GET  /id/api/here/stream?ref=   a live stream (text/event-stream): "here" with everyone, mine marked (v=: the version on screen)
  *   GET  /id/api/here?ref=          the same list, once
  *   GET  /id/here.js                the script each brick loads to draw avatars and cursors
  *
@@ -196,6 +196,8 @@ export interface HereDeps {
   here: Here;
   library: Library;
   actor: (req: Request) => Promise<Actor | null>;
+  /** A person has the page on screen (page-views.ts counts the guests). Returns what to call when they leave. */
+  arrived?: (req: Request, a: Actor, ref: string, version: number | null) => () => void;
 }
 
 export function mountHere(app: Express, deps: HereDeps): void {
@@ -235,12 +237,14 @@ export function mountHere(app: Express, deps: HereDeps): void {
     const send = (people: HereMember[]) => res.write(`event: here\ndata: ${JSON.stringify({ me, people })}\n\n`);
     const off = here.subscribe(a.workspaceId, ref, send);
     const leave = a.agent ? () => {} : here.join(a.workspaceId, ref, { id: me, name: nameOf(a) });
+    const gone = deps.arrived?.(req, a, ref, Number.parseInt(String(req.query.v ?? ""), 10) || null);
     send(here.list(a.workspaceId, ref));
     const ping = setInterval(() => res.write(": ping\n\n"), 25_000);
     req.on("close", () => {
       clearInterval(ping);
       off();
       leave();
+      gone?.();
     });
     return undefined;
   }));

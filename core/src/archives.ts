@@ -126,7 +126,7 @@ export class Archives {
     for (const hash of held) if (!canvases.fileCanvases(workspaceId, hash).length) this.db.prepare("DELETE FROM canvas_files WHERE hash = ? AND workspace_id = ?").run(hash, workspaceId);
   }
 
-  /** What core keeps about a page: its comments, shared data, link and cover. */
+  /** What core keeps about a page: its comments, shared data, link, openings and cover. */
   private eraseTraces({ workspace_id: team, ref }: Item): void {
     const run = (sql: string) => this.db.prepare(sql).run(team, ref);
     run("DELETE FROM comment_roles WHERE thread_id IN (SELECT thread_id FROM comment_meta WHERE workspace_id = ? AND page_id = ?)");
@@ -134,6 +134,7 @@ export class Archives {
     for (const table of ["live_data", "live_pages", "live_consents", "live_requests"]) run(`DELETE FROM ${table} WHERE workspace_id = ? AND page = ?`);
     for (const table of ["share_codes", "share_guests"]) run(`DELETE FROM ${table} WHERE link_id IN (SELECT id FROM share_links WHERE workspace_id = ? AND ref = ?)`);
     run("DELETE FROM share_links WHERE workspace_id = ? AND ref = ?");
+    run("DELETE FROM page_views WHERE workspace_id = ? AND ref = ?");
     run("DELETE FROM lib_covers WHERE workspace_id = ? AND ref = ?");
   }
 }

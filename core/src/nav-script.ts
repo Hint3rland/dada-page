@@ -37,9 +37,23 @@ export const NAV_SCRIPT = String.raw`(() => {
     if (window.parent === window) return false;
     try { return window.parent.location.origin === location.origin; } catch { return false; }
   })();
+  const column = inDadaFrame && window.frameElement && window.frameElement.hasAttribute("data-dada-column");
+  // A Doc on screen says so, for the openings of guests (page-views.ts). The other bricks do with here.js. Not a preview.
+  if (location.pathname.includes("/id/write/") && !window.dadaOpened && (!inDadaFrame || column)) {
+    window.dadaOpened = true;
+    let said = "";
+    const say = () => {
+      const m = location.pathname.match(/\/id\/write\/d\/([^/?#]+)/);
+      if (!m || m[1] === said || document.visibilityState !== "visible" || (column && !window.frameElement.getClientRects().length)) return;
+      said = m[1];
+      fetch("/id/api/opened", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ ref: decodeURIComponent(m[1]) }) }).catch(() => {});
+    };
+    say();
+    setInterval(say, 1000);
+  }
   // In the app's pages column, the app draws the path and the tabs over the left of this brick's own bar: say how
   // much room the tools on the right take ({type: "dada-column", tools: px}), and again each time it changes.
-  if (inDadaFrame && window.frameElement && window.frameElement.hasAttribute("data-dada-column")) {
+  if (column) {
     document.documentElement.setAttribute("data-dada-column", "");
     // Light or dark like the app around it: the two halves of the line must match.
     const appRoot = window.parent.document.documentElement;

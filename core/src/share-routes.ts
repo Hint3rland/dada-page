@@ -11,7 +11,9 @@ import type { Item, Library, Viewer } from "./library.ts";
 import { browserTr, lang, SCRIPT_CACHE, tr } from "./lang/index.ts";
 import { shareCodeMail, shareInviteMail, type Mailer } from "./mail.ts";
 import { emailAllowed, Limits, plainEmail, SHARED_KINDS, ShareError, type SharedKind, type ShareLink, type ShareLinks } from "./share-links.ts";
-import { esc, FAVICON, FONTS, logoSvg, PRODUCT, TOKENS } from "./views.ts";
+import { esc, FAVICON, FONTS, logoSvg, PRODUCT, TOKENS, WHEN_JS } from "./views.ts";
+import { refusesViews } from "./page-views.ts";
+import { explained, refusal, setNoViews, type ViewsDesk } from "./page-views-routes.ts";
 import type { Actor } from "./work-routes.ts";
 
 /**
@@ -28,12 +30,15 @@ import type { Actor } from "./work-routes.ts";
  *   POST /id/s/:token/password|email|code|restart   the lock's forms
  *   GET  /id/s/:token/get/:format     a download, when allowed
  *   GET  /id/s/:token/file/:name      a picture of the document
+ *   GET, POST /id/s/:token/views      what the team sees of their openings (page-views.ts), and refusing it
  *
  * The visitor's page runs no script at all (see VIEW_POLICY). Someone invited to comment, suggest or edit does not stay
  * on it: once their code is accepted, they are signed in and go to the real page (see welcome).
  */
 export interface ShareDeps {
   links: ShareLinks;
+  /** Counts the visitors' openings, and shows them to the team. */
+  desk: ViewsDesk;
   store: Store;
   library: Library;
   exporter: Exporter;
@@ -72,7 +77,7 @@ export function mountShare(app: Express, deps: ShareDeps): void {
 
   // ---------- the window in the app ----------
   app.get("/id/share.js", (_req, res) => {
-    res.type("text/javascript").set(SCRIPT_CACHE).send(`(() => {\n${browserTr()}${PANEL_JS}\n})();`);
+    res.type("text/javascript").set(SCRIPT_CACHE).send(`(() => {\n${browserTr()}${WHEN_JS}${PANEL_JS}\n})();`);
   });
 
   const describe = (viewer: Viewer, item: Item) => {
@@ -103,6 +108,7 @@ export function mountShare(app: Express, deps: ShareDeps): void {
               allow_download: link.allow_download,
             }
           : null,
+      views: deps.desk.ofPage(viewer, item),
     };
   };
   const api =
@@ -144,7 +150,7 @@ export function mountShare(app: Express, deps: ShareDeps): void {
         for (const email of links.toInvite(link)) {
           // Adding and removing the same address again and again does not flood its owner.
           if (!limits.within(`invite ${link.id} ${email}`, 3, 24 * 60) || !limits.within(`invites ${link.id}`, 200, 60)) continue;
-          void mailer.send(shareInviteMail(PRODUCT, email, by, item.title, linkUrl(link))).catch((error: unknown) => console.error("mail:", error));
+          void mailer.send(shareInviteMail(PRODUCT, email, by, item.title, linkUrl(link), store.workspace(item.workspace_id)?.name ?? by, `${linkUrl(link)}/views`)).catch((error: unknown) => console.error("mail:", error));
         }
       return describe(viewer, item);
     }),
@@ -193,7 +199,8 @@ export function mountShare(app: Express, deps: ShareDeps): void {
         "key",
         tr("Page protégée"),
         tr`<h1>${title}</h1><p>Tape le mot de passe reçu avec le lien.</p>
-<form method="post" action="${to}/password"><input name="password" type="password" autocomplete="off" maxlength="200" placeholder="Mot de passe" aria-label="Mot de passe" required autofocus>${wrong}<button>Ouvrir</button></form>`,
+<form method="post" action="${to}/password"><input name="password" type="password" autocomplete="off" maxlength="200" placeholder="Mot de passe" aria-label="Mot de passe" required autofocus>${wrong}<button>Ouvrir</button></form>
+<p class="fine">${esc(teamOf(v))} compte les ouvertures, sans ton nom. <a href="${to}/views">En savoir plus</a></p>`,
       );
     if (waiting)
       return plain(
@@ -207,7 +214,8 @@ export function mountShare(app: Express, deps: ShareDeps): void {
       "mail",
       tr("Page protégée"),
       tr`<h1>${title}</h1><p>Donne ton adresse e-mail pour recevoir un code.</p>
-<form method="post" action="${to}/email"><input name="email" type="email" autocomplete="email" maxlength="254" placeholder="nom@exemple.com" aria-label="E-mail" required autofocus>${wrong}<button>Recevoir un code</button></form>`,
+<form method="post" action="${to}/email"><input name="email" type="email" autocomplete="email" maxlength="254" placeholder="nom@exemple.com" aria-label="E-mail" required autofocus>${wrong}<button>Recevoir un code</button></form>
+<p class="fine">${esc(teamOf(v))} verra ton adresse et quand tu ouvres cette page. <a href="${to}/views">En savoir plus</a></p>`,
     );
   };
 
@@ -246,14 +254,23 @@ export function mountShare(app: Express, deps: ShareDeps): void {
     return realPage(v);
   };
 
+  /** The address this visitor proved with a code, on a link opened by address. */
+  const proven = (v: Visit, req: Request): string | null => {
+    const pass = links.readPass(cookie(req, passCookie(v.link)));
+    return v.link.lock === "email" && links.decide(v.link, pass) === "open" ? (pass?.email ?? null) : null;
+  };
+
   const viewPage = (v: Visit, body: string, kind: "doc" | "sheet" | "board"): string => {
     const base = `/id/s/${v.link.token}`;
     const downloads = v.link.allow_download ? formatsFor(v.item.kind).filter(NO_PDF) : [];
     const menu = downloads.length
       ? tr`<details><summary>${icon("dl")}<span>Télécharger</span></summary><div>${downloads.map((f) => `<a href="${base}/get/${f.format}" download>${esc(f.label)}</a>`).join("")}</div></details>`
       : "";
+    // A canvas fills the window: its line about the openings is in the bar.
+    const counted = kind === "board" ? `<a class="cnt" href="${base}/views">${tr("Ouvertures comptées")}</a>` : "";
+    const seen = v.link.lock === "email" ? tr`${esc(teamOf(v))} voit quand tu ouvres cette page.` : tr("Les ouvertures sont comptées, sans ton nom.");
     return `${docHead(v.item.title, VIEW_CSS)}<body class="${kind}">
-<header><b>${esc(teamOf(v))}</b><i></i><span>${esc(v.item.title)}</span>${menu}</header><main>${body}</main><footer>${logoSvg()}${tr`Partagé avec ${esc(PRODUCT)}`}</footer></body></html>`;
+<header><b>${esc(teamOf(v))}</b><i></i><span>${esc(v.item.title)}</span>${counted}${menu}</header><main>${body}</main><footer><span>${logoSvg()}${tr`Partagé avec ${esc(PRODUCT)}`}</span><span>${seen} <a href="${base}/views">${tr("En savoir plus")}</a></span></footer></body></html>`;
   };
 
   app.get("/id/s/:token", async (req, res, next) => {
@@ -268,8 +285,13 @@ export function mountShare(app: Express, deps: ShareDeps): void {
       }
       const v = enter(req, res);
       if (!v) return;
-      const to = req.query.view === "1" ? null : welcome(v, req, res);
+      const preview = req.query.view === "1";
+      const to = preview ? null : welcome(v, req, res);
       if (to) return res.redirect(to);
+      const show = (html: string) => {
+        if (!preview) deps.desk.came(req, v.link, deps.currentUser(req), proven(v, req), cookie(req, passCookie(v.link)));
+        res.send(html);
+      };
       if (v.item.kind === "write") {
         const doc = await exporter.markdownOf(v.reader, v.item);
         // The document's own pictures are behind the team's sign-in: they go through this link instead.
@@ -277,18 +299,18 @@ export function mountShare(app: Express, deps: ShareDeps): void {
         // The export starts with the title, shown above already, and the first page's name: said only when someone chose it.
         const text = doc.title && doc.markdown.startsWith(`# ${doc.title}\n`) ? doc.markdown.slice(doc.title.length + 2).replace(/^\s*## Page 1\n/, "") : doc.markdown;
         const body = deps.seal(v.item, markdownToHtml(text)).replace(own, `/id/s/${v.link.token}/file/$1`);
-        return res.send(viewPage(v, `<article class="doc"><h1 class="t">${esc(doc.title || v.item.title)}</h1>${body}</article>`, "doc"));
+        return show(viewPage(v, `<article class="doc"><h1 class="t">${esc(doc.title || v.item.title)}</h1>${body}</article>`, "doc"));
       }
       if (v.item.kind === "sheet") {
         const s = exporter.sheetOf(v.reader, v.item, true);
         const right = (i: number) => (s.columns[i]?.kind === "number" ? ' class="n"' : "");
         const rows = s.rows.map((r) => `<tr>${r.map((c, i) => `<td${right(i)}>${c.fill ? `<span class="chip" style="background:#${c.fill}">${esc(c.text)}</span>` : esc(c.text)}</td>`).join("")}</tr>`).join("");
-        return res.send(viewPage(v, `<h1 class="t">${esc(v.item.title)}</h1><div class="grid"><table><thead><tr>${s.columns.map((c, i) => `<th${right(i)}>${esc(c.name)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>`, "sheet"));
+        return show(viewPage(v, `<h1 class="t">${esc(v.item.title)}</h1><div class="grid"><table><thead><tr>${s.columns.map((c, i) => `<th${right(i)}>${esc(c.name)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>`, "sheet"));
       }
       const b = exporter.boardOf(v.reader, v.item);
       // Two sizes without a script: the whole board, or its real size with scrolling.
       const pages = b.svgs.map((p) => `<section>${b.svgs.length > 1 ? `<h2>${esc(p.name)}</h2>` : ""}<div>${deps.seal(v.item, p.svg)}</div></section>`).join("");
-      res.send(viewPage(v, tr`<input type="radio" name="size" id="fit" checked><input type="radio" name="size" id="real"><div class="pages">${pages}</div><nav><label for="fit">Tout voir</label><label for="real">Taille réelle</label></nav>`, "board"));
+      show(viewPage(v, tr`<input type="radio" name="size" id="fit" checked><input type="radio" name="size" id="real"><div class="pages">${pages}</div><nav><label for="fit">Tout voir</label><label for="real">Taille réelle</label></nav>`, "board"));
     } catch (error) {
       if (error instanceof ExportError) return res.status(error.status).send(plain("link", tr("Erreur"), `<h1>${tr("Erreur")}</h1><p>${esc(error.message)}</p>`));
       next(error);
@@ -320,6 +342,25 @@ export function mountShare(app: Express, deps: ShareDeps): void {
     } catch (error) {
       next(error);
     }
+  });
+
+  // What the team sees of a visitor's openings. Readable before opening the page: refusing first leaves nothing written.
+  app.get("/id/s/:token/views", (req, res) => {
+    const v = find(String(req.params.token));
+    if (!v) return void res.status(404).send(gone());
+    const email = proven(v, req);
+    const no = refusesViews(req) || (email !== null && deps.desk.views.refused(email));
+    const to = `/id/s/${v.link.token}`;
+    res.send(plain("eye", tr("Ouvertures"), `<h1>${tr("Ce que l'équipe voit")}</h1>${explained(teamOf(v), v.link.lock === "email")}${refusal(`${to}/views`, no)}<p class="fine"><a href="${to}">${tr("Retour à la page")}</a></p>`));
+  });
+  app.post("/id/s/:token/views", tries, deps.form, deps.sameOrigin, (req, res) => {
+    const v = find(String(req.params.token));
+    if (!v) return void res.status(404).send(gone());
+    const no = String(req.body?.count ?? "") === "no";
+    const email = proven(v, req);
+    setNoViews(res, no, secure);
+    if (email) no ? deps.desk.views.refuse(email) : deps.desk.views.accept(email);
+    res.redirect(303, `/id/s/${v.link.token}/views`);
   });
 
   const TOO_MANY = () => tr("Trop d'essais. Attends quelques minutes.");
@@ -386,6 +427,7 @@ export function mountShare(app: Express, deps: ShareDeps): void {
 
 /** Line icons of the app, from Pond's icon set, MIT License, Copyright (c) 2026 Raphael Salaja, https://github.com/raphaelsalaja/pond. */
 const DRAWINGS = {
+  eye: "<path d='M 1.875 9 C 3.375 5.75 6 4.125 9 4.125 C 12 4.125 14.625 5.75 16.125 9 C 14.625 12.25 12 13.875 9 13.875 C 6 13.875 3.375 12.25 1.875 9 Z'/><path d='M 6.75 9 A 2.25 2.25 0 1 0 11.25 9 A 2.25 2.25 0 1 0 6.75 9 Z'/>",
   mail: "<rect x='2.375' y='3.875' width='13.25' height='10.25' rx='2'/><path d='M 2.75 5.25 L 8.1 9.4 A 1.5 1.5 0 0 0 9.9 9.4 L 15.25 5.25'/>",
   key: "<path d='M 2.375 12.25 A 3.375 3.375 0 1 0 9.125 12.25 A 3.375 3.375 0 1 0 2.375 12.25 Z'/><path d='M 8.125 9.875 L 14.75 3.25'/><path d='M 14 4 L 15.25 5.125'/><path d='M 12.125 5.875 L 13.125 7'/>",
   link: "<path d='M 7.5 5.5 H 6 A 3.5 3.5 0 0 0 6 12.5 H 7.5'/><path d='M 10.5 5.5 H 12 A 3.5 3.5 0 0 1 12 12.5 H 10.5'/><path d='M 6.5 9 H 11.5'/>",
@@ -405,6 +447,7 @@ main{flex:1;width:100%}
 .ic{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.25;stroke-linecap:round;stroke-linejoin:round}
 footer{display:flex;align-items:center;justify-content:center;gap:6px;padding:0 24px 24px;color:var(--d-ink-3);font-size:12px}
 footer .logo{width:14px;height:14px;flex:none}
+footer a{color:var(--d-ink-2);text-underline-offset:3px}
 :focus-visible{outline:2px solid var(--d-ink-3);outline-offset:1px}
 `;
 
@@ -422,6 +465,8 @@ input:focus{outline:0;background:var(--d-bg);box-shadow:inset 0 0 0 1px var(--d-
 button{width:100%;height:44px;margin-top:8px;border:0;border-radius:8px;background:var(--d-primary);color:var(--d-on-primary);font:500 15px var(--d-font);cursor:pointer}
 button:hover{opacity:.9}
 .quiet{background:none;color:var(--d-ink-2);font-weight:400;font-size:14px}.quiet:hover{color:var(--d-ink)}
+.fine{margin-top:20px;font-size:13px;color:var(--d-ink-3)}.fine a{color:var(--d-ink-2);text-underline-offset:3px}
+p+p{margin-top:10px}
 .bad{padding:8px 0 4px;font-size:14px;color:light-dark(#a3261c,#ff9b90)}
 `;
 
@@ -429,6 +474,7 @@ const VIEW_CSS = `
 header{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:10px;height:44px;padding:0 8px 0 16px;background:var(--d-bg);font-size:13px;white-space:nowrap}
 header b{font-weight:500}header>i{width:1px;height:14px;background:var(--d-line-strong)}
 header>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;color:var(--d-ink-2)}
+.cnt{color:var(--d-ink-3);text-decoration:none}.cnt:hover{color:var(--d-ink)}
 details{position:relative}
 summary{display:flex;align-items:center;gap:6px;height:28px;padding:0 8px;border-radius:6px;list-style:none;cursor:pointer;color:var(--d-ink-2)}
 summary::-webkit-details-marker{display:none}
@@ -456,6 +502,7 @@ th{font-weight:400;color:var(--d-ink-2);font-size:13px;white-space:nowrap}
 .grid thead th{border-top:1px solid var(--d-line)}
 .chip{display:inline-block;padding:0 7px;border-radius:5px;font-size:12.5px;font-weight:500;line-height:22px;color:#37352f}
 .board{background:light-dark(#fbfbfa,#fbfbfa)}.board footer{display:none}
+footer{flex-wrap:wrap;gap:4px 16px;text-align:center}footer>span{display:inline-flex;align-items:center;gap:6px}
 .board main{display:grid;min-height:0}.board main>input{position:absolute;opacity:0;pointer-events:none}
 .pages section{height:calc(100dvh - 44px);display:flex;flex-direction:column;border-top:1px solid var(--d-line)}
 .pages h2{margin:0;padding:12px 16px 0;font-size:13px;font-weight:500;color:#73726e}
