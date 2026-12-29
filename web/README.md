@@ -147,3 +147,8 @@ Always rebuild `dist/web` before deploying.
 - Core gives the number (`guests` in `/id/api/plan`): guests of a project, and people who opened a page shared with their address. An older core does not send it, and the line stays out.
 - Changing someone's place in the team (admin, member, guest) is on core's page, « Réglages > Équipe ». Core tells this server (`POST /api/v1/members/:id/role`).
 - Check: core's `test/dev-people.ts` runs a team with members, guests and invitations.
+
+## Patch 0151 (29 Dec): the selected row of the side menu
+
+- Only the project or folder on screen is selected, or the one that holds the open page. In a folder that is not a favourite, no row is selected. Before, the closest favourite above it was, as if one were there.
+- Check: `tests/browser/dada-favorites.ts`.

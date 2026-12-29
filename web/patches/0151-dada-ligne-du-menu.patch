@@ -1,0 +1,52 @@
+From 35956158462c5d3001d02db881908a0d0730396f Mon Sep 17 00:00:00 2001
+From: christophedbr <88616489+christophedbr@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 11:00:01 +0000
+Subject: [PATCH] =?UTF-8?q?Dada:=20le=20menu=20lat=C3=A9ral=20ne=20surlign?=
+ =?UTF-8?q?e=20que=20le=20dossier=20ouvert,=20jamais=20un=20favori=20au-de?=
+ =?UTF-8?q?ssus?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/web/src/dada/folder-tree.tsx | 7 ++-----
+ tests/browser/dada-favorites.ts   | 5 +++++
+ 2 files changed, 7 insertions(+), 5 deletions(-)
+
+diff --git a/apps/web/src/dada/folder-tree.tsx b/apps/web/src/dada/folder-tree.tsx
+index fef6272..c8fec4b 100644
+--- a/apps/web/src/dada/folder-tree.tsx
++++ b/apps/web/src/dada/folder-tree.tsx
+@@ -27,11 +27,8 @@ export function FolderTree({ currentId, onChanged, onLeave, onOpen, tree }: {
+   const favorites = tree.folders
+     .filter((folder) => folder.favorite === true && folder.archived !== true)
+     .toSorted((a, b) => Number(a.parent_id !== null) - Number(b.parent_id !== null) || a.title.localeCompare(b.title, "fr", { numeric: true }));
+-  // One selected row: the closest favourite that holds what is on screen.
+-  let selected: string | null = currentId;
+-  for (let round = 0; round < 50 && selected !== null && selected !== UNFILED && !favorites.some((folder) => folder.id === selected); round++) {
+-    selected = tree.folders.find((folder) => folder.id === selected)?.parent_id ?? null;
+-  }
++  // The selected row is the folder on screen, or nothing: a favourite above it is not where the person is (owner, 29 Dec).
++  const selected = currentId;
+ 
+   const drop = (event: React.DragEvent, target: LibraryFolder | null): void => {
+     event.preventDefault();
+diff --git a/tests/browser/dada-favorites.ts b/tests/browser/dada-favorites.ts
+index 6776c28..536faeb 100644
+--- a/tests/browser/dada-favorites.ts
++++ b/tests/browser/dada-favorites.ts
+@@ -101,6 +101,11 @@ try {
+   await card("3 · Scènes").click();
+   await card("Découpage du film").waitFor();
+   check((await side.locator(".dada-fo.is-sel").innerText()).includes("3 · Scènes"), "the open favourite folder is the selected row");
++  await card("Découpage du film").click();
++  await page.locator(".dada-crumb__cur", {hasText: "Découpage du film"}).waitFor();
++  check(await side.locator(".is-sel").count() === 0, "a folder that is not a favourite selects no row, not even the favourite that holds it");
++  await page.goBack();
++  await card("Découpage du film").waitFor();
+   await page.locator(".dada-crumb__more").click();
+   await shot(page, "3-dossier-ouvert");
+   await page.locator(".dada-fmenu button", {hasText: "Renommer"}).click();
+-- 
+2.43.0
+
