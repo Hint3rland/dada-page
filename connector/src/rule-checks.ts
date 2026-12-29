@@ -9,7 +9,7 @@ import type { LibraryClient } from "./library.js";
  * update the rule, go on this once (out of rule, kept in the history), or stop.
  */
 export const RULE_INSTRUCTIONS = `Before you publish (a page, a deck, a document, a new version), take a task or hand one back, Dada Page checks the rules: the team's and the project's skills can list what must be true at that moment. Pass checks: one answer per rule, by its id: "ok" (followed), "fixed" (it was missing, you added it), "na" (does not apply here: say why in note) or "blocked" (the rule is missing, unclear or cannot be followed here: say why in note). The tool tells you the rules when an answer is missing.
-Never answer "ok" for something you did not do. Always write down what you used: your own model (exact name and version) and effort level, every other AI model (name, version, date), every software (name and version), the prompts and the code, when the rules ask for it.
+Never answer "ok" for something you did not do. Always write down what you used: your own model (exact name and version) and effort level, every other AI model (name, version, date), every software (name and version), when the rules ask for it. Prompts, code and parts of the conversation: first tell the person what others will read, and wait for their yes.
 A "blocked" line holds the action and asks a person in Dada Page. Give the person the question link. Then: "go on this once": do the same call again with question_id; "update the rule": propose the change with propose_skill, then do the call again following the new rule; "stop": do not do it.`;
 
 export const checksField = z

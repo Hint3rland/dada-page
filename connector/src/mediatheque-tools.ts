@@ -9,7 +9,7 @@ import type { LibraryClient } from "./library.js";
  * places…) and gives them a status; people browse them in /id/mediatheque.
  */
 export const MEDIATHEQUE_INSTRUCTIONS = `The media library ("Media" of a project) holds photos, videos and sounds in the projects' folders. The server keeps light previews (photo 2048 px, video 720p); the heavy original stays here only when small, else on the person's disk or storage, and the library records where. Tags come from the team's and the project's lists (the same lists as Dada Sheet: Scènes, Personnes, Lieux…), plus a status (Brouillon, Référence, Sélection, Validé, Livré).
-Use list_media to see what a project holds (without filters it shows the cards by list and what is left to sort), read_media for one media, add_media to file media (after add_file, or from a public https address), tag_media to tag, change the status, rename or move several at once. Before filing heavy files for a project, ask the person once where the originals live (here, a disk, a shared storage) and record it in origin. When you made the media or know how it was made, fill made_with (technique, model, prompt, context). Never delete or move the originals themselves. Propose tags from the project's documents (script, breakdown, schedule) rather than inventing lists. Images and videos used in the project's pages, decks, docs and canvases join the library by themselves (source "page"): no need to add them again.`;
+Use list_media to see what a project holds (without filters it shows the cards by list and what is left to sort), read_media for one media, add_media to file media (after add_file, or from a public https address), tag_media to tag, change the status, rename or move several at once. Before filing heavy files for a project, ask the person once where the originals live (here, a disk, a shared storage) and record it in origin. When you made the media or know how it was made, fill made_with (technique, model, context). Add the prompt only after the person's yes: everyone who can open the project, guests included, can read it word for word. Without a yes, leave it out, also from context. Pictures from Stable Diffusion tools hold their prompt in the file: ask before you file them too. Never delete or move the originals themselves. Propose tags from the project's documents (script, breakdown, schedule) rather than inventing lists. Images and videos used in the project's pages, decks, docs and canvases join the library by themselves (source "page"): no need to add them again.`;
 
 interface MediaTag {
   id: string;
@@ -102,7 +102,7 @@ const madeWith = z
   .object({
     technique: z.string().max(200).optional().describe('How it was made, in the person\'s language: "Photo", "Image générée", "Rendu 3D", "Montage".'),
     model: z.string().max(200).optional().describe("The image, video or sound model, or the render engine, with its version."),
-    prompt: z.string().max(8000).optional().describe("The prompt, word for word, or what was asked."),
+    prompt: z.string().max(8000).optional().describe("The prompt, word for word, or what was asked. Only after the person's yes: everyone who can open the project, guests included, can read it."),
     by: z.string().max(200).optional().describe("Who made it, when it is not you or the person you act for: a photographer, a studio, another agent."),
     context: z
       .array(z.object({ name: z.string().min(1).max(80), value: z.string().max(2000) }))
