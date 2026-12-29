@@ -1,0 +1,238 @@
+From a1ee288804dcf5a119c47033c754673fe83cbca5 Mon Sep 17 00:00:00 2001
+From: x <x@example.com>
+Date: Tue, 29 Dec 2026 10:12:24 +0000
+Subject: [PATCH 150/150] =?UTF-8?q?Dada:=20un=20chat=20plus=20r=C3=A9cent?=
+ =?UTF-8?q?=20de=20l'agent=20affiche=20aussi=20=C2=AB=20Nouvelle=20version?=
+ =?UTF-8?q?=20=C2=B7=20recharger=20=C2=BB?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The agent's chat goes online on its own schedule. Its script names its build, /id/agent/dada-panel.json names the one
+in service; when they differ, the menu's button shows. The click fetches the script again before reloading, because the
+browser may still hold the old one.
+---
+ apps/web/src/dada/agent-panel.tsx | 41 ++++++++++++--
+ apps/web/src/dada/side-foot.tsx   | 21 ++++++--
+ tests/browser/dada-new-chat.ts    | 88 +++++++++++++++++++++++++++++++
+ 3 files changed, 143 insertions(+), 7 deletions(-)
+ create mode 100644 tests/browser/dada-new-chat.ts
+
+diff --git a/apps/web/src/dada/agent-panel.tsx b/apps/web/src/dada/agent-panel.tsx
+index 0d14e53..c940407 100644
+--- a/apps/web/src/dada/agent-panel.tsx
++++ b/apps/web/src/dada/agent-panel.tsx
+@@ -36,21 +36,56 @@ export interface AgentStatus { readonly working: boolean; readonly replied?: boo
+  * "project-chat" (one conversation per place, from `projectId`), "no-header" (Dada draws the header).
+  * A script without them gets one shared conversation and keeps its own header.
+  */
+-interface PanelScript { mount: (el: HTMLElement, opts: MountOptions) => Mounted; capabilities?: readonly string[] }
++interface PanelScript {
++  mount: (el: HTMLElement, opts: MountOptions) => Mounted;
++  capabilities?: readonly string[];
++  /** Which build of the chat this is. The agent's service names the current one in /dada-panel.json. */
++  build?: string;
++}
+ 
+ declare global {
+   interface Window { DadaAgentPanel?: PanelScript }
+ }
+ 
++const SCRIPT = "/id/agent/dada-panel.js";
++/** Sent on window once the chat's script runs: its build can be compared with the one in service. */
++export const PANEL_LOADED = "dada-agent-panel-loaded";
++
++/** The agent has a newer chat than the one in this tab. False when it does not say (an older agent, or no chat here). */
++export async function chatIsOld(): Promise<boolean> {
++  const mine = window.DadaAgentPanel?.build;
++  if (mine === undefined) return false;
++  try {
++    const response = await fetch("/id/agent/dada-panel.json", { cache: "no-store", credentials: "same-origin" });
++    if (!response.ok) return false;
++    const { build } = (await response.json()) as { build?: unknown };
++    return typeof build === "string" && build !== "" && build !== mine;
++  } catch {
++    return false;
++  }
++}
++
++/** Reloads the app with the newest chat: the browser may have kept the old script, so it is fetched again first. */
++export async function reloadApp(): Promise<void> {
++  if (window.DadaAgentPanel !== undefined) {
++    await fetch(SCRIPT, { cache: "reload", credentials: "same-origin", signal: AbortSignal.timeout(8000) }).then((r) => r.arrayBuffer()).catch(() => undefined);
++  }
++  window.location.reload();
++}
++
+ let scriptLoad: Promise<PanelScript> | null = null;
+ 
+ function loadScript(): Promise<PanelScript> {
+   scriptLoad ??= new Promise((resolve, reject) => {
+     if (window.DadaAgentPanel) return resolve(window.DadaAgentPanel);
+     const s = document.createElement("script");
+-    s.src = "/id/agent/dada-panel.js";
++    s.src = SCRIPT;
+     s.async = true;
+-    s.onload = () => (window.DadaAgentPanel ? resolve(window.DadaAgentPanel) : reject(new Error("no panel")));
++    s.onload = () => {
++      if (!window.DadaAgentPanel) return reject(new Error("no panel"));
++      resolve(window.DadaAgentPanel);
++      window.dispatchEvent(new Event(PANEL_LOADED));
++    };
+     s.onerror = () => {
+       scriptLoad = null;
+       reject(new Error("panel script failed"));
+diff --git a/apps/web/src/dada/side-foot.tsx b/apps/web/src/dada/side-foot.tsx
+index 8d083a0..e55cde6 100644
+--- a/apps/web/src/dada/side-foot.tsx
++++ b/apps/web/src/dada/side-foot.tsx
+@@ -1,5 +1,6 @@
+ import { useEffect, useState, type ReactNode } from "react";
+ import { AgentPlanNudge, creditsLeft, isLow, num, planLabel, useAgentBilling, type AgentBilling } from "./agent-billing.tsx";
++import { chatIsOld, PANEL_LOADED, reloadApp } from "./agent-panel.tsx";
+ import { lang, t } from "./i18n.ts";
+ import { Icon } from "./icons.tsx";
+ import { day, usePlan, type Plan } from "./settings.tsx";
+@@ -140,14 +141,16 @@ function UsageButton({ onOpen, usage }: { readonly onOpen: () => void; readonly
+ const scriptOf = (html: string): string | undefined => /<script[^>]+src="([^"]*\/assets\/[^"]+)"/u.exec(html)?.[1];
+ 
+ /**
+- * Two cases, one button.
++ * Three cases, one button.
+  * - The server already has a newer interface than the one in this tab: /review names another script. A click reloads.
+  *   This needs no version number, so it works on every install, whatever way it was updated.
++ * - The team's agent put a newer chat online, on its own schedule: same button, same click.
+  * - Self-hosted: a release is out and not installed yet (core asks GitHub). Owners and admins go to its page.
+  */
+ function UpdateButton({ hasCore, onUpdates }: { readonly hasCore: boolean; readonly onUpdates: () => void }) {
+   const tick = useTick(10 * 60_000);
+   const [reload, setReload] = useState(false);
++  const [oldChat, setOldChat] = useState(false);
+   const [release, setRelease] = useState<string | null>(null);
+   useEffect(() => {
+     // In development the script is not a built one: nothing to compare.
+@@ -163,6 +166,15 @@ function UpdateButton({ hasCore, onUpdates }: { readonly hasCore: boolean; reado
+       .catch(() => undefined);
+     return () => { current = false; };
+   }, [tick]);
++  useEffect(() => {
++    if (!hasCore) return;
++    let current = true;
++    const look = (): void => { void chatIsOld().then((old) => { if (current) setOldChat(old); }); };
++    look();
++    // The chat loads after the menu, and the browser may have started it from an old copy.
++    window.addEventListener(PANEL_LOADED, look);
++    return () => { current = false; window.removeEventListener(PANEL_LOADED, look); };
++  }, [hasCore, tick]);
+   useEffect(() => {
+     if (!hasCore) return;
+     let current = true;
+@@ -172,10 +184,11 @@ function UpdateButton({ hasCore, onUpdates }: { readonly hasCore: boolean; reado
+       .catch(() => undefined);
+     return () => { current = false; };
+   }, [hasCore, tick]);
+-  if (!reload && release === null) return null;
+-  const tip = reload ? t("Nouvelle version · recharger") : t("Version {v} à installer", { v: (release ?? "").replace(/^v/u, "") });
++  const stale = reload || oldChat;
++  if (!stale && release === null) return null;
++  const tip = stale ? t("Nouvelle version · recharger") : t("Version {v} à installer", { v: (release ?? "").replace(/^v/u, "") });
+   return (
+-    <button aria-label={tip} className="dada-round dada-round--dark" onClick={() => (reload ? window.location.reload() : onUpdates())} type="button" data-tip={tip}>
++    <button aria-label={tip} className="dada-round dada-round--dark" onClick={() => (stale ? void reloadApp() : onUpdates())} type="button" data-tip={tip}>
+       <Icon name="dl" />
+     </button>
+   );
+diff --git a/tests/browser/dada-new-chat.ts b/tests/browser/dada-new-chat.ts
+new file mode 100644
+index 0000000..e034ec4
+--- /dev/null
++++ b/tests/browser/dada-new-chat.ts
+@@ -0,0 +1,88 @@
++// Checks: when the agent puts a newer chat online, the menu's « Nouvelle version · recharger » button shows, and one click
++// brings the new chat, though the browser keeps the old script in its cache.
++// Needs core's test/dev-nav.ts running (port 4779, /tmp/devnav/info.json). A small front server sends /id/* to it:
++// Playwright's page.route would turn the browser's cache off, and the cache is what is checked here.
++import {createServer} from "node:http";
++import {readFile} from "node:fs/promises";
++import type {AddressInfo} from "node:net";
++import {chromium} from "@playwright/test";
++import {createTestInstallation, removeTestInstallation, startTestServer} from "../support/runtime-harness.js";
++
++const info = JSON.parse(await readFile("/tmp/devnav/info.json", "utf8")) as {port: number; cookie: string; project: string};
++const installation = await createTestInstallation();
++const server = await startTestServer(installation);
++const browser = await chromium.launch({headless: true, executablePath: process.env["CHROMIUM_PATH"] ?? "/opt/pw-browsers/chromium"});
++const failed: string[] = [];
++const check = (ok: boolean, what: string): void => { console.log(ok ? "ok  " : "FAIL", what); if (!ok) failed.push(what); };
++
++// The agent's service: which build it serves, and whether it says so.
++let online = "one";
++let tells = true;
++const script = (build: string): string => `window.DadaAgentPanel = { build: ${JSON.stringify(build)}, capabilities: ["project-chat", "no-header"], mount: (el) => { el.textContent = "chat ${build}"; return { unmount: () => {} }; } };`;
++const front = createServer((req, res) => {
++  void (async () => {
++    const url = req.url ?? "/";
++    const send = (type: string, body: string, cache = "no-store"): void => { res.writeHead(200, {"cache-control": cache, "content-type": type}); res.end(body); };
++    if (url === "/id/agent/config") return send("application/json", JSON.stringify({enabled: true, name: "Agent"}));
++    if (url === "/id/agent/dada-panel.js") return send("text/javascript", script(online), "public, max-age=300, stale-while-revalidate=604800");
++    if (url === "/id/agent/dada-panel.json" && tells) return send("application/json", JSON.stringify({build: online}));
++    if (url.startsWith("/id/agent/") || url.includes("/stream")) { res.writeHead(404); res.end(); return; }
++    const core = url.startsWith("/id/");
++    const target = core ? `http://localhost:${info.port}` : server.baseUrl;
++    const body: Buffer[] = [];
++    for await (const part of req) body.push(part as Buffer);
++    const sent: Record<string, string> = {accept: req.headers.accept ?? "*/*", cookie: core ? info.cookie : req.headers.cookie ?? "", origin: target};
++    for (const name of ["content-type", "sec-fetch-site", "sec-fetch-mode", "sec-fetch-dest"]) { const value = req.headers[name]; if (typeof value === "string") sent[name] = value; }
++    const method = req.method ?? "GET";
++    const answer = await fetch(`${target}${url}`, {headers: sent, method, redirect: "manual", ...(method === "GET" || method === "HEAD" ? {} : {body: Buffer.concat(body)})});
++    const headers: Record<string, string | string[]> = {"set-cookie": answer.headers.getSetCookie()};
++    for (const name of ["content-type", "cache-control", "content-security-policy", "location"]) { const value = answer.headers.get(name); if (value !== null) headers[name] = value.replaceAll(target, base); }
++    res.writeHead(answer.status, headers);
++    res.end(Buffer.from(await answer.arrayBuffer()));
++  })().catch(() => { res.writeHead(502); res.end(); });
++});
++await new Promise<void>((done) => { front.listen(0, "localhost", done); });
++const base = `http://localhost:${(front.address() as AddressInfo).port}`;
++
++try {
++  const context = await browser.newContext({deviceScaleFactor: 2, viewport: {height: 900, width: 1440}});
++  const page = await context.newPage();
++  await page.clock.install();
++  const button = page.locator(".dada-side__me .dada-round--dark");
++  const chat = page.locator(".dada-agent__host");
++  const later = async (): Promise<void> => { await page.clock.fastForward(11 * 60_000); await page.waitForTimeout(800); };
++
++  await page.goto(`${base}/review?folder=${info.project}`);
++  await chat.getByText("chat one").waitFor();
++  await page.waitForTimeout(500);
++  check(await button.count() === 0, "same chat online: no button");
++
++  online = "two";
++  await later();
++  check(await button.count() === 1, "a newer chat online: the button shows");
++  check(/recharger|reload/iu.test(await button.getAttribute("aria-label") ?? ""), `it offers to reload (${await button.getAttribute("aria-label")})`);
++  if (process.env["SHOT"] !== undefined) await page.screenshot({clip: {height: 260, width: 620, x: 0, y: 640}, path: process.env["SHOT"]});
++
++  await button.click();
++  await chat.getByText("chat two").waitFor({timeout: 15_000}).catch(() => undefined);
++  check(await chat.textContent() === "chat two", `one click brings the new chat (${await chat.textContent()})`);
++  await page.waitForTimeout(500);
++  check(await button.count() === 0, "then the button goes away");
++
++  online = "three";
++  await page.reload();
++  await page.waitForTimeout(1500);
++  check(await chat.textContent() === "chat two" ? await button.count() === 1 : await button.count() === 0, "started from the browser's old copy: the button shows at once");
++
++  tells = false;
++  await page.reload();
++  await page.waitForTimeout(1500);
++  check(await button.count() === 0, "an agent that does not give its build: no button");
++} finally {
++  await browser.close();
++  front.closeAllConnections();
++  front.close();
++  await server.stop();
++  await removeTestInstallation(installation);
++}
++if (failed.length > 0) process.exit(1);

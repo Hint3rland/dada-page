@@ -139,7 +139,7 @@ const clip = (t: string, n = 60) => (t.length > n ? t.slice(0, n - 1) + "…" : 
  * The small card that shows on a suggestion: who made it, what it changes,
  * and Accept / Reject. Opens on hover or when the caret is inside one.
  */
-export function SuggestionCard({ editor, doc, wrapRef, avatar }: { editor: Editor; doc: Y.Doc; wrapRef: React.RefObject<HTMLDivElement | null>; avatar: (name: string) => string }) {
+export function SuggestionCard({ editor, doc, me, mayAccept, wrapRef, avatar }: { editor: Editor; doc: Y.Doc; me: string; /** Else they may only take back their own. */ mayAccept: boolean; wrapRef: React.RefObject<HTMLDivElement | null>; avatar: (name: string) => string }) {
   const [card, setCard] = useState<{ id: string; top: number; left: number } | null>(null);
   const over = useRef(false);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -202,14 +202,18 @@ export function SuggestionCard({ editor, doc, wrapRef, avatar }: { editor: Edito
         {s.inserted && s.deleted && <span className="dw-sugg-card__arrow">→</span>}
         {s.inserted && <ins>{clip(s.inserted)}</ins>}
       </div>
-      <div className="dw-sugg-card__actions">
-        <button type="button" className="dw-sugg-btn is-accept" onClick={() => done(true)}>
-          <Icon name="check" size={15} />{tr(" Accepter")}
-        </button>
-        <button type="button" className="dw-sugg-btn" onClick={() => done(false)}>
-          <Icon name="x" size={15} />{tr(" Refuser")}
-        </button>
-      </div>
+      {(mayAccept || who === me) && (
+        <div className="dw-sugg-card__actions">
+          {mayAccept && (
+            <button type="button" className="dw-sugg-btn is-accept" onClick={() => done(true)}>
+              <Icon name="check" size={15} />{tr(" Accepter")}
+            </button>
+          )}
+          <button type="button" className="dw-sugg-btn" onClick={() => done(false)}>
+            <Icon name="x" size={15} />{mayAccept ? tr(" Refuser") : tr(" Retirer")}
+          </button>
+        </div>
+      )}
     </div>
   );
 }

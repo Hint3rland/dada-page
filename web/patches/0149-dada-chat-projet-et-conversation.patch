@@ -1,33 +1,28 @@
-From be12858a762efc765c2ccc8d54c279fbd95559db Mon Sep 17 00:00:00 2001
-From: Claude <noreply@anthropic.com>
-Date: Mon, 28 Dec 2026 14:15:58 +0000
-Subject: [PATCH] =?UTF-8?q?Dada:=20le=20chat=20de=20l'agent=20garde=20ses?=
- =?UTF-8?q?=20touches,=20son=20projet=20et=20sa=20conversation=20;=20un=20?=
- =?UTF-8?q?dossier=20de=20photos=20n'est=20plus=20=C2=AB=20vide=20=C2=BB?=
+From 0bea02fd2598a15768aeffc70edbf8f010d7942d Mon Sep 17 00:00:00 2001
+From: x <x@example.com>
+Date: Tue, 29 Dec 2026 10:09:12 +0000
+Subject: [PATCH 149/150] =?UTF-8?q?Dada:=20le=20chat=20de=20l'agent=20gard?=
+ =?UTF-8?q?e=20ses=20touches,=20son=20projet=20et=20sa=20conversation=20;?=
+ =?UTF-8?q?=20=C2=AB=20Accueil=20=C2=BB=20ram=C3=A8ne=20au=20projet?=
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit
 
-- Letters typed in the agent's chat stay there: the shortcuts look at the real field, inside the chat's shadow root.
-- « Accueil » in a project leads to the project's home; from there, to all the projects.
-- A Doc, Sheet or Canvas just made knows its project: the button on its left leads back there, not to the home page.
-- A Web page or a Deck just made keeps the project on screen, and so the conversation, until the list is read again.
-- « Supprimer le dossier » counts photos and videos, and asks first.
+Letters typed in the agent's chat (a shadow root) no longer trigger the one-key shortcuts.
+« Accueil » leads to the project's home, then to all the projects.
+A page the agent has just made keeps the project and the conversation while the list is read again.
 ---
- apps/web/src/dada/dada-shell.tsx  | 26 +++++++++++---
- apps/web/src/dada/folder-menu.tsx |  6 +++-
- apps/web/src/dada/folders.ts      |  4 ++-
- apps/web/src/dada/i18n.ts         |  2 ++
- apps/web/src/dada/pond.tsx        |  3 +-
- tests/browser/dada-new-page.ts    | 57 +++++++++++++++++++++++++++++++
- 6 files changed, 90 insertions(+), 8 deletions(-)
+ apps/web/src/dada/dada-shell.tsx | 23 ++++++++++---
+ apps/web/src/dada/pond.tsx       |  3 +-
+ tests/browser/dada-new-page.ts   | 57 ++++++++++++++++++++++++++++++++
+ 3 files changed, 78 insertions(+), 5 deletions(-)
  create mode 100644 tests/browser/dada-new-page.ts
 
 diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
-index 77092cb..debc29b 100644
+index 0bc1b55..fb0418e 100644
 --- a/apps/web/src/dada/dada-shell.tsx
 +++ b/apps/web/src/dada/dada-shell.tsx
-@@ -401,7 +401,6 @@ export function DadaShell({
+@@ -403,7 +403,6 @@ export function DadaShell({
      : projectOf(tree, coreProject !== null ? decodeURIComponent(coreProject) : corePath !== null && !corePath.startsWith("/id/versions/") ? null : routeProject);
    // Inside a project the badge counts only that project's lines.
    const projectUnread = useInboxCount(hasCore && sideProject !== null, corePath, sideProject?.id ?? null);
@@ -35,7 +30,7 @@ index 77092cb..debc29b 100644
    const onLibraryView = settingsPath === null && corePath === null && route.artifactId === null;
    const projectBase = sideProject === null ? null : `/id/projects/${encodeURIComponent(sideProject.id)}`;
    const coreTab = projectBase === null || corePath === null || !(corePath.startsWith(`${projectBase}/`) || corePath.replace(/[?#].*$/, "") === projectBase) ? null : corePath.replace(/[?#].*$/, "").slice(projectBase.length);
-@@ -416,11 +415,28 @@ export function DadaShell({
+@@ -418,11 +417,27 @@ export function DadaShell({
    }, [listShown]);
    // The project of the page that is open (a page opened from the home page names no folder in its address).
    const docItem = route.doc == null || tree === null ? null : tree.items.find((item) => `${item.kind}:${item.ref}` === route.doc) ?? null;
@@ -61,21 +56,11 @@ index 77092cb..debc29b 100644
 +  useEffect(() => { if (docUnknown !== null) void refreshTree(); }, [docUnknown, refreshTree]);
 +  // « Accueil » in a project leads to the project's home; from there, to all the projects (owner, 28 Dec).
 +  const homeProject = hereProject !== null && !(onLibraryView && route.doc == null && route.folderId === hereProject.id) ? hereProject : null;
-+  const homeTip = homeProject !== null ? t("Accueil du projet") : t("Tous les projets");
 +  const goHome = (): void => navigate({ artifactId: null, folderId: homeProject?.id ?? null, projectId: null, versionId: null });
    // Where the person is. The highlighted row, the chat's header and the pages' title all name it (owner, 21 Dec).
    const place: { readonly id: string; readonly title: string } = hereProject !== null
      ? { id: hereProject.id, title: hereProject.title }
-@@ -477,7 +493,7 @@ export function DadaShell({
-           <Icon name="side" />
-         </button>
-       </div>
--      <button className={`dada-si ${onHome ? "is-sel" : ""}`} onClick={goHome} type="button">
-+      <button className={`dada-si ${onHome ? "is-sel" : ""}`} onClick={goHome} title={homeTip} type="button">
-         <Icon name="home" /><span>{t("Accueil")}</span>
-       </button>
-       {hasCore ? (
-@@ -563,7 +579,7 @@ export function DadaShell({
+@@ -566,7 +581,7 @@ export function DadaShell({
          ) : route.doc != null && docSrc(route.doc) !== null ? (
            <DocView
              doc={route.doc}
@@ -84,66 +69,11 @@ index 77092cb..debc29b 100644
              navigate={navigate}
              onTreeChanged={refreshTree}
              title={docItem?.title ?? ""}
-diff --git a/apps/web/src/dada/folder-menu.tsx b/apps/web/src/dada/folder-menu.tsx
-index 5794d9a..be09f8b 100644
---- a/apps/web/src/dada/folder-menu.tsx
-+++ b/apps/web/src/dada/folder-menu.tsx
-@@ -197,10 +197,14 @@ function FolderMenu({ anchor, button, cover, folder, onChanged, onClose, onLeave
-     void runChange(onChanged, () => deleteFolder(folder.id, tree), t("« {title} » est dans les Archives.", { title: folder.title }), () => restoreFolder(folder.id));
-   };
-   const pages = countIn(tree, folder.id);
--  const folders = subtree(tree, folder.id).size - 1;
-+  const below = subtree(tree, folder.id);
-+  const folders = below.size - 1;
-+  // The photos count too: a folder that holds nothing else used to go at once, as if it were empty.
-+  const media = tree.folders.reduce((sum, each) => sum + (below.has(each.id) ? each.media ?? 0 : 0), 0);
-   const inside = [
-     pages > 0 ? `${pages} ${t(pages === 1 ? "page" : "pages")}` : "",
-     folders > 0 ? `${folders} ${t(folders === 1 ? "dossier" : "dossiers")}` : "",
-+    media > 0 ? `${media} ${t(media === 1 ? "photo ou vidéo" : "photos et vidéos")}` : "",
-   ].filter(Boolean).join(", ");
- 
-   if (step === "cover" && cover !== undefined) return <CoverPicker anchor={anchor} onClose={onClose} target={cover} />;
-diff --git a/apps/web/src/dada/folders.ts b/apps/web/src/dada/folders.ts
-index c93e152..c89bc37 100644
---- a/apps/web/src/dada/folders.ts
-+++ b/apps/web/src/dada/folders.ts
-@@ -15,6 +15,8 @@ export interface LibraryFolder {
-   readonly archived?: boolean;
-   /** Kept in this person's side menu. */
-   readonly favorite?: boolean;
-+  /** How many photos and videos were sent to it (not those of its sub-folders). */
-+  readonly media?: number;
-   /** The folder is a set: its pages share one floating tab bar. */
-   readonly set?: boolean;
-   /** A set's tabs, in order, with their short labels. */
-@@ -55,7 +57,7 @@ export async function loadTree(): Promise<LibraryTree | null> {
-     if (!response.ok) return cached;
-     const body = (await response.json()) as LibraryTree;
-     cached = {
--      folders: body.folders.map((folder) => ({ archived: folder.archived === true, favorite: folder.favorite === true, icon: folder.icon ?? null, id: folder.id, parent_id: folder.parent_id, set: folder.set === true, tabs: folder.tabs ?? [], title: folder.title })),
-+      folders: body.folders.map((folder) => ({ archived: folder.archived === true, favorite: folder.favorite === true, icon: folder.icon ?? null, id: folder.id, media: folder.media ?? 0, parent_id: folder.parent_id, set: folder.set === true, tabs: folder.tabs ?? [], title: folder.title })),
-       items: body.items.map((item) => ({ folder_id: item.folder_id, id: item.id, kind: item.kind, ref: item.ref, title: item.title, updated_at: item.updated_at, url: item.url })),
-     };
-     return cached;
-diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
-index 85a184c..0d0a1d2 100644
---- a/apps/web/src/dada/i18n.ts
-+++ b/apps/web/src/dada/i18n.ts
-@@ -854,6 +854,8 @@ const EN: Readonly<Record<string, string>> = {
-   "Vider les archives": "Empty the archives",
-   "Vider les archives ?": "Empty the archives?",
-   "Effacé pour toujours, pour toute l'équipe : {inside}. Personne ne pourra plus le restaurer.": "Erased for good, for the whole team: {inside}. Nobody can restore it any more.",
-+  "photo ou vidéo": "photo or video",
-+  "photos et vidéos": "photos and videos",
-   "Les photos et vidéos de la médiathèque restent.": "The photos and videos of the media library stay.",
-   "Le reste de la liste reste aussi : un responsable du projet peut l'effacer.": "The rest of the list stays too: a project lead can erase it.",
-   "Les projets archivés restent aussi.": "Archived projects stay too.",
 diff --git a/apps/web/src/dada/pond.tsx b/apps/web/src/dada/pond.tsx
-index 995acb9..c56291a 100644
+index f336062..956dc79 100644
 --- a/apps/web/src/dada/pond.tsx
 +++ b/apps/web/src/dada/pond.tsx
-@@ -397,7 +397,8 @@ export function Kbd({ keys }: { readonly keys: readonly string[] }) {
+@@ -400,7 +400,8 @@ export function Kbd({ keys }: { readonly keys: readonly string[] }) {
  
  /** True when a key press comes from someone typing (a field, an editor), so single-key shortcuts stay quiet. */
  export function isTyping(event: KeyboardEvent): boolean {
@@ -216,6 +146,3 @@ index 0000000..aa0ee08
 +  await removeTestInstallation(installation);
 +}
 +if (failed.length > 0) process.exit(1);
--- 
-2.43.0
-

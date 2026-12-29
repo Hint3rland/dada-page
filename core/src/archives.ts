@@ -11,7 +11,7 @@ import type { Sheets } from "./sheet.ts";
  *   DELETE /pages                  {kind, ref, title, url?}  puts a page of any kind in the archives
  *   PATCH  /pages                  {kind, ref, title}  gives a page another name
  *   POST   /items/:id/restore      brings a page back where it was
- *   POST   /deleted/empty          {ids}  erases these for good → {erased, failed}
+ *   POST   /deleted/empty          {ids}  erases these for good → {erased, failed, kept}
  *
  * Mounted under /id/api/library. The changes are for people in their browser only: an agent asks them first
  * (removals.ts).
@@ -60,8 +60,12 @@ export class Archives {
     return library.upsertItem(viewer, { kind: known?.kind ?? kind, ref, title, url: known?.url ?? input.url ?? null });
   }
 
-  /** Erases for good, one entry after the other. What a brick could not erase stays in the archives, to try again. */
-  async empty(viewer: Viewer, ids: string[]): Promise<{ erased: string[]; failed: string[] }> {
+  /**
+   * Erases for good, one entry after the other. What a brick could not erase stays in the archives, to try again.
+   * Photos and videos are never erased here: a folder that holds some loses its pages and stays in the archives
+   * with them (`kept`). Without their folder nobody would find them again.
+   */
+  async empty(viewer: Viewer, ids: string[]): Promise<{ erased: string[]; failed: string[]; kept: string[] }> {
     const { library } = this.deps;
     const folders = new Map(library.deletedFolders(viewer).map((f) => [f.id, f]));
     const pages = new Map(library.deletedPages(viewer).map((i) => [i.id, i]));
@@ -74,6 +78,7 @@ export class Archives {
     });
     const erased: string[] = [];
     const failed: string[] = [];
+    const kept: string[] = [];
     for (const entry of todo) {
       let whole = true;
       for (const page of entry.pages) {
@@ -84,10 +89,11 @@ export class Archives {
           console.error(`Archives: ${page.kind} ${page.ref} could not be erased:`, (error as Error).message);
         }
       }
-      if (whole && entry.folder) library.forgetFolder(entry.folder);
-      (whole ? erased : failed).push(entry.id);
+      const holdsMedia = !!entry.folder && library.mediaBelow(entry.folder) > 0;
+      if (whole && entry.folder && !holdsMedia) library.forgetFolder(entry.folder);
+      (!whole ? failed : holdsMedia ? kept : erased).push(entry.id);
     }
-    return { erased, failed };
+    return { erased, failed, kept };
   }
 
   private async erasePage(viewer: Viewer, page: Item): Promise<void> {
@@ -157,7 +163,7 @@ export function archiveRoutes(deps: ArchiveDeps): Router {
   api.get(
     "/deleted",
     handle((viewer) => ({
-      folders: library.deletedFolders(viewer).map((f) => ({ ...library.entryForFolder(f), parent_id: f.parent_id, icon: f.icon, deleted_at: f.deleted_at, pages: new Set(library.pagesToErase(f).map((i) => i.ref)).size, can_erase: library.mayErase(viewer, { folder: f }) })),
+      folders: library.deletedFolders(viewer).map((f) => ({ ...library.entryForFolder(f), parent_id: f.parent_id, icon: f.icon, deleted_at: f.deleted_at, pages: new Set(library.pagesToErase(f).map((i) => i.ref)).size, media: library.mediaBelow(f), can_erase: library.mayErase(viewer, { folder: f }) })),
       pages: library.deletedPages(viewer).map((i) => ({ ...library.entryForItem(i), ref: i.ref, deleted_at: i.deleted_at, can_erase: library.mayErase(viewer, { page: i }) })),
     })),
   );
@@ -169,7 +175,7 @@ export function archiveRoutes(deps: ArchiveDeps): Router {
       return { id: library.deletePage(viewer, { ...page, title: page.title || page.ref }).id };
     }, { people: true }),
   );
-  api.patch("/pages", json, handle(async (viewer, req) => library.entryForItem(await archives.rename(viewer, pageOf(req))), { people: true }));
+  api.patch("/pages", json, handle(async (viewer, req) => library.entryForItem(await archives.rename(viewer, pageOf(req)), library.visibleFolders(viewer)), { people: true }));
   api.post("/items/:id/restore", json, handle((viewer, req) => library.entryForItem(library.restorePage(viewer, String(req.params.id))), { people: true }));
   api.post(
     "/deleted/empty",

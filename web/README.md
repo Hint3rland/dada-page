@@ -125,17 +125,40 @@ Always rebuild `dist/web` before deploying.
 - One « ⋯ » menu for a project or a folder (`dada/folder-menu.tsx`): in the side menu, on a card, and beside the name of the open folder. « Changer la couverture » of a folder is in it.
 - One « ⋯ » menu for a page of any kind (`dada/page-menu.tsx`): on its card, on its line in the list, and once open. « Renommer », « Changer la couverture », « Supprimer ». A Doc, a Sheet and a Canvas keep the « ⋯ » of their own bar: it asks the app with a message (`dada-page-menu`).
 - « Supprimer » puts a page, a folder with all it holds or a project in the archives (`dada/archives.tsx`): nobody sees or opens it, its public link closes, and « Restaurer » brings everything back as it was. For the public link of a Web page or a Deck, this server asks core (`POST /id/api/library/gone`, remembered 5 seconds); if core does not answer, the last answer holds.
-- « Vider les archives » erases for good, after a question. Only a lead of the project may, or someone for a page they made and deleted. Core (`core/src/archives.ts`) asks each brick to erase what it keeps; here `src/local/dada-pages.ts` (`POST /api/v1/dada/pages/erase` and `/rename`, with `DADA_INTERNAL_SECRET`). What fails stays in the archives. The photos and videos of the media library stay, and so do backups and the version history kept by core.
+- « Vider les archives » erases for good, after a question. Only a lead of the project may, or someone for a page they made and deleted. Core (`core/src/archives.ts`) asks each brick to erase what it keeps; here `src/local/dada-pages.ts` (`POST /api/v1/dada/pages/erase` and `/rename`, with `DADA_INTERNAL_SECRET`). What fails stays in the archives. The photos and videos of the media library stay (with their folder, see 0145), and so do backups and the version history kept by core.
 - « Archiver le projet » is gone from the menus: there is one place to put things away. The projects archived before are listed in the archives, can be opened and restored, and emptying leaves them alone.
 - Deleting, emptying and renaming this way are for people in their browser: core refuses an agent. An agent asks its person first, in the chat (`core/src/removals.ts`, the connector's `ask_to_delete`).
 - To ship: core, connector and write first or together, then this server.
 - « Nouveau » on the home page also makes a project.
 - Check: `tests/browser/dada-favorites.ts` with core's `test/dev-nav.ts`.
 
-## Patch 0145 (28 Dec): the agent's chat keeps its keys, its project and its conversation
+## Patch 0145 (28 Dec): folders that hold photos and videos
+
+- A folder that held only photos and videos of the media library was shown as « Vide ». Its card now counts them, sub-folders included, and shows them as its cover when its pages give fewer than three pictures. A cover chosen by a person stays.
+- The open folder has a « Médias » card that opens its photos in Médias. It no longer says « Ce dossier est vide ».
+- Deleting such a folder asks first, and says how many photos go to the archives with it.
+- « Vider les archives » never leaves photos without their folder: a folder that holds some, here or in a sub-folder, loses its pages and stays in the archives with them, to be restored. A folder with only photos has nothing to erase.
+- Core gives the numbers and the thumbnails (`media`, `thumbs` in `/id/api/library/tree`; `media` in `/deleted`; `kept` in the answer of `/deleted/empty`). To ship: core and connector first or together, then this server.
+- Check: `tests/browser/dada-folder-media.ts` with core's `test/dev-nav.ts` (needs ffmpeg).
+
+## Patch 0148 (28 Dec): members and guests in the subscription
+
+- « Réglages > Abonnement » counts the members, at their price, and shows the guests on their own line: free, no limit.
+- Core gives the number (`guests` in `/id/api/plan`): guests of a project, and people who opened a page shared with their address. An older core does not send it, and the line stays out.
+- Changing someone's place in the team (admin, member, guest) is on core's page, « Réglages > Équipe ». Core tells this server (`POST /api/v1/members/:id/role`).
+- Check: core's `test/dev-people.ts` runs a team with members, guests and invitations.
+
+## Patch 0149 (28 Dec): the agent's chat keeps its keys, its project and its conversation
 
 - Letters typed in the agent's chat no longer trigger the one-key shortcuts (N, G, C, ?, Space). The chat lives in a shadow root, so `isTyping` now looks at the real field (`composedPath`), not at its container.
-- « Accueil » in the menu leads to the home of the project one is in. A second click, from there, leads to all the projects. Its tooltip says which.
+- « Accueil » in the menu leads to the home of the project one is in. A second click, from there, leads to all the projects.
 - A Doc, Sheet or Canvas just made was not in the list yet, so the button on its left said « Accueil » and left the project. It now leads back to the project, and the list is read again.
 - A Web page or a Deck just made by the agent was not in the list yet either: Dada took it for « À ranger » and the chat changed conversation. The list is now read again, and the project on screen stays until the answer. Check: `tests/browser/dada-new-page.ts` with core's `test/dev-nav.ts`.
-- « Supprimer le dossier » counts the photos and videos too, and asks first. Before, a folder that held only photos went to the archives at once, as if it were empty. Core sends the count (`media` in `/id/api/library/tree`) and refuses an agent's plain delete of such a folder.
+
+## Patch 0150 (29 Dec): a newer chat shows the « Nouvelle version · recharger » button
+
+- The agent's chat goes online on its own schedule, not with Dada Page. The dark button at the bottom of the menu now shows for it too.
+- The agent's script names its build (`window.DadaAgentPanel.build`), and its service names the one online in `/dada-panel.json` (`{ "build": "…" }`). The menu compares them when the chat loads, then every 10 minutes while the tab is looked at. An agent that does not give its build changes nothing.
+- The click fetches the script again before it reloads: the browser may still hold the old one.
+- To ship: core first (it lets `/id/agent/dada-panel.json` through), then this server.
+- Check: `tests/browser/dada-new-chat.ts` with core's `test/dev-nav.ts`.

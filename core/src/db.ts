@@ -580,6 +580,17 @@ export class Store {
     if (status === "disabled") this.db.prepare("DELETE FROM sessions WHERE user_id = ?").run(userId);
     this.onMembersChanged?.();
   }
+  /** Gives someone another place in the team. Never the owner's. */
+  setMemberRole(workspaceId: string, userId: string, role: Exclude<Role, "owner">): void {
+    this.db.prepare("UPDATE memberships SET role = ? WHERE workspace_id = ? AND user_id = ? AND role <> 'owner'").run(role, workspaceId, userId);
+    this.onMembersChanged?.();
+  }
+  /** A guest leaves the team and nothing stays of their place: inviting them again starts afresh. */
+  removeGuest(workspaceId: string, userId: string): void {
+    this.db.prepare("DELETE FROM memberships WHERE workspace_id = ? AND user_id = ? AND role = 'guest'").run(workspaceId, userId);
+    if (!this.membershipsOf(userId).length) this.db.prepare("DELETE FROM sessions WHERE user_id = ?").run(userId);
+    this.onMembersChanged?.();
+  }
 
   // ---- invites ----
   /** An invitation into the team, or into one project of it (then `project` says which, and the role there). */
@@ -626,21 +637,20 @@ export class Store {
   anyInviteByToken(token: string): Invite | null {
     return (this.db.prepare(`SELECT ${INVITE_COLS} FROM invites WHERE token_hash = ?`).get(hashToken(token)) as Invite | undefined) ?? null;
   }
-  /** Active members plus invitations still open: what counts against a plan's member limit. */
+  /** Active members plus invitations still open: what counts against a plan's member limit. Guests are free and never count. */
   seatCount(workspaceId: string): number {
-    const members = (this.db.prepare("SELECT COUNT(*) AS n FROM memberships WHERE workspace_id = ? AND status = 'active'").get(workspaceId) as { n: number }).n;
+    const members = (this.db.prepare("SELECT COUNT(*) AS n FROM memberships WHERE workspace_id = ? AND status = 'active' AND role <> 'guest'").get(workspaceId) as { n: number }).n;
     const pending = (
-      this.db.prepare("SELECT COUNT(DISTINCT email) AS n FROM invites WHERE workspace_id = ? AND accepted_at IS NULL AND expires_at > ?").get(workspaceId, new Date().toISOString()) as {
+      this.db.prepare("SELECT COUNT(DISTINCT email) AS n FROM invites WHERE workspace_id = ? AND role <> 'guest' AND accepted_at IS NULL AND expires_at > ?").get(workspaceId, new Date().toISOString()) as {
         n: number;
       }
     ).n;
     return members + pending;
   }
-  pendingInvites(workspaceId: string): Invite[] {
+  /** Open invitations into the team, then into its projects. */
+  openInvites(workspaceId: string): Invite[] {
     return this.db
-      .prepare(
-        `SELECT ${INVITE_COLS} FROM invites WHERE workspace_id = ? AND project_id IS NULL AND accepted_at IS NULL AND expires_at > ? ORDER BY expires_at DESC`,
-      )
+      .prepare(`SELECT ${INVITE_COLS} FROM invites WHERE workspace_id = ? AND accepted_at IS NULL AND expires_at > ? ORDER BY project_id IS NOT NULL, expires_at DESC`)
       .all(workspaceId, new Date().toISOString()) as unknown as Invite[];
   }
   /** Open invitations for an address, in any team. */
@@ -655,6 +665,10 @@ export class Store {
   }
   markInviteAccepted(id: string): void {
     this.db.prepare("UPDATE invites SET accepted_at = ? WHERE id = ?").run(new Date().toISOString(), id);
+  }
+  /** Closes every open invitation of an address into the team's projects. */
+  revokeProjectInvites(workspaceId: string, email: string): void {
+    this.db.prepare("DELETE FROM invites WHERE workspace_id = ? AND email = ? AND project_id IS NOT NULL AND accepted_at IS NULL").run(workspaceId, normalizeEmail(email));
   }
   revokeInvite(workspaceId: string, id: string): void {
     this.db.prepare("DELETE FROM invites WHERE workspace_id = ? AND id = ? AND accepted_at IS NULL").run(workspaceId, id);

@@ -13,7 +13,7 @@ import { decimal, live, tr } from "./lang/index.ts";
  *
  * - The connector counts each tool call (tool name, agent app, success or error, time taken) and sends
  *   the counts here every minute (private network, internal secret).
- * - Core adds a few totals: people, agents, number of pages by kind, disk used.
+ * - Core adds a few totals: members, guests, agents, number of pages by kind, disk used.
  * - Never titles, text, file names, page ids, e-mails or names. Agent apps are grouped
  *   ("Claude", "ChatGPT", "autre"), never the name a person gave their agent.
  * - Owners and admins see it at /id/usage, with exactly what leaves the install, if anything.
@@ -44,6 +44,7 @@ export interface ToolCount {
 export interface Snapshot {
   version: string;
   people: number;
+  guests: number;
   agents: number;
   agents_active_7d: number;
   items: Record<string, number>;
@@ -173,10 +174,11 @@ export class Usage {
     const dataDir = this.config.dataDir;
     return {
       version: this.version(),
-      // Support accounts are not people of the team (and are never billed).
+      // The members, which the subscription follows. Guests are free, and support accounts are not people of the team.
       people: has("support_grants")
-        ? one("SELECT COUNT(*) AS n FROM memberships WHERE status = 'active' AND user_id NOT IN (SELECT user_id FROM support_grants WHERE user_id IS NOT NULL)")
-        : one("SELECT COUNT(*) AS n FROM memberships WHERE status = 'active'"),
+        ? one("SELECT COUNT(*) AS n FROM memberships WHERE status = 'active' AND role <> 'guest' AND user_id NOT IN (SELECT user_id FROM support_grants WHERE user_id IS NOT NULL)")
+        : one("SELECT COUNT(*) AS n FROM memberships WHERE status = 'active' AND role <> 'guest'"),
+      guests: one("SELECT COUNT(*) AS n FROM memberships WHERE status = 'active' AND role = 'guest'"),
       agents: one("SELECT COUNT(*) AS n FROM agents WHERE status = 'active'"),
       agents_active_7d: one("SELECT COUNT(*) AS n FROM agents WHERE status = 'active' AND last_seen_at >= ?", weekAgo),
       items,
@@ -345,7 +347,8 @@ export function usagePage(user: User, usage: Usage): string {
 <table>
 <tr><td>Appels d'outils</td><td>${total}${total ? tr` (${errors} en erreur, ${Math.round((errors / total) * 100)} %)` : ""}</td></tr>
 <tr><td>Par application</td><td>${clients || "—"}</td></tr>
-<tr><td>Personnes</td><td>${snap.people}</td></tr>
+<tr><td>Membres</td><td>${snap.people}</td></tr>
+<tr><td>Invités</td><td>${snap.guests}</td></tr>
 <tr><td>Agents</td><td>${snap.agents} (${snap.agents_active_7d} actifs cette semaine)</td></tr>
 <tr><td>Éléments</td><td>${items} · ${snap.folders} dossiers</td></tr>
 <tr><td>Stockage</td><td>${fmtBytes(snap.storage_bytes)}</td></tr>

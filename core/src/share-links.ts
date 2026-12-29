@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { SecretBox } from "./connections.ts";
-import type { ItemKind } from "./library.ts";
+import type { ItemKind, PageGrant } from "./library.ts";
 import { tr } from "./lang/index.ts";
 import { WORDS } from "./share-words.ts";
 
@@ -13,10 +13,20 @@ import { WORDS } from "./share-words.ts";
  *   public    whoever has the link
  *
  * The address holds 128 random bits. A link can end on a date, forbid downloads, and be turned off.
- * It only ever shows the thing, read only; it gives no right in the team.
+ * The link itself shows the thing, read only. Someone invited by their own address can be given more (LEVELS): once their
+ * code proved the address, their account may comment, suggest or edit on that page alone (see grantsOf). Nothing else of
+ * the team opens, and they are not one of its members.
  */
 export const SHARED_KINDS = ["write", "sheet", "board"] as const satisfies readonly ItemKind[];
 export type SharedKind = (typeof SHARED_KINDS)[number];
+/** What someone invited by e-mail does with the page. Only a Doc has suggestions; a Canvas has no comments of readers. */
+export const LEVELS = { write: ["edit", "suggest", "comment", "view"], sheet: ["edit", "comment", "view"], board: ["edit", "view"] } as const;
+export type Level = (typeof LEVELS)["write"][number];
+const LEVEL_CAPS: Record<Exclude<Level, "view">, PageGrant["caps"]> = {
+  edit: ["view", "comment", "propose", "edit"],
+  suggest: ["view", "comment", "propose"],
+  comment: ["view", "comment"],
+};
 export const LOCKS = ["email", "password", "public"] as const;
 export type Lock = (typeof LOCKS)[number];
 
@@ -29,6 +39,8 @@ export interface ShareLink {
   lock: Lock;
   /** Addresses, or "@company.com" for everyone there. */
   allowed: string[];
+  /** What each entry of `allowed` may do. Not there: "view". */
+  levels: Record<string, Level>;
   password_enc: string | null;
   /** Goes up when the lock or the password changes: whoever was let in before must unlock again. */
   lock_version: number;
@@ -43,6 +55,7 @@ export interface ShareSettings {
   active: boolean;
   lock: Lock;
   allowed: string[];
+  levels: Record<string, Level>;
   password: string | null;
   expires_at: string | null;
   allow_download: boolean;
@@ -156,12 +169,16 @@ export class ShareLinks {
     private readonly box: SecretBox,
   ) {
     db.exec(SCHEMA);
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('share_links') WHERE name = 'levels'").get()) db.exec("ALTER TABLE share_links ADD COLUMN levels TEXT NOT NULL DEFAULT '{}'");
+    // The account that proved the address with a code, for people who do more than read.
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('share_guests') WHERE name = 'user_id'").get()) db.exec("ALTER TABLE share_guests ADD COLUMN user_id TEXT");
+    db.exec("CREATE INDEX IF NOT EXISTS share_guests_user ON share_guests(user_id) WHERE user_id IS NOT NULL");
   }
 
   private row(r: unknown): ShareLink | null {
     if (!r) return null;
-    const x = r as Omit<ShareLink, "allowed" | "allow_download" | "active"> & { allowed: string; allow_download: number; active: number };
-    return { ...x, allowed: JSON.parse(x.allowed) as string[], allow_download: x.allow_download === 1, active: x.active === 1 };
+    const x = r as Omit<ShareLink, "allowed" | "levels" | "allow_download" | "active"> & { allowed: string; levels: string; allow_download: number; active: number };
+    return { ...x, allowed: JSON.parse(x.allowed) as string[], levels: JSON.parse(x.levels) as Record<string, Level>, allow_download: x.allow_download === 1, active: x.active === 1 };
   }
   of(workspaceId: string, kind: SharedKind, ref: string): ShareLink | null {
     return this.row(this.db.prepare("SELECT * FROM share_links WHERE workspace_id = ? AND kind = ? AND ref = ?").get(workspaceId, kind, ref));
@@ -194,6 +211,16 @@ export class ShareLinks {
       if (bad) throw new ShareError(400, tr`« ${bad.slice(0, 80)} » n'est pas une adresse e-mail.`);
     }
 
+    const levels: Record<string, Level> = {};
+    const asked = { ...before?.levels, ...(input.levels && typeof input.levels === "object" ? (input.levels as Record<string, Level>) : {}) };
+    for (const entry of allowed) {
+      const level = asked[entry];
+      if (level === undefined || level === "view") continue;
+      // A whole company reads: whoever changes a page is named one by one.
+      if (entry.startsWith("@") || !(LEVELS[at.kind] as readonly string[]).includes(level)) throw new ShareError(400, tr("Ce niveau d'accès n'existe pas ici."));
+      levels[entry] = level;
+    }
+
     // The password stays when the lock changes, so going back to it finds the same one.
     const known = before ? this.passwordOf(before) : null;
     let password = known;
@@ -217,9 +244,9 @@ export class ShareLinks {
     const sealed = password === null ? null : before && password === known ? before.password_enc : this.box.seal(password);
     this.db
       .prepare(
-        `INSERT INTO share_links (id, workspace_id, kind, ref, token, lock, allowed, password_enc, lock_version, expires_at, allow_download, active, created_by, updated_by, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(workspace_id, kind, ref) DO UPDATE SET lock = excluded.lock, allowed = excluded.allowed, password_enc = excluded.password_enc, lock_version = excluded.lock_version,
+        `INSERT INTO share_links (id, workspace_id, kind, ref, token, lock, allowed, levels, password_enc, lock_version, expires_at, allow_download, active, created_by, updated_by, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(workspace_id, kind, ref) DO UPDATE SET lock = excluded.lock, allowed = excluded.allowed, levels = excluded.levels, password_enc = excluded.password_enc, lock_version = excluded.lock_version,
            expires_at = excluded.expires_at, allow_download = excluded.allow_download, active = excluded.active, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
       )
       .run(
@@ -230,6 +257,7 @@ export class ShareLinks {
         before?.token ?? randomBytes(16).toString("base64url"),
         lock,
         JSON.stringify(allowed),
+        JSON.stringify(levels),
         sealed,
         (before?.lock_version ?? 1) + (again ? 1 : 0),
         expires,
@@ -239,6 +267,7 @@ export class ShareLinks {
         at.by,
         new Date().toISOString(),
       );
+    if (again) this.db.prepare("UPDATE share_guests SET user_id = NULL WHERE link_id = ?").run(before.id);
     return this.of(at.workspaceId, at.kind, at.ref)!;
   }
 
@@ -263,6 +292,45 @@ export class ShareLinks {
     this.db
       .prepare("INSERT INTO share_guests (link_id, email, opened_at) VALUES (?, ?, ?) ON CONFLICT(link_id, email) DO UPDATE SET opened_at = COALESCE(opened_at, excluded.opened_at)")
       .run(link.id, email, new Date().toISOString());
+  }
+
+  /** Ties an address that was just proved to an account: from now on the account has the address's level. */
+  bind(link: ShareLink, email: string, userId: string): void {
+    this.opened(link, email);
+    this.db.prepare("UPDATE share_guests SET user_id = ? WHERE link_id = ? AND email = ?").run(userId, link.id, email);
+  }
+  /**
+   * The pages where this account may do more than read, thanks to an invitation. Worked out from the links each time:
+   * closing a link, its end date, or taking someone off the list counts at once. Nothing for someone put out of the team.
+   */
+  grantsOf(userId: string): PageGrant[] {
+    const rows = this.db
+      .prepare(
+        `SELECT l.*, g.email AS guest FROM share_guests g JOIN share_links l ON l.id = g.link_id
+         WHERE g.user_id = ? AND l.active = 1 AND l.lock = 'email'
+           AND NOT EXISTS (SELECT 1 FROM memberships m WHERE m.workspace_id = l.workspace_id AND m.user_id = g.user_id AND m.status <> 'active')`,
+      )
+      .all(userId) as unknown[];
+    return rows.flatMap((r) => {
+      const link = this.row(r)!;
+      const level = this.levelOf(link, (r as { guest: string }).guest);
+      if (level === "view" || ended(link.expires_at, Date.now())) return [];
+      return [{ workspace_id: link.workspace_id, kind: link.kind, ref: link.ref, caps: LEVEL_CAPS[level], download: link.allow_download }];
+    });
+  }
+  /** Everyone invited by their own address to one page of the team, on the links that are open now. */
+  invited(workspaceId: string): { kind: SharedKind; ref: string; email: string; level: Level; opened: boolean }[] {
+    const rows = this.db.prepare("SELECT * FROM share_links WHERE workspace_id = ? AND active = 1 AND lock = 'email' ORDER BY updated_at").all(workspaceId);
+    return rows.flatMap((r) => {
+      const link = this.row(r)!;
+      if (ended(link.expires_at, Date.now())) return [];
+      const came = new Set(this.guests(link));
+      return [...new Set([...link.allowed.filter((e) => !e.startsWith("@")), ...came])].map((email) => ({ kind: link.kind, ref: link.ref, email, level: this.levelOf(link, email), opened: came.has(email) }));
+    });
+  }
+  /** What an address of the list may do. */
+  levelOf(link: ShareLink, email: string): Level {
+    return (link.lock === "email" && link.allowed.includes(email) && link.levels[email]) || "view";
   }
 
   // ---------- opening a link ----------

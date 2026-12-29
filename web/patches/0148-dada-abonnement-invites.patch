@@ -1,0 +1,62 @@
+From 1f7bc01f1585c32eb8ac98b7d4c847311aaa64e2 Mon Sep 17 00:00:00 2001
+From: christophedbr <88616489+christophedbr@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 16:44:53 +0000
+Subject: [PATCH] =?UTF-8?q?Dada:=20R=C3=A9glages=20>=20Abonnement,=20les?=
+ =?UTF-8?q?=20membres=20et=20les=20invit=C3=A9s=20gratuits?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/web/src/dada/i18n.ts      | 5 +++--
+ apps/web/src/dada/settings.tsx | 9 ++++++++-
+ 2 files changed, 11 insertions(+), 3 deletions(-)
+
+diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
+index 00a691c..367d306 100644
+--- a/apps/web/src/dada/i18n.ts
++++ b/apps/web/src/dada/i18n.ts
+@@ -183,8 +183,9 @@ const EN: Readonly<Record<string, string>> = {
+   "Gratuit jusqu'au": "Free until",
+   "Payé tous les 6 mois": "Paid every 6 months",
+   "Payé au mois, sans engagement": "Paid monthly, cancel anytime",
+-  "par personne": "per person",
+-  "Personnes": "People",
++  "par membre": "per member",
++  "Invités": "Guests",
++  "Gratuits, sans limite. Chacun voit seulement ses projets.": "Free, no limit. Each one only sees their own projects.",
+   "Vos fichiers restent sur votre Drive, Dropbox ou disque.": "Your files stay on your Drive, Dropbox or disk.",
+   "Stockage": "Storage",
+   "Mon stockage": "My storage",
+diff --git a/apps/web/src/dada/settings.tsx b/apps/web/src/dada/settings.tsx
+index 96b79b7..5b17fd3 100644
+--- a/apps/web/src/dada/settings.tsx
++++ b/apps/web/src/dada/settings.tsx
+@@ -608,6 +608,8 @@ export interface Plan {
+   readonly currency: string;
+   readonly trial_end: string | null;
+   readonly manage_url: string;
++  /** Guests of the organisation: free, never in `seats`. Absent from an older core. */
++  readonly guests?: number;
+   /** Room used by the organisation's files, in bytes. Absent from an older core. */
+   readonly storage?: { readonly used: number; readonly limit: number | null } | null;
+ }
+@@ -678,9 +680,14 @@ function BillingScreen({ plan }: { readonly plan: Plan }) {
+         >
+           <span className={`ds-tag ${plan.status === "past_due" ? "is-warn" : ""}`}>{status}</span>
+         </Row>
+-        <Row description={`${money(plan.seat_amount, plan.currency)} ${t("par personne")} ${per}`} title={t("Personnes")}>
++        <Row description={`${money(plan.seat_amount, plan.currency)} ${t("par membre")} ${per}`} title={t("Membres")}>
+           <span className="ds-row__value">{plan.seats}</span>
+         </Row>
++        {plan.guests === undefined ? null : (
++          <Row description={t("Gratuits, sans limite. Chacun voit seulement ses projets.")} title={t("Invités")}>
++            <span className="ds-row__value">{plan.guests}</span>
++          </Row>
++        )}
+         <Row
+           description={storage !== undefined ? `${money(storage.amount, plan.currency)} ${per}` : t("Vos fichiers restent sur votre Drive, Dropbox ou disque.")}
+           title={t("Stockage")}
+-- 
+2.43.0
+

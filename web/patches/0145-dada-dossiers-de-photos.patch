@@ -1,0 +1,488 @@
+From 0a6bf692d0242b311df4d91323b94fa79dd1c405 Mon Sep 17 00:00:00 2001
+From: christophedbr <88616489+christophedbr@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 14:41:09 +0000
+Subject: [PATCH] =?UTF-8?q?Dada:=20un=20dossier=20de=20photos=20n'est=20pl?=
+ =?UTF-8?q?us=20=C2=AB=20Vide=20=C2=BB?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/web/src/dada/archives.tsx     |  17 +--
+ apps/web/src/dada/cover-picker.tsx |   7 +-
+ apps/web/src/dada/dada-shell.tsx   |  30 +++++-
+ apps/web/src/dada/folder-menu.tsx  |   4 +
+ apps/web/src/dada/folders.ts       |  31 +++++-
+ apps/web/src/dada/i18n.ts          |   5 +-
+ tests/browser/dada-folder-media.ts | 159 +++++++++++++++++++++++++++++
+ 7 files changed, 235 insertions(+), 18 deletions(-)
+ create mode 100644 tests/browser/dada-folder-media.ts
+
+diff --git a/apps/web/src/dada/archives.tsx b/apps/web/src/dada/archives.tsx
+index 86844a1..9437712 100644
+--- a/apps/web/src/dada/archives.tsx
++++ b/apps/web/src/dada/archives.tsx
+@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
+ import { createPortal } from "react-dom";
+ 
+ import { runChange, useMenuBox } from "./folder-menu.tsx";
+-import { archiveProject, type Archives, emptyArchives, type LibraryTree, loadArchives, PAGES_EVENT, restoreFolder, restorePage } from "./folders.ts";
++import { archiveProject, type Archives, emptyArchives, type LibraryTree, loadArchives, mediaLabel, PAGES_EVENT, restoreFolder, restorePage } from "./folders.ts";
+ import { t } from "./i18n.ts";
+ import { Icon } from "./icons.tsx";
+ import { toast } from "./pond.tsx";
+@@ -50,9 +50,12 @@ export function ArchiveList({ onChanged, onOpen, tree }: {
+   const count = lines.length + projects.length;
+   if (count === 0) return null;
+ 
+-  const folders = away.folders.filter((folder) => folder.can_erase);
++  // Photos and videos are never erased: their folder loses its pages and stays here with them, to be restored.
++  const holdsMedia = away.folders.filter((folder) => (folder.media ?? 0) > 0);
++  const folders = away.folders.filter((folder) => folder.can_erase && (folder.pages > 0 || !holdsMedia.includes(folder)));
+   const pages = away.pages.filter((page) => page.can_erase);
+   const mine = [...folders, ...pages];
++  const notMine = [...away.folders, ...away.pages].some((entry) => !entry.can_erase);
+   const empty = async (): Promise<void> => {
+     setAsking(null);
+     setBusy(true);
+@@ -79,7 +82,7 @@ export function ArchiveList({ onChanged, onOpen, tree }: {
+           {lines.map(({ entry, icon, restore }) => (
+             <li key={entry.id}>
+               <span className="dada-away__name">{icon}<span>{entry.title || t("Sans titre")}</span></span>
+-              <small>{entry.path.join(" / ")}</small>
++              <small>{[entry.path.join(" / "), "media" in entry ? mediaLabel(entry.media ?? 0) : ""].filter(Boolean).join(" · ")}</small>
+               <button className="dada-b" disabled={busy} onClick={() => { void runChange(onChanged, restore, restored(entry.title)); }} type="button">{t("Restaurer")}</button>
+             </li>
+           ))}
+@@ -96,12 +99,12 @@ export function ArchiveList({ onChanged, onOpen, tree }: {
+         <EmptyQuestion
+           anchor={asking}
+           button={button}
+-          inside={amount(folders.length, pages.length + folders.reduce((sum, folder) => sum + folder.pages, 0))}
++          inside={amount(folders.filter((folder) => !holdsMedia.includes(folder)).length, pages.length + folders.reduce((sum, folder) => sum + folder.pages, 0))}
+           onClose={() => setAsking(null)}
+           onYes={() => void empty()}
+           stays={[
+-            t("Les photos et vidéos de la médiathèque restent."),
+-            mine.length < lines.length ? t("Le reste de la liste reste aussi : un responsable du projet peut l'effacer.") : "",
++            holdsMedia.length > 0 ? t("Les photos et vidéos restent ici, dans leur dossier : tu peux le restaurer.") : "",
++            notMine ? t("Le reste de la liste reste aussi : un responsable du projet peut l'effacer.") : "",
+             projects.length > 0 ? t("Les projets archivés restent aussi.") : "",
+           ].filter(Boolean).join(" ")}
+         />, document.body)}
+@@ -123,7 +126,7 @@ function EmptyQuestion({ anchor, button, inside, onClose, onYes, stays }: {
+       <div className="dada-fmenu__delete">
+         <strong>{t("Vider les archives ?")}</strong>
+         <p>{t("Effacé pour toujours, pour toute l'équipe : {inside}. Personne ne pourra plus le restaurer.", { inside })}</p>
+-        <p>{stays}</p>
++        {stays === "" ? null : <p>{stays}</p>}
+         <div className="dada-fmenu__acts">
+           <button className="dada-b" onClick={onClose} type="button">{t("Annuler")}</button>
+           <button className="dada-b dada-b--primary" onClick={onYes} type="button">{t("Effacer pour toujours")}</button>
+diff --git a/apps/web/src/dada/cover-picker.tsx b/apps/web/src/dada/cover-picker.tsx
+index 704d69f..d0e0f1a 100644
+--- a/apps/web/src/dada/cover-picker.tsx
++++ b/apps/web/src/dada/cover-picker.tsx
+@@ -211,8 +211,8 @@ export function CoverPicker({ anchor, onClose, target }: { readonly anchor: DOMR
+   );
+ }
+ 
+-/** A folder's cover: its chosen picture, else a mosaic of what it holds (up to three). */
+-export function folderMosaic(folderRef: string, inside: readonly string[], covers: ReadonlyMap<string, Cover> | null): readonly Cover[] {
++/** A folder's cover: its chosen picture, else a mosaic of what it holds (up to three): its pages, then its photos. */
++export function folderMosaic(folderRef: string, inside: readonly string[], covers: ReadonlyMap<string, Cover> | null, photos: readonly string[] = []): readonly Cover[] {
+   if (covers === null) return [];
+   const own = covers.get(folderRef);
+   if (own?.source === "chosen" && own.url !== null) return [own];
+@@ -225,5 +225,6 @@ export function folderMosaic(folderRef: string, inside: readonly string[], cover
+     else if (cover.kind === "snapshot") views.push(cover);
+     if (pictures.length >= 3) break;
+   }
+-  return [...pictures, ...views].slice(0, 3);
++  const shots = photos.map((url): Cover => ({ kind: "image", source: "auto", text: null, updated_at: "", url, version: null }));
++  return [...pictures, ...shots, ...views].slice(0, 3);
+ }
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index 77092cb..a82910e 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -40,7 +40,7 @@ import { type EditTarget, NOTE_TAG, NoteEditor } from "./note-editor.tsx";
+ import { TextEditMode } from "./text-edit.tsx";
+ import { publishFiles } from "./publish.ts";
+ import { findPageMedia, mediaHref, type PageMedia } from "./page-media.ts";
+-import { archiveProject, cachedTree, createFolder, filedAnywhere, isInTrash, type LibraryFolder, type LibraryTree, loadTree, PAGE_DRAG_TYPE, pagesIn, PAGES_EVENT, type PageRef, type PagesChange, projectOf, renameFolder, setFolderIcon, subtree, UNFILED, wayBack, type WayBack } from "./folders.ts";
++import { archiveProject, cachedTree, createFolder, filedAnywhere, isInTrash, type LibraryFolder, type LibraryTree, loadTree, mediaIn, mediaLabel, PAGE_DRAG_TYPE, thumbsIn, pagesIn, PAGES_EVENT, type PageRef, type PagesChange, projectOf, renameFolder, setFolderIcon, subtree, UNFILED, wayBack, type WayBack } from "./folders.ts";
+ import { ProjectIcon, ProjectLookPicker } from "./project-icons.tsx";
+ import "./dada.css";
+ import "./motion.css";
+@@ -604,6 +604,7 @@ export function DadaShell({
+             onNew={(event) => openNew(event, "right")}
+             onOpenSide={null}
+             onLeave={leaveFolder}
++            onMedia={(folderId) => openCore(`/id/mediatheque?folder=${encodeURIComponent(folderId)}`)}
+             onTreeChanged={refreshTree}
+             tree={tree}
+             projectName={route.folderId === UNFILED ? t("À ranger") : route.folderId != null ? (tree?.folders.find((folder) => folder.id === route.folderId)?.title ?? t("Dossier")) : route.projectId === null ? null : projectName(route.projectId)}
+@@ -721,6 +722,7 @@ function Library({
+   onNew,
+   onOpenSide,
+   onLeave,
++  onMedia,
+   onTreeChanged,
+   projectName,
+   projects,
+@@ -728,6 +730,7 @@ function Library({
+ }: {
+   readonly folder: { readonly id: string; readonly tree: LibraryTree } | null;
+   readonly onLeave: (folder: LibraryFolder) => void;
++  readonly onMedia: (folderId: string) => void;
+   readonly onTreeChanged: () => Promise<void>;
+   readonly tree: LibraryTree | null;
+   readonly navigate: (route: Route) => void;
+@@ -921,6 +924,8 @@ function Library({
+   }, [look, order]);
+   const lookItem = look === null ? undefined : (items ?? []).find((item) => item.artifact.id === look.id);
+   const here = folder === null || unfiled ? undefined : folder.tree.folders.find((entry) => entry.id === folder.id);
++  // Feed has no folder cards: there, the photos of the sub-folders count too.
++  const mediaHere = here === undefined ? 0 : feed ? mediaIn(folder!.tree, here.id) : here.media ?? 0;
+   // The path above this folder, so the top bar says where you are (Aube / Scène 2 / …).
+   const ancestors = useMemo(() => {
+     if (folder === null || unfiled) return [];
+@@ -993,11 +998,12 @@ function Library({
+             <button className={`dada-b ${layout === "list" ? "is-sel" : ""}`} onClick={() => chooseLayout("list")} type="button"><Icon name="list" />{t("Liste")}</button>
+             <button className={`dada-b ${layout === "feed" ? "is-sel" : ""}`} onClick={() => chooseLayout("feed")} title={t("Toutes les pages, de la plus récente à la plus ancienne")} type="button"><Icon name="clock" />{t("Feed")}</button>
+           </div>
+-          {subfolders.length > 0 ? (
++          {subfolders.length > 0 || mediaHere > 0 ? (
+             <div className="dada-subfolders">
+               {subfolders.map((entry) => (
+                 <FolderCard folder={entry} key={entry.id} onChanged={onTreeChanged} onLeave={onLeave} onOpen={() => onFolders(entry.id)} tasks={coverTasks} tree={cardTree!} />
+               ))}
++              {mediaHere > 0 ? <MediaCard count={mediaHere} onOpen={() => onMedia(here!.id)} thumbs={feed ? thumbsIn(folder!.tree, here!.id) : here!.thumbs ?? []} /> : null}
+             </div>
+           ) : null}
+           {error !== null ? (
+@@ -1008,7 +1014,7 @@ function Library({
+                 <span className="dada-card dada-skel" key={index}><span className="dada-thumb" /><span className="dada-card__body"><span className="dada-skel__line" /><span className="dada-skel__line is-short" /></span></span>
+               ) : <span className="dada-skel__row" key={index} />)}
+             </div>
+-          ) : items.length === 0 && writeDocs.length === 0 && subfolders.length > 0 && query === "" ? null : items.length === 0 && writeDocs.length === 0 ? (
++          ) : items.length === 0 && writeDocs.length === 0 && (subfolders.length > 0 || mediaHere > 0) && query === "" ? null : items.length === 0 && writeDocs.length === 0 ? (
+             query !== "" ? (
+               <Empty art="search" text={t("Essaie un autre mot, ou cherche dans toutes les pages.")} title={t("Aucune page ne correspond à « {q} »", { q: query })} />
+             ) : folder !== null ? (
+@@ -1688,7 +1694,7 @@ function FolderCard({ folder, onChanged, onLeave, onOpen, tasks, tree }: {
+   const covers = useCovers();
+   // Nearest first: what lies in the folder itself, then deeper.
+   const refs = useMemo(() => [...pages].sort((a, b) => Number(b.folder_id === folderId) - Number(a.folder_id === folderId)).map((item) => item.ref), [pages, folderId]);
+-  const mosaic = folderMosaic(folderId, refs, covers);
++  const mosaic = folderMosaic(folderId, refs, covers, thumbsIn(tree, folderId));
+   // Fill the mosaic: find covers for the first things inside.
+   useEffect(() => {
+     if (covers === null) return;
+@@ -1711,6 +1717,7 @@ function FolderCard({ folder, onChanged, onLeave, onOpen, tasks, tree }: {
+   const count = [
+     pages.length > 0 ? plural(pages.length, "page", "pages") : "",
+     folders > 0 ? plural(folders, "dossier", "dossiers") : "",
++    mediaLabel(mediaIn(tree, folderId)),
+   ].filter(Boolean).join(" · ") || t("Vide");
+   return (
+     <div className="dada-fcard" onClick={onOpen} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onOpen(); } }} role="button" tabIndex={0}>
+@@ -1732,6 +1739,21 @@ function FolderCard({ folder, onChanged, onLeave, onOpen, tasks, tree }: {
+   );
+ }
+ 
++/** The photos and videos kept right in the open folder, as one card that leads to them in Médias. */
++function MediaCard({ count, onOpen, thumbs }: { readonly count: number; readonly onOpen: () => void; readonly thumbs: readonly string[] }) {
++  return (
++    <button className="dada-fcard" onClick={onOpen} title={t("Voir les photos et vidéos")} type="button">
++      <span className={`dada-fcard__stack is-${Math.max(thumbs.length, 1)}`} aria-hidden="true">
++        {thumbs.length === 0 ? <span className="dada-fcard__sheet"><i className="is-title" /><i /><i /><i className="is-short" /></span> : thumbs.toReversed().map((url) => (
++          <span className="dada-fcard__sheet has-cover" key={url}><CoverArt cover={{ kind: "image", source: "auto", text: null, updated_at: "", url, version: null }} kind="canvas" /></span>
++        ))}
++      </span>
++      <span className="dada-fcard__name"><Icon name="image" size={16} /><span>{t("Médias")}</span></span>
++      <span className="dada-fcard__meta">{mediaLabel(count)}</span>
++    </button>
++  );
++}
++
+ /** Opens a new Dada Write document. Returns false when this server has no Dada Write. */
+ async function newWriteDoc(folderId: string | null): Promise<boolean> {
+   try {
+diff --git a/apps/web/src/dada/folder-menu.tsx b/apps/web/src/dada/folder-menu.tsx
+index 5794d9a..ea47eec 100644
+--- a/apps/web/src/dada/folder-menu.tsx
++++ b/apps/web/src/dada/folder-menu.tsx
+@@ -9,6 +9,8 @@ import {
+   deleteFolder,
+   type LibraryFolder,
+   type LibraryTree,
++  mediaIn,
++  mediaLabel,
+   renameFolder,
+   restoreFolder,
+   setFavorite,
+@@ -201,6 +203,8 @@ function FolderMenu({ anchor, button, cover, folder, onChanged, onClose, onLeave
+   const inside = [
+     pages > 0 ? `${pages} ${t(pages === 1 ? "page" : "pages")}` : "",
+     folders > 0 ? `${folders} ${t(folders === 1 ? "dossier" : "dossiers")}` : "",
++    // A folder that holds only photos is not empty: it asks first.
++    mediaLabel(mediaIn(tree, folder.id)),
+   ].filter(Boolean).join(", ");
+ 
+   if (step === "cover" && cover !== undefined) return <CoverPicker anchor={anchor} onClose={onClose} target={cover} />;
+diff --git a/apps/web/src/dada/folders.ts b/apps/web/src/dada/folders.ts
+index c93e152..60a1b96 100644
+--- a/apps/web/src/dada/folders.ts
++++ b/apps/web/src/dada/folders.ts
+@@ -15,6 +15,10 @@ export interface LibraryFolder {
+   readonly archived?: boolean;
+   /** Kept in this person's side menu. */
+   readonly favorite?: boolean;
++  /** How many photos and videos were sent to it (not those of its sub-folders). */
++  readonly media?: number;
++  /** The thumbnails of the last three of them. */
++  readonly thumbs?: readonly string[];
+   /** The folder is a set: its pages share one floating tab bar. */
+   readonly set?: boolean;
+   /** A set's tabs, in order, with their short labels. */
+@@ -55,7 +59,7 @@ export async function loadTree(): Promise<LibraryTree | null> {
+     if (!response.ok) return cached;
+     const body = (await response.json()) as LibraryTree;
+     cached = {
+-      folders: body.folders.map((folder) => ({ archived: folder.archived === true, favorite: folder.favorite === true, icon: folder.icon ?? null, id: folder.id, parent_id: folder.parent_id, set: folder.set === true, tabs: folder.tabs ?? [], title: folder.title })),
++      folders: body.folders.map((folder) => ({ archived: folder.archived === true, favorite: folder.favorite === true, icon: folder.icon ?? null, id: folder.id, media: folder.media ?? 0, parent_id: folder.parent_id, set: folder.set === true, tabs: folder.tabs ?? [], thumbs: folder.thumbs ?? [], title: folder.title })),
+       items: body.items.map((item) => ({ folder_id: item.folder_id, id: item.id, kind: item.kind, ref: item.ref, title: item.title, updated_at: item.updated_at, url: item.url })),
+     };
+     return cached;
+@@ -164,6 +168,8 @@ export interface ArchivedFolder extends Archived {
+   readonly icon?: string | null;
+   /** How many pages go with it. */
+   readonly pages: number;
++  /** How many photos and videos it holds. They are never erased: the folder stays in the archives with them. */
++  readonly media?: number;
+ }
+ export interface ArchivedPage extends Archived {
+   readonly kind: string;
+@@ -180,8 +186,8 @@ export async function loadArchives(): Promise<Archives> {
+ }
+ 
+ /** Erases these for good. */
+-export function emptyArchives(ids: readonly string[]): Promise<{ readonly erased: readonly string[]; readonly failed: readonly string[] }> {
+-  return send("POST", "/deleted/empty", { ids }) as Promise<{ readonly erased: readonly string[]; readonly failed: readonly string[] }>;
++export function emptyArchives(ids: readonly string[]): Promise<{ readonly erased: readonly string[]; readonly failed: readonly string[]; readonly kept?: readonly string[] }> {
++  return send("POST", "/deleted/empty", { ids }) as Promise<{ readonly erased: readonly string[]; readonly failed: readonly string[]; readonly kept?: readonly string[] }>;
+ }
+ 
+ export async function restoreFolder(id: string): Promise<void> {
+@@ -269,6 +275,25 @@ export function countIn(tree: LibraryTree, folderId: string): number {
+   return pagesIn(tree, folderId).size;
+ }
+ 
++/** Number of photos and videos in a folder and below it. */
++export function mediaIn(tree: LibraryTree, folderId: string): number {
++  const ids = subtree(tree, folderId);
++  return tree.folders.reduce((sum, folder) => sum + (ids.has(folder.id) ? folder.media ?? 0 : 0), 0);
++}
++
++/** The thumbnails that stand for them, up to three: the folder's own first, then its sub-folders'. */
++export function thumbsIn(tree: LibraryTree, folderId: string): readonly string[] {
++  const ids = subtree(tree, folderId);
++  return tree.folders.filter((folder) => ids.has(folder.id))
++    .sort((a, b) => Number(b.id === folderId) - Number(a.id === folderId))
++    .flatMap((folder) => folder.thumbs ?? []).slice(0, 3);
++}
++
++/** « 24 photos et vidéos », or nothing. */
++export function mediaLabel(count: number): string {
++  return count > 0 ? `${count} ${t(count === 1 ? "photo ou vidéo" : "photos et vidéos")}` : "";
++}
++
+ /** A calm, stable colour for a project's initial. */
+ export function projectColor(id: string): string {
+   const palette = ["#1f1e1c", "#d9634c", "#2f6fe0", "#c8900e", "#2f9e5b", "#8b5cf6", "#6b6a66", "#0f8a8a"];
+diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
+index 85a184c..00a691c 100644
+--- a/apps/web/src/dada/i18n.ts
++++ b/apps/web/src/dada/i18n.ts
+@@ -854,7 +854,10 @@ const EN: Readonly<Record<string, string>> = {
+   "Vider les archives": "Empty the archives",
+   "Vider les archives ?": "Empty the archives?",
+   "Effacé pour toujours, pour toute l'équipe : {inside}. Personne ne pourra plus le restaurer.": "Erased for good, for the whole team: {inside}. Nobody can restore it any more.",
+-  "Les photos et vidéos de la médiathèque restent.": "The photos and videos of the media library stay.",
++  "photo ou vidéo": "photo or video",
++  "photos et vidéos": "photos and videos",
++  "Voir les photos et vidéos": "See the photos and videos",
++  "Les photos et vidéos restent ici, dans leur dossier : tu peux le restaurer.": "Photos and videos stay here, in their folder: you can restore it.",
+   "Le reste de la liste reste aussi : un responsable du projet peut l'effacer.": "The rest of the list stays too: a project lead can erase it.",
+   "Les projets archivés restent aussi.": "Archived projects stay too.",
+   "Effacer pour toujours": "Erase for good",
+diff --git a/tests/browser/dada-folder-media.ts b/tests/browser/dada-folder-media.ts
+new file mode 100644
+index 0000000..5d3f58d
+--- /dev/null
++++ b/tests/browser/dada-folder-media.ts
+@@ -0,0 +1,159 @@
++// Checks and captures: folders that hold photos and videos, on their cards, open, deleted, and in the archives.
++// Needs core's test/dev-nav.ts running (port 4779, /tmp/devnav/info.json) and ffmpeg. /id/* is sent to core.
++import {mkdir, readFile} from "node:fs/promises";
++import {createServer} from "node:http";
++import {chromium, type Page} from "@playwright/test";
++import {execFileSync} from "node:child_process";
++import {createTestInstallation, removeTestInstallation, startTestServer} from "../support/runtime-harness.js";
++import {publishNew} from "../support/publishing.js";
++
++const out = process.argv[2] ?? "/tmp/folder-media-shots";
++const info = JSON.parse(await readFile("/tmp/devnav/info.json", "utf8")) as {port: number; cookie: string; project: string; set: string};
++const core = `http://localhost:${info.port}`;
++process.env["DADA_INTERNAL_SECRET"] = "s3cret";
++const installation = await createTestInstallation();
++const server = await startTestServer(installation);
++const browser = await chromium.launch({headless: true, executablePath: process.env["CHROMIUM_PATH"] ?? "/opt/pw-browsers/chromium"});
++// Where core sends what it asks of the page server; Dada Doc is not here, its answer is made up.
++const asked: string[] = [];
++const bricks = createServer((request, response) => {
++  void (async () => {
++    asked.push(`${request.method} ${request.url}`);
++    const chunks: Buffer[] = [];
++    for await (const chunk of request) chunks.push(chunk as Buffer);
++    const answer = request.url?.startsWith("/api/") === true
++      ? await fetch(`${server.baseUrl}${request.url}`, {body: Buffer.concat(chunks).toString("utf8"), headers: {"content-type": "application/json", "x-dada-internal-secret": String(request.headers["x-dada-internal-secret"])}, method: "POST"})
++      : new Response("{}");
++    response.writeHead(answer.status, {"content-type": "application/json"}).end(await answer.text());
++  })();
++});
++await new Promise<void>((done) => { bricks.listen(4781, () => { done(); }); });
++const errors: string[] = [];
++const api = (method: string, path: string, body?: unknown) =>
++  fetch(`${core}${path}`, {method, headers: {cookie: info.cookie, origin: core, "content-type": "application/json"}, ...(body === undefined ? {} : {body: JSON.stringify(body)})}).then((r) => r.json()) as Promise<any>;
++
++async function newPage(theme: "light" | "dark", lang: "fr" | "en", width = 1440, height = 900): Promise<Page> {
++  const ctx = await browser.newContext({colorScheme: theme, viewport: {height, width}, deviceScaleFactor: 2});
++  ctx.setDefaultTimeout(10_000);
++  await ctx.addInitScript(([t, l]) => { try { localStorage.setItem("dada-lang", l!); localStorage.setItem("artifact-review-theme", t === "dark" ? "moon" : "dawn"); } catch { /* sandboxed frame */ } }, [theme, lang]);
++  const page = await ctx.newPage();
++  page.on("pageerror", (e) => { if (!/ViewTransition/.test(e.message)) errors.push(e.message); });
++  await page.route(/\/id\//, async (route) => {
++    const url = new URL(route.request().url());
++    // A stream cannot be passed on this way.
++    if (url.pathname.endsWith("/stream")) { await route.abort(); return; }
++    const response = await route.fetch({url: `${core}${url.pathname}${url.search}`, headers: {...route.request().headers(), cookie: `${info.cookie}; dada-lang=${lang}`, origin: core}});
++    await route.fulfill({response});
++  });
++  // Online the page server asks core what each person may see. Here there is one page: core says when it is gone.
++  await page.route(/\/api\/v1\/artifacts\?/, async (route) => {
++    const response = await route.fetch();
++    const list = await response.json() as {artifacts: {artifact: {id: string}}[]};
++    const {items} = await api("GET", "/id/api/library/tree") as {items: {ref: string}[]};
++    await route.fulfill({json: {...list, artifacts: list.artifacts.filter((entry) => items.some((item) => item.ref === entry.artifact.id))}, response});
++  });
++  return page;
++}
++const check = (ok: boolean, what: string): void => { console.log(ok ? "ok  " : "FAIL", what); if (!ok) errors.push(what); };
++const shot = async (page: Page, name: string): Promise<void> => { await page.waitForTimeout(700); await page.screenshot({path: `${out}/${name}.png`}); };
++
++/** A picture of its own colours, sent to a folder the way Médias does. */
++async function send(folder: string, name: string, colours: [string, string]): Promise<void> {
++  const image = execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", `gradients=s=1200x800:c0=${colours[0]}:c1=${colours[1]}:x0=0:y0=0:x1=1200:y1=800`, "-frames:v", "1", "-f", "mjpeg", "-"]);
++  const file = await api("POST", "/id/api/media/files", {data_base64: image.toString("base64"), name});
++  await api("POST", "/id/api/mediatheque/items", {file_id: file.id, folder_id: folder});
++}
++
++try {
++  await mkdir(out, {recursive: true});
++  const folder = async (name: string, parent: string | null): Promise<string> => (await api("POST", "/id/api/library/folders", {name, ...(parent === null ? {} : {parent_id: parent})})).id as string;
++  const trip = await folder("Repérages", null);
++  const lake = await folder("1 · Le lac", trip);
++  const forest = await folder("2 · La forêt", trip);
++  const dawn = await folder("À l'aube", lake);
++  await folder("3 · La ville", trip);
++  await send(forest, "sentier.jpg", ["0x2f5d3a", "0xc9d8b4"]);
++  await send(forest, "clairiere.jpg", ["0x6d8b5e", "0xf2dca0"]);
++  await send(forest, "cabane.jpg", ["0x8a4b2e", "0xe8b07a"]);
++  await send(forest, "pont.jpg", ["0x334455", "0x8899aa"]);
++  await send(dawn, "brume.jpg", ["0x2f4b63", "0x9fc1d6"]);
++  await send(dawn, "ponton.jpg", ["0xd98a6a", "0x4b3f7a"]);
++  // The thumbnails are made in the background.
++  for (let round = 0; round < 60; round++) {
++    const {folders} = await api("GET", "/id/api/library/tree") as {folders: {id: string; thumbs?: string[]}[]};
++    if (folders.find((entry) => entry.id === forest)?.thumbs?.length === 3 && folders.find((entry) => entry.id === dawn)?.thumbs?.length === 2) break;
++    await new Promise((done) => { setTimeout(done, 500); });
++  }
++
++  const page = await newPage("light", "fr");
++  const card = (name: string) => page.locator(".dada-fcard").filter({has: page.locator(".dada-fcard__name", {hasText: new RegExp(`^${name}$`)})});
++  const meta = (name: string) => card(name).locator(".dada-fcard__meta").innerText();
++  await page.goto(`${server.baseUrl}/review?folder=${trip}`);
++  await card("2 · La forêt").waitFor();
++  check(await meta("2 · La forêt") === "4 photos et vidéos", "a folder of photos says how many it holds");
++  check(await meta("1 · Le lac") === "1 dossier · 2 photos et vidéos", "the photos of the sub-folders count too");
++  check(await meta("3 · La ville") === "Vide", "an empty folder is still empty");
++  await page.waitForFunction(() => { const all = [...document.querySelectorAll<HTMLImageElement>(".dada-fcard img")]; return all.length === 5 && all.every((image) => image.complete && image.naturalWidth > 0); });
++  check(true, "their covers are the photos");
++  await shot(page, "1-dossiers");
++
++  await card("2 · La forêt").click();
++  await card("Médias").waitFor();
++  check(await meta("Médias") === "4 photos et vidéos" && await page.getByText("Ce dossier est vide").count() === 0, "the open folder shows its photos, and is not called empty");
++  await shot(page, "2-dossier-ouvert");
++  await page.getByRole("button", {name: "Feed"}).click();
++  check(await card("Médias").count() === 1 && await page.getByText("Ce dossier est vide").count() === 0, "nor in Feed");
++  await page.getByRole("button", {name: "Galerie"}).click();
++  await card("Médias").click();
++  await page.waitForURL(/mediatheque%3Ffolder%3D/);
++  await page.waitForTimeout(1500);
++  await shot(page, "3-medias");
++
++  await page.goto(`${server.baseUrl}/review?folder=${trip}`);
++  await card("2 · La forêt").hover();
++  await card("2 · La forêt").locator("[aria-haspopup=menu]").click();
++  await page.locator(".dada-fmenu .is-danger").click();
++  await page.locator(".dada-fmenu__delete").waitFor();
++  check((await page.locator(".dada-fmenu__delete").innerText()).includes("4 photos et vidéos"), "deleting asks first, and says what goes");
++  await shot(page, "4-supprimer");
++  await page.locator(".dada-fmenu__delete .dada-b--primary").click();
++  await card("2 · La forêt").waitFor({state: "detached"});
++
++  // Only photos in the archives: nothing to erase.
++  await page.goto(`${server.baseUrl}/review`);
++  await page.locator(".dada-away__tab").click();
++  const line = page.locator(".dada-away li", {hasText: "2 · La forêt"});
++  check((await line.innerText()).includes("4 photos et vidéos") && await page.getByRole("button", {name: "Vider les archives"}).count() === 0, "a folder of photos in the archives has nothing to erase");
++  // With a page beside them: the page goes, the photos stay with their folder.
++  await api("POST", "/id/api/sheet", {folder_id: lake, title: "Plan de tournage"});
++  await api("DELETE", `/id/api/library/folders/${lake}`, {contents: true});
++  await page.reload();
++  await page.locator(".dada-away__tab").click();
++  await page.locator(".dada-away").scrollIntoViewIfNeeded();
++  await page.getByRole("button", {name: "Vider les archives"}).click();
++  const question = await page.locator(".dada-fmenu__delete").innerText();
++  check(question.includes(": 1 page.") && question.includes("Les photos et vidéos restent ici"), "emptying says the photos stay");
++  await shot(page, "5-vider");
++  await page.locator(".dada-fmenu__delete .dada-b--primary").click();
++  await page.locator(".d-toast", {hasText: "C'est effacé."}).waitFor();
++  check(await page.locator(".dada-away li").count() === 2, "both folders are still there");
++  await page.locator(".dada-away li", {hasText: "1 · Le lac"}).locator(".dada-b").click();
++  await page.waitForFunction(() => document.querySelectorAll(".dada-away li").length === 1);
++  await page.goto(`${server.baseUrl}/review?folder=${trip}`);
++  await card("1 · Le lac").waitFor();
++  check(await meta("1 · Le lac") === "1 dossier · 2 photos et vidéos", "restored with its photos, without its page");
++  await shot(page, "6-restaure");
++
++  const phone = await newPage("dark", "en", 390, 844);
++  await phone.goto(`${server.baseUrl}/review?folder=${lake}`);
++  await phone.locator(".dada-fcard").first().waitFor();
++  await shot(phone, "7-telephone");
++} finally {
++  await browser.close();
++  bricks.close();
++  await server.stop();
++  await removeTestInstallation(installation);
++}
++if (errors.length > 0) { console.error(errors); process.exit(1); }
++console.log("done");
++process.exit(0);
+-- 
+2.43.0
+

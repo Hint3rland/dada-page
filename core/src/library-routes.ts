@@ -159,6 +159,8 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
       const sets = new Set(library.setFolders(viewer));
       const favorites = library.favorites(viewer);
       const media = library.mediaCounts(viewer.workspaceId);
+      // Pictures for the folders' cards: an agent has no use for them.
+      const thumbs = res.locals.browser ? library.mediaThumbs(viewer.workspaceId) : new Map<string, string[]>();
       return {
         folders: folders.map((f) => ({
           ...library.entryForFolder(f, byId),
@@ -169,6 +171,7 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
           restricted: !!f.restricted,
           favorite: favorites.has(f.id),
           media: media.get(f.id) ?? 0,
+          ...(thumbs.has(f.id) ? { thumbs: thumbs.get(f.id) } : {}),
           ...(f.parent_id ? {} : { role: library.roleAt(viewer, f.id), open: library.access.isOpen(f), archived: !!f.archived_at }),
         })),
         items: items.map((i) => ({ ...library.entryForItem(i, byId), ref: i.ref, updated_at: i.updated_at })),
@@ -203,7 +206,10 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
       const ref = String(req.query.ref ?? "");
       if (!(ITEM_KINDS as readonly string[]).includes(kind) || !ref) throw new LibraryError(400, "Give kind and ref.");
       const { filed, rights } = library.rightsOn(viewer, ref, [kind]);
-      return { filed, rights: [...rights] };
+      const item = library.itemByRef(viewer.workspaceId, kind, ref);
+      // Invited to this page only: its screen shows nothing that leads elsewhere.
+      const alone = rights.size > 0 && item !== null && !library.seesPlace(viewer, item);
+      return { filed, rights: [...rights], ...(alone ? { alone, download: library.mayTake(viewer, item) } : {}) };
     }),
   );
   /** The same for many pages at once (at most 500): { pages: { <ref>: { filed, rights } } }. The page server asks before it shows one. */
@@ -321,7 +327,7 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
         url: body.url as string | undefined,
         folderId: folderParam(viewer, body),
       });
-      return library.entryForItem(item);
+      return library.entryForItem(item, library.visibleFolders(viewer));
     }),
   );
   api.patch(
@@ -331,7 +337,7 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
       const viewer = v(res);
       const body = (req.body ?? {}) as Record<string, unknown>;
       const item = library.updateItem(viewer, String(req.params.id), { folderId: folderParam(viewer, body), title: body.title as string | undefined });
-      return library.entryForItem(item);
+      return library.entryForItem(item, library.visibleFolders(viewer));
     }),
   );
   api.put(
@@ -510,7 +516,7 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
     const wanted = str(req.query.kind);
     let item: Item | null = null;
     if (ref) for (const kind of kinds) if ((!wanted || wanted === kind) && (item = library.itemByRef(who.viewer.workspaceId, kind, ref))) break;
-    const folderId = item && library.canSeeItem(who.viewer, item) ? item.folder_id : null;
+    const folderId = item && library.seesPlace(who.viewer, item) ? item.folder_id : null;
     res.redirect(folderId ? `/review?folder=${encodeURIComponent(folderId)}` : "/review");
   });
   app.get("/id/library/go/:id", (req, res) => {

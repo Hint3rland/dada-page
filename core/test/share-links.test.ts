@@ -51,7 +51,8 @@ describe("a page shared by link", () => {
     expect(r.status, JSON.stringify(r.body)).toBe(200);
     return new URL(r.body.link.url).pathname;
   };
-  const visitor = () => new Browser(() => base);
+  let visitors = 0;
+  const visitor = () => new Browser(() => base, `10.1.0.${++visitors}`);
   const lastCode = () => /(\d{4}) (\d{4})/.exec(mailer.sent.at(-1)!.text)!.slice(1).join("");
   const settle = () => new Promise((r) => setTimeout(r, 20));
 
@@ -224,6 +225,157 @@ describe("a page shared by link", () => {
     expect((await api("camille", "sheet")).body.link.guests).toEqual([]);
     // Someone of the project is there already.
     expect((await api("camille", "sheet", { allowed: ["lea@studio.test"] })).status).toBe(400);
+  });
+
+  describe("with a level for each address", () => {
+    const EVERY = { write: ["edit", "suggest", "comment", "view"], sheet: ["edit", "comment", "view"], board: ["edit", "view"] };
+    /** Opens the link with a code, as this address, and follows it. */
+    const enter = async (path: string, email: string, b = visitor()) => {
+      await b.post(`${path}/email`, { email });
+      await settle();
+      await b.post(`${path}/code`, { code: lastCode() });
+      return { b, ...(await b.follow(await b.get(path))) };
+    };
+    const read = async (b: Browser, path: string) => {
+      const r = await b.get(path);
+      return { status: r.status, body: (await r.json().catch(() => ({}))) as Json };
+    };
+    const send = async (b: Browser, path: string, body: unknown, method = "POST") => (await fetch(`${base}${path}`, { method, headers: { cookie: b.cookie, origin: base, "content-type": "application/json" }, body: JSON.stringify(body) })).status;
+    const rightsOf = async (b: Browser, ref: string) => (await read(b, `/id/api/library/rights?kind=write&ref=${ref}`)).body.rights ?? [];
+    const invite = async (kind: string, email: string, level: string, more: Json = {}) => {
+      const path = await share(kind, { lock: "email", allowed: [email], levels: { [email]: level }, ...more });
+      await settle();
+      return path;
+    };
+
+    it("takes only the levels the thing has, for one person at a time", async () => {
+      for (const [kind, levels] of Object.entries(EVERY)) {
+        for (const level of ["edit", "suggest", "comment", "view", "owner"]) {
+          const r = await api("camille", kind, { lock: "email", allowed: ["ines@client.test"], levels: { "ines@client.test": level } });
+          expect(r.status, `${kind} ${level}`).toBe(levels.includes(level) ? 200 : 400);
+        }
+      }
+      expect((await api("camille", "write", { allowed: ["@partner.test"], levels: { "@partner.test": "edit" } })).status).toBe(400);
+      // Taken off the list, then put back: they read, as anyone new.
+      await invite("write", "ines@client.test", "edit");
+      await share("write", { allowed: [] });
+      expect((await share("write", { allowed: ["ines@client.test"] }), (await api("camille", "write")).body.link.levels)).toEqual({});
+    });
+
+    it("opens the real page to comment, suggest or edit, and the page to read otherwise", async () => {
+      const want: Record<string, string[]> = { edit: ["view", "comment", "propose", "edit"], suggest: ["view", "comment", "propose"], comment: ["view", "comment"] };
+      for (const level of EVERY.write) {
+        const path = await invite("write", `${level}@client.test`, level);
+        const { b, path: at } = await enter(path, `${level}@client.test`);
+        expect(at, level).toBe(level === "view" ? "" : "/id/write/d/doc_note");
+        const got = await read(b, "/id/api/library/rights?kind=write&ref=doc_note");
+        if (level === "view") expect(got.status).toBe(401);
+        else expect(got.body).toMatchObject({ rights: want[level], alone: true, download: true });
+        // The page to read stays there for them.
+        expect((await b.get(`${path}?view=1`)).status).toBe(200);
+      }
+    });
+
+    it("counts each level on a Sheet and a Canvas", async () => {
+      const cell = { ops: [{ op: "put", item: { id: "r_new", type: "row", cells: {} } }] };
+      const talk = (row: string) => ({ ops: [{ op: "put", item: { id: "m_new", type: "comment", row, thread: [{ name: "x", text: "Bien" }] } }] });
+      const at = `/id/api/sheet/${id.sheet}`;
+      const commenter = await enter(await invite("sheet", "comment@client.test", "comment"), "comment@client.test");
+      expect(commenter.path).toBe(`/id/sheet/${id.sheet}`);
+      const row = (await read(commenter.b, at)).body.items.find((x: Json) => x.type === "row").id;
+      expect(await send(commenter.b, `${at}/ops`, talk(row))).toBe(200);
+      expect(await send(commenter.b, `${at}/ops`, cell)).toBe(403);
+      const editor = await enter(await invite("sheet", "edit@client.test", "edit"), "edit@client.test");
+      expect(await send(editor.b, `${at}/ops`, cell)).toBe(200);
+      const note = { ops: [{ op: "put", node: { id: "n_new", type: "sticky", page: "p1", x: 0, y: 0, w: 100, h: 100, text: "Vu" } }] };
+      const drawer = await enter(await invite("board", "edit@client.test", "edit"), "edit@client.test");
+      expect(drawer.path).toBe(`/id/canvas/${id.board}`);
+      expect(await send(drawer.b, `/id/api/canvas/${id.board}/ops`, note)).toBe(200);
+      await share("board", { levels: { "edit@client.test": "view" } });
+      expect(await send(drawer.b, `/id/api/canvas/${id.board}/ops`, note)).not.toBe(200);
+    });
+
+    it("shows nothing else of the team", async () => {
+      const members = store.members(store.membershipsOf(store.userByEmail("camille@studio.test")!.id)[0]!.workspace_id).length;
+      const { b, res } = await enter(await invite("sheet", "ines@client.test", "edit"), "ines@client.test");
+      expect(await res.text()).not.toMatch(/"Film"|Budget secret|Salaires/);
+      const seen = await Promise.all(["/id/api/library/search?q=", "/id/api/mentions/people", "/id/api/tags", `/id/api/sheet/${id.sheet}`, `/id/api/share/sheet/${id.sheet}`, "/id/api/library/rights?kind=write&ref=doc_far"].map(async (p) => JSON.stringify((await read(b, p)).body)));
+      for (const text of seen) expect(text).not.toMatch(/"Film"|Budget secret|Salaires|studio\.test/);
+      expect((await read(b, "/id/api/mentions/people")).body).toMatchObject({ people: [{ email: "ines@client.test", me: true }], agents: [] });
+      for (const ref of ["doc_note", "doc_near", "doc_far"]) expect(await rightsOf(b, ref)).toEqual([]);
+      for (const p of [`/id/api/canvas/${id.board}`, "/id/api/library/tree", "/id/api/agents", "/id/api/inbox"]) expect((await b.get(p)).status, p).not.toBe(200);
+      for (const p of ["/id", "/id/team", "/id/library", "/id/settings"]) expect(await (await b.follow(await b.get(p))).res.text(), p).not.toMatch(/Budget secret|Note d'intention|Camille/);
+      // They add nothing to the team, move nothing, and do not open the page to others.
+      expect(await send(b, "/id/api/sheet", { title: "Le mien" })).toBeGreaterThanOrEqual(400);
+      expect(await send(b, "/id/api/canvas", { title: "Le mien" })).toBeGreaterThanOrEqual(400);
+      expect(await send(b, `/id/api/share/sheet/${id.sheet}`, { lock: "public" }, "PUT")).toBe(403);
+      expect((await read(b, `/id/api/share/sheet/${id.sheet}`)).body).toMatchObject({ can_link: false, link: null });
+      const item = store.db.prepare("SELECT id, folder_id FROM lib_items WHERE ref = ?").get(id.sheet!) as { id: string; folder_id: string };
+      expect(await send(b, `/id/api/library/items/${item.id}`, { folder_id: null }, "PATCH")).toBeGreaterThanOrEqual(400);
+      expect(store.db.prepare("SELECT folder_id FROM lib_items WHERE id = ?").get(item.id)).toEqual({ folder_id: item.folder_id });
+      // Not one of the members, so not counted as one.
+      const guest = store.userByEmail("ines@client.test")!;
+      expect(store.membershipsOf(guest.id)).toEqual([]);
+      expect(store.members(store.membershipsOf(store.userByEmail("camille@studio.test")!.id)[0]!.workspace_id)).toHaveLength(members);
+      // No other service acts in their name.
+      expect((await fetch(`${base}/id/api/library/rights?kind=sheet&ref=${id.sheet}`, { headers: { "x-dada-internal-secret": "s3cret", "x-dada-user": "ines@client.test" } })).status).not.toBe(200);
+    });
+
+    it("stops at once when they are taken off, when the link closes, or at its end date", async () => {
+      const email = "ines@client.test";
+      const all = ["view", "comment", "propose", "edit"];
+      const { b } = await enter(await invite("write", email, "edit"), email);
+      const now = () => rightsOf(b, "doc_note");
+      expect(await now()).toEqual(all);
+      await share("write", { levels: { [email]: "comment" } });
+      expect(await now()).toEqual(["view", "comment"]);
+      await share("write", { active: false });
+      expect(await now()).toEqual([]);
+      await share("write", { active: true, levels: { [email]: "edit" } });
+      expect(await now()).toEqual(all);
+      store.db.prepare("UPDATE share_links SET expires_at = ? WHERE kind = 'write'").run(new Date(Date.now() - 1000).toISOString());
+      expect(await now()).toEqual([]);
+      await share("write", { allowed: [], expires_at: null });
+      expect(await now()).toEqual([]);
+      // Back on the list after the lock changed: the address is proved again.
+      await share("write", { allowed: [email], levels: { [email]: "edit" } });
+      await share("write", { lock: "public" });
+      await share("write", { lock: "email" });
+      expect(await now()).toEqual([]);
+    });
+
+    it("keeps downloads closed for them too", async () => {
+      const { b } = await enter(await invite("sheet", "ines@client.test", "edit", { allow_download: false }), "ines@client.test");
+      const item = store.db.prepare("SELECT id FROM lib_items WHERE ref = ?").get(id.sheet!) as { id: string };
+      expect((await b.get(`/id/export/${item.id}/csv`)).status).toBe(403);
+      await share("sheet", { allow_download: true });
+      expect((await b.get(`/id/export/${item.id}/csv`)).status).toBe(200);
+    });
+
+    it("never opens someone's team account with the code of a link", async () => {
+      // Nora is in the team, not in this project: she signs in as usual, then has the page and her own place.
+      const path = await invite("write", "nora@studio.test", "comment");
+      const b = visitor();
+      const first = await enter(path, "nora@studio.test", b);
+      expect(first.path).toMatch(/^\/id\/login\?next=/);
+      expect((await b.get("/id/api/library/search?q=")).status).toBe(401);
+      expect((await signInWithCode(b, mailer, "nora@studio.test", new URL(first.path, base).searchParams.get("next")!)).path).toContain("/id/library/go/");
+      expect(await rightsOf(b, "doc_note")).toEqual(["view", "comment"]);
+      // Editing the page is not enough to take it away from the project, nor to see it once it is in the archives.
+      await share("write", { levels: { "nora@studio.test": "edit" } });
+      expect(await rightsOf(b, "doc_note")).toContain("edit");
+      expect(await send(b, "/id/api/library/pages", { kind: "write", ref: "doc_note" }, "DELETE")).toBeGreaterThanOrEqual(400);
+      expect(await rightsOf(b, "doc_note")).toContain("edit");
+      const film = store.db.prepare("UPDATE lib_folders SET deleted_at = ? WHERE name = 'Film'");
+      film.run(new Date().toISOString());
+      expect(await rightsOf(b, "doc_note")).toEqual([]);
+      film.run(null);
+      // Put out of the team: the invitation gives nothing more than the page to read.
+      const nora = store.userByEmail("nora@studio.test")!;
+      store.db.prepare("UPDATE memberships SET status = 'deactivated' WHERE user_id = ?").run(nora.id);
+      expect(await rightsOf(b, "doc_note")).toEqual([]);
+      store.db.prepare("UPDATE memberships SET status = 'active' WHERE user_id = ?").run(nora.id);
+    });
   });
 
   it("gives five tries for a code", async () => {

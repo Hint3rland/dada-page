@@ -294,6 +294,23 @@ export class ProjectAccess {
   removeMember(projectId: string, userId: string): void {
     this.db.prepare("DELETE FROM project_members WHERE project_id = ? AND user_id = ?").run(projectId, userId);
   }
+  /** Takes someone out of every project of the team they were added to. */
+  removeEverywhere(workspaceId: string, userId: string): void {
+    this.db.prepare("DELETE FROM project_members WHERE user_id = ? AND project_id IN (SELECT id FROM lib_folders WHERE workspace_id = ?)").run(userId, workspaceId);
+  }
+  /**
+   * The projects someone keeps as a guest: those they were added to, and those they made when they were a member.
+   * One in the archives counts (it may come back), an erased one does not.
+   */
+  projectsKept(workspaceId: string, userId: string): { id: string; name: string; role: string; archived: boolean }[] {
+    const rows = this.db
+      .prepare(
+        `SELECT f.id, f.name, f.deleted_at, f.created_by, m.role FROM lib_folders f LEFT JOIN project_members m ON m.project_id = f.id AND m.user_id = ?
+         WHERE f.workspace_id = ? AND f.parent_id IS NULL AND f.erased_at IS NULL AND (m.user_id IS NOT NULL OR f.created_by = ?) ORDER BY f.name`,
+      )
+      .all(userId, workspaceId, userId) as { id: string; name: string; deleted_at: string | null; created_by: string; role: string | null }[];
+    return rows.map((r) => ({ id: r.id, name: r.name, role: r.created_by === userId || !r.role ? LEAD : r.role, archived: r.deleted_at !== null }));
+  }
   /** The projects a person was added to by name. */
   projectsOfUser(userId: string): ProjectMember[] {
     return this.db.prepare("SELECT * FROM project_members WHERE user_id = ?").all(userId) as unknown as ProjectMember[];

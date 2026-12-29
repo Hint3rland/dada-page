@@ -14,6 +14,8 @@ export interface LibraryEntry {
   parent_id?: string | null;
   restricted?: boolean;
   ref?: string;
+  /** Photos and videos sent right to the folder. */
+  media?: number;
 }
 
 export interface LibraryAuth {
@@ -159,7 +161,7 @@ export function treeText(tree: { folders: LibraryEntry[]; items: LibraryEntry[] 
   const lines: string[] = [];
   const walk = (parent: string | null, depth: number) => {
     for (const f of tree.folders.filter((x) => (x.parent_id ?? null) === parent)) {
-      lines.push(`${"  ".repeat(depth)}- ${f.kind === "project" ? "Project" : "Folder"} "${f.title}"${f.restricted ? " (restricted)" : ""}${(f as { set?: boolean }).set ? " (set: its pages share a tab bar)" : ""} [id ${f.id}]`);
+      lines.push(`${"  ".repeat(depth)}- ${f.kind === "project" ? "Project" : "Folder"} "${f.title}"${f.restricted ? " (restricted)" : ""}${(f as { set?: boolean }).set ? " (set: its pages share a tab bar)" : ""}${f.media ? ` (${f.media} photo${f.media > 1 ? "s" : ""} or video${f.media > 1 ? "s" : ""}: list_media)` : ""} [id ${f.id}]`);
       if (withItems) for (const i of tree.items.filter((x) => x.folder_id === f.id)) lines.push(`${"  ".repeat(depth + 1)}· ${i.kind} "${i.title}" [item_id ${i.id}${i.ref ? `, ref ${i.ref}` : ""}]`);
       walk(f.id, depth + 1);
     }

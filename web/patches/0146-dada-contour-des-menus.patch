@@ -1,0 +1,70 @@
+From 4cdb458a897b56de28ec1b6adc9ae61cfac8d834 Mon Sep 17 00:00:00 2001
+From: christophedbr <88616489+christophedbr@users.noreply.github.com>
+Date: Mon, 28 Dec 2026 15:56:56 +0000
+Subject: [PATCH] =?UTF-8?q?Dada:=20les=20menus=20se=20d=C3=A9tachent=20de?=
+ =?UTF-8?q?=20la=20page?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/web/src/dada/motion.css    | 3 ++-
+ apps/web/src/dada/pond.tsx      | 7 +++++--
+ tests/browser/dada-favorites.ts | 1 +
+ 3 files changed, 8 insertions(+), 3 deletions(-)
+
+diff --git a/apps/web/src/dada/motion.css b/apps/web/src/dada/motion.css
+index 83ff162..a8709da 100644
+--- a/apps/web/src/dada/motion.css
++++ b/apps/web/src/dada/motion.css
+@@ -27,7 +27,8 @@
+   /* In the page: a hairline and a contact shadow. Above the page: a soft drop. */
+   --d-shadow-card: 0 0 0 1px var(--d-line), 0 3px 6px -2px rgb(0 0 0 / 0.02), 0 1px 1px rgb(0 0 0 / 0.04);
+   --d-shadow-card-hover: 0 0 0 1px var(--d-line), 0 6px 14px -6px rgb(0 0 0 / 0.10), 0 2px 4px -2px rgb(0 0 0 / 0.06);
+-  --d-shadow-overlay: 0 0 0 1px light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.08)), 0 2px 3px -2px rgb(0 0 0 / 0.06), 0 3px 12px -4px rgb(0 0 0 / 0.10), 0 4px 16px -8px rgb(0 0 0 / 0.05);
++  /* Menus open over white cards: the edge and the drop must be enough to tell them apart. */
++  --d-shadow-overlay: 0 0 0 1px light-dark(rgb(0 0 0 / 0.13), rgb(255 255 255 / 0.15)), 0 2px 6px light-dark(rgb(0 0 0 / 0.08), rgb(0 0 0 / 0.3)), 0 10px 28px light-dark(rgb(0 0 0 / 0.17), rgb(0 0 0 / 0.5));
+   --d-shadow-dialog: 0 0 0 1px light-dark(rgb(0 0 0 / 0.06), rgb(255 255 255 / 0.08)), 0 0 3px rgb(0 0 0 / 0.12), 0 16px 24px rgb(0 0 0 / 0.06);
+ }
+ 
+diff --git a/apps/web/src/dada/pond.tsx b/apps/web/src/dada/pond.tsx
+index 995acb9..f336062 100644
+--- a/apps/web/src/dada/pond.tsx
++++ b/apps/web/src/dada/pond.tsx
+@@ -127,16 +127,19 @@ function wireHover(host: HTMLElement): void {
+ 
+ const FADE_HOSTS = ".dada-side, .dn-slash, .dada-panel__body, .dada-fo__menu, .dn-toc";
+ const FADE = 24;
++const faded = new WeakSet<HTMLElement>();
+ 
+ function wireFade(el: HTMLElement): void {
+-  if (el.dataset["scrollFade"] !== undefined) return;
+-  el.dataset["scrollFade"] = "";
++  if (faded.has(el)) return;
++  faded.add(el);
+   let queued = false;
+   const refresh = (): void => {
+     queued = false;
+     const max = Math.max(0, el.scrollHeight - el.clientHeight);
+     const start = max > 0 ? Math.min(FADE, Math.max(0, el.scrollTop)) : 0;
+     const end = max > 0 ? Math.min(FADE, Math.max(0, max - el.scrollTop)) : 0;
++    // The fade is a mask, and a mask also cuts the edge and the shadow of a menu: none while everything shows.
++    el.toggleAttribute("data-scroll-fade", max > 0);
+     el.style.setProperty("--d-fade-start", `${start}px`);
+     el.style.setProperty("--d-fade-end", `${end}px`);
+   };
+diff --git a/tests/browser/dada-favorites.ts b/tests/browser/dada-favorites.ts
+index 0ac248a..6776c28 100644
+--- a/tests/browser/dada-favorites.ts
++++ b/tests/browser/dada-favorites.ts
+@@ -87,6 +87,7 @@ try {
+   await card("3 · Scènes").waitFor();
+   await page.locator(".dada-crumb__more").click();
+   await page.locator(".dada-fmenu").waitFor();
++  check(await page.locator(".dada-fmenu").evaluate((el) => getComputedStyle(el).maskImage) === "none", "nothing cuts the edge and the shadow of the menu");
+   await shot(page, "2-projet-ouvert");
+   await page.locator(".dada-fmenu button", {hasText: "Retirer des favoris"}).click();
+   await page.waitForFunction(() => document.querySelectorAll(".dada-side .dada-fo").length === 2);
+-- 
+2.43.0
+

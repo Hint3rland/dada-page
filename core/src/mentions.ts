@@ -53,7 +53,10 @@ export function mentionsRouter(deps: MentionDeps): Router {
       .members(viewer.workspaceId)
       .filter((m) => m.status === "active" && (!known || known.has(m.id)) && match(m.name || m.email.split("@")[0]!, mail(m)))
       .map((m) => ({ id: m.id, name: m.name || m.email.split("@")[0], email: mail(m), kind: "person" as const, me: m.id === viewer.userId }));
-    res.json({ people, agents: AGENTS.filter((a) => match(a.handle, a.name)) });
+    // Invited to one page only: not one of the members, but they have a name here.
+    const self = deps.store.membership(viewer.workspaceId, viewer.userId) ? null : deps.store.userById(viewer.userId);
+    if (self && match(self.name)) people.push({ id: self.id, name: self.name, email: self.email, kind: "person", me: true });
+    res.json({ people, agents: self ? [] : AGENTS.filter((a) => match(a.handle, a.name)) });
   });
 
   router.post("/", express.json({ limit: "32kb" }), async (req: Request, res: Response) => {
@@ -76,6 +79,7 @@ export function mentionsRouter(deps: MentionDeps): Router {
     const members = deps.store.members(viewer.workspaceId).filter((m) => m.status === "active" && (!known || known.has(m.id)));
     const author = members.find((m) => m.id === viewer.userId);
     const targets = members.filter((m) => m.id !== viewer.userId && wanted.some((w) => w === m.id || w.toLowerCase() === m.email.toLowerCase()));
+    if (!author) return res.json({ notified: 0, mail: false, people: [] }); // invited to one page: they call no one of the team
     const authorName = author?.name || author?.email || tr("Quelqu'un");
     deps.notifier?.mentioned(viewer.workspaceId, { id: viewer.userId, name: authorName, role: "human" }, {
       people: targets.map((t) => t.id),
