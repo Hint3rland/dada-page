@@ -370,7 +370,7 @@ export async function createApp(
     if (!user) return;
     const { workspace, role } = currentWorkspace(req, user)!;
     if (role === "guest") {
-      // A guest sees only the projects they were invited to, not the team.
+      // A guest sees only the projects they were invited to, not the team. The sentence stays in the app (.hint): its title names the team.
       const mine = library.access
         .projectsOfUser(user.id)
         .map((m) => ({ m, f: library.folder(m.project_id) }))
@@ -380,7 +380,7 @@ export async function createApp(
         page({
           title: tr("Mes projets"),
           user,
-          body: tr`<h1>${esc(workspace.name)}</h1><p class="lead">Tu es invité dans ${mine.length > 1 ? tr("ces projets") : tr("ce projet")}.</p>${cards ? `<div class="cards">${cards}</div>` : tr`<p class="lead">Aucun projet pour l'instant.</p>`}${teamSwitcher(store, user, workspace.id, config.mode === "hosted")}`,
+          body: tr`<h1>${esc(workspace.name)}</h1><p class="hint" style="margin:0 0 12px">Tu es invité dans ${mine.length > 1 ? tr("ces projets") : tr("ce projet")}.</p>${cards ? `<div class="cards">${cards}</div>` : tr`<p class="lead">Aucun projet pour l'instant.</p>`}${teamSwitcher(store, user, workspace.id, config.mode === "hosted")}`,
         }),
       );
     }
