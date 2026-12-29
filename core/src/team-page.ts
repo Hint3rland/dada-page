@@ -30,13 +30,13 @@ export function pageGuests(store: Store, library: Library, links: ShareLinks, wo
   return [...people.values()].sort((x, y) => Number(y.opened) - Number(x.opened));
 }
 
-/** The line of someone invited to a page only: what they see, and what they may do there. `waiting`: say that they have not come yet. */
-export function pageGuestRow(g: PageGuest, waiting = false): string {
+/** The line of someone invited to a page only: what they see, and what they may do there. `waiting`: say that they have not come yet. `seen`: their last visit, in HTML (page-views-routes.ts). */
+export function pageGuestRow(g: PageGuest, waiting = false, seen = ""): string {
   // The same words as the Share window.
   const words: Record<Level, string> = { edit: tr("Modifier"), suggest: tr("Suggérer"), comment: tr("Commenter"), view: tr("Lire") };
   const same = new Set(g.pages.map((p) => p.level)).size === 1;
   const pages = g.pages.map((p) => tr`« ${p.title} »` + (same ? "" : ` (${words[p.level].toLowerCase()})`)).join(", ");
-  return `<li${g.opened ? "" : ` class="sh-pending"`}>${GHOST}<div class="sh-who"><b>${esc(g.email)}</b><small>${esc(tr`Seulement ${pages}`)}${waiting && !g.opened ? tr(" · en attente") : ""}</small></div>${same ? `<span class="sh-rtxt">${esc(words[g.pages[0]!.level])}</span>` : ""}</li>`;
+  return `<li${g.opened ? "" : ` class="sh-pending"`}>${GHOST}<div class="sh-who"><b>${esc(g.email)}</b><small>${esc(tr`Seulement ${pages}`)}${!g.opened ? (waiting ? tr(" · en attente") : "") : seen && ` · ${seen}`}</small></div>${same ? `<span class="sh-rtxt">${esc(words[g.pages[0]!.level])}</span>` : ""}</li>`;
 }
 
 /** The round of someone who has no picture yet. */
