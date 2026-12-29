@@ -32,6 +32,7 @@ position:fixed;margin:0;inset:auto;width:400px;max-width:calc(100vw - 16px);max-
 .dsh .item .tx small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dsh .item>.val{color:var(--ink2);font-size:13px;white-space:nowrap}
 .dsh .item.thin{min-height:34px}
+.dsh .item>.sq.round{border-radius:50%}.dsh .sq.round svg{width:15px;height:15px}
 .dsh .sq{flex:none;display:grid;place-items:center;width:28px;height:28px;border-radius:7px;background:var(--soft);color:var(--ink2)}
 .dsh .sq.on{background:var(--d-accent-soft,#fbece8);color:var(--d-accent,#d9634c)}
 .dsh .thin>svg{width:16px;height:16px;margin:0 6px;color:var(--ink2)}
@@ -92,6 +93,7 @@ const DRAWINGS = {
   user: "<path d='M 6 5.75 A 3 3 0 1 0 12 5.75 A 3 3 0 1 0 6 5.75 Z'/><path d='M 3.875 15.625 A 5.125 4.5 0 0 1 14.125 15.625 Z'/>",
   enter: "<path d='M 14.125 4.375 V 7.75 A 2.25 2.25 0 0 1 11.875 10 H 4.25'/><path d='M 7.375 6.625 L 4 10 L 7.375 13.375'/>",
   mail: "<rect x='2.375' y='3.875' width='13.25' height='10.25' rx='2'/><path d='M 2.75 5.25 L 8.1 9.4 A 1.5 1.5 0 0 0 9.9 9.4 L 15.25 5.25'/>",
+  eye: "<path d='M 1.875 9 C 3.375 5.75 6 4.125 9 4.125 C 12 4.125 14.625 5.75 16.125 9 C 14.625 12.25 12 13.875 9 13.875 C 6 13.875 3.375 12.25 1.875 9 Z'/><path d='M 6.75 9 A 2.25 2.25 0 1 0 11.25 9 A 2.25 2.25 0 1 0 6.75 9 Z'/>",
 };
 const icon = (name, cls) => `<svg viewBox="0 0 18 18" aria-hidden="true"${cls ? ` class="${cls}"` : ""}>${DRAWINGS[name]}</svg>`;
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -198,6 +200,20 @@ async function open({ kind, ref, anchor }) {
     const inside = `<span class="sq">${icon("user")}</span><span class="tx"><b>${!people ? tr("Qui a accès") : n === 1 ? tr("1 personne a accès") : tr`${n} personnes ont accès`}</b><small>${sub}</small></span><span class="faces">${all.slice(0, 4).join("")}${n > 4 ? `<span class="av n">+${n - 4}</span>` : ""}</span>`;
     return people || extra ? `<button type="button" class="item" data-people>${inside}${icon("chev", "go")}</button>` : `<div class="item">${inside}</div>`;
   };
+  /** Who opened it from outside the team (page-views.ts). */
+  const viewsRow = () => {
+    const v = share.views;
+    if (!v) return "";
+    const last = v.openings[0];
+    const inside = `<span class="sq">${icon("eye")}</span><span class="tx"><b>${!v.count ? tr("Pas encore ouvert") : v.count === 1 ? tr("1 ouverture") : tr`${v.count} ouvertures`}</b><small>${last ? tr`La dernière : ${esc(last.name)}, ${whenWords(last.at, LOCALE)}` : tr("Tu verras ici qui l'ouvre, et quand")}</small></span>`;
+    return v.count ? `<button type="button" class="item" data-views>${inside}${icon("chev", "go")}</button>` : `<div class="item">${inside}</div>`;
+  };
+  const viewsView = () => {
+    const rest = share.views.count - share.views.openings.length;
+    return `<section><div class="head"><button type="button" data-back aria-label="${tr("Retour")}">${icon("left")}</button>${tr("Ouvertures")}</div>
+${share.views.openings.map((o) => `<div class="item">${o.id ? face(o) : `<span class="sq round">${icon(o.via === "password" ? "key" : "link")}</span>`}<span class="tx"><b>${esc(o.name)}</b></span><span class="val">${whenWords(o.at, LOCALE)}</span></div>`).join("")}
+${rest > 0 ? `<p class="hint">${tr`Et ${rest} plus anciennes.`}</p>` : ""}<p class="hint">${tr("L'équipe n'est pas comptée. Gardé 12 mois.")}</p></section>`;
+  };
   const linkHtml = () => {
     if (!share.can_link) return "";
     const l = share.link;
@@ -236,7 +252,9 @@ ${(people?.members ?? []).map((m) => row(face(m), m.name, m.email, mayInvite && 
     box.innerHTML =
       view === "people"
         ? peopleView()
-        : `<section>${peopleRow()}</section>${linkHtml()}<section class="foot">${isLive() ? `<a class="quiet" href="${esc(share.link.url)}?view=1" target="_blank" rel="noopener">${icon("ext")}${tr("Aperçu")}</a>` : ""}<button class="main" type="button" data-copy>${icon("link")}<span>${isLive() ? tr("Copier le lien") : tr("Copier le lien de l'équipe")}</span></button></section>`;
+        : view === "views"
+          ? viewsView()
+          : `<section>${peopleRow()}${viewsRow()}</section>${linkHtml()}<section class="foot">${isLive() ? `<a class="quiet" href="${esc(share.link.url)}?view=1" target="_blank" rel="noopener">${icon("ext")}${tr("Aperçu")}</a>` : ""}<button class="main" type="button" data-copy>${icon("link")}<span>${isLive() ? tr("Copier le lien") : tr("Copier le lien de l'équipe")}</span></button></section>`;
     box.scrollTop = top;
     typed.forEach((value, i) => {
       const field = $(`[name=${FIELDS[i]}]`);
@@ -397,10 +415,11 @@ ${(people?.members ?? []).map((m) => row(face(m), m.name, m.email, mayInvite && 
       return void pick(b.dataset.pick);
     }
     if (b.dataset.menu) return openMenu(b);
-    if ("people" in b.dataset || "back" in b.dataset) {
-      view = "people" in b.dataset ? "people" : "main";
+    if ("people" in b.dataset || "views" in b.dataset || "back" in b.dataset) {
+      const from = view;
+      view = "people" in b.dataset ? "people" : "views" in b.dataset ? "views" : "main";
       paint();
-      $(view === "people" ? "[data-back]" : "[data-people]").focus({ focusVisible: false });
+      $(view !== "main" ? "[data-back]" : from === "views" ? "[data-views]" : "[data-people]").focus({ focusVisible: false });
     }
     if ("copy" in b.dataset) void copy(isLive() ? share.link.url : share.app_url, b.querySelector("span"));
     if ("copyPassword" in b.dataset) void copy($("[name=password]").value, b);

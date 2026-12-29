@@ -81,6 +81,12 @@ describe("agent panel", () => {
     expect((await fetch(`${base}/id/agent/plansx`, { headers: { "x-test-user": "1" } })).status).toBe(404);
   });
 
+  it("lets the menu ask which build of the chat is in service", async () => {
+    expect((await fetch(`${base}/id/agent/dada-panel.json`, { headers: { "x-test-user": "1" } })).status).toBe(200);
+    expect(seen.at(-1)!.url).toBe("https://agent.example/dada-panel.json");
+    expect((await fetch(`${base}/id/agent/dada-panel.jso`, { headers: { "x-test-user": "1" } })).status).toBe(404);
+  });
+
   it("passes the request on, signed for the person, and streams the answer back without cookies", async () => {
     const res = await fetch(`${base}/id/agent/api/chat`, {
       method: "POST",

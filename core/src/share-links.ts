@@ -318,6 +318,11 @@ export class ShareLinks {
       return [{ workspace_id: link.workspace_id, kind: link.kind, ref: link.ref, caps: LEVEL_CAPS[level], download: link.allow_download }];
     });
   }
+  /** The pages of this team that have an open link. */
+  openRefs(workspaceId: string): Set<string> {
+    const rows = this.db.prepare("SELECT ref, expires_at FROM share_links WHERE workspace_id = ? AND active = 1").all(workspaceId) as { ref: string; expires_at: string | null }[];
+    return new Set(rows.filter((r) => !ended(r.expires_at, Date.now())).map((r) => r.ref));
+  }
   /** Everyone invited by their own address to one page of the team, on the links that are open now. */
   invited(workspaceId: string): { kind: SharedKind; ref: string; email: string; level: Level; opened: boolean }[] {
     const rows = this.db.prepare("SELECT * FROM share_links WHERE workspace_id = ? AND active = 1 AND lock = 'email' ORDER BY updated_at").all(workspaceId);

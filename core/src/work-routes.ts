@@ -20,6 +20,7 @@ import { agentFaceUrl, avatar, changeList, dayLabel, previewOf, timeOf, whoLine,
 import { assessReadiness, readinessAsk, readinessForAgent, type Readiness, type ReadinessFacts } from "./readiness.ts";
 import type { Themes } from "./themes.ts";
 import type { Here } from "./here.ts";
+import { viewsTab, type ViewsDesk } from "./page-views-routes.ts";
 import { live, locale, shownName, tr } from "./lang/index.ts";
 import type { Live } from "./live.ts";
 import { withPageData } from "./preview-data.ts";
@@ -61,6 +62,8 @@ export interface WorkDeps {
   keyActor?: (req: Request) => Actor | null;
   /** Who is on a page now (avatars and cursors). Optional: tests may leave it out. */
   here?: Here;
+  /** Who opened the project's pages, from outside the team (page-views-routes.ts). Optional: tests may leave it out. */
+  desk?: ViewsDesk;
   /** The data living pages saved, so their previews are not empty. Optional: tests may leave it out. */
   live?: Live;
   /** This server's address, written into what agents are asked to install. */
@@ -1684,7 +1687,7 @@ ${machines.length ? mrows : tr`<div class="sempty"><span>Aucune machine n'a enco
         const fixed = m.role === "owner" || m.role === "admin" || p.created_by === m.id;
         const why =
           m.role === "owner" ? tr("propriétaire de l'équipe") : m.role === "admin" ? tr("admin de l'équipe") : p.created_by === m.id ? tr("a créé le projet") : named.has(m.id) ? (m.role === "guest" ? tr("invité") : "") : open ? tr("toute l'équipe") : "";
-        return { id: m.id, name: m.name || m.email, email: m.email, teamRole: m.role, role, fixed, named: named.has(m.id), why };
+        return { id: m.id, name: m.name || m.email, email: m.email, teamRole: m.role, role, fixed, named: named.has(m.id), added: named.get(m.id)?.added_at, why };
       })
       .filter((m) => m.role !== null)
       .sort((x, y) => {
@@ -1698,6 +1701,16 @@ ${machines.length ? mrows : tr`<div class="sempty"><span>Aucune machine n'a enco
   const SH_TEAM = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><circle cx="6" cy="5.5" r="2.3"/><path d="M1.8 13c.5-2.3 2.2-3.6 4.2-3.6s3.7 1.3 4.2 3.6"/><circle cx="11.2" cy="6" r="1.8"/><path d="M11 9.5c1.7 0 2.9 1.1 3.3 3"/></svg>`;
   const SH_LOCK = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"/><path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7"/></svg>`;
   const SH_LINK = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><path d="M6.8 9.2a2.6 2.6 0 0 0 3.7 0l2-2a2.6 2.6 0 0 0-3.7-3.7l-.8.8"/><path d="M9.2 6.8a2.6 2.6 0 0 0-3.7 0l-2 2a2.6 2.6 0 0 0 3.7 3.7l.8-.8"/></svg>`;
+  /** Who opened the project's pages is for the people of the team who may change them. */
+  const deskOf = (a: Actor, p: Folder) => (deps.desk?.mayRead(viewerOf(a), p.id) ? deps.desk : null);
+  /** What a guest's line says of their last visit to the project. */
+  const seenHere = (a: Actor, p: Folder) => deskOf(a, p)?.lastSeen(a.workspaceId, projectContent(a, p).items);
+  const memberTabs = (a: Actor, p: Folder, tab: "people" | "views", req: Request) => {
+    if (!deskOf(a, p)) return "";
+    const base = `/id/projects/${esc(p.id)}/members`;
+    const views = `${base}?${embedded(req) ? "embed=1&amp;" : ""}tab=views`;
+    return tr`<nav class="tabs ptabs" data-swap style="max-width:600px"><a class="${tab === "people" ? "on" : ""}" href="${base}${q(req)}">Personnes</a><a class="${tab === "views" ? "on" : ""}" href="${views}">Vues</a></nav>`;
+  };
   const membersBody = (a: Actor, p: Folder, req: Request, notes: { results?: ProjectInviteResult[]; error?: string } = {}) => {
     // Laid out like the share dialog of Google Docs or Figma: invite at the top, one list, general access at the bottom.
     const lead = has(a, p, "members") && !a.agent;
@@ -1709,10 +1722,10 @@ ${machines.length ? mrows : tr`<div class="sempty"><span>Aucune machine n'a enco
     const team = store.workspace(a.workspaceId)?.name ?? tr("l'équipe");
     const base = `/id/projects/${esc(p.id)}/members`;
     const post = (path: string, inner: string, cls = "") => `<form method="post" action="${base}/${path}${q(req)}"${cls ? ` class="${cls}"` : ""}>${inner}</form>`;
-    const sub = (txt: string) => (txt ? `<small>${esc(txt)}</small>` : "");
+    const seen = seenHere(a, p);
     const why = (m: (typeof list)[number]) => (m.why ? m.why.charAt(0).toUpperCase() + m.why.slice(1) : "");
     const rowOf = (m: (typeof list)[number]) => {
-        const subline = [m.email, m.teamRole === "guest" ? "" : why(m)].filter(Boolean).join(" · ");
+        const subline = [esc(m.email), m.teamRole === "guest" ? seen?.(m.email, m.added) : esc(why(m))].filter(Boolean).join(" · ");
         let right: string;
         if (lead && !m.fixed) {
           const back = m.named ? (m.teamRole === "guest" || !open ? tr("Retirer du projet") : tr`Revenir au rôle de l'équipe (${label(teamRole)})`) : "";
@@ -1721,13 +1734,13 @@ ${machines.length ? mrows : tr`<div class="sempty"><span>Aucune machine n'a enco
             tr`<input type="hidden" name="user" value="${esc(m.id)}"><select name="role" class="sh-rsel" onchange="this.form.submit()" aria-label="Rôle de ${esc(m.name)}">${roleOptions(roles, m.role)}${back ? `<option disabled>──────────</option><option value="remove">${esc(back)}</option>` : ""}</select><noscript><button class="btn sm">OK</button></noscript>`,
           );
         } else right = `<span class="sh-rtxt">${esc(label(m.role))}</span>`;
-        return `<li>${avatar({ key: m.email, name: m.name, owner: null }, 28)}<div class="sh-who"><b>${esc(m.name)}${m.id === a.user.id ? tr` <span class="sh-you">(toi)</span>` : ""}</b>${sub(subline)}</div>${right}</li>`;
+        return `<li>${avatar({ key: m.email, name: m.name, owner: null }, 28)}<div class="sh-who"><b>${esc(m.name)}${m.id === a.user.id ? tr` <span class="sh-you">(toi)</span>` : ""}</b><small>${subline}</small></div>${right}</li>`;
     };
     const billed = store.workspace(a.workspaceId)?.plan !== "selfhost";
     const team_ = list.filter((m) => m.teamRole !== "guest");
     const guests_ = list.filter((m) => m.teamRole === "guest");
     const pageOnly = (lead ? (deps.pageGuests?.(a.workspaceId, p.id) ?? []) : []).filter((g) => !guests_.some((m) => m.email === g.email));
-    const pageRows = pageOnly.map((g) => pageGuestRow(g, true)).join("");
+    const pageRows = pageOnly.map((g) => pageGuestRow(g, true, seen?.(g.email))).join("");
     // Only leads see who was invited (their addresses stay private until they join).
     const invites = lead ? store.projectInvites(p.id) : [];
     const pendingRows = invites
@@ -1781,18 +1794,19 @@ ${machines.length ? mrows : tr`<div class="sempty"><span>Aucune machine n'a enco
       : `<div class="sh-row">${fileText(`<b>${fileLabel}</b>`)}</div>`;
     const legend = tr`<details class="roles"><summary>Ce que chaque rôle peut faire</summary><dl>${roles.map((r) => `<dt>${esc(r.label)}</dt><dd>${esc(r.description || r.can.map((c) => capLabel[c]).join(", "))}</dd>`).join("")}</dl><p>Un agent a toujours le rôle de sa personne, jamais plus, et ne confirme jamais. <a class="link" href="/id/projects/${esc(p.id)}/roles${q(req)}">${settings ? tr("Modifier les rôles") : tr("Voir le détail des rôles")}</a></p></details>`;
     const style = peopleStyle();
-    return tr`${projectHeader(a, p, "members", req)}${style}<div class="share">${inviteForm}
+    return tr`${projectHeader(a, p, "members", req)}${memberTabs(a, p, "people", req)}${style}<div class="share">${inviteForm}
 <h3>Membres de ${esc(team)} · ${team_.length}</h3><ul>${team_.map(rowOf).join("")}</ul>
 ${guests_.length + invites.length + pageOnly.length ? tr`<h3>Invités de ce projet · ${guests_.length + invites.length + pageOnly.length}${billed ? tr`<span class="sh-h">Gratuit</span>` : ""}</h3><ul>${guests_.map(rowOf).join("")}${pageRows}${pendingRows}</ul>` : ""}
 <h3>Accès général</h3>${general}
 <h3>Photos, vidéos et PDF</h3>${fileAccess}${legend}</div>`;
   };
+  const viewsBody = (a: Actor, p: Folder, req: Request) => `${projectHeader(a, p, "members", req)}${memberTabs(a, p, "views", req)}${viewsTab(deps.desk!.pages(a.workspaceId, projectContent(a, p).items), deps.desk!.views.since())}`;
   const copyLink = (id: string, value: string) =>
     tr`<div class="copy"><input id="${esc(id)}" class="in" readonly value="${esc(value)}"><button type="button" class="btn" data-copy="${esc(id)}">Copier</button></div>`;
 
   app.get("/id/projects/:id/members", html((a, req) => {
     const p = project(a, String(req.params.id));
-    return page({ title: `${p.name} · ${tr("Partage")}`, user: a.user, up: `/id/projects/${p.id}${q(req)}`, full: true, embed: embedded(req), body: membersBody(a, p, req) });
+    return page({ title: `${p.name} · ${tr("Partage")}`, user: a.user, up: `/id/projects/${p.id}${q(req)}`, full: true, embed: embedded(req), body: req.query.tab === "views" && deskOf(a, p) ? viewsBody(a, p, req) : membersBody(a, p, req) });
   }));
   /** People with the right do it; their agents too, except invitations (an e-mail goes out) which stay a person's act. */
   const mayManage = (a: Actor, p: Folder, cap: "members" | "settings", personOnly?: string) => {

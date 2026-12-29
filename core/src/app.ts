@@ -34,6 +34,8 @@ import { mountSheets } from "./sheet-routes.ts";
 import { Exporter } from "./export.ts";
 import { mountExport } from "./export-routes.ts";
 import { ShareLinks } from "./share-links.ts";
+import { PageViews } from "./page-views.ts";
+import { mountPageViews, ViewsDesk } from "./page-views-routes.ts";
 import { mountShare } from "./share-routes.ts";
 import { packDoc, Transfers } from "./transfer.ts";
 import { mountTransfers } from "./transfer-routes.ts";
@@ -173,7 +175,7 @@ export async function createApp(
    * no project. They are not a member: they reach the addresses their page is made of, and no agent acts for them.
    */
   let invitedTo: (userId: string) => string[] = () => [];
-  const PAGE_PATHS = /^\/id\/(library\/go|sheet|canvas|canvas-files|export|api\/(sheet|canvas|tags|here|share|mentions|themes\/resolve|library\/(rights|search|items|links|set-for|resolve)))(\/|$)/;
+  const PAGE_PATHS = /^\/id\/(library\/go|sheet|canvas|canvas-files|export|views|api\/(sheet|canvas|tags|here|opened|share|mentions|themes\/resolve|library\/(rights|search|items|links|set-for|resolve)))(\/|$)/;
   const placeOf = (req: Request, user: User) => {
     const own = currentWorkspace(req, user);
     const chosen = cookies(req)[WORKSPACE_COOKIE];
@@ -1184,7 +1186,7 @@ export async function createApp(
     let mailed = false;
     if (mailer) {
       try {
-        await mailer.send(projectInviteMail(PRODUCT, email, a.user.name || a.user.email, project.name, workspace.name, (library.access.roleDef(a.workspaceId, project.id, role)?.label ?? role).toLowerCase(), link));
+        await mailer.send(projectInviteMail(PRODUCT, email, a.user.name || a.user.email, project.name, workspace.name, (library.access.roleDef(a.workspaceId, project.id, role)?.label ?? role).toLowerCase(), link, `${config.publicUrl}/id/views`));
         mailed = true;
       } catch (error) {
         console.error("mail:", error);
@@ -1207,14 +1209,17 @@ export async function createApp(
   let cloudBlock: ((a: Actor, p: Folder, req: Request) => string) | null = null;
   // Who is on a page now, and where: avatars and cursors of people and agents (here.ts).
   const here = new Here();
-  mountHere(app, { here, library, actor });
+  // Who opened a page from outside the team: guests, and visitors by link (page-views.ts).
+  const desk = new ViewsDesk(new PageViews(store.db), { store, library, shared: (ws) => links.openRefs(ws), members: (ws) => bridge.listMembers(ws) });
+  mountHere(app, { here, library, actor, arrived: (req, a, ref, version) => desk.arrived(req, a, ref, version) });
+  mountPageViews(app, { desk, store, library, actor, currentUser, form, sameOrigin, secure, invitedTo: (userId) => invitedTo(userId) });
   /** Publishes a page's or a deck's content as this person, unless the page people see has changed since. */
   const putBack = async (a: Actor, item: { kind: string; ref: string; title: string; content: string; live: string }) => {
     const r = await toConnector(`/internal/item/${encodeURIComponent(item.ref)}/put-back`, a.user, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(item) });
     const out = (await r.json().catch(() => ({}))) as { error?: string };
     if (!r.ok) throw new WorkError(r.status === 409 ? 409 : 502, r.status === 409 ? tr("Quelqu'un a changé la page depuis. Ouvre ses versions pour choisir laquelle rétablir.") : tr`Rien n'a changé : ${out.error ?? tr`erreur ${r.status}`}`);
   };
-  mountWork(app, { here, live, seal, ...(config.internalSecret ? { putBack } : {}), store, library, work, versions, actor, keyActor, publicUrl: config.publicUrl, form, sameOrigin, notifier, setup: new Setup(store.db), themes, invite: inviteToProject, leftProject, pageGuests: (workspaceId, projectId) => pageGuests(store, library, links, workspaceId, projectId), cloud: (a, p, req) => cloudBlock?.(a, p, req) ?? "" });
+  mountWork(app, { here, desk, live, seal, ...(config.internalSecret ? { putBack } : {}), store, library, work, versions, actor, keyActor, publicUrl: config.publicUrl, form, sameOrigin, notifier, setup: new Setup(store.db), themes, invite: inviteToProject, leftProject, pageGuests: (workspaceId, projectId) => pageGuests(store, library, links, workspaceId, projectId), cloud: (a, p, req) => cloudBlock?.(a, p, req) ?? "" });
   // Comment statuses, intents, priorities, roles and the event feed (artifact-server keeps the comments).
   mountComments(app, { comments: new Comments(store.db), library, actor, notifier });
   mountInbox(app, { store, notifier, actor, form, sameOrigin });
@@ -1298,6 +1303,7 @@ export async function createApp(
   invitedTo = (userId) => [...new Set(library.pageGrants(userId).map((g) => g.workspace_id))];
   mountShare(app, {
     links,
+    desk,
     store,
     library,
     exporter,
@@ -1423,6 +1429,7 @@ export async function createApp(
         setSessionToken: (res, token, expires) =>
           res.cookie(SESSION_COOKIE, token, { httpOnly: true, secure, sameSite: "lax", path: "/id", expires }),
         internalOk,
+        openedPublicly: (input) => desk.openedPublicly(input),
       },
       support,
     ),

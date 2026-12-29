@@ -274,6 +274,8 @@ export interface SupportDeps {
   currentWorkspace: (req: Request, user: User) => { workspace: Workspace; role: Role } | null;
   setSessionToken: (res: Response, token: string, expires: Date) => void;
   internalOk?: (req: Request) => boolean;
+  /** A page open to anyone with the link was opened (see page-views-routes.ts). */
+  openedPublicly?: (input: Record<string, unknown>) => Promise<void>;
 }
 
 const when = (iso: string) => new Date(iso).toLocaleString(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Europe/Paris" });
@@ -302,11 +304,13 @@ export function supportGuard(support: Support, currentUser: (req: Request) => Us
 export function supportRoutes(deps: SupportDeps, support: Support): express.Router {
   const router = express.Router();
 
-  // The library, on the private network: a page was opened (journaled only for a support access).
+  // The library, on the private network: a page was opened (journaled only for a support access; by a public link: page-views-routes.ts).
   router.post("/id/internal/library/opened", express.json({ limit: "8kb" }), (req, res) => {
     if (!deps.internalOk?.(req)) return res.status(401).json({ error: "unauthorized" });
     res.status(202).json({ ok: true });
-    void support.opened(req.body ?? {}).catch((e) => console.error("support opened:", e instanceof Error ? e.message : e));
+    const opened = (req.body ?? {}) as Record<string, unknown>;
+    if (opened.public === true) return void deps.openedPublicly?.(opened).catch((e) => console.error("page views:", e instanceof Error ? e.message : e));
+    void support.opened(opened).catch((e) => console.error("support opened:", e instanceof Error ? e.message : e));
   });
   const manager = (req: Request, res: Response) => {
     const user = deps.requireUser(req, res);

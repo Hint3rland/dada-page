@@ -99,6 +99,8 @@ const shell = (product: string, inner: string, link = "") => `<!doctype html><ht
 ${inner}
 </div></body></html>`;
 
+/** Says that openings are counted, with the page where to refuse. `said` is HTML. */
+const seenLine = (said: string, about: string) => `<p style="margin:8px 0 0;color:#a6a5a1;font-size:12px">${said} <a href="${esc(about)}" style="color:#73726e">${tr("En savoir plus ou refuser")}</a></p>`;
 const button = (href: string, label: string) =>
   `<a href="${esc(href)}" style="display:block;text-align:center;background:#1f1e1c;color:#fff;text-decoration:none;border-radius:6px;padding:12px 16px;font-weight:500;font-size:15px">${esc(label)}</a>`;
 
@@ -121,16 +123,18 @@ ${button(link, tr`Se connecter à ${product}`)}
 }
 
 /** An invitation to read one page, for someone without an account. */
-export function shareInviteMail(product: string, to: string, inviter: string, title: string, link: string): Mail {
+/** `team` and `about`: who sees the openings, and the page that says it and lets them refuse (page-views.ts). */
+export function shareInviteMail(product: string, to: string, inviter: string, title: string, link: string, team: string, about: string): Mail {
   return {
     to,
     subject: tr`${inviter} partage « ${title} » avec toi`,
-    text: tr`${inviter} partage « ${title} » avec toi.\n\nOuvre la page :\n${link}\n\nDonne cette adresse e-mail sur la page : tu reçois un code pour l'ouvrir. Pas besoin de compte.`,
+    text: tr`${inviter} partage « ${title} » avec toi.\n\nOuvre la page :\n${link}\n\nDonne cette adresse e-mail sur la page : tu reçois un code pour l'ouvrir. Pas besoin de compte.\n\n${team} verra quand tu ouvres cette page. En savoir plus ou refuser : ${about}`,
     html: shell(
       product,
       tr`<div style="font-size:16px;font-weight:600;margin-bottom:18px">${esc(inviter)} partage « ${esc(title)} » avec toi</div>
 ${button(link, tr("Ouvrir la page"))}
-<p style="margin:18px 0 0;color:#a6a5a1;font-size:12px">Donne cette adresse e-mail sur la page : tu reçois un code pour l'ouvrir. Pas besoin de compte.</p>`,
+<p style="margin:18px 0 0;color:#a6a5a1;font-size:12px">Donne cette adresse e-mail sur la page : tu reçois un code pour l'ouvrir. Pas besoin de compte.</p>
+${seenLine(tr`${esc(team)} verra quand tu ouvres cette page.`, about)}`,
       link,
     ),
   };
@@ -154,17 +158,18 @@ export function shareCodeMail(product: string, to: string, code: string, title: 
 }
 
 /** An invitation into one project, with the role there. */
-export function projectInviteMail(product: string, to: string, inviter: string, project: string, team: string, role: string, link: string): Mail {
+export function projectInviteMail(product: string, to: string, inviter: string, project: string, team: string, role: string, link: string, about: string): Mail {
   return {
     to,
     subject: tr`${inviter} t'invite dans le projet ${project}`,
-    text: tr`${inviter} t'invite dans le projet ${project} (${team}) sur ${product}, comme ${role}.\n\nOuvre le projet :\n${link}\n\nLe lien marche 14 jours.`,
+    text: tr`${inviter} t'invite dans le projet ${project} (${team}) sur ${product}, comme ${role}.\n\nOuvre le projet :\n${link}\n\nLe lien marche 14 jours.\n\n${team} verra quand tu ouvres ses pages. En savoir plus ou refuser : ${about}`,
     html: shell(
       product,
       tr`<div style="font-size:16px;font-weight:600;margin-bottom:6px">${esc(inviter)} t'invite dans le projet ${esc(project)}</div>
 <p style="margin:0 0 18px;color:#73726e;font-size:14px">Espace ${esc(team)} · ton rôle : ${esc(role)}.</p>
 ${button(link, tr("Ouvrir le projet"))}
-<p style="margin:18px 0 0;color:#a6a5a1;font-size:12px">Le lien marche 14 jours.</p>`,
+<p style="margin:18px 0 0;color:#a6a5a1;font-size:12px">Le lien marche 14 jours.</p>
+${seenLine(tr`${esc(team)} verra quand tu ouvres ses pages.`, about)}`,
       link,
     ),
   };

@@ -148,3 +148,18 @@ Always rebuild `dist/web` before deploying.
 - Core gives the number (`guests` in `/id/api/plan`): guests of a project, and people who opened a page shared with their address. An older core does not send it, and the line stays out.
 - Changing someone's place in the team (admin, member, guest) is on core's page, « Réglages > Équipe ». Core tells this server (`POST /api/v1/members/:id/role`).
 - Check: core's `test/dev-people.ts` runs a team with members, guests and invitations.
+
+## Patch 0149 (28 Dec): the agent's chat keeps its keys, its project and its conversation
+
+- Letters typed in the agent's chat no longer trigger the one-key shortcuts (N, G, C, ?, Space). The chat lives in a shadow root, so `isTyping` now looks at the real field (`composedPath`), not at its container.
+- « Accueil » in the menu leads to the home of the project one is in. A second click, from there, leads to all the projects.
+- A Doc, Sheet or Canvas just made was not in the list yet, so the button on its left said « Accueil » and left the project. It now leads back to the project, and the list is read again.
+- A Web page or a Deck just made by the agent was not in the list yet either: Dada took it for « À ranger » and the chat changed conversation. The list is now read again, and the project on screen stays until the answer. Check: `tests/browser/dada-new-page.ts` with core's `test/dev-nav.ts`.
+
+## Patch 0150 (29 Dec): a newer chat shows the « Nouvelle version · recharger » button
+
+- The agent's chat goes online on its own schedule, not with Dada Page. The dark button at the bottom of the menu now shows for it too.
+- The agent's script names its build (`window.DadaAgentPanel.build`), and its service names the one online in `/dada-panel.json` (`{ "build": "…" }`). The menu compares them when the chat loads, then every 10 minutes while the tab is looked at. An agent that does not give its build changes nothing.
+- The click fetches the script again before it reloads: the browser may still hold the old one.
+- To ship: core first (it lets `/id/agent/dada-panel.json` through), then this server.
+- Check: `tests/browser/dada-new-chat.ts` with core's `test/dev-nav.ts`.
