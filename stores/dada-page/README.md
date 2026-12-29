@@ -39,8 +39,14 @@ hermes mcp add dada-page --url https://pages.your-studio.com/connect/mcp --auth 
 - **Text from other people**: team skills and comments are written by your colleagues or guests. The skills tell the agent to use them only for
   the work in Dada Page, and to ask you before any local file, command, other service, sharing, deletion or role change.
 - **Background work**: none. No telemetry, no self-update.
-- **Sent to other people**: bug reports (`report_bug`, to your Dada Page admins, and to the Dada Page team only if you ask), prompts, code or parts of
-  the conversation that a team rule asks to write down, shares and invitations. The skills tell the agent to show you what goes where and wait for your yes.
+- **Sent to other people**: bug reports (`report_bug`, to your Dada Page admins, and to the Dada Page team if you ask or if an admin turned on sharing), prompts, code or parts of
+  the conversation that a team rule asks to write down, the prompt of an image, a video or a sound saved with it (`made_with`, or inside the file
+  for Stable Diffusion pictures), shares and invitations.
+  The skills tell the agent to show you what goes where and wait for your yes.
+- **Seen by the people of a project, guests included**: the tasks the agent creates or takes, and the pages and files it puts there.
+  The skills tell the agent to say so once per project. It does not ask each time.
+- **Kept in the history of a page or deck**: the sentence in which you asked for a small change, when the agent passes it on.
+  Everyone signed in who can open it, guests included, can read it.
 - **Guides**: the skills in this package are the pinned guides. `read_guide` returns the server's copy and is used only when an app cannot load skills.
 
 ## Privacy

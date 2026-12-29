@@ -5,7 +5,7 @@ description: Design a page, mockup, dashboard or small tool that looks right on 
 
 # Dada Design
 
-A kit of blocks and one short file per subject. Read this page, then only the files your page needs: `read_guide` with name "dada-design" and file "references/layout.md", for example.
+A kit of blocks and one short file per subject. Read this page, then only the files your page needs, in this skill's folder: `references/layout.md`, for example. Only if your app cannot load skills, get the server's copy: `read_guide` with name "dada-design" and file "references/layout.md".
 
 ## Who decides the look
 
