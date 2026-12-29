@@ -9,13 +9,6 @@ describe("reviewing a proposal change by change", () => {
       "Une installation qui suit le public <del>dans</del> <ins>du parvis jusqu&#39;à</ins> la cour.",
     );
     expect(wordDiff("Montage du 2 au 6 octobre", "Montage du 4 au 6 octobre")).toBe("Montage du <del>2</del> <ins>4</ins> au 6 octobre");
-    // One side alone reads exactly as its line, spaces included.
-    const [was, now] = ["Du matin au soir, dehors.", "De l'aube à la nuit <ici>."];
-    const words = (html: string) => html.replace(/<\/?(ins|del)>/g, "").replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
-    expect(words(wordDiff(was, now, "was"))).toBe(was);
-    expect(words(wordDiff(was, now, "now"))).toBe(now);
-    expect(wordDiff(was, now, "was")).not.toContain("<ins>");
-    expect(wordDiff(was, now, "now")).not.toContain("<del>");
   });
 
   it("splits a long document into numbered changes and folds what did not move", () => {
@@ -31,12 +24,6 @@ describe("reviewing a proposal change by change", () => {
       [4, "add", "Équipe"],
     ]);
     expect(r.changes[0]!.detail).toBe("« 2 » → « 4 »");
-    // The new text alone reads as it will be; the comparison keeps the two sides level.
-    expect(r.clean).toContain("Montage du 4 au 6 octobre.");
-    expect(r.clean).toContain("Paragraphe de contexte 7.");
-    expect(r.clean).not.toMatch(/<ins>|<del>|répétitions/);
-    expect(r.body).toContain('<p>Montage du <del>2</del> au 6 octobre.</p>');
-    expect(r.body).toContain('<p>Montage du <ins>4</ins> au 6 octobre.</p>');
     expect(r.body).toContain("paragraphes identiques");
     expect(r.body).toContain('id="c-3"');
     // Keep all: the proposal. Keep none: the published text.
@@ -72,9 +59,6 @@ describe("reviewing a proposal change by change", () => {
       ["s:gifts", "add"],
     ]);
     expect(r.body).toContain("<del>3</del>");
-    // The new deck alone: every slide in order, no mark, nothing folded.
-    expect([...r.clean.matchAll(/class="t">([^<]+)</g)].map((m) => m[1])).toEqual(["Nuit Blanche", "Pourquoi", "Contreparties", "Merci"]);
-    expect(r.clean).not.toMatch(/<ins>|<del>|rv-fold/);
     expect(r.body).toContain("Slide 4 identique");
     const kept = JSON.parse(r.merge(new Set(["s:why", "s:gifts"]))) as { slides: { id: string }[] };
     expect(kept.slides.map((s) => s.id)).toEqual(["intro", "why", "budget", "gifts", "end"]);
@@ -88,11 +72,7 @@ describe("reviewing a proposal change by change", () => {
     expect(r.partial).toBe(false);
     expect(r.changes).toHaveLength(1);
     expect(r.changes[0]!.label).toBe("Texte modifié");
-    expect(r.clean).toContain('sandbox="allow-scripts"');
-    expect(r.clean).toContain("La nuit où Paris");
-    // The page alone is the page as it will be: no mark and no script of ours in it.
-    expect(r.clean).not.toMatch(/dada-|Une nuit/);
-    expect(r.body.match(/sandbox="allow-scripts"/g)).toHaveLength(2);
+    expect(r.body).toContain('sandbox="allow-scripts"');
     expect(r.body).toContain("dada-zone");
   });
 
@@ -125,19 +105,18 @@ describe("reviewing a proposal change by change", () => {
     const r = pageReview(A, B);
     expect(r.changes.length).toBeGreaterThan(0);
     expect(r.partial).toBe(false);
-    expect(r.about).toContain("Détail des changements");
-    expect(r.about).toContain("ville change");
+    expect(r.body).toContain("rv-code");
+    expect(r.body).toContain("ville change");
     expect(r.merge(new Set())).toBe(B);
   });
 
   it("says so when only the code of a page changes", () => {
     const r = pageReview("<html><body><p>Programme</p><script>var a=1</script></body></html>", "<html><body><p>Programme</p><script>var a=2</script></body></html>");
     expect(r.changes.map((c) => c.label)).toEqual(["Code de la page"]);
-    expect(r.about).toContain("Le texte ne change pas");
-    expect(r.body.match(/sandbox="allow-scripts"/g)).toHaveLength(2);
+    expect(r.body).toContain('sandbox="allow-scripts"');
   });
 
-  it("shows changed pictures as thumbnails, above the two pages", () => {
+  it("shows changed pictures as thumbnails and opens rich pages side by side", () => {
     const page = (o: string) => `<html><body><div id="s"></div><script>const U=(function(){var B="https://dada.example/id/media/med_",o=${o},r={};for(var k in o)r[k]=B+o[k][0]+"/"+o[k][1];return r})();</script></body></html>`;
     const A = page(`{"A":["${"a".repeat(32)}","plan_A.jpg"],"B":["${"b".repeat(32)}","plan_B.jpg"]}`);
     const B = page(`{"A":["${"a".repeat(32)}","plan_A.jpg"],"C":["${"c".repeat(32)}","plan_C.mp4"]}`);
@@ -147,15 +126,14 @@ describe("reviewing a proposal change by change", () => {
     ]);
     const r = pageReview(A, B);
     expect(r.changes.map((c) => c.label)).toContain("Images et vidéos");
-    expect(r.about).toContain(`<img src="/id/media/med_${"b".repeat(32)}/plan_B.jpg"`);
-    expect(r.about).toContain(`<video src="/id/media/med_${"c".repeat(32)}/plan_C.mp4"`);
-    expect(r.about).not.toContain("plan_A.jpg");
+    expect(r.body).toContain(`<img src="/id/media/med_${"b".repeat(32)}/plan_B.jpg"`);
+    expect(r.body).toContain(`<video src="/id/media/med_${"c".repeat(32)}/plan_C.mp4"`);
+    expect(r.body).not.toContain("plan_A.jpg");
   });
 
   it("shows a swapped picture in a plain page", () => {
     const r = pageReview('<html><body><h1>Affiche</h1><img src="https://cdn.example/a.jpg"></body></html>', '<html><body><h1>Affiche</h1><img src="https://cdn.example/b.jpg"></body></html>');
-    expect(r.partial).toBe(false);
-    expect(r.about).toContain('class="rv-media-it add"');
-    expect(r.about).toContain('class="rv-media-it del"');
+    expect(r.body).toContain('class="rv-media-it add"');
+    expect(r.body).toContain('class="rv-media-it del"');
   });
 });

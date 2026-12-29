@@ -132,18 +132,14 @@ describe("an agent proposes, a person confirms, the agent pushes", () => {
 
     const view = await (await partner.get(`/id/proposals/${proposal.id}`)).text();
     expect(view).toContain("Confirmer");
-    // It opens on the new version alone; one switch shows before and after.
+    // It opens on the new version alone; the other views are one click away.
     expect(view).toContain("encore plus claire");
     expect(view).not.toContain("Version 1");
-    expect(view).toContain("Comparer avant / après");
-    for (const how of ["compare", "both", "changes", "before"]) {
-      const compared = await (await partner.get(`/id/proposals/${proposal.id}?view=${how}`)).text();
-      expect(compared).toContain("Version 1");
-      expect(compared).toContain("encore plus claire");
-    }
-    // Inside the app, the switch keeps "embed=1" last, so the app can strip it without breaking the id.
+    expect(view).toMatch(/<a class="on" [^>]*>Après<\/a>/);
+    for (const how of ["changes", "both"]) expect(await (await partner.get(`/id/proposals/${proposal.id}?view=${how}`)).text()).toContain("Version 1");
+    // Inside the app, the view links keep "embed=1" last, so the app can strip it without breaking the id.
     const inApp = await (await partner.get(`/id/proposals/${proposal.id}?embed=1`)).text();
-    expect(inApp).toContain(`data-on="/id/proposals/${proposal.id}?view=compare&amp;embed=1" data-off="/id/proposals/${proposal.id}?embed=1"`);
+    expect(inApp).toContain(`/id/proposals/${proposal.id}?view=before&embed=1`);
     expect((await partner.post(`/id/proposals/${proposal.id}/confirm`, {})).status).toBe(302);
 
     const detail = (await (await call(`/id/api/proposals/${proposal.id}`)).json()) as { content: string; published: string };
@@ -372,6 +368,20 @@ describe("an agent proposes, a person confirms, the agent pushes", () => {
     expect(after).toContain("Un film de 7 minutes.");
     expect(after).toContain("piano seul");
     await call(`/id/api/proposals/${proposal.id}/pushed`, {});
+  });
+
+  it("opens a deck on its new slides, and shows its real page only when it was made from them", async () => {
+    const deck = (v: string) => JSON.stringify({ title: "Point", slides: [{ id: "a", layout: "title", title: "Film Nord", subtitle: v }] });
+    await call("/id/api/versions", { kind: "deck", ref: "dck_seen", title: "Point", content: deck("Décembre") });
+    const { proposal } = (await (await call("/id/api/proposals", { kind: "deck", ref: "dck_seen", content: deck("Janvier") })).json()) as { proposal: { id: string } };
+    const open = async (view = "") => (await owner.get(`/id/proposals/${proposal.id}${view}`)).text();
+    expect(await open()).toContain("Janvier");
+    expect(await open()).not.toMatch(/Décembre|<iframe/);
+    expect(await open("?view=before")).toContain("Décembre");
+    await call("/id/api/proposals", { kind: "deck", ref: "dck_seen", content: deck("Février"), render: "<p>Vraies slides de février</p>" });
+    expect(await open()).toContain("Vraies slides de février");
+    expect(await open("?view=both")).not.toContain("Vraies slides");
+    await owner.post(`/id/proposals/${proposal.id}/refuse`, {});
   });
 
   it("lets Nora's agent ask, but keeps the project's rule on who confirms", async () => {

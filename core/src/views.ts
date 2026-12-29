@@ -85,7 +85,7 @@ button.ghost:hover{background:var(--d-hover);color:var(--d-accent)}
 .row div{flex:1;line-height:1.35}.row small{display:block;color:var(--d-ink-2);font-size:13px}
 .sw{appearance:none;width:36px;height:22px;border-radius:99px;background:var(--d-line-strong);position:relative;flex:none;margin:0;cursor:pointer}
 .sw:after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .12s}
-.sw:checked{background:var(--d-ink)}.sw:checked:after{left:17px;background:var(--d-bg)}
+.sw:checked{background:var(--d-ink)}.sw:checked:after{left:17px}
 .who{display:flex;align-items:center;gap:12px;margin-bottom:8px}
 .av{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;color:#fff;font-weight:600;background:#2e6fd8;flex:none}
 .apps{display:flex;align-items:center;justify-content:center;gap:14px;margin-bottom:8px}
@@ -262,7 +262,7 @@ details.sess .inner{margin-left:18px;padding-left:12px;border-left:2px solid var
 .rv-canvas{position:relative;padding:20px 22px}
 .rv-pane{overflow:visible}
 .rv-doc,.rv-deck{max-width:720px;width:100%;margin:0 auto;background:var(--d-bg);border-radius:10px;box-shadow:0 0 0 1px var(--d-line);padding:30px 56px 34px 64px;font:16px/1.65 var(--d-serif);color:var(--d-ink)}
-.rv-deck{max-width:780px;font:15px/1.5 var(--d-font);padding:24px 32px 28px 8px}
+.rv-deck{max-width:780px;font:15px/1.5 var(--d-font);padding:24px 40px 28px 64px}
 .rv-doc p,.rv-doc blockquote{margin:0 0 10px}
 .rv-doc .rv-li{padding-left:18px;position:relative;margin-bottom:4px}
 .rv-doc .rv-li:before{content:"";position:absolute;left:4px;top:.72em;width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.55}
@@ -321,7 +321,6 @@ details.sess .inner{margin-left:18px;padding-left:12px;border-left:2px solid var
 .rv-notes{margin:4px 0 10px 40px;font-size:12.5px;color:var(--d-ink-2)}
 .rv-notes b{font-weight:500;color:var(--d-ink-3);margin-right:4px}
 .rv-page{flex:1;min-height:520px}
-/* Two pages to compare: each drawn at a desktop width and scaled down to its half (--w and --k set by the script). */
 .rv-wide .paper{position:relative}.rv-wide .paper iframe{position:absolute;left:0;top:0;width:var(--w,100%);height:calc(100% / var(--k,1));transform:scale(var(--k,1));transform-origin:0 0}
 .rv-media{display:flex;flex-direction:column;gap:14px;margin:0 0 16px}.rv-media h4{margin:0 0 8px;font:600 12px/1.4 var(--d-sans,system-ui);color:var(--d-ink-2)}.rv-media h4 span{color:var(--d-ink-3,#8b8984);font-weight:500}
 .rv-media-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
@@ -333,7 +332,7 @@ details.sess .inner{margin-left:18px;padding-left:12px;border-left:2px solid var
 .rv-side{font-size:13.5px}
 .rv-side .vw-sec{padding:14px 16px}
 .rv-side .status{margin-bottom:8px}
-.rv-side .rv-h{font:500 12px/1.2 var(--d-font)!important;text-transform:none!important;letter-spacing:0!important;color:var(--d-ink-3);margin:0 0 6px!important}
+.rv-h{font:500 12px/1.2 var(--d-font)!important;text-transform:none!important;letter-spacing:0!important;color:var(--d-ink-3);margin:0 0 6px!important}
 .rv-sum{margin:0;font-size:13.5px;line-height:1.5}
 .rv-stat{display:flex;flex-wrap:wrap;gap:4px 10px;margin-top:10px;font-size:12.5px;color:var(--d-ink-2)}
 .rv-stat b{color:var(--d-ink);font-weight:500}
@@ -381,7 +380,6 @@ details.sess .inner{margin-left:18px;padding-left:12px;border-left:2px solid var
 .rv-links summary{cursor:pointer;color:var(--d-ink-2)}
 main.vw:has(>.rv){grid-template-columns:minmax(0,1fr)}
 .rv-canvas{flex-direction:column;gap:14px}
-.rv-view{display:contents}
 .rv-panes{display:flex;gap:16px;flex:none;min-height:0}.rv-panes:has(iframe){flex:1 0 auto}
 .rv-panes>.pane{flex:1;min-width:0}
 .rv-brief,.rv-end{max-width:720px;width:100%;margin:0 auto;font-size:14px}
@@ -394,27 +392,13 @@ main.vw:has(>.rv){grid-template-columns:minmax(0,1fr)}
 .rv-zn textarea,.rv-ch .rv-note{width:100%;font:13px/1.4 var(--d-font);padding:7px 9px;border-radius:8px;border:1px solid var(--d-line);background:var(--d-bg);color:var(--d-ink);resize:vertical}
 .rv-ch .rv-note{display:none;margin:2px 0 10px;grid-column:auto}
 .picking .rv-ch[data-pick="fb"] .rv-note{display:block}
-.picking .rv-ch .rv-hc{top:auto;right:16px;bottom:-14px;padding:2px;border-radius:8px;box-shadow:0 4px 14px rgba(0,0,0,.12)}
-.picking .rv-ch:not([data-pick="ok"]) .rv-hc{display:inline-flex}
+.picking .rv-ch .rv-hc{display:flex!important;position:static;width:fit-content;margin:4px 0 6px auto;box-shadow:none;padding:2px;border-radius:8px;opacity:.75}
+.picking .rv-ch:hover .rv-hc,.picking .rv-ch.cur .rv-hc,.picking .rv-ch:not([data-pick="ok"]) .rv-hc{opacity:1}
 .picking .rv-ch .rv-hc label{height:24px;padding:0 8px;margin:0}
 .rv-ch[data-pick="no"],.rv-ch[data-pick="fb"]{opacity:1}
 .rv-ch[data-pick="no"]>:not(.rv-hc):not(.rv-note),.rv-ch[data-pick="fb"]>:not(.rv-hc):not(.rv-note){opacity:.45}
 .rv-ch.cur:before,.rv-pin{display:none}
 .rv-doc{padding-left:56px!important;padding-right:56px!important}
-/* Before and after, level with each other. Grey on the left: what goes away. Blue on the right: what is new. */
-.rv-cmp.rv-doc,.rv-cmp.rv-deck{max-width:1180px;padding:0 0 24px!important}
-.rv-cols,.rv-rw{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
-.rv-cols{position:sticky;top:-20px;z-index:4;background:var(--d-bg);border-bottom:1px solid var(--d-line);border-radius:10px 10px 0 0;font:500 12.5px/1.4 var(--d-font);color:var(--d-ink-2)}
-.rv-cols span{padding:10px 32px}.rv-cols span+span,.rv-b{border-left:1px solid var(--d-line)}
-.rv-a,.rv-b{padding:5px 32px;min-width:0;overflow-wrap:anywhere}
-.rv-cmp .rv-fold{margin:6px 0}.rv-cmp .rv-fold>summary{padding:0 32px}
-.rv-cmp del{text-decoration:none;color:inherit;background:light-dark(#e4e2dd,rgba(255,255,255,.15))}
-.rv-nil{margin:0 0 10px;font:12.5px/1.6 var(--d-font);color:var(--d-ink-3)}
-.rv-cmp .rv-slidewrap{margin:6px 0}.rv-cmp .rv-sn{text-align:left;width:46px}.rv-sl{flex:1;min-width:0}
-.rv-a .rv-slide{box-shadow:0 0 0 1px var(--d-line)!important}.rv-cmp .rv-slide{aspect-ratio:auto;padding:16px 20px;opacity:1}.rv-cmp .rv-slide .t{font-size:20px}.rv-cmp .rv-slide .v{font-size:28px}.rv-cmp .rv-notes{margin-left:0}
-.rv-about{flex:none;margin:0;padding:9px 16px;border-bottom:1px solid var(--d-line);font-size:13px;color:var(--d-ink-2)}.rv-about>summary{cursor:pointer;width:fit-content}.rv-about[open]>summary{margin-bottom:12px}
-.rv-canvas:has(iframe) .rv-panes>.pane>span{padding:8px 16px 2px}.rv-canvas:has(iframe) .rv-end{padding:18px 16px 28px;box-sizing:border-box}
-.rv-sw{display:inline-flex;align-items:center;gap:9px;margin:0;font-size:13px;font-weight:400;color:var(--d-ink-2);white-space:nowrap;cursor:pointer}.rv-sw .sw{padding:0;border:0}
 .rv-dec{margin:0;padding-left:18px;font-size:13px;color:var(--d-ink-2);display:flex;flex-direction:column;gap:4px}
 .rv-det{font-size:12.5px;color:var(--d-ink-2)}.rv-det>summary{cursor:pointer;color:var(--d-ink-3);width:fit-content}.rv-det[open]>summary{margin-bottom:10px}.rv-det .rv-links{margin-top:10px;display:flex;flex-wrap:wrap;gap:6px 14px}
 .rv.vw-stage{position:relative;min-height:0;height:100%;overflow:hidden}
@@ -521,12 +505,7 @@ td .tag{white-space:nowrap}
 @media (max-width:860px){
 .vw-bar{flex-wrap:wrap;row-gap:6px}
 .vw-bar .sp{display:none}
-.vw-bar .seg,.vw-bar .rv-sw{margin-left:auto}
-/* One page above the other, each in half of the screen: they scroll together. */
-.rv-canvas:has(.rv-is-now) .rv-panes{flex:1 1 0;flex-direction:column;gap:0}.rv-canvas:has(.rv-is-now) .rv-page{min-height:0}.rv-canvas:has(.rv-is-now) .pane:last-child{flex-grow:1.35}
-.rv-rw{grid-template-columns:minmax(0,1fr)}.rv-cols{display:none}.rv-b{border-left:0}.rv-cmp{padding-top:8px!important}
-.rv-ch>[data-side]:before{content:attr(data-side);display:block;margin:6px 0 2px;font:500 12px/1.4 var(--d-font);color:var(--d-ink-3)}
-.rv-a,.rv-b{padding:3px 18px}.rv-a:empty,.t-del>.rv-b,.same>.rv-a,.rv-cmp .rv-nil{display:none}.rv-cmp .rv-fold>summary{padding:0 18px}
+.vw-bar .seg{margin-left:auto}
 }
 @media (max-width:640px){
 main.col{padding:24px 16px 64px}
@@ -563,9 +542,7 @@ navigator.clipboard.writeText(i.value).then(done,()=>{const t=document.createEle
 (()=>{/* Proposal review: buttons on each change set hidden picks; the Confirm button and the recap follow; J / K move between changes. */
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const picks=()=>$$('.rv-tri[data-n]');const total=()=>picks().length||$$('.rv-ch').length;let cur=0;
-const block=n=>document.getElementById('c-'+n);const frame=()=>{const f=$('.rv-is-now iframe');return f&&f.contentWindow};
-/* Pages to compare are drawn at a desktop width, then scaled down to their half; on a phone, as they are. */
-const fit=()=>$$('.rv-wide .paper').forEach(p=>{const w=p.clientWidth||1,W=innerWidth>860?Math.max(1280,w):w,f=p.querySelector('iframe');p.style.setProperty('--w',W+'px');p.style.setProperty('--k',String(w/W));if(f&&f.contentWindow)f.contentWindow.postMessage({type:'dada-scale',k:w/W},'*')});addEventListener('resize',fit);
+const block=n=>document.getElementById('c-'+n);const frame=()=>{const f=$('.rv-page iframe');return f&&f.contentWindow};
 const go=(n,scroll)=>{const t=total();if(!t)return;n=Math.max(1,Math.min(t,n));cur=n;
 $$('.rv-ch').forEach(b=>b.classList.toggle('cur',+b.dataset.n===n));
 if(scroll){const b=block(n);if(b)b.scrollIntoView({block:'center',behavior:'smooth'});const w=frame();if(w)w.postMessage({type:'dada-zone',n},'*');}};
@@ -586,16 +563,17 @@ document.addEventListener('input',e=>{if(e.target.classList&&e.target.classList.
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&e.target.classList&&e.target.classList.contains('rv-input')&&target){e.preventDefault();show(0);}});
 document.addEventListener('click',e=>{const bk=e.target.closest&&e.target.closest('.rv-back');if(bk&&history.length>1&&document.referrer&&new URL(document.referrer).origin===location.origin){e.preventDefault();history.back();return;}if(e.target.closest&&e.target.closest('.rv-fl-done')){show(0);return;}const l=e.target.closest&&e.target.closest('.rv-hc label');if(l){e.preventDefault();const m=/^pk-(\\d+)-(ok|fb|no)$/.exec(l.htmlFor);if(m)set(+m[1],m[2]);return;}
 const b=e.target.closest&&e.target.closest('.rv-ch');if(b&&!e.target.closest('textarea'))go(+b.dataset.n,false);});
-addEventListener('message',e=>{const d=e.data,w=frame();if(!d||!w)return;if(d.type==='dada-set'&&e.source===w)set(+d.n,String(d.pick));
-/* The two pages scroll together. */
-if(d.type==='dada-scroll'){const all=$$('.rv-panes .rv-page iframe').map(f=>f.contentWindow);if(all.includes(e.source))all.forEach(o=>{if(o!==e.source)o.postMessage({type:'dada-scroll',at:+d.at||0},'*')});}});
-/* The Compare switch changes the view in place: a note or a choice already made stays. */
-document.addEventListener('change',e=>{const s=e.target;if(!s.matches||!s.matches('.rv-sw input'))return;const url=s.checked?s.dataset.on:s.dataset.off;
-fetch(url,{credentials:'same-origin'}).then(r=>{if(!r.ok||r.redirected)throw 0;return r.text()}).then(h=>{if(url!==(s.checked?s.dataset.on:s.dataset.off))return;
-const n=new DOMParser().parseFromString(h,'text/html').querySelector('.rv-view'),v=$('.rv-view');if(!n||!v)throw 0;v.replaceWith(document.adoptNode(n));cur=0;ready();}).catch(()=>{location.href=url});});
+/* Side by side, each page is drawn at a desktop width and scaled down to its half (--w and --k), so a rich page keeps its real layout. */
+const fit=()=>$$('.rv-wide .paper').forEach(p=>{const w=p.clientWidth||1,W=Math.max(1280,w);p.style.setProperty('--w',W+'px');p.style.setProperty('--k',String(w/W))});addEventListener('resize',fit);
+/* The views change in place: a note, or a change already refused, stays. */
+document.addEventListener('click',e=>{const l=e.target.closest&&e.target.closest('.rv-bar .seg a');if(!l||e.metaKey||e.ctrlKey||e.shiftKey||e.button)return;e.preventDefault();
+$$('.rv-bar .seg a').forEach(x=>x.classList.toggle('on',x===l));
+fetch(l.href,{credentials:'same-origin'}).then(r=>{if(!r.ok||r.redirected)throw 0;return r.text()}).then(h=>{if(!l.classList.contains('on'))return;
+const n=new DOMParser().parseFromString(h,'text/html').querySelector('.rv-panes'),v=$('.rv-panes');if(!n||!v)throw 0;v.replaceWith(document.adoptNode(n));cur=0;ready();}).catch(()=>{location.href=l.href});});
+addEventListener('message',e=>{const d=e.data;const w=frame();if(!d||d.type!=='dada-set'||!w||e.source!==w)return;set(+d.n,String(d.pick));});
 document.addEventListener('keydown',e=>{if(!$('.rv-ch')||e.metaKey||e.ctrlKey||e.altKey||/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)||e.target.isContentEditable)return;
 if(e.key==='j'||e.key==='J'){e.preventDefault();go((cur||0)+1,true);}else if(e.key==='k'||e.key==='K'){e.preventDefault();go((cur||2)-1,true);}});
-const ready=()=>{fit();sync();$$('.rv-page iframe').forEach(f=>f.addEventListener('load',()=>setTimeout(()=>{fit();sync()},150)));};
+const ready=()=>{fit();sync();const f=$('.rv-page iframe');if(f)f.addEventListener('load',()=>setTimeout(sync,150));};
 const init=()=>{if(!$('.rv'))return;target=0;show(0);ready();const h=/^#c-(\\d+)$/.exec(location.hash);if(h)go(+h[1],true);};init();addEventListener('pageshow',init);})();
 document.querySelectorAll('.code').forEach(box=>{const ins=[...box.querySelectorAll('input')];
 ins.forEach((i,n)=>{i.addEventListener('input',()=>{const v=i.value.replace(/\\D/g,'');if(v.length>1){v.slice(0,6).split('').forEach((c,k)=>{if(ins[k])ins[k].value=c});(ins[Math.min(v.length,5)]).focus();}else{i.value=v;if(v&&ins[n+1])ins[n+1].focus();}
