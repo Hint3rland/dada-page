@@ -524,5 +524,13 @@
  "équipe": "team",
  "⋯ → Choisir une page": "⋯ → Choose a page",
  "✓ Marquer comme retenue": "✓ Mark as chosen",
- "✓ Résoudre": "✓ Resolve"
+ "✓ Résoudre": "✓ Resolve",
+ "Pas encore ouvert": "Not opened yet",
+ "1 ouverture": "1 visit",
+ "{0} ouvertures": "{0} visits",
+ "La dernière : {0}, {1}": "Latest: {0}, {1}",
+ "Tu verras ici qui l'ouvre, et quand": "You will see here who opens it, and when",
+ "Ouvertures": "Visits",
+ "Et {0} plus anciennes.": "And {0} earlier ones.",
+ "L'équipe n'est pas comptée. Gardé 12 mois.": "The team is not counted. Kept for 12 months."
 }

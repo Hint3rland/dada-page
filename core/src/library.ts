@@ -267,6 +267,11 @@ export class Library {
     return out;
   }
 
+  /** Where a page is filed, in any team, archives aside. */
+  placesOf(ref: string, kinds: readonly ItemKind[]): Item[] {
+    return this.isGone(ref, kinds) ? [] : this.itemsByRef(ref, kinds);
+  }
+
   /** Every line of the library about a page, in any team. */
   private itemsByRef(ref: string, kinds: readonly ItemKind[]): Item[] {
     return this.db.prepare(`SELECT * FROM lib_items WHERE ref = ? AND kind IN (${kinds.map(() => "?").join(", ")})`).all(ref, ...kinds) as unknown as Item[];

@@ -65,6 +65,7 @@ A project must hold everything another person of the team, or their agent, needs
 - Every piece of work is on the board, quietly: the board is there for whoever looks at it, not to be told in the chat. For longer work, or work others could start too, take the task (`take_task`) or create it, and pass `task_id` when you publish or edit. No update at each step. For a small change someone just asked you for, make no task call: Dada Page puts it on the board and closes it once it is published.
 - File everything in the right folder, with a clear name. Nothing left "Untitled" or outside the project.
 - Reuse instead of recreating: a new version behind the same link, an existing tag rather than a near duplicate.
+- When the person asks who saw a page ("has the client opened the quote?"), call `list_openings`: guests and visitors by link, with dates. The team is not counted.
 - Link things together: the project sheet points to the breakdown, the "Suivi" sheet points to the pages.
 - When the person corrects you on something that will come back, note it for the skill.
 - When they want a look of their own, make it the project's: a theme, a document "Modèles" and a few lines in the skill (guide `dada-design`, "own-style"). Our kit is only a start.
