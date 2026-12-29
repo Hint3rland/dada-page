@@ -218,11 +218,12 @@ describe("people and agents get their lines", () => {
     expect(html).toContain("Afficher en complet");
     expect(await panel(owner, asked.id)).toBe(src);
     const open = await (await owner.get(src)).text();
-    expect(open).toContain("Neuf");
-    // To read only: no decision and no buttons in the page (they are in the full view).
+    expect(open).toContain("Neuf minutes");
+    // The new page alone, to read only: no decision, nothing of the old one, no script of ours in it.
     expect(open).not.toContain('id="rvf"');
-    expect(open).toContain("var PICK=false");
-    expect(await (await owner.get(`/id/proposals/${id}`)).text()).toContain("var PICK=true");
+    expect(open).not.toMatch(/Sept minutes|PICK=/);
+    // One change at a time is kept or dropped in the comparison, by someone who may confirm.
+    expect(await (await owner.get(`/id/proposals/${id}?view=compare`)).text()).toContain("PICK=true");
 
     await owner.post(`/id/proposals/${id}/confirm`, {});
     await call(`/id/api/proposals/${id}/pushed`, {});
@@ -241,6 +242,11 @@ describe("people and agents get their lines", () => {
     const html = await (await owner.get(`/id/proposals/${made.proposal.id}?peek=1&embed=1`)).text();
     expect(html).toContain("Proposition refusée");
     expect(html).toContain("Neuf minutes");
+    // In full too, and there is nothing left to compare.
+    const full = await (await owner.get(`/id/proposals/${made.proposal.id}?view=compare`)).text();
+    expect(full).toContain("Proposition refusée");
+    expect(full).toContain("Neuf minutes");
+    expect(full).not.toContain("Comparer avant / après");
   });
 
   it("answers from the panel: confirm, send notes back to the agent, or archive without a word", async () => {

@@ -8,8 +8,9 @@
  * decks, a person can keep some changes and drop others: `merge` rebuilds the content with only
  * the kept ones.
  *
- * Marks: added = light blue with a blue underline, removed = grey and struck through. Never colour
- * alone, never red and green.
+ * A person first sees the new work alone, as it will be (`clean`). When they ask to compare, the version
+ * in place and the new one stand side by side (`body`), each with its own marks: what goes away in grey
+ * on the left, what is new in blue on the right. Never red and green.
  */
 import { esc } from "./views.ts";
 import { live, tr } from "./lang/index.ts";
@@ -41,12 +42,14 @@ export interface Review {
   changes: Change[];
   /** True when a person may keep some changes and drop others. */
   partial: boolean;
-  /** The rendered work with every change marked and numbered. */
+  /** The new work alone, without a mark: what a proposal opens on. */
+  clean: string;
+  /** The version in place and the new one, side by side, every change marked: the "compare" view. */
   body: string;
+  /** Above the two versions, when they do not say it all: which pictures changed, or that only the code did. */
+  about?: string;
   /** The content with only the kept changes. */
   merge(keep: ReadonlySet<string>): string;
-  /** True when the change is best seen as pictures: the review opens on the two pages side by side. */
-  visual?: boolean;
 }
 
 // ---------- a small longest-common-subsequence diff ----------
@@ -86,10 +89,15 @@ export function diffSeq<T>(a: readonly T[], b: readonly T[], eq: (x: T, y: T) =>
 
 const tokens = (s: string) => s.match(/\s+|[\p{L}\p{N}_]+(?:['’][\p{L}\p{N}_]+)*|[^\s\p{L}\p{N}_]/gu) ?? [];
 
-/** Word-level marks between two lines, as HTML (`<del>` and `<ins>`). */
-export function wordDiff(before: string, after: string): string {
+type Side = "was" | "now";
+
+/**
+ * Word-level marks between two lines, as HTML (`<del>` and `<ins>`). With a `side`, only that line: the old
+ * one with what goes away marked, or the new one with what is new marked, both exactly as they read.
+ */
+export function wordDiff(before: string, after: string, side?: Side): string {
   const ops = diffSeq(tokens(before), tokens(after), undefined, 250_000);
-  if (!ops) return `${before ? `<del>${esc(before)}</del> ` : ""}${after ? `<ins>${esc(after)}</ins>` : ""}`;
+  if (!ops) return `${before && side !== "now" ? `<del>${esc(before)}</del>` : ""}${before && after && !side ? " " : ""}${after && side !== "was" ? `<ins>${esc(after)}</ins>` : ""}`;
   // Glue runs of the same kind (and lone spaces caught between two changes) so marks read as phrases.
   const runs: { t: Op<string>["t"]; s: string }[] = [];
   for (let k = 0; k < ops.length; k++) {
@@ -118,6 +126,11 @@ export function wordDiff(before: string, after: string): string {
       else add += runs[k]!.s;
       k++;
     }
+    if (side) {
+      const [text, tag] = side === "was" ? [del, "del"] : [add, "ins"];
+      out.push(text.replace(/^(\s*)([\s\S]*?)(\s*)$/, (_all, a: string, words: string, b: string) => (words ? `${a}<${tag}>${esc(words)}</${tag}>${b}` : a)));
+      continue;
+    }
     const lead = (del.match(/^\s+/) ?? add.match(/^\s+/) ?? [""])[0];
     if (lead) out.push(lead);
     if (del.trim()) out.push(`<del>${esc(del.trim())}</del>`);
@@ -128,6 +141,17 @@ export function wordDiff(before: string, after: string): string {
   }
   return out.join("");
 }
+
+/** One line of the comparison: the same place before and after. */
+const pair = (was: string, now: string): string => {
+  const cell = (side: string, label: string, html: string) => `<div class="${side}"${html ? ` data-side="${label}"` : ""}>${html}</div>`;
+  return cell("rv-a", tr("Avant"), was) + cell("rv-b", tr("Après"), now);
+};
+const samePair = (html: string): string => `<div class="rv-rw same">${pair(html, html)}</div>`;
+const gonePlace = (): string => `<p class="rv-nil">${tr("Retiré")}</p>`;
+/** The comparison of a text or a deck: one row per place, so both sides stay level. */
+const twoSides = (cls: string, rows: string[]): string =>
+  tr`<div class="pane rv-pane"><div class="rv-cmp ${cls}"><div class="rv-cols"><span>Avant</span><span>Après</span></div>${rows.join("")}</div></div>`;
 
 /** The changed words with a few words around them: "…d'animation de <del>7</del> <ins>9</ins> minutes." */
 export function snippet(before: string, after: string, around = 10): string {
@@ -323,7 +347,8 @@ export function textReview(before: string, after: string, opts: { unit: string; 
     }
     k = e;
   }
-  const Unit1 = `${opts.unit[0]!.toUpperCase()}${opts.unit.slice(1)}`;
+  const [one, several] = [tr(opts.unit), tr(opts.units)];
+  const Unit1 = `${one[0]!.toUpperCase()}${one.slice(1)}`;
   // "ligne" is feminine: "Ligne modifiée", "3 lignes ajoutées".
   const e = opts.unit === "ligne" ? "e" : "";
   const changes: Change[] = units.map((u, i) => {
@@ -334,8 +359,8 @@ export function textReview(before: string, after: string, opts: { unit: string; 
       u.type === "mod"
         ? isHead ? tr("Titre modifié") : tr`${Unit1} modifié${e}`
         : u.type === "add"
-          ? many > 1 ? tr`${many} ${opts.units} ajouté${e}s` : isHead ? tr("Titre ajouté") : tr`${Unit1} ajouté${e}`
-          : many > 1 ? tr`${many} ${opts.units} retiré${e}s` : isHead ? tr("Titre retiré") : tr`${Unit1} retiré${e}`;
+          ? many > 1 ? tr`${many} ${several} ajouté${e}s` : isHead ? tr("Titre ajouté") : tr`${Unit1} ajouté${e}`
+          : many > 1 ? tr`${many} ${several} retiré${e}s` : isHead ? tr("Titre retiré") : tr`${Unit1} retiré${e}`;
     const words = plain(lineShape(first).text);
     const detail = u.type === "mod" ? changedWords(plain(lineShape(ops[u.dels[0]!]!.v.text).text), words) : quote(words);
     const more = many > 1 ? ` <span class="rv-more">+${many - 1}</span>` : "";
@@ -378,13 +403,14 @@ export function textReview(before: string, after: string, opts: { unit: string; 
     const ctxBefore = first ? 0 : 1;
     const ctxAfter = last ? 0 : 1;
     if (lines.length <= ctxBefore + ctxAfter + 2) {
-      parts.push(lines.map(shown).join(""));
+      parts.push(samePair(lines.map(shown).join("")));
       return;
     }
     const mid = lines.slice(ctxBefore, lines.length - ctxAfter);
     const heads = mid.map((l) => lineShape(l)).filter((sh) => sh.tag === "h").map((sh) => plain(sh.text));
-    const what = tr`${heads.length ? `${cut(heads.join(", "), 60)} · ` : ""}${mid.length} ${tr(mid.length > 1 ? opts.units : opts.unit)} identique${mid.length > 1 ? "s" : ""}`;
-    parts.push(lines.slice(0, ctxBefore).map(shown).join(""), `<details class="rv-fold"><summary>${esc(what)}</summary>${mid.map(shown).join("")}</details>`, lines.slice(lines.length - ctxAfter).map(shown).join(""));
+    const what = tr`${heads.length ? `${cut(heads.join(", "), 60)} · ` : ""}${mid.length} ${mid.length > 1 ? several : one} identique${mid.length > 1 ? "s" : ""}`;
+    const edge = (some: string[]) => (some.length ? [samePair(some.map(shown).join(""))] : []);
+    parts.push(...edge(lines.slice(0, ctxBefore)), `<details class="rv-fold"><summary>${esc(what)}</summary>${samePair(mid.map(shown).join(""))}</details>`, ...edge(lines.slice(lines.length - ctxAfter)));
   };
   const byKey = new Map(changes.map((c) => [c.key, c]));
   for (let k = 0; k < ops.length; ) {
@@ -403,19 +429,19 @@ export function textReview(before: string, after: string, opts: { unit: string; 
       if (seen.has(u)) continue;
       seen.add(u);
       const c = byKey.get(u.key)!;
-      let inner: string;
       if (u.type === "mod") {
         const sa = lineShape(ops[u.dels[0]!]!.v.text);
         const sb = lineShape(ops[u.adds[0]!]!.v.text);
-        inner = block(sb.tag === "hr" ? sa : sb, wordDiff(plain(sa.text), plain(sb.text)));
+        const [was, now] = [plain(sa.text), plain(sb.text)];
+        parts.push(changeBlock(c, block(sa, wordDiff(was, now, "was")), block(sb, wordDiff(was, now, "now"))));
       } else {
         const tag = u.type === "add" ? "ins" : "del";
-        inner = (u.type === "add" ? u.adds : u.dels).map((j) => {
+        const lines = (u.type === "add" ? u.adds : u.dels).map((j) => {
           const sh = lineShape(ops[j]!.v.text);
           return block(sh, sh.tag === "hr" ? "" : `<${tag}>${esc(plain(sh.text))}</${tag}>`);
         }).join("");
+        parts.push(u.type === "add" ? changeBlock(c, "", lines) : changeBlock(c, lines, gonePlace()));
       }
-      parts.push(changeBlock(c, inner));
     }
     k = e;
   }
@@ -424,7 +450,8 @@ export function textReview(before: string, after: string, opts: { unit: string; 
   return {
     changes,
     partial: opts.partial && changes.length > 1,
-    body: `<div class="rv-doc">${parts.join("")}</div>`,
+    clean: `<div class="rv-doc">${B.lines.map((l) => shown(l.text)).join("")}</div>`,
+    body: twoSides("rv-doc", parts),
     merge(keep) {
       const out: Line[] = [];
       ops.forEach((o, i) => {
@@ -439,9 +466,10 @@ export function textReview(before: string, after: string, opts: { unit: string; 
   };
 }
 
-function changeBlock(c: Change, inner: string): string {
+/** One change in the comparison: before, after, and its three small buttons (keep, comment, drop). */
+function changeBlock(c: Change, was: string, now: string): string {
   const pick = (v: Pick, label: string, icon: string) => `<label for="pk-${c.n}-${v}" class="${v}" title="${label}">${icon}<span>${label}</span></label>`;
-  return `<div class="rv-ch t-${c.type}" id="c-${c.n}" data-n="${c.n}" data-pick="ok">${inner}<span class="rv-hc">${pick("ok", "Accepter", ICON.ok)}${pick("fb", tr("Commenter"), ICON.fb)}${pick("no", tr("Rejeter"), ICON.no)}</span></div>`;
+  return `<div class="rv-ch rv-rw t-${c.type}" id="c-${c.n}" data-n="${c.n}" data-pick="ok">${pair(was, now)}<span class="rv-hc">${pick("ok", "Accepter", ICON.ok)}${pick("fb", tr("Commenter"), ICON.fb)}${pick("no", tr("Rejeter"), ICON.no)}</span></div>`;
 }
 
 export const ICON = {
@@ -491,14 +519,14 @@ function columnsText(v: unknown): string[] {
   return Array.isArray(v) ? v.map((c) => (c && typeof c === "object" ? [str((c as Record<string, unknown>).title), str((c as Record<string, unknown>).body), ...((Array.isArray((c as Record<string, unknown>).bullets) ? (c as Record<string, unknown>).bullets : []) as string[])].filter(Boolean).join(" · ") : String(c))) : [];
 }
 
-/** One slide as a small card: its words where they sit on the slide, with changes marked. */
-function slideCard(before: SlideLike | null, after: SlideLike | null): string {
+/** One slide as a small card, before or after: its words where they sit on the slide, what changes marked. */
+function slideCard(before: SlideLike | null, after: SlideLike | null, side: Side): string {
   const show = (k: string, cls: string) => {
     const A = before ? (k === "html" ? stripHtml(str(before[k])) : str(before[k])) : "";
     const B = after ? (k === "html" ? stripHtml(str(after[k])) : str(after[k])) : "";
     if (!A && !B) return "";
-    const inner = !before ? `<ins>${esc(B)}</ins>` : !after ? `<del>${esc(A)}</del>` : A === B ? esc(B) : wordDiff(A, B);
-    return `<div class="${cls}">${inner}</div>`;
+    const inner = !before ? `<ins>${esc(B)}</ins>` : !after ? `<del>${esc(A)}</del>` : A === B ? esc(B) : wordDiff(A, B, side);
+    return inner.trim() ? `<div class="${cls}">${inner}</div>` : "";
   };
   const list = (A: string[], B: string[], whole: "add" | "del" | null) => {
     if (!A.length && !B.length) return "";
@@ -517,22 +545,27 @@ function slideCard(before: SlideLike | null, after: SlideLike | null): string {
       for (let i = 0; i < Math.max(dels.length, adds.length); i++) {
         const d = dels[i];
         const n = adds[i];
-        items.push(`<li>${d !== undefined && n !== undefined ? wordDiff(d, n) : n !== undefined ? `<ins>${esc(n)}</ins>` : `<del>${esc(d!)}</del>`}</li>`);
+        if ((side === "was" ? d : n) === undefined) continue;
+        items.push(`<li>${d !== undefined && n !== undefined ? wordDiff(d, n, side) : n !== undefined ? `<ins>${esc(n)}</ins>` : `<del>${esc(d!)}</del>`}</li>`);
       }
     }
-    return `<ul>${items.join("")}</ul>`;
+    return items.length ? `<ul>${items.join("")}</ul>` : "";
   };
   const whole = !before ? "add" : !after ? "del" : null;
   const bullets = list(Array.isArray(before?.bullets) ? (before!.bullets as string[]).map(String) : [], Array.isArray(after?.bullets) ? (after!.bullets as string[]).map(String) : [], whole);
   const cols = list(columnsText(before?.columns), columnsText(after?.columns), whole);
-  const img = str((after ?? before)!.image);
-  const imgChanged = before && after && str(before.image) !== str(after.image);
-  const picture = /^(https:|data:image\/)/.test(img) ? `<div class="im${imgChanged ? " chg" : ""}"><img src="${esc(img)}" alt="" loading="lazy" referrerpolicy="no-referrer">${imgChanged ? tr`<span>Nouvelle image</span>` : ""}</div>` : "";
+  const img = str((side === "was" ? (before ?? after) : (after ?? before))!.image);
+  const newImage = side === "now" && before && after && str(before.image) !== str(after.image);
+  const picture = /^(https:|data:image\/)/.test(img) ? `<div class="im${newImage ? " chg" : ""}"><img src="${esc(img)}" alt="" loading="lazy" referrerpolicy="no-referrer">${newImage ? tr`<span>Nouvelle image</span>` : ""}</div>` : "";
   const notesA = before ? str(before.notes) : "";
   const notesB = after ? str(after.notes) : "";
-  const notes = notesA !== notesB ? tr`<div class="rv-notes"><b>Notes de l'orateur</b> ${!before ? `<ins>${esc(notesB)}</ins>` : !after ? `<del>${esc(notesA)}</del>` : wordDiff(notesA, notesB)}</div>` : "";
+  const notesIn = notesA === notesB ? "" : !before ? `<ins>${esc(notesB)}</ins>` : !after ? `<del>${esc(notesA)}</del>` : wordDiff(notesA, notesB, side);
+  const notes = notesIn.trim() ? tr`<div class="rv-notes"><b>Notes de l'orateur</b> ${notesIn}</div>` : "";
   return `<div class="rv-slide">${show("kicker", "k")}${show("title", "t")}${show("value", "v")}${show("label", "s")}${show("subtitle", "s")}${show("quote", "q")}${show("author", "s")}${show("body", "b")}${bullets}${cols}${show("html", "b")}${picture}${show("caption", "s")}</div>${notes}`;
 }
+
+const slideRow = (n: number | string, card: string, word = "", gone = false): string =>
+  `<div class="rv-slidewrap${gone ? " gone" : ""}"><span class="rv-sn">${n}${word ? `<em>${word}</em>` : ""}</span><div class="rv-sl">${card}</div></div>`;
 
 export function deckReview(before: string, after: string): Review {
   let A: DeckLike;
@@ -559,7 +592,8 @@ export function deckReview(before: string, after: string): Review {
       detail: deckChanged.includes("title") ? changedWords(str(A.title), str(B.title)) : tr("Couleurs et typos"),
       pos: 0,
     });
-    parts.push(changeBlock(changes[0]!, `<div class="rv-deckhead">${deckChanged.includes("title") ? `<b>${wordDiff(str(A.title), str(B.title))}</b>` : ""}${deckChanged.some((f) => f !== "title") ? tr`<span>Thème changé</span>` : ""}</div>`));
+    const head = (side: Side) => `<div class="rv-deckhead">${deckChanged.includes("title") ? `<b>${wordDiff(str(A.title), str(B.title), side)}</b>` : ""}${side === "now" && deckChanged.some((f) => f !== "title") ? tr`<span>Thème changé</span>` : ""}</div>`;
+    parts.push(changeBlock(changes[0]!, head("was"), head("now")));
   }
   let sameRun: { a: SlideLike; b: SlideLike; n: number }[] = [];
   const flush = () => {
@@ -567,11 +601,13 @@ export function deckReview(before: string, after: string): Review {
     const run = sameRun;
     sameRun = [];
     const nums = run.length > 1 ? tr`${run[0]!.n} à ${run[run.length - 1]!.n}` : `${run[0]!.n}`;
-    parts.push(`<details class="rv-fold"><summary>${esc(run.length > 1 ? tr`${run.length} slides identiques (${nums})` : tr`Slide ${nums} identique`)}</summary>${run.map((r) => `<div class="rv-slidewrap"><span class="rv-sn">${r.n}</span>${slideCard(r.b, r.b)}</div>`).join("")}</details>`);
+    parts.push(`<details class="rv-fold"><summary>${esc(run.length > 1 ? tr`${run.length} slides identiques (${nums})` : tr`Slide ${nums} identique`)}</summary>${run.map((r) => samePair(slideRow(r.n, slideCard(r.b, r.b, "now")))).join("")}</details>`);
   };
+  let na = 0;
   let nb = 0;
   ops.forEach((o, k) => {
     const pos = ops.length ? k / ops.length : 0;
+    if (o.t !== "add") na++;
     if (o.t === "same") {
       nb++;
       const a = o.v;
@@ -586,7 +622,7 @@ export function deckReview(before: string, after: string): Review {
       const fields = SLIDE_FIELDS.filter(([f]) => !same(a[f], b[f])).map(([, l]) => l);
       const c: Change = { key: `s:${b.id}`, n: changes.length + 1, type: "mod", group: "", label: `Slide ${nb} · ${slideName(b, nb)}`, detail: [...new Set(fields)].join(", ") || tr("Modifiée"), pos, find: undefined };
       changes.push(c);
-      parts.push(changeBlock(c, tr`<div class="rv-slidewrap"><span class="rv-sn">${nb}<em>Modifiée</em></span>${slideCard(a, b)}</div>`));
+      parts.push(changeBlock(c, slideRow(na, slideCard(a, b, "was")), slideRow(nb, slideCard(a, b, "now"), tr("Modifiée"))));
       return;
     }
     flush();
@@ -596,7 +632,7 @@ export function deckReview(before: string, after: string): Review {
         ? { key: `s:${o.v.id}`, n: changes.length + 1, type: "add", group: "", label: `Slide ${nb} · ${slideName(o.v, nb)}`, detail: tr("Nouvelle slide"), pos }
         : { key: `s:${o.v.id}`, n: changes.length + 1, type: "del", group: "", label: slideName(o.v, 0), detail: tr("Slide retirée"), pos };
     changes.push(c);
-    parts.push(changeBlock(c, `<div class="rv-slidewrap${o.t === "del" ? " gone" : ""}"><span class="rv-sn">${o.t === "add" ? nb : "–"}<em>${o.t === "add" ? tr("Ajoutée") : tr("Retirée")}</em></span>${o.t === "add" ? slideCard(null, o.v) : slideCard(o.v, null)}</div>`));
+    parts.push(o.t === "add" ? changeBlock(c, "", slideRow(nb, slideCard(null, o.v, "now"), tr("Ajoutée"))) : changeBlock(c, slideRow(na, slideCard(o.v, null, "was"), "", true), `<p class="rv-nil">${tr("Retirée")}</p>`));
   });
   flush();
   const orig = new Map((Array.isArray(B.slides) ? B.slides : []).map((s, i) => [str(s.id) || `#${i}`, s]));
@@ -604,7 +640,8 @@ export function deckReview(before: string, after: string): Review {
   return {
     changes,
     partial: changes.length > 1,
-    body: `<div class="rv-deck">${parts.join("")}</div>`,
+    clean: `<div class="rv-deck">${sb.map((s, i) => slideRow(i + 1, slideCard(s, s, "now"))).join("")}</div>`,
+    body: twoSides("rv-deck", parts),
     merge(keep) {
       const out: DeckLike = { ...B };
       if (changes.some((c) => c.key === "deck") && !keep.has("deck"))
@@ -818,9 +855,85 @@ function mediaChange(m: { added: number; removed: number }, n: number): Change {
   return { key: "media", n, type: m.added && m.removed ? "mod" : m.added ? "add" : "del", group: "", label: tr("Images et vidéos"), detail: parts.join(", "), pos: 0 };
 }
 
+/** The page, live: its scripts run in a sandbox with no access to Dada. */
+export function livePage(html: string, label: string, side: Side | "" = ""): string {
+  return `<div class="paper rv-page${side ? ` rv-is-${side}` : ""}"><iframe sandbox="allow-scripts" title="${esc(label)}" srcdoc="${esc(html)}"></iframe></div>`;
+}
+
+/** A changed text of a page: its zone, its words before and after, and the text that stays just above. */
+interface Mark {
+  z: number;
+  t: ChangeType;
+  was: string[];
+  now: string[];
+  anchor: string;
+}
+
 /**
- * A page is reviewed as it looks: the proposed page itself, with the changed words marked in place
- * (added in blue, removed in grey and struck through), grouped in zones under the page's headings.
+ * The small script added to each page of the comparison, inside the page's own sandbox (no same-origin:
+ * it only reads and marks the page's text). It marks the changed words, tells the other page where it is
+ * scrolled to, and, on the new page, shows the three buttons of the change under the pointer.
+ */
+function compareScript(side: Side, marks: Mark[], pick: boolean): string {
+  const mine = marks.map((m) => ({ ...m, html: m.t === "mod" ? wordDiff(m.was[0] ?? "", m.now[0] ?? "", side) : "" }));
+  return `<style>body{padding-bottom:130px!important}ins.dada-ins,[data-dada] ins{text-decoration:none;background:rgba(47,98,201,.13);box-shadow:inset 0 -1.5px 0 #2f62c9;border-radius:2px;color:inherit}
+del.dada-del,[data-dada] del{text-decoration:none;background:rgba(139,137,132,.26);border-radius:2px;color:inherit}
+.dada-all{background-color:${side === "now" ? "rgba(47,98,201,.13)" : "rgba(139,137,132,.26)"}!important}
+.dada-gone{display:table;margin:8px 0;padding:3px 10px;border-radius:6px;border:1px dashed rgba(139,137,132,.7);color:#8b8984;background:rgba(139,137,132,.08);font:500 13px/1.5 system-ui,sans-serif}
+.dada-act{position:absolute;z-index:2147483647;display:none;gap:2px;padding:2px;background:#fff;border:1px solid #e4e2dd;border-radius:8px;box-shadow:0 4px 14px rgba(0,0,0,.12);font:500 12px system-ui,sans-serif;transform-origin:0 0;white-space:nowrap}.dada-act.on{display:flex}
+.dada-act button{all:unset;display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border-radius:5px;color:#5f5e5a;cursor:pointer}
+.dada-act button:hover{background:#f1f0ec;color:#1f1e1c}.dada-act button.on.ok{background:#1f1e1c;color:#fff}.dada-act button.on.fb{background:#e9f0fd;color:#2f62c9}.dada-act button.on.no{background:#f1f0ec;color:#1f1e1c}
+.dada-off{opacity:.4}</style>
+<script>(function(){var NOW=${side === "now"},PICK=${pick},K=1,M=${JSON.stringify(mine).replace(/</g, "\\u003c")};function norm(s){return (s||"").replace(/\\s+/g," ").trim()}
+var first={},pins={},els={},picked={},cur=0,quiet=0;
+function find(text){var want=norm(text);if(!want)return null;var all=document.body.getElementsByTagName("*"),best=null,len=1e9,part=null,plen=1e9;
+for(var i=0;i<all.length;i++){var el=all[i];if(/^(SCRIPT|STYLE)$/.test(el.tagName)||el.className==="dada-gone")continue;var t=norm(el.textContent);
+if(t===want&&t.length<=len){best=el;len=t.length}else if(!best&&t.length<plen&&t.indexOf(want.slice(0,60))>=0){part=el;plen=t.length}}
+return best?{el:best,whole:true}:part?{el:part}:null}
+function mark(el,z){el.setAttribute("data-dada","");if(!first[z])first[z]=el;(els[z]=els[z]||[]).push(el);if(PICK){el.addEventListener("mouseenter",function(){open(z)});el.addEventListener("click",function(){open(z)})}}
+function show(at,html,z){if(!at)return;if(!at.el.children.length)at.el.innerHTML=html||(NOW?'<ins class="dada-ins">'+at.el.innerHTML+'</ins>':'<del class="dada-del">'+at.el.innerHTML+'</del>');else if(at.whole)at.el.classList.add("dada-all");mark(at.el,z)}
+function run(){if(!document.body)return;M.forEach(function(m){
+if(m.t==="mod")show(find((NOW?m.now:m.was)[0]),m.html,m.z);
+else if((m.t==="add")===NOW)(NOW?m.now:m.was).forEach(function(x){show(find(x),"",m.z)});
+else if(NOW){var at=find(m.anchor),box=document.createElement("div");box.className="dada-gone";box.textContent="${tr("Retiré")}";
+if(at&&at.el.parentNode&&at.el!==document.body)at.el.parentNode.insertBefore(box,at.el.nextSibling);else document.body.insertBefore(box,document.body.firstChild);mark(box,m.z)}});
+if(!PICK)return;Object.keys(first).forEach(function(z){var p=document.createElement("span");p.className="dada-act";
+[["ok","\\u2713 ${tr("Accepter")}"],["fb","${tr("Commenter")}"],["no","\\u2715 ${tr("Rejeter")}"]].forEach(function(b){var x=document.createElement("button");x.className=b[0]+(b[0]==="ok"?" on":"");x.textContent=b[1];x.onclick=function(){parent.postMessage({type:"dada-set",n:+z,pick:b[0]},"*")};p.appendChild(x)});
+document.body.appendChild(p);pins[z]=p});open(cur)}
+function open(z){cur=z;Object.keys(pins).forEach(function(k){pins[k].classList.toggle("on",+k===z||(picked[k]||"ok")!=="ok")});place()}
+function place(){Object.keys(pins).forEach(function(z){if(!pins[z].classList.contains("on"))return;var el=first[z],rg=document.createRange();rg.selectNodeContents(el);var rs=rg.getClientRects(),r=rs.length?rs[rs.length-1]:el.getBoundingClientRect(),w=pins[z].offsetWidth/K,h=pins[z].offsetHeight/K;
+var x=r.right+12,y=r.top+r.height/2-h/2;if(x+w>innerWidth-8){x=Math.max(4,Math.min(r.left,innerWidth-8-w));y=r.bottom+4}pins[z].style.transform="scale("+1/K+")";pins[z].style.left=(x+scrollX)+"px";pins[z].style.top=(y+scrollY)+"px"})}
+function room(){return document.documentElement.scrollHeight-innerHeight}
+addEventListener("resize",place);
+addEventListener("scroll",function(){if(Date.now()>quiet&&room()>0)parent.postMessage({type:"dada-scroll",at:scrollY/room()},"*")},{passive:true});
+if(document.readyState!=="loading")setTimeout(run,60);else addEventListener("DOMContentLoaded",function(){setTimeout(run,60)});
+addEventListener("message",function(e){var d=e.data;if(!d||e.source!==parent)return;
+if(d.type==="dada-scale"){K=d.k||1;place()}
+else if(d.type==="dada-scroll"){quiet=Date.now()+150;scrollTo({top:d.at*room(),behavior:"instant"})}
+else if(d.type==="dada-pick"){picked[d.n]=d.pick;(els[d.n]||[]).forEach(function(el){el.classList.toggle("dada-off",d.pick!=="ok")});if(pins[d.n]){[].forEach.call(pins[d.n].children,function(b){b.classList.toggle("on",b.classList.contains(d.pick))});open(cur)}}
+else if(d.type==="dada-zone"&&first[d.n]){first[d.n].scrollIntoView({block:"center",behavior:"smooth"});open(d.n)}});})();<\/script>`;
+}
+
+/** The two pages side by side, each as it looks, with its own marks. */
+function pagePair(before: string, after: string, show: (html: string) => string, marks: Mark[] = [], pick = false): string {
+  const side = (html: string, s: Side, label: string) => {
+    const script = compareScript(s, marks, pick && s === "now");
+    const at = html.toLowerCase().lastIndexOf("</body>");
+    const withMarks = at < 0 ? `${html}${script}` : `${html.slice(0, at)}${script}${html.slice(at)}`;
+    return `<div class="pane rv-wide"><span>${label}</span>${livePage(show(withMarks), label, s)}</div>`;
+  };
+  return `${side(before, "was", tr("Avant"))}${side(after, "now", tr("Après"))}`;
+}
+
+/** What the two pages do not show well (changed pictures, words held by scripts), folded in one line. */
+const detailOf = (...parts: string[]): string => {
+  const inside = parts.join("");
+  return inside ? tr`<details class="rv-about"><summary>Détail des changements</summary>${inside}</details>` : "";
+};
+
+/**
+ * A page is reviewed as it looks: the proposed page alone, then, to compare, the page in place and the
+ * proposed one side by side, with the changed words marked in place, grouped in zones under the page's headings.
  */
 export function pageReview(before: string, after: string, buttons = true, show: (html: string) => string = (h) => h): Review {
   // The page's visible text is the same, but the page changed: its words may live in its scripts.
@@ -851,61 +964,25 @@ export function pageReview(before: string, after: string, buttons = true, show: 
   });
   // Zones can be kept or dropped one by one when each can be undone cleanly in the HTML.
   const revertible = zones.length > 1 && zones.every((items) => revertZone(after, before, items) !== null);
-  const marks = zones.flatMap((items, i) =>
+  const marks: Mark[] = zones.flatMap((items, i) =>
     items.map((c) => ({
       z: i + 1,
       t: c.type,
       was: c.lines?.was ?? [],
       now: c.lines?.now ?? [],
       anchor: c.lines?.anchor ?? "",
-      html: c.type === "mod" && c.lines ? wordDiff(c.lines.was[0] ?? "", c.lines.now[0] ?? "") : "",
-      // Removed blocks are shown as they looked (their own HTML, struck through), when each is found once.
-      wh:
-        c.type === "del" && c.lines
-          ? (() => {
-              const parts = c.lines.was.map((l) => spotOf(before, l));
-              return parts.every(Boolean) ? parts.map((x) => before.slice(x!.start, x!.end).replace(/<(script|style|iframe)[\s\S]*?<\/\1>/gi, "")).join(" ") : "";
-            })()
-          : "",
     })),
   );
-  // A small script inside the page's own sandbox marks the changed words in place. The page keeps no
-  // access to Dada (sandbox without same-origin); the script only reads and marks the page's text.
-  const script = `<style>body{padding-bottom:130px!important}[data-dada] ins,ins.dada-ins{text-decoration:none;background:rgba(47,98,201,.13);box-shadow:inset 0 -1.5px 0 #2f62c9;border-radius:2px;color:inherit}
-[data-dada] del{text-decoration:line-through;color:#8b8984;background:rgba(139,137,132,.13);border-radius:2px}
-.dada-gone{display:table;margin:8px 0;padding:6px 10px;border-radius:6px;border:1px dashed rgba(139,137,132,.7);color:#8b8984;background:rgba(139,137,132,.08);font:inherit;pointer-events:none}.dada-gone *{color:#8b8984!important;text-decoration:line-through!important;background:none!important}.dada-gone-k{display:block;margin-bottom:2px;font:600 11px/1.4 system-ui,sans-serif;letter-spacing:.04em;text-transform:uppercase;text-decoration:none!important;color:#8b8984}.dada-gone .dada-gone-t{text-decoration:line-through}
-.dada-act{position:absolute;z-index:2147483647;display:flex;gap:2px;padding:2px;background:#fff;border:1px solid #e4e2dd;border-radius:8px;box-shadow:0 4px 14px rgba(0,0,0,.12);font:500 12px system-ui,sans-serif}
-.dada-act button{all:unset;display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border-radius:5px;color:#5f5e5a;cursor:pointer}
-.dada-act button:hover{background:#f1f0ec;color:#1f1e1c}.dada-act button.on.ok{background:#1f1e1c;color:#fff}.dada-act button.on.fb{background:#e9f0fd;color:#2f62c9}.dada-act button.on.no{background:#f1f0ec;color:#1f1e1c}
-.dada-off{opacity:.4}</style>
-<script>(function(){var PICK=${revertible && buttons ? "true" : "false"};var M=${JSON.stringify(marks).replace(/</g, "\\u003c")};function norm(s){return (s||"").replace(/\\s+/g," ").trim()}
-var first={},pins={},els={};
-function find(text){var want=norm(text);if(!want)return null;var all=document.body.getElementsByTagName("*"),best=null,len=1e9,part=null,plen=1e9;
-for(var i=0;i<all.length;i++){var el=all[i];if(/^(SCRIPT|STYLE)$/.test(el.tagName)||el.className==="dada-gone")continue;var t=norm(el.textContent);
-if(t===want&&t.length<=len){best=el;len=t.length}else if(!best&&t.length<plen&&t.indexOf(want.slice(0,60))>=0){part=el;plen=t.length}}return best||part}
-function mark(el,z){el.setAttribute("data-dada","");if(!first[z])first[z]=el;(els[z]=els[z]||[]).push(el)}
-function run(){if(!document.body)return;M.forEach(function(m){
-if(m.t==="mod"){var el=find(m.now[0]);if(!el)return;if(!el.children.length&&m.html)el.innerHTML=m.html;mark(el,m.z)}
-else if(m.t==="add"){m.now.forEach(function(x){var el=find(x);if(!el)return;if(!el.children.length)el.innerHTML='<ins class="dada-ins">'+el.innerHTML+'</ins>';mark(el,m.z)})}
-else{var at=find(m.anchor),box=document.createElement("div");box.className="dada-gone";box.innerHTML='<span class="dada-gone-k">${tr("Retiré")}</span>';var inner=document.createElement("div");if(m.wh)inner.innerHTML=m.wh;else{inner.className="dada-gone-t";inner.textContent=m.was.join(" · ")}box.appendChild(inner);
-if(at&&at!==document.body&&at.parentNode)at.parentNode.insertBefore(box,at.nextSibling);else document.body.insertBefore(box,document.body.firstChild);mark(box,m.z)}});
-if(PICK)Object.keys(first).forEach(function(z){var p=document.createElement("span");p.className="dada-act";
-[["ok","\u2713 ${tr("Accepter")}"],["fb","${tr("Commenter")}"],["no","\u2715 ${tr("Rejeter")}"]].forEach(function(b){var x=document.createElement("button");x.className=b[0]+(b[0]==="ok"?" on":"");x.textContent=b[1];x.onclick=function(){parent.postMessage({type:"dada-set",n:+z,pick:b[0]},"*")};p.appendChild(x)});
-document.body.appendChild(p);pins[z]=p});place()}
-function place(){Object.keys(pins).forEach(function(z){var el=first[z],rg=document.createRange();rg.selectNodeContents(el);var rs=rg.getClientRects(),r=rs.length?rs[rs.length-1]:el.getBoundingClientRect(),w=pins[z].offsetWidth,h=pins[z].offsetHeight;
-var x=r.right+12,y=r.top+r.height/2-h/2;if(x+w>innerWidth-8){x=Math.max(4,r.left);y=r.bottom+4}pins[z].style.left=(x+scrollX)+"px";pins[z].style.top=(y+scrollY)+"px"})}
-addEventListener("resize",place);
-if(document.readyState!=="loading")setTimeout(run,60);else addEventListener("DOMContentLoaded",function(){setTimeout(run,60)});
-addEventListener("message",function(e){var d=e.data;if(d&&d.type==="dada-pick"){(els[d.n]||[]).forEach(function(el){el.classList.toggle("dada-off",d.pick!=="ok")});if(pins[d.n])[].forEach.call(pins[d.n].children,function(b){b.classList.toggle("on",b.classList.contains(d.pick))});return}if(!d||d.type!=="dada-zone")return;var el=first[d.n];if(el)el.scrollIntoView({block:"center",behavior:"smooth"})});})();<\/script>`;
-  const html = /<\/body>/i.test(after) ? after.replace(/<\/body>/i, `${script}</body>`) : `${after}${script}`;
   const media = mediaStrip(before, after);
+  const partial = revertible && !media.html;
   return {
     changes: media.html ? [...changes, mediaChange(media, changes.length + 1)] : changes,
-    partial: revertible && !media.html,
-    visual: Boolean(media.html),
-    body: tr`${media.html.replace("<section ", `<section id="c-${changes.length + 1}" `)}<div class="paper rv-page"><iframe sandbox="allow-scripts" title="Proposition" srcdoc="${esc(show(html))}"></iframe></div>`,
+    partial,
+    clean: livePage(show(after), tr("Après")),
+    about: detailOf(media.html),
+    body: pagePair(before, after, show, marks, partial && buttons),
     merge: (keep) => {
-      if (!revertible || media.html) return after;
+      if (!partial) return after;
       let out = after;
       zones.forEach((items, i) => {
         if (keep.has(`z${i + 1}`)) return;
@@ -916,35 +993,23 @@ addEventListener("message",function(e){var d=e.data;if(d&&d.type==="dada-pick"){
   };
 }
 
-/** The page, live: its scripts run in a sandbox with no access to Dada. */
-export function livePage(html: string, label: string): string {
-  return `<div class="paper rv-page"><iframe sandbox="allow-scripts" title="${esc(label)}" srcdoc="${esc(html)}"></iframe></div>`;
-}
-
 /**
  * A page whose shown text does not change in its HTML: the changes are in its scripts (data drawn in the
- * browser) or only in its code and style. The texts and images held by the scripts are compared line by
- * line; above them, a note says where the changes are, and the page itself stays one click away.
+ * browser) or only in its code and style. The two pages stand side by side; above them, one line says where
+ * the changes are, with the texts and images held by the scripts compared one by one.
  */
 function codeReview(before: string, after: string, show: (html: string) => string): Review {
   const words = (h: string) => scriptText(h).filter((l) => !l.startsWith("Image : ")).join("\n");
   const t = textReview(words(before), words(after), { unit: "texte", units: "textes", partial: false });
   const media = mediaStrip(before, after);
   const changes = media.html ? [...t.changes, mediaChange(media, t.changes.length + 1)] : t.changes;
-  if (changes.length) {
-    return {
-      changes,
-      partial: false,
-      visual: true,
-      body: tr`<p class="rv-code">Cette page dessine son contenu avec ses scripts. Les images et vidéos changées sont montrées en vignettes, les textes ligne à ligne. Pour voir la page entière, choisissez Côte à côte.</p>${media.html.replace("<section ", `<section id="c-${t.changes.length + 1}" `)}${t.changes.length ? t.body : ""}`,
-      merge: () => after,
-    };
-  }
+  const onlyCode = tr("Le texte ne change pas : seuls le code ou la mise en forme changent.");
   return {
-    changes: [{ key: "code", n: 1, type: "mod", group: "", label: tr("Code de la page"), detail: tr("Le texte ne change pas : seuls le code ou la mise en forme changent."), pos: 0 }],
+    changes: changes.length ? changes : [{ key: "code", n: 1, type: "mod", group: "", label: tr("Code de la page"), detail: onlyCode, pos: 0 }],
     partial: false,
-    visual: true,
-    body: tr`<p class="rv-code">Le texte ne change pas : seuls le code ou la mise en forme de la page changent. Comparez avec Côte à côte.</p>${livePage(show(after), tr("Proposition"))}`,
+    clean: livePage(show(after), tr("Après")),
+    about: changes.length ? detailOf(media.html, t.changes.length ? t.body : "") : `<p class="rv-about">${onlyCode}</p>`,
+    body: pagePair(before, after, show),
     merge: () => after,
   };
 }

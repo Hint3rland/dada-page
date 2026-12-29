@@ -132,10 +132,18 @@ describe("an agent proposes, a person confirms, the agent pushes", () => {
 
     const view = await (await partner.get(`/id/proposals/${proposal.id}`)).text();
     expect(view).toContain("Confirmer");
+    // It opens on the new version alone; one switch shows before and after.
     expect(view).toContain("encore plus claire");
-    // Inside the app, the view links keep "embed=1" last, so the app can strip it without breaking the id.
+    expect(view).not.toContain("Version 1");
+    expect(view).toContain("Comparer avant / après");
+    for (const how of ["compare", "both", "changes", "before"]) {
+      const compared = await (await partner.get(`/id/proposals/${proposal.id}?view=${how}`)).text();
+      expect(compared).toContain("Version 1");
+      expect(compared).toContain("encore plus claire");
+    }
+    // Inside the app, the switch keeps "embed=1" last, so the app can strip it without breaking the id.
     const inApp = await (await partner.get(`/id/proposals/${proposal.id}?embed=1`)).text();
-    expect(inApp).toContain(`/id/proposals/${proposal.id}?view=before&embed=1`);
+    expect(inApp).toContain(`data-on="/id/proposals/${proposal.id}?view=compare&amp;embed=1" data-off="/id/proposals/${proposal.id}?embed=1"`);
     expect((await partner.post(`/id/proposals/${proposal.id}/confirm`, {})).status).toBe(302);
 
     const detail = (await (await call(`/id/api/proposals/${proposal.id}`)).json()) as { content: string; published: string };
@@ -352,6 +360,18 @@ describe("an agent proposes, a person confirms, the agent pushes", () => {
     // What gets published stays exactly what was sent.
     expect(((await (await call(`/id/api/proposals/${proposal.id}`)).json()) as { content: string }).content).toBe(living);
     await call(`/id/api/proposals/${proposal.id}/chat-refuse`, { said: "non" });
+  });
+
+  it("keeps some changes of a page, and names the one that was dropped", async () => {
+    const page = (time: string, sound: string) => `<html><body><h2>Le film</h2><p>Un film de ${time} minutes.</p><h2>Le son</h2><p>Musique : ${sound}.</p></body></html>`;
+    await call("/id/api/versions", { kind: "page", ref: "art_two", title: "Deux idées", content: page("7", "à trouver") });
+    const { proposal } = (await (await call("/id/api/proposals", { kind: "page", ref: "art_two", content: page("9", "piano seul") })).json()) as { proposal: { id: string } };
+    expect((await owner.post(`/id/proposals/${proposal.id}/confirm`, { "pick:z1": "no", "note:z1": "Reste à sept", "pick:z2": "ok" })).status).toBe(302);
+    const after = await (await owner.get(`/id/proposals/${proposal.id}`)).text();
+    expect(after).toContain("<b>Rejeté</b> · Le film <em class=\"rv-said\">« Reste à sept »</em>");
+    expect(after).toContain("Un film de 7 minutes.");
+    expect(after).toContain("piano seul");
+    await call(`/id/api/proposals/${proposal.id}/pushed`, {});
   });
 
   it("lets Nora's agent ask, but keeps the project's rule on who confirms", async () => {

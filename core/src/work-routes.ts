@@ -7,7 +7,7 @@ import { proposalStatusLabel, reviewOfProposal, TASK_STATUSES, taskStatusLabel, 
 import { esc, icons, page } from "./views.ts";
 import { peopleStyle } from "./people-style.ts";
 import { GHOST, pageGuestRow, type PageGuest } from "./team-page.ts";
-import { reviewOf, type Pick } from "./review.ts";
+import { livePage, reviewOf, type Pick } from "./review.ts";
 import { capLabel, CAPS, cleanRoleSet, LEAD, mergeRoles, roleIdFrom, RoleError, roleSetFrom, TEAM_ROLES_SCOPE, TEMPLATES, type Cap, type RoleDef, type RoleSet } from "./project-access.ts";
 
 /** Proposals that change who may do what: a role set for the team ("team") or for one project (its id). */
@@ -24,12 +24,6 @@ import { live, locale, shownName, tr } from "./lang/index.ts";
 import type { Live } from "./live.ts";
 import { withPageData } from "./preview-data.ts";
 import { whyNotSmall, type WhyAsk } from "./small-change.ts";
-
-/**
- * Side by side, each page is drawn at a desktop width and scaled down to its half of the screen, so a rich
- * page (a player, a row of tabs) keeps its real layout instead of folding into a narrow column.
- */
-const WIDE_SCRIPT = `<script>(()=>{const fit=()=>document.querySelectorAll(".rv-wide .paper").forEach((p)=>{const w=p.clientWidth,W=Math.max(1280,w);p.style.setProperty("--w",W+"px");p.style.setProperty("--k",String(w/W))});fit();addEventListener("resize",fit);})();</script>`;
 
 /**
  * Projects, their task board, proposals and the versions timeline.
@@ -354,7 +348,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
       title,
       viewer: true,
       embed: true,
-      body: `<section class="vw-stage rv"><div class="vw-canvas rv-canvas rv-peek">${note ? `<p class="rv-peek-note">${esc(note)}</p>` : ""}<div class="rv-panes"><div class="pane${kind === "page" ? " rv-wide" : ""}">${inner}</div></div></div></section>${kind === "page" ? WIDE_SCRIPT : ""}`,
+      body: `<section class="vw-stage rv"><div class="vw-canvas rv-canvas rv-peek">${note ? `<p class="rv-peek-note">${esc(note)}</p>` : ""}<div class="rv-panes"><div class="pane${kind === "page" ? " rv-wide" : ""}">${inner}</div></div></div></section>`,
     });
 
   /** The projects the person sees: top-level folders of the library. */
@@ -2091,18 +2085,19 @@ ${guests_.length + invites.length + pageOnly.length ? tr`<h3>Invités de ce proj
     return rolesAnswer(await changeRoles(a, p.id, wantedOf(b), String(b.summary ?? "").slice(0, 1000)));
   }));
 
-  const CAP_SHORT: Record<Cap, string> = {
-    view: tr("Voir"),
-    comment: tr("Commenter"),
-    propose: tr("Proposer"),
-    edit: tr("Modifier"),
-    tasks: tr("Tâches"),
-    assign: tr("Confier"),
-    confirm: tr("Confirmer"),
-    members: tr("Membres"),
-    settings: tr("Réglages"),
-  };
-  const SOURCE_LABEL: Record<string, string> = { template: tr("Modèle|role"), team: tr("Équipe"), project: tr("Projet") };
+  // Read in the language of the person, not in the one of the server's start.
+  const CAP_SHORT: Record<Cap, string> = live({
+    view: "Voir",
+    comment: "Commenter",
+    propose: "Proposer",
+    edit: "Modifier",
+    tasks: "Tâches",
+    assign: "Confier",
+    confirm: "Confirmer",
+    members: "Membres",
+    settings: "Réglages",
+  });
+  const SOURCE_LABEL: Record<string, string> = live({ template: "Modèle|role", team: "Équipe", project: "Projet" });
   /** What a role set reads as once merged with the level below it. */
   const rolesAfter = (ws: string, scope: string, content: string): RoleDef[] => {
     // No version yet: what is saved now is the "before".
@@ -2115,7 +2110,7 @@ ${guests_.length + invites.length + pageOnly.length ? tr`<h3>Invités de ce proj
     }
     return scope === TEAM_ROLES_SCOPE ? mergeRoles(set, null).roles : mergeRoles(library.access.roleSet(ws, TEAM_ROLES_SCOPE), set).roles;
   };
-  /** A proposal on roles, read by a person: the grid after, with what is new or changed marked. */
+  /** A proposal on roles, read by a person: the grid after; when `before` differs, what changes is marked in it. */
   const rolesPreview = (ws: string, scope: string, before: string, after: string): string => {
     const was = rolesAfter(ws, scope, before);
     const now = rolesAfter(ws, scope, after);
@@ -2125,8 +2120,12 @@ ${guests_.length + invites.length + pageOnly.length ? tr`<h3>Invités de ce proj
     };
     const gone = was.filter((r) => !now.some((x) => x.id === r.id));
     const row = (r: RoleDef, m: string) =>
-      `<tr class="${m}"><td class="n"><b>${esc(r.label)}</b>${m === "new" ? tr(" <em>nouveau</em>") : m === "chg" ? tr(" <em>modifié</em>") : m === "del" ? tr(" <em>supprimé</em>") : ""}<small>${esc(r.description)}</small></td>${CAPS.map((c) => `<td>${r.can.includes(c) ? "●" : ""}</td>`).join("")}</tr>`;
-    return tr`<style>.rp{width:100%;border-collapse:collapse;font-size:13.5px}.rp th,.rp td{padding:8px 6px;text-align:center;border-bottom:1px solid var(--d-line,#e9e9e7)}.rp th{font-weight:500;font-size:12px;color:var(--d-ink-2,#73726e)}.rp .n{text-align:left}.rp .n small{display:block;color:var(--d-ink-2,#73726e);font-size:12px}.rp td{color:var(--d-accent,#d9634c)}.rp .n{color:var(--d-ink,#1f1e1c)}.rp em{font-style:normal;font-size:11px;padding:1px 6px;border-radius:9px;background:#e6f4ea;color:#1e6b34}.rp tr.chg em{background:#fff4d6;color:#8a5a00}.rp tr.del{opacity:.55}.rp tr.del em{background:#fde8ec;color:#c2255c}.rp tr.new,.rp tr.chg{background:var(--d-bg-soft,#f7f7f5)}</style><div style="overflow-x:auto"><table class="rp"><thead><tr><th class="n">Rôle</th>${CAPS.map((c) => `<th title="${esc(capLabel[c])}">${esc(CAP_SHORT[c])}</th>`).join("")}</tr></thead><tbody>${now.map((r) => row(r, mark(r))).join("")}${gone.map((r) => row(r, "del")).join("")}</tbody></table></div>`;
+      `<tr class="${m}"><td class="n"><b>${esc(r.label)}</b>${m === "new" ? tr(" <em>nouveau</em>") : m === "chg" ? tr(" <em>modifié</em>") : m === "del" ? tr(" <em>supprimé</em>") : ""}<small>${esc(r.description)}</small></td>${CAPS.map((c) => {
+        const had = m === "chg" ? was.find((x) => x.id === r.id)!.can.includes(c) : r.can.includes(c);
+        const has = r.can.includes(c);
+        return had && !has ? tr`<td class="off" title="Droit retiré">●</td>` : !had && has ? tr`<td class="on" title="Droit ajouté">●</td>` : `<td>${has ? "●" : ""}</td>`;
+      }).join("")}</tr>`;
+    return tr`<style>.rp{width:100%;border-collapse:collapse;font-size:13.5px}.rp th,.rp td{padding:8px 6px;text-align:center;border-bottom:1px solid var(--d-line,#e9e9e7)}.rp th{font-weight:500;font-size:12px;color:var(--d-ink-2,#73726e)}.rp .n{text-align:left}.rp .n small{display:block;color:var(--d-ink-2,#73726e);font-size:12px}.rp td{color:var(--d-accent,#d9634c)}.rp .n{color:var(--d-ink,#1f1e1c)}.rp em{font-style:normal;font-size:11px;padding:1px 6px;border-radius:9px;background:light-dark(#e9f0fd,rgba(96,140,255,.17));color:light-dark(#2f62c9,#8fb1ff)}.rp tr.del{opacity:.55}.rp tr.del em{background:var(--d-bg-soft,#f3f2ef);color:var(--d-ink-2,#73726e)}.rp tr.new,.rp td.on{background:light-dark(#e9f0fd,rgba(96,140,255,.17))}.rp td.on{color:light-dark(#2f62c9,#8fb1ff)}.rp td.off{background:var(--d-bg-soft,#f3f2ef);color:var(--d-ink-3,#b5b3ae);text-decoration:line-through}</style><div style="overflow-x:auto"><table class="rp"><thead><tr><th class="n">Rôle</th>${CAPS.map((c) => `<th title="${esc(capLabel[c])}">${esc(CAP_SHORT[c])}</th>`).join("")}</tr></thead><tbody>${now.map((r) => row(r, mark(r))).join("")}${gone.map((r) => row(r, "del")).join("")}</tbody></table></div>`;
   };
   /** The same as a short list of plain lines, for the side panel. */
   const rolesChanges = (ws: string, scope: string, before: string, after: string): string => {
@@ -2148,7 +2147,7 @@ ${guests_.length + invites.length + pageOnly.length ? tr`<h3>Invités de ce proj
     }
     for (const r of was) if (!now.some((x) => x.id === r.id)) lines.push(tr`<li class="del">Rôle <b>${esc(r.label)}</b> supprimé</li>`);
     return lines.length
-      ? `<style>.rc{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:14px}.rc li{padding:7px 10px;border-radius:6px;background:var(--d-bg-soft,#f1f1ef)}.rc li.add{background:#e6f4ea}.rc li.del{background:#fde8ec}</style><ul class="rc">${lines.join("")}</ul>`
+      ? `<style>.rc{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:14px}.rc li{padding:7px 10px;border-radius:6px;background:var(--d-bg-soft,#f1f1ef)}.rc li.add{background:light-dark(#e9f0fd,rgba(96,140,255,.17))}</style><ul class="rc">${lines.join("")}</ul>`
       : tr`<p class="vw-muted">Aucun changement.</p>`;
   };
   /** The roles as a grid of rights, like the permission tables of Notion or Figma. */
@@ -2452,61 +2451,57 @@ ${props.length ? tr`<h2>Propositions</h2><table>${props.map((x) => proposalRow(x
     const person = store.userById(p.person_id);
     const agent = p.agent_id ? store.agentById(p.agent_id) : null;
     const author: Who = agent ? { key: agent.id, name: agent.name, owner: person?.name ?? "?" } : { key: person?.email ?? p.person_id, name: person?.name ?? "?", owner: null };
-    const { rv, ...raw } = await reviewFor(a, p, !peeking(req));
-    // Only shown from here on: living pages get their data.
-    const [proposed, left] = [raw.proposed && previewable(a, p.kind, p.ref, raw.proposed), raw.left && previewable(a, p.kind, p.ref, raw.left)];
-    if (peeking(req)) {
-      // Refused: its draft is gone, so show the version in place. Otherwise the changes marked in the work;
-      // a page that is decided, or whose change is mostly pictures, shows as it looks.
-      const gone = p.status === "refused" && !proposed;
-      const marked = !gone && rv && rv.changes.length > 0 && (p.kind !== "page" || (p.status === "open" && !rv.visual));
-      const inner =
-        p.kind === ROLES_KIND
-          ? rolesPreview(a.workspaceId, p.ref, left, gone ? left : proposed)
-          : marked
-            ? rv.body
-            : previewOf(p.kind, gone ? left : proposed, tr("Aperçu"));
-      return peekPage(p.title, p.kind, inner, gone ? tr("Proposition refusée. Voici la version en place.") : "");
-    }
-    const moved = p.status === "open" && (await versions.lastTouch(a.workspaceId, p.kind, p.ref)) !== p.base_sha;
+    const open = p.status === "open";
     const why = canConfirm(a, p);
+    const deciding = open && !why;
+    const { rv, proposed, left } = await reviewFor(a, p, deciding);
+    // Refused: its draft is gone, so the version in place shows instead.
+    const gone = p.status === "refused" && !proposed;
+    const goneNote = gone ? tr("Proposition refusée. Voici la version en place.") : "";
+    // The new work alone, as it will be: what the person sees first, everywhere.
+    const alone = async (): Promise<string> => {
+      const work = gone ? left : proposed;
+      if (p.kind === ROLES_KIND) return rolesPreview(a.workspaceId, p.ref, work, work);
+      const deck = p.kind === "deck" && !gone ? await draftHtml(a, p, false) : null;
+      if (deck) return livePage(deck, tr("Aperçu"));
+      return rv && !gone && p.kind !== SKILL_KIND ? rv.clean : previewOf(p.kind, previewable(a, p.kind, p.ref, work), tr("Aperçu"));
+    };
+    if (peeking(req)) return peekPage(p.title, p.kind, await alone(), goneNote);
+    const moved = open && (await versions.lastTouch(a.workspaceId, p.kind, p.ref)) !== p.base_sha;
     const decider = p.decided_by ? store.userById(p.decided_by) : null;
     const item = library.itemByRef(a.workspaceId, p.kind as never, p.ref);
     const proj = p.project_id ? library.folder(p.project_id) : null;
     const rules = proj ? work.rules(proj.id) : null;
     const isPage = p.kind === "page";
-    const views = ["changes", "before", "after", "both"];
-    // A page whose change is mostly pictures opens on the two pages side by side.
-    const view = views.includes(String(req.query.view)) ? String(req.query.view) : rv?.visual ? "both" : "changes";
+    // One switch: the new work alone, or before and after side by side. Nothing in place yet: nothing to compare.
+    // Older links (?view=both, changes, before) open the comparison.
+    const comparable = !gone && (p.kind === ROLES_KIND || Boolean(left)) && left !== proposed;
+    const comparing = comparable && ["compare", "both", "changes", "before"].includes(String(req.query.view));
     // embed goes last: the app strips "?embed=1" or "&embed=1" from the address, and must not glue the rest to the id.
-    const link = (v: string) => `/id/proposals/${esc(p.id)}?${new URLSearchParams({ view: v, ...(embedded(req) ? { embed: "1" } : {}) }).toString()}`;
-    const open = p.status === "open";
-    const deciding = open && !why;
+    const link = (view: string) => {
+      const query = new URLSearchParams({ ...(view ? { view } : {}), ...(embedded(req) ? { embed: "1" } : {}) }).toString();
+      return `/id/proposals/${esc(p.id)}${query ? `?${esc(query)}` : ""}`;
+    };
     const changes = rv?.changes ?? [];
     const picking = Boolean(deciding && rv?.partial);
     const record = reviewOfProposal(p);
-    const recorded = new Map((record?.changes ?? []).map((c) => [c.key, c]));
     const isSkill = p.kind === SKILL_KIND;
 
-    // The work, with each change marked and numbered (or as it was, or as it would be).
-    const canvas =
-      p.kind === ROLES_KIND
-        ? `<div class="pane" style="padding:28px">${view === "before" ? rolesPreview(a.workspaceId, p.ref, left, left) : rolesPreview(a.workspaceId, p.ref, left, view === "after" ? proposed : proposed)}</div>`
-        : view === "both"
-          ? tr`<div class="pane${isPage ? " rv-wide" : ""}"><span>Avant</span>${previewOf(p.kind, left, tr("Avant"))}</div><div class="pane${isPage ? " rv-wide" : ""}"><span>Proposition</span>${previewOf(p.kind, proposed, tr("Proposition"))}</div>${isPage ? WIDE_SCRIPT : ""}`
-          : view === "before"
-            ? `<div class="pane">${previewOf(p.kind, left, tr("Avant"))}</div>`
-            : view === "after"
-              ? `<div class="pane">${previewOf(p.kind, proposed, tr("Proposition"))}</div>`
-              : changes.length
-                ? `<div class="pane rv-pane${picking ? " picking" : ""}">${rv!.body}</div>`
-                : `<div class="pane">${previewOf(p.kind, proposed, tr("Proposition"))}</div>`;
+    // The new work alone, or before and after with each change marked.
+    const pane = (inner: string) => `<div class="pane"${p.kind === ROLES_KIND ? ' style="padding:28px"' : ""}>${inner}</div>`;
+    const canvas = !comparing
+      ? pane(await alone())
+      : p.kind === ROLES_KIND
+        ? // One grid is enough for rights: added ones in blue, removed ones in grey.
+          pane(rolesPreview(a.workspaceId, p.ref, left, proposed))
+        : rv!.body;
 
-    // Top bar: who, where we are, how to look, and the decision.
-    const seg = `<nav class="seg">${views.map((v) => `<a class="${view === v ? "on" : ""}" href="${link(v)}">${{ changes: tr("Changements"), before: tr("Avant"), after: tr("Après"), both: tr("Côte à côte") }[v]}</a>`).join("")}</nav>`;
-    const confirmLabel = picking ? tr`Confirmer ${changes.length} sur ${changes.length}` : tr("Confirmer");
+    // Top bar: who, the switch to compare, and the decision below.
+    const compare = comparable
+      ? tr`<label class="rv-sw">Comparer avant / après<input type="checkbox" role="switch" class="sw" autocomplete="off" data-on="${link("compare")}" data-off="${link("")}"${comparing ? " checked" : ""}></label>`
+      : "";
     const buttons = deciding
-      ? tr`<button class="btn" form="rvf" formaction="/id/proposals/${esc(p.id)}/refuse${q(req)}">Refuser</button><button class="btn primary" form="rvf" data-confirm>${icons.check}<span>${confirmLabel}</span></button>`
+      ? tr`<button class="btn" form="rvf" formaction="/id/proposals/${esc(p.id)}/refuse${q(req)}">Refuser</button><button class="btn primary" form="rvf" data-confirm>${icons.check}<span>Confirmer</span></button>`
       : "";
 
     // Side panel: what the agent did, the changes one per line, the decision.
@@ -2521,15 +2516,11 @@ ${props.length ? tr`<h2>Propositions</h2><table>${props.map((x) => proposalRow(x
     const noteFields = deciding
       ? `<input type="hidden" form="rvf" name="note" data-note="0" data-label="">${picking ? changes.map((c) => `<input type="hidden" form="rvf" name="note:${esc(c.key)}" data-note="${c.n}" data-label="${esc(isPage ? c.label : c.group || c.label)}">`).join("") : ""}`
       : "";
-    // After the decision: what was not kept, and what was said.
-    const decidedList = record
-      ? (() => {
-          const items = changes
-            .map((c) => ({ c, r: recorded.get(c.key) }))
-            .filter((x) => x.r && (x.r.pick !== "ok" || x.r.note))
-            .map(({ c, r }) => `<li><b>${r!.pick === "no" ? tr("Rejeté") : r!.pick === "fb" ? tr("Commentaire") : tr("Gardé")}</b> · ${c.html ? `<span>${c.html}</span>` : esc(c.label)}${r!.note ? tr` <em class="rv-said">« ${esc(r!.note)} »</em>` : ""}</li>`);
-          return items.length ? `<ul class="rv-dec">${items.join("")}</ul>` : "";
-        })()
+    // After the decision: what was not kept, and what was said. Read from the record: the draft now holds
+    // only the kept changes, so its own list no longer matches. Refused: only the words said about it.
+    const decidedRows = (record?.changes ?? []).filter((r) => r.note || (!gone && r.pick !== "ok"));
+    const decidedList = decidedRows.length
+      ? `<ul class="rv-dec">${decidedRows.map((r) => `<li><b>${r.pick === "no" ? tr("Rejeté") : r.pick === "fb" ? tr("Commentaire") : tr("Gardé")}</b> · ${esc(r.label)}${r.note ? tr` <em class="rv-said">« ${esc(r.note)} »</em>` : ""}</li>`).join("")}</ul>`
       : "";
     const send = deciding
       ? `<div class="rv-send">${picking ? `<p class="rv-recap" data-total="${changes.length}"></p>` : ""}<textarea form="rvf" name="note" rows="1" placeholder="${tr("Note pour l'agent (facultatif)")}"></textarea></div>`
@@ -2585,9 +2576,9 @@ ${props.length ? tr`<h2>Propositions</h2><table>${props.map((x) => proposalRow(x
       embed: embedded(req),
       // Inside the app, its top bar already has the back arrow and the title: no second one here.
       // The summary gets its own line, in full, so it can be read.
-      body: `<section class="vw-stage rv"><div class="vw-bar rv-bar">${embedded(req) ? "" : tr`<a class="rv-back" href="${upUrl}" title="Retour">←</a><span class="ttl">${esc(p.title)}</span>`}<span class="rv-by">${avatar(author, 22)}<span>${esc(author.name)}</span></span>${statusChip}<span class="sp"></span>${seg}${p.summary ? `<p class="rv-sumtop">${esc(p.summary)}</p>` : ""}</div>
-<div class="vw-canvas rv-canvas">${radios}${moved ? tr`<p class="warn rv-warn">La version publiée a changé depuis cette proposition. Compare bien avant de confirmer.</p>` : ""}
-<div class="rv-panes">${canvas}</div>
+      body: `<section class="vw-stage rv"><div class="vw-bar rv-bar">${embedded(req) ? "" : tr`<a class="rv-back" href="${upUrl}" title="Retour">←</a><span class="ttl">${esc(p.title)}</span>`}<span class="rv-by">${avatar(author, 22)}<span>${esc(author.name)}</span></span>${statusChip}<span class="sp"></span>${compare}${p.summary ? `<p class="rv-sumtop">${esc(p.summary)}</p>` : ""}</div>
+<div class="vw-canvas rv-canvas">${radios}${moved ? tr`<p class="warn rv-warn">La version publiée a changé depuis cette proposition. Compare bien avant de confirmer.</p>` : ""}${goneNote ? `<p class="rv-peek-note rv-warn">${goneNote}</p>` : ""}
+<div class="rv-view${picking ? " picking" : ""}">${comparing && rv?.about ? rv.about : ""}<div class="rv-panes">${canvas}</div></div>
 ${p.kind === ROLES_KIND || decidedList || said || (!open && record?.note) ? `<div class="rv-end">${said}${p.kind === ROLES_KIND ? rolesChanges(a.workspaceId, p.ref, left, proposed) : ""}${decidedList}${!open && record?.note ? tr`<p class="rv-said">Note à l'agent : « ${esc(record.note)} »</p>` : ""}</div>` : ""}</div>
 ${deciding ? tr`<div class="rv-float">${noteFields}<p class="rv-recap"${picking ? ` data-total="${changes.length}"` : ""}></p><div class="rv-fl-for" hidden><span></span><button type="button" class="rv-fl-done">Terminé</button></div><div class="rv-fl-row"><textarea class="rv-input" rows="2" placeholder="Note pour l'agent…"></textarea><div class="rv-fl-btns">${buttons}</div></div></div>` : open && why ? `<div class="rv-float rv-fl-why"><p>${esc(why === "Only the project's leads can confirm here." ? tr("Seuls les responsables du projet confirment ici.") : why === "Only a person can confirm a proposal." ? tr("Seule une personne peut confirmer.") : why)}</p></div>` : ""}</section>
 <form id="rvf" method="post" action="/id/proposals/${esc(p.id)}/confirm${q(req)}" hidden></form>`,
