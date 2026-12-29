@@ -360,7 +360,7 @@ export function createServer(options: ConnectorOptions): McpServer {
 
 const WRITE_INSTRUCTIONS = `Dada Doc is the shared text editor (list_documents, create_document, read_document, add_content, replace_block, delete_blocks, rename_document). Use it for text people will keep editing. Read a document before changing it, and prefer small edits.`;
 
-const BUG_INSTRUCTIONS = `If a tool keeps failing after you fixed what its error says, or does something clearly wrong, show the person what you would report (the problem, never their content) and call report_bug once they say yes: the team's admins read it. Carry on another way without waiting.`;
+const BUG_INSTRUCTIONS = `If a tool keeps failing after you fixed what its error says, or does something clearly wrong, show the person what you would report (the problem, never their content) and call report_bug once they say yes: the admins of this Dada Page read it, and the Dada Page team too if the person asks or if an admin turned on sharing. Carry on another way without waiting.`;
 
 const emptyGuides = { index: new Map() } as Guides;
 

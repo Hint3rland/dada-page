@@ -70,8 +70,10 @@ describe("the server's instructions agree with the guides", () => {
     expect(answer).toContain(`upload_url: ${upload.upload_url}\npart_bytes: ${upload.part_bytes}\n`);
     expect(answer).toContain("dada-web");
     expect(answer).not.toMatch(/```|curl/);
-    // The data stays the same for clients that read it.
-    expect(r.structuredContent).toMatchObject({ upload_url: upload.upload_url, part_bytes: upload.part_bytes, command: expect.any(String) });
+    // Agents read the data too: the two values, and no command there either.
+    expect(r.structuredContent).toMatchObject({ upload_url: upload.upload_url, part_bytes: upload.part_bytes });
+    expect(JSON.stringify(r.structuredContent)).not.toMatch(/curl|\bdd /);
+    expect(r.structuredContent).not.toHaveProperty("command");
   });
 
   it("keep what other people wrote to the item it is about", () => {
@@ -80,6 +82,6 @@ describe("the server's instructions agree with the guides", () => {
   });
 
   it("say that the person's words stay in the page's history", () => {
-    for (const name of ["edit_page", "edit_deck"]) expect(tools[name]).toMatch(/kept in the page's history/);
+    for (const name of ["edit_page", "edit_deck"]) expect(tools[name]).toMatch(/kept in the history of the page or deck/);
   });
 });
