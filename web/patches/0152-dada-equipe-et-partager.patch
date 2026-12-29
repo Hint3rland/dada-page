@@ -1,4 +1,4 @@
-From 2224a3db4328104c7939100d055428f266685097 Mon Sep 17 00:00:00 2001
+From c237b9a5d3a26a5a13eed9c46ba7df4451338f01 Mon Sep 17 00:00:00 2001
 From: christophedbr <88616489+christophedbr@users.noreply.github.com>
 Date: Tue, 29 Dec 2026 11:10:37 +0000
 Subject: [PATCH] =?UTF-8?q?Dada:=20=C2=AB=20=C3=89quipe=20=C2=BB=20ouvre?=
@@ -16,8 +16,8 @@ Content-Transfer-Encoding: 8bit
  apps/web/src/dada/motion.css       |   9 ++-
  apps/web/src/dada/org-switcher.tsx |  17 +++++
  apps/web/src/dada/settings.tsx     |   6 +-
- tests/browser/dada-team-share.ts   | 106 +++++++++++++++++++++++++++++
- 8 files changed, 167 insertions(+), 23 deletions(-)
+ tests/browser/dada-team-share.ts   | 108 +++++++++++++++++++++++++++++
+ 8 files changed, 169 insertions(+), 23 deletions(-)
  create mode 100644 tests/browser/dada-team-share.ts
 
 diff --git a/apps/web/src/dada/core-pages.tsx b/apps/web/src/dada/core-pages.tsx
@@ -285,10 +285,10 @@ index 5b17fd3..0705777 100644
                {current.id === "members" || current.id === "billing" || current.id === "account" || current.id in CORE_SCREENS ? null : (
 diff --git a/tests/browser/dada-team-share.ts b/tests/browser/dada-team-share.ts
 new file mode 100644
-index 0000000..339bf75
+index 0000000..9babee3
 --- /dev/null
 +++ b/tests/browser/dada-team-share.ts
-@@ -0,0 +1,106 @@
+@@ -0,0 +1,108 @@
 +// Checks and captures: « Équipe » is always the organisation's team; the people of a project are behind « Partager ».
 +// Needs core's test/dev-people.ts running (port 4779, /tmp/devpeople/info.json). /id/* is sent to it.
 +import {mkdir, readFile} from "node:fs/promises";
@@ -377,6 +377,8 @@ index 0000000..339bf75
 +  await up.click();
 +  await share.waitFor();
 +  check(new URL(page.url()).searchParams.get("folder") === info.project, `${tag}: the project's name in the top bar leads back to it`);
++  // Requests still on their way when the page closes are not a failure.
++  await page.unrouteAll({behavior: "ignoreErrors"});
 +  await page.context().close();
 +}
 +
