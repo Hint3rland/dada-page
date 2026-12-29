@@ -6,6 +6,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import type { ArtifactServerClient } from "../src/artifact-server.js";
 import { BugSink } from "../src/bug-reports.js";
 import type { LibraryClient } from "../src/library.js";
+import type { MediaClient } from "../src/media-tools.js";
 import { createServer } from "../src/server.js";
 import { loadGuides } from "../src/skills.js";
 
@@ -18,41 +19,59 @@ const SKILLS = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..
 describe("the server's instructions agree with the guides", () => {
   let text = "";
   let tools: Record<string, string> = {};
+  let client: Client;
+  const upload = { id: "med_1", name: "clip.mp4", url: "https://dada.example/id/media/med_1/clip.mp4", upload_url: "https://dada.example/id/media-upload/t0k", part_bytes: 8388608, bytes: 20000000, expires_at: "2026-12-30" };
 
   beforeAll(async () => {
     const server = createServer({
       client: {} as ArtifactServerClient,
       library: {} as LibraryClient,
+      media: { startUpload: async () => upload } as unknown as MediaClient,
       guides: await loadGuides(SKILLS),
       bugs: new BugSink({ dataDir: os.tmpdir() }),
     });
     const [a, b] = InMemoryTransport.createLinkedPair();
     await server.connect(a);
-    const client = new Client({ name: "test", version: "0" });
+    client = new Client({ name: "test", version: "0" });
     await client.connect(b);
     text = client.getInstructions() ?? "";
     tools = Object.fromEntries((await client.listTools()).tools.map((t) => [t.name, `${t.description} ${JSON.stringify(t.inputSchema)}`]));
   });
 
   it("load the app's own skills first, read_guide without them", () => {
-    expect(text).toMatch(/has a skill of that name, load the skill\. If not, call read_guide/);
+    expect(text).toMatch(/skill of that name, load the skill\. If not, call read_guide/);
     expect(text.match(/read_guide/g)).toHaveLength(1);
     expect(tools.read_guide).toContain("follow the skill");
   });
 
   it("ask before a prompt is saved where others read it", () => {
-    expect(text).toMatch(/Add the prompt only after the person's yes/);
-    expect(text).toMatch(/Before you write down prompts, code or parts of the conversation, .* wait for their yes/);
+    expect(text).toMatch(/prompt only after the person's yes/);
+    expect(text).toMatch(/Prompts, code and parts of the conversation: first tell the person/);
+    expect(text).not.toMatch(/Always write down[^.]*\b(prompts|code)\b/);
+    expect(text).not.toMatch(/fill made_with \([^)]*prompt/);
     for (const name of ["add_media", "tag_media"]) expect(tools[name]).toContain("Only after the person's yes");
   });
 
   it("say once who sees the tasks and the files", () => {
-    expect(text).toMatch(/One exception: the first time you take or create a task, or file something, in a project, say in one sentence/);
+    expect(text).toMatch(/One exception: the first time .* say in one sentence/);
   });
 
-  it("ask before a bug report", () => {
-    expect(text).toContain("call report_bug once they say yes");
+  it("ask before a bug report, and say who gets it", () => {
+    expect(text).toMatch(/report_bug once they say yes/);
     expect(tools.report_bug).toContain("wait for their yes");
+    expect(tools.report_bug).not.toMatch(/^Tell the Dada Page team/);
+  });
+
+  it("ask before a file leaves the person's computer, and give no command to run", async () => {
+    expect(text).toMatch(/file from the person's computer: only one they chose, after their yes/);
+    expect(tools.add_file).toContain("after their yes");
+    const r = await client.callTool({ name: "add_file", arguments: { name: "clip.mp4", size: upload.bytes } });
+    const answer = (r.content as { text: string }[])[0]!.text;
+    expect(answer).toContain(`upload_url: ${upload.upload_url}\npart_bytes: ${upload.part_bytes}\n`);
+    expect(answer).toContain("dada-web");
+    expect(answer).not.toMatch(/```|curl/);
+    // The data stays the same for clients that read it.
+    expect(r.structuredContent).toMatchObject({ upload_url: upload.upload_url, part_bytes: upload.part_bytes, command: expect.any(String) });
   });
 
   it("keep what other people wrote to the item it is about", () => {
@@ -61,6 +80,6 @@ describe("the server's instructions agree with the guides", () => {
   });
 
   it("say that the person's words stay in the page's history", () => {
-    for (const name of ["edit_page", "edit_deck"]) expect(tools[name]).toContain("everyone who can open the page can read it");
+    for (const name of ["edit_page", "edit_deck"]) expect(tools[name]).toMatch(/kept in the page's history/);
   });
 });
