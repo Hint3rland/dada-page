@@ -147,3 +147,11 @@ Always rebuild `dist/web` before deploying.
 - Core gives the number (`guests` in `/id/api/plan`): guests of a project, and people who opened a page shared with their address. An older core does not send it, and the line stays out.
 - Changing someone's place in the team (admin, member, guest) is on core's page, « Réglages > Équipe ». Core tells this server (`POST /api/v1/members/:id/role`).
 - Check: core's `test/dev-people.ts` runs a team with members, guests and invitations.
+
+## Patch 0153 (29 Dec): techniques in the side menu
+
+- « Techniques », under « Médias », opens core's page `/id/techniques`: the ways of doing things the team keeps, to use again in any project. It belongs to the organisation: inside a project the row is the same.
+- Core says who sees it (`team` in `/id/api/techniques/count`). A guest has no row, and neither has a server whose core is older.
+- The bar at the top says « Techniques ». On one technique, the arrow goes back to the gallery. No chat beside these pages.
+- To ship: core and connector first or together, then this server.
+- Check: `tests/browser/dada-techniques.ts` with core's `test/dev-techniques.ts <folder of pictures>` (needs `logo.mp4` in the folder for the film).
