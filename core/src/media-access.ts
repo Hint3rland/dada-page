@@ -69,6 +69,13 @@ export class MediaAccess {
     return this.library.access.anyFilesPrivate() && this.places(fileId).some((p) => p.private);
   }
 
+  /** Whether any member of the team may see it already: it is filed nowhere, or in a project open to all, whose files are not private. */
+  openToTeam(fileId: string): boolean {
+    const places = this.places(fileId);
+    const anyone: Viewer = { userId: "", workspaceId: this.workspaceOf(fileId), role: "member" };
+    return !places.length || places.some((p) => !p.private && this.library.canSeeFolder(anyone, p.folder_id));
+  }
+
   /** Whether this person may take a file along: file it in another folder, or send it to another organisation. */
   mayTake(viewer: Viewer, fileId: string): boolean {
     return !this.isPrivate(fileId) || this.mayOpen(viewer, fileId);
