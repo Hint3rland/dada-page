@@ -10,14 +10,14 @@ import { sendExports } from "./export-routes.ts";
 import type { Item, Library, Viewer } from "./library.ts";
 import { browserTr, lang, SCRIPT_CACHE, tr } from "./lang/index.ts";
 import { shareCodeMail, shareInviteMail, type Mailer } from "./mail.ts";
-import { emailAllowed, Limits, plainEmail, SHARED_KINDS, ShareError, type SharedKind, type ShareLink, type ShareLinks } from "./share-links.ts";
+import { emailAllowed, Limits, plainEmail, sharedKind, ShareError, type ShareLink, type ShareLinks } from "./share-links.ts";
 import { esc, FAVICON, FONTS, logoSvg, PRODUCT, TOKENS, WHEN_JS } from "./views.ts";
 import { refusesViews } from "./page-views.ts";
 import { explained, refusal, setNoViews, type ViewsDesk } from "./page-views-routes.ts";
 import type { Actor } from "./work-routes.ts";
 
 /**
- * Sharing a Doc, a Sheet or a Canvas.
+ * Sharing a Doc, a Sheet, a Canvas, a Web page or a Deck.
  *
  * In the app, for a signed-in person (never an agent: opening a page to the outside is a person's choice):
  *   GET /id/share.js                  the "Share" window: window.dadaShare.open({kind, ref})
@@ -30,6 +30,7 @@ import type { Actor } from "./work-routes.ts";
  *   POST /id/s/:token/password|email|code|restart   the lock's forms
  *   GET  /id/s/:token/get/:format     a download, when allowed
  *   GET  /id/s/:token/file/:name      a picture of the document
+ *   GET  /id/s/:token/page            a Web page or a Deck itself, for the frame that shows it
  *   GET, POST /id/s/:token/views      what the team sees of their openings (page-views.ts), and refusing it
  *
  * The visitor's page runs no script at all (see VIEW_POLICY). Someone invited to comment, suggest or edit does not stay
@@ -57,8 +58,12 @@ export interface ShareDeps {
 }
 
 const VIEW_POLICY = "default-src 'none'; img-src 'self' https: data:; media-src 'self' https:; style-src 'unsafe-inline'; font-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+/** A Web page and a Deck run their own code: in a frame without our origin, so without the visitor's cookies or account here. */
+const SANDBOX = "allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads";
 /** The formats a visitor may take away. Not "pdf": the page itself is made to be printed. */
 const NO_PDF = (f: { format: ExportFormat }) => f.format !== "pdf";
+/** In the frame, a link to another page opens a new tab: the frame shows this page only. */
+const LINKS_OUT = `<script>addEventListener("click",(e)=>{const a=e.target.closest?.("a[href]");if(a&&!a.target&&String(a.href).split("#")[0]!==location.href.split("#")[0])a.target="_blank"},true)</script>`;
 const PANEL_JS = readFileSync(new URL("./assets/share-panel.js", import.meta.url), "utf8");
 
 function cookie(req: Request, name: string): string | undefined {
@@ -82,7 +87,7 @@ export function mountShare(app: Express, deps: ShareDeps): void {
 
   const describe = (viewer: Viewer, item: Item) => {
     const caps = library.capsAt(viewer, item.folder_id);
-    const link = links.of(item.workspace_id, item.kind as SharedKind, item.ref);
+    const link = links.of(item.workspace_id, sharedKind(item.kind)!, item.ref);
     const canLink = caps.has("edit");
     const project = item.folder_id && library.seesPlace(viewer, item) ? library.pathOf(item.folder_id)[0] : undefined;
     return {
@@ -118,8 +123,8 @@ export function mountShare(app: Express, deps: ShareDeps): void {
       const ws = user && deps.currentWorkspace(user, req);
       if (!user || !ws) return void res.status(401).json({ error: "Sign in first." });
       const viewer: Viewer = { userId: user.id, workspaceId: ws.workspace.id, role: ws.role };
-      const kind = String(req.params.kind) as SharedKind;
-      const item = SHARED_KINDS.includes(kind) ? library.itemByRef(viewer.workspaceId, kind, String(req.params.ref)) : null;
+      const kind = sharedKind(String(req.params.kind));
+      const item = kind && library.lineOf(viewer.workspaceId, kind, String(req.params.ref));
       if (!item || !library.canSeeItem(viewer, item)) return void res.status(404).json({ error: "Not found." });
       try {
         res.set("Cache-Control", "no-store").json(fn(viewer, item, req));
@@ -137,13 +142,14 @@ export function mountShare(app: Express, deps: ShareDeps): void {
       if (!library.allowed(viewer, item.folder_id, "edit")) throw new ShareError(403, tr("Ton rôle dans ce projet ne permet pas de partager cette page."));
       const b = (req.body ?? {}) as Record<string, unknown>;
       if (b.lock === "email" && !deps.mailer) throw new ShareError(400, tr("Ce serveur n'envoie pas d'e-mails : choisis un mot de passe."));
-      const before = links.of(item.workspace_id, item.kind as SharedKind, item.ref)?.allowed ?? [];
+      const kind = sharedKind(item.kind)!;
+      const before = links.of(item.workspace_id, kind, item.ref)?.allowed ?? [];
       for (const email of Array.isArray(b.allowed) ? b.allowed.map((x) => plainEmail(String(x))) : []) {
         const known = before.includes(email) ? null : store.userByEmail(email);
         const m = known && store.membership(item.workspace_id, known.id);
         if (known && m?.status === "active" && library.seesPlace({ userId: known.id, workspaceId: item.workspace_id, role: m.role }, item)) throw new ShareError(400, tr`${known.name || email} a déjà accès.`);
       }
-      const link = links.save({ workspaceId: item.workspace_id, kind: item.kind as SharedKind, ref: item.ref, by: viewer.userId }, b);
+      const link = links.save({ workspaceId: item.workspace_id, kind, ref: item.ref, by: viewer.userId }, b);
       const { mailer } = deps;
       const by = store.userById(viewer.userId)?.name || PRODUCT;
       if (mailer)
@@ -170,11 +176,13 @@ export function mountShare(app: Express, deps: ShareDeps): void {
   }
   const find = (token: string): Visit | null => {
     const link = /^[\w-]{22}$/.test(token) ? links.byToken(token) : null;
-    const item = link && library.itemByRef(link.workspace_id, link.kind, link.ref);
+    const item = link && library.lineOf(link.workspace_id, link.kind, link.ref);
     // In the archives: the link waits closed, and works again if the page comes back.
     if (!link || !item || library.isGone(item.ref, [item.kind])) return null;
     const active = store.members(link.workspace_id).filter((m) => m.status === "active");
-    const by = active.find((m) => m.id === link.created_by) ?? active.find((m) => m.role === "owner");
+    // The page is read as this person: someone taken out of its project no longer opens it, the owner does.
+    const sees = (m: (typeof active)[number]) => library.seesPlace({ userId: m.id, workspaceId: link.workspace_id, role: m.role }, item);
+    const by = active.find((m) => m.id === link.created_by && sees(m)) ?? active.find((m) => m.role === "owner");
     const user = by && store.userById(by.id);
     return by && user ? { link, item, reader: { user, workspaceId: link.workspace_id, role: by.role, agent: null } } : null;
   };
@@ -219,11 +227,12 @@ export function mountShare(app: Express, deps: ShareDeps): void {
     );
   };
 
-  /** Finds the link and checks its lock. Answers by itself unless the page is open. */
+  /** Finds the link and checks its lock. Answers by itself unless the page is open. `part`: something the page shows, which may bring a ticket. */
   const enter = (req: Request, res: Response, part = false): Visit | null => {
     const v = find(String(req.params.token));
     if (!v) return void res.status(404).send(gone()), null;
-    const decision = links.decide(v.link, links.readPass(cookie(req, passCookie(v.link))));
+    const ticket = part && typeof req.query.k === "string" ? req.query.k : undefined;
+    const decision = links.decide(v.link, links.readPass(ticket ?? cookie(req, passCookie(v.link))));
     if (decision === "open") return v;
     if (decision === "inactive") res.status(410).send(gone());
     else if (part) res.status(401).end();
@@ -260,14 +269,14 @@ export function mountShare(app: Express, deps: ShareDeps): void {
     return v.link.lock === "email" && links.decide(v.link, pass) === "open" ? (pass?.email ?? null) : null;
   };
 
-  const viewPage = (v: Visit, body: string, kind: "doc" | "sheet" | "board"): string => {
+  const viewPage = (v: Visit, body: string, kind: "doc" | "sheet" | "board" | "web"): string => {
     const base = `/id/s/${v.link.token}`;
     const downloads = v.link.allow_download ? formatsFor(v.item.kind).filter(NO_PDF) : [];
     const menu = downloads.length
       ? tr`<details><summary>${icon("dl")}<span>Télécharger</span></summary><div>${downloads.map((f) => `<a href="${base}/get/${f.format}" download>${esc(f.label)}</a>`).join("")}</div></details>`
       : "";
-    // A canvas fills the window: its line about the openings is in the bar.
-    const counted = kind === "board" ? `<a class="cnt" href="${base}/views">${tr("Ouvertures comptées")}</a>` : "";
+    // A canvas and a Web page fill the window: their line about the openings is in the bar.
+    const counted = kind === "board" || kind === "web" ? `<a class="cnt" href="${base}/views">${tr("Ouvertures comptées")}</a>` : "";
     const seen = v.link.lock === "email" ? tr`${esc(teamOf(v))} voit quand tu ouvres cette page.` : tr("Les ouvertures sont comptées, sans ton nom.");
     return `${docHead(v.item.title, VIEW_CSS)}<body class="${kind}">
 <header><b>${esc(teamOf(v))}</b><i></i><span>${esc(v.item.title)}</span>${counted}${menu}</header><main>${body}</main><footer><span>${logoSvg()}${tr`Partagé avec ${esc(PRODUCT)}`}</span><span>${seen} <a href="${base}/views">${tr("En savoir plus")}</a></span></footer></body></html>`;
@@ -307,6 +316,12 @@ export function mountShare(app: Express, deps: ShareDeps): void {
         const rows = s.rows.map((r) => `<tr>${r.map((c, i) => `<td${right(i)}>${c.fill ? `<span class="chip" style="background:#${c.fill}">${esc(c.text)}</span>` : esc(c.text)}</td>`).join("")}</tr>`).join("");
         return show(viewPage(v, `<h1 class="t">${esc(v.item.title)}</h1><div class="grid"><table><thead><tr>${s.columns.map((c, i) => `<th${right(i)}>${esc(c.name)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>`, "sheet"));
       }
+      if (v.link.kind === "page") {
+        res.set("Content-Security-Policy", `${VIEW_POLICY}; frame-src 'self'`);
+        const pass = links.readPass(cookie(req, passCookie(v.link)));
+        const src = `/id/s/${v.link.token}/page${pass ? `?k=${encodeURIComponent(links.ticket(pass))}` : ""}`;
+        return show(viewPage(v, `<iframe src="${src}" sandbox="${SANDBOX}" title="${esc(v.item.title)}" allow="fullscreen"></iframe>`, "web"));
+      }
       const b = exporter.boardOf(v.reader, v.item);
       // Two sizes without a script: the whole board, or its real size with scrolling.
       const pages = b.svgs.map((p) => `<section>${b.svgs.length > 1 ? `<h2>${esc(p.name)}</h2>` : ""}<div>${deps.seal(v.item, p.svg)}</div></section>`).join("");
@@ -317,13 +332,30 @@ export function mountShare(app: Express, deps: ShareDeps): void {
     }
   });
 
+  app.get("/id/s/:token/page", async (req, res, next) => {
+    try {
+      const v = enter(req, res, true);
+      if (!v) return;
+      if (v.link.kind !== "page") return res.status(404).end();
+      // Its address opened by itself: back to the page with its bar.
+      if (req.get("sec-fetch-dest") === "document") return res.redirect(`/id/s/${v.link.token}`);
+      const html = deps.seal(v.item, await exporter.pageOf(v.reader, v.item));
+      res.set({ "Content-Security-Policy": `sandbox ${SANDBOX}; frame-ancestors 'self'`, "Referrer-Policy": "no-referrer" }).type("html").send(html + LINKS_OUT);
+    } catch (error) {
+      if (error instanceof ExportError) return res.status(error.status).type("text").send(error.message);
+      next(error);
+    }
+  });
+
   app.get("/id/s/:token/get/:format", async (req, res, next) => {
     try {
       const v = enter(req, res);
       if (!v) return;
       const f = formatsFor(v.item.kind).filter(NO_PDF).find((x) => x.format === req.params.format);
       if (!f || !v.link.allow_download) return res.status(403).send(plain("dl", tr("Téléchargement fermé"), tr`<h1>Téléchargement fermé</h1><p>Cette page se lit en ligne seulement.</p>`));
-      await sendExports(res, await exporter.exportItem(v.reader, v.item, f.format, true));
+      const files = await exporter.exportItem(v.reader, v.item, f.format, true);
+      if (!files.length) throw new ExportError(502, tr("Le deck n'a pas pu être lu. Réessayez dans un instant."));
+      await sendExports(res, files);
     } catch (error) {
       if (error instanceof ExportError) return res.status(error.status).send(plain("link", tr("Erreur"), `<h1>${tr("Erreur")}</h1><p>${esc(error.message)}</p>`));
       next(error);
@@ -501,7 +533,8 @@ th{font-weight:400;color:var(--d-ink-2);font-size:13px;white-space:nowrap}
 .grid :is(th,td){padding:8px 12px;border-right:1px solid var(--d-line);max-width:420px}.grid :is(th,td):first-child{padding-left:0;font-weight:500}.grid th:first-child{font-weight:400}.grid :is(th,td):last-child{border-right:0}
 .grid thead th{border-top:1px solid var(--d-line)}
 .chip{display:inline-block;padding:0 7px;border-radius:5px;font-size:12.5px;font-weight:500;line-height:22px;color:#37352f}
-.board{background:light-dark(#fbfbfa,#fbfbfa)}.board footer{display:none}
+.board{background:light-dark(#fbfbfa,#fbfbfa)}.board footer,.web footer{display:none}
+.web iframe{display:block;width:100%;height:calc(100dvh - 44px);border:0;border-top:1px solid var(--d-line);background:#fff}
 footer{flex-wrap:wrap;gap:4px 16px;text-align:center}footer>span{display:inline-flex;align-items:center;gap:6px}
 .board main{display:grid;min-height:0}.board main>input{position:absolute;opacity:0;pointer-events:none}
 .pages section{height:calc(100dvh - 44px);display:flex;flex-direction:column;border-top:1px solid var(--d-line)}

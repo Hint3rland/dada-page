@@ -10,7 +10,7 @@ import { LogMailer } from "../src/mail.ts";
 import { Browser, fakeBridge, listen, signInWithCode } from "./helpers.ts";
 
 /**
- * A Doc and a Canvas shared by link, in a project whose files are private ("Film"). Both show a photo of the
+ * A Doc, a Canvas and a Web page shared by link, in a project whose files are private ("Film"). They show a photo of the
  * project, one that only this project's pages show, and one of another private project ("Famille").
  */
 const PORT = 4972;
@@ -60,6 +60,7 @@ describe("private files in a page shared by link", () => {
   beforeAll(async () => {
     const c = express();
     c.get("/internal/export/write/:id", (_req, res) => void res.json({ title: "Note", markdown: pictures().join("\n\n") }));
+    c.get("/internal/export/page/:id", (_req, res) => void res.json({ html: Object.values(file).map((url) => `<img src="${url}">`).join("") }));
     connector = await listen(c);
     const team = store.createWorkspace("Studio Nord", "selfhost");
     teamId = team.id;
@@ -71,6 +72,7 @@ describe("private files in a page shared by link", () => {
     lib.upsertItem(owner, { kind: "write", ref: "doc_film", title: "Note", folderId: film });
     lib.upsertItem(owner, { kind: "write", ref: "doc_family", title: "Arbre", folderId: family });
     lib.upsertItem(owner, { kind: "write", ref: "doc_loose", title: "Vrac" });
+    lib.upsertItem(owner, { kind: "page", ref: "art_film", title: "Site", folderId: film });
     const config = loadConfig({ DADA_PUBLIC_URL: base, DADA_DATA_DIR: ":memory:", DADA_INTERNAL_SECRET: "s3cret", DADA_CONNECTOR_INTERNAL_URL: connector.url });
     const { app } = await createApp(config, store, { mailer, bridge: fakeBridge() as unknown as ArtifactServerBridge, social: [] });
     await new Promise<void>((done) => (server = app.listen(PORT, () => done())));
@@ -95,7 +97,7 @@ describe("private files in a page shared by link", () => {
     const canvas = (await make("/id/api/canvas", { title: "Croquis", folder_id: film })).canvas.id as string;
     const image = (id: string, url: string, page: string) => ({ op: "put", node: { id, type: "image", page, x: 0, y: 0, w: 200, h: 200, src: site + new URL(url).pathname } });
     await make(`/id/api/canvas/${canvas}/ops`, { ops: [image("a", file.ours, "p1"), image("b", file.theirs, "p1")] });
-    for (const [name, kind, ref] of [["doc", "write", "doc_film"], ["loose", "write", "doc_loose"], ["board", "board", canvas]] as const)
+    for (const [name, kind, ref] of [["doc", "write", "doc_film"], ["loose", "write", "doc_loose"], ["board", "board", canvas], ["page", "page", "art_film"]] as const)
       link[name] = new URL((await make(`/id/api/share/${kind}/${ref}`, { active: true, lock: "public", allow_download: true }, "PUT")).link.url).pathname;
   }, 30_000);
   afterAll(() => {
@@ -108,6 +110,12 @@ describe("private files in a page shared by link", () => {
     const { html } = await visit(link.doc!);
     expect(await opens(html, file.ours)).toBe(200);
     expect(await opens(html, file.shown)).toBe(200);
+  });
+
+  it("does the same in the frame of a Web page", async () => {
+    const { html } = await visit(`${link.page!}/page`);
+    expect(await opens(html, file.ours)).toBe(200);
+    expect(await opens(html, file.theirs)).toBe(401);
   });
 
   it("keeps the pictures of another private project closed, even pasted in the Doc", async () => {

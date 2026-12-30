@@ -114,7 +114,7 @@ export class MediaAccess {
   }
 
   /**
-   * A Doc, a Sheet or a Canvas shown to someone who has its link, with the keys of the private files of its project.
+   * A page of any kind shown to someone who has its link, with the keys of the private files of its project.
    * The caller has checked the link and its lock.
    */
   sealForLink(item: { workspace_id: string; folder_id: string | null }, text: string): string {

@@ -159,6 +159,7 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
       const sets = new Set(library.setFolders(viewer));
       const favorites = library.favorites(viewer);
       const media = library.mediaCounts(viewer.workspaceId);
+      const links = library.openLinks(viewer.workspaceId);
       // Pictures for the folders' cards: an agent has no use for them.
       const thumbs = res.locals.browser ? library.mediaThumbs(viewer.workspaceId) : new Map<string, string[]>();
       return {
@@ -174,7 +175,7 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
           ...(thumbs.has(f.id) ? { thumbs: thumbs.get(f.id) } : {}),
           ...(f.parent_id ? {} : { role: library.roleAt(viewer, f.id), open: library.access.isOpen(f), archived: !!f.archived_at }),
         })),
-        items: items.map((i) => ({ ...library.entryForItem(i, byId), ref: i.ref, updated_at: i.updated_at })),
+        items: items.map((i) => ({ ...library.entryForItem(i, byId), ref: i.ref, updated_at: i.updated_at, ...(links.has(i.ref) ? { shared: links.get(i.ref) } : {}) })),
       };
     }),
   );

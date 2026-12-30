@@ -19,8 +19,8 @@ export function pageGuests(store: Store, library: Library, links: ShareLinks, wo
   const members = new Set(store.members(workspaceId).filter((m) => m.status === "active" && m.role !== "guest").map((m) => m.email));
   const people = new Map<string, PageGuest>();
   for (const i of links.invited(workspaceId)) {
-    const item = library.itemByRef(workspaceId, i.kind, i.ref);
-    if (!item || members.has(i.email) || library.isGone(i.ref, [i.kind])) continue;
+    const item = library.lineOf(workspaceId, i.kind, i.ref);
+    if (!item || members.has(i.email) || library.isGone(i.ref, [item.kind])) continue;
     if (projectId && library.projectIdOf(item.folder_id) !== projectId) continue;
     const one = people.get(i.email) ?? { email: i.email, pages: [], opened: false };
     one.pages.push({ title: item.title, level: i.level });

@@ -26,7 +26,7 @@ Around the bricks:
 - **Every agent has a name.** "Claude · for Léa": you always know who did what, and you can cut an agent's access in one click.
 - **Nothing ships without a person.** On a shared page, the agent proposes a version; a person confirms it. A project can let small changes someone asked for go out at once: one word, "undo", puts the page back.
 - **Versions and comments** on everything, one stable link per page.
-- **Share outside the team.** A document, a sheet or a canvas opens by link: read only with a password or for anyone, and for chosen e-mail addresses, each with the right to read, comment, suggest or edit that page alone. With an end date if you want one.
+- **Share outside the team.** A page of any kind opens by link: read only with a password or for anyone, and for chosen e-mail addresses. On a document, a sheet or a canvas, each address has its own right to read, comment, suggest or edit that page alone. A Web page or a deck is read only. With an end date if you want one.
 - **Projects and folders**, tasks shared by people and agents, team themes and instructions that agents read before they work, and Skills: ways of making something, used again in any project.
 
 ## Install

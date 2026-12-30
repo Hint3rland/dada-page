@@ -180,7 +180,8 @@ export class Exporter {
     throw new ExportError(502, tr("Le deck n'a pas pu être lu. Réessayez dans un instant."));
   }
 
-  private async pageOf(a: Actor, item: Item): Promise<string> {
+  /** The page as it is published: a Web page, or a Deck. */
+  async pageOf(a: Actor, item: Item): Promise<string> {
     const live = await this.d.source?.page(a, item.ref).catch(() => null);
     if (live) return live.html;
     const saved = await this.d.versions?.readAt(a.workspaceId, "page", item.ref, "index.html", "main").catch(() => null);

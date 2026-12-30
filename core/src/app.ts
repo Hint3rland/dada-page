@@ -1300,10 +1300,11 @@ export async function createApp(
   // ---------- connections: Google Drive and Obsidian (Réglages > Outils reliés) ----------
   const secretBox = SecretBox.fromEnv(config.dataDir);
   const connections = new Connections(store.db, secretBox);
-  // Docs, Sheets and Canvases shared by link with people who have no account.
+  // Pages of every kind shared by link with people who have no account.
   const links = new ShareLinks(store.db, secretBox);
   // A page in the archives opens for nobody.
   library.pageGrants = (userId) => links.grantsOf(userId).filter((g) => !library.isGone(g.ref, [g.kind]));
+  library.openLinks = (workspaceId) => links.openRefs(workspaceId);
   invitedTo = (userId) => [...new Set(library.pageGrants(userId).map((g) => g.workspace_id))];
   mountShare(app, {
     links,
