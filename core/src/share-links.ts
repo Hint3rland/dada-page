@@ -6,7 +6,7 @@ import { tr } from "./lang/index.ts";
 import { WORDS } from "./share-words.ts";
 
 /**
- * Sharing a Doc, a Sheet or a Canvas with people who have no account: one link per thing, with one lock.
+ * Sharing a Doc, a Sheet, a Canvas, a Web page or a Deck with people who have no account: one link per thing, with one lock.
  *
  *   email     only these addresses (or everyone at @company.com): they get a code by e-mail
  *   password  whoever knows the password. Kept sealed, not hashed: the team can read it again.
@@ -17,10 +17,15 @@ import { WORDS } from "./share-words.ts";
  * code proved the address, their account may comment, suggest or edit on that page alone (see grantsOf). Nothing else of
  * the team opens, and they are not one of its members.
  */
-export const SHARED_KINDS = ["write", "sheet", "board"] as const satisfies readonly ItemKind[];
+const SHARED_KINDS = ["write", "sheet", "board", "page"] as const satisfies readonly ItemKind[];
 export type SharedKind = (typeof SHARED_KINDS)[number];
-/** What someone invited by e-mail does with the page. Only a Doc has suggestions; a Canvas has no comments of readers. */
-export const LEVELS = { write: ["edit", "suggest", "comment", "view"], sheet: ["edit", "comment", "view"], board: ["edit", "view"] } as const;
+/** A Deck is published as a page and can be listed as both: its link is kept as a page's, so it never has two. */
+export const sharedKind = (kind: string): SharedKind | null => SHARED_KINDS.find((k) => k === (kind === "deck" ? "page" : kind)) ?? null;
+/**
+ * What someone invited by e-mail does with the page. Only a Doc has suggestions; a Canvas has no comments of readers.
+ * A Web page and a Deck live in the page library, which only lets in members of the team: read only for now.
+ */
+export const LEVELS = { write: ["edit", "suggest", "comment", "view"], sheet: ["edit", "comment", "view"], board: ["edit", "view"], page: ["view"] } as const;
 export type Level = (typeof LEVELS)["write"][number];
 const LEVEL_CAPS: Record<Exclude<Level, "view">, PageGrant["caps"]> = {
   edit: ["view", "comment", "propose", "edit"],
@@ -318,10 +323,10 @@ export class ShareLinks {
       return [{ workspace_id: link.workspace_id, kind: link.kind, ref: link.ref, caps: LEVEL_CAPS[level], download: link.allow_download }];
     });
   }
-  /** The pages of this team that have an open link. */
-  openRefs(workspaceId: string): Set<string> {
-    const rows = this.db.prepare("SELECT ref, expires_at FROM share_links WHERE workspace_id = ? AND active = 1").all(workspaceId) as { ref: string; expires_at: string | null }[];
-    return new Set(rows.filter((r) => !ended(r.expires_at, Date.now())).map((r) => r.ref));
+  /** The pages of this team that have an open link, with its lock. */
+  openRefs(workspaceId: string): Map<string, Lock> {
+    const rows = this.db.prepare("SELECT ref, lock, expires_at FROM share_links WHERE workspace_id = ? AND active = 1").all(workspaceId) as { ref: string; lock: Lock; expires_at: string | null }[];
+    return new Map(rows.filter((r) => !ended(r.expires_at, Date.now())).map((r) => [r.ref, r.lock]));
   }
   /** Everyone invited by their own address to one page of the team, on the links that are open now. */
   invited(workspaceId: string): { kind: SharedKind; ref: string; email: string; level: Level; opened: boolean }[] {
@@ -356,6 +361,10 @@ export class ShareLinks {
   /** The cookies are sealed by the server: a visitor cannot write one. */
   pass(link: ShareLink, email?: string): string {
     return this.box.seal(JSON.stringify({ link: link.id, version: link.lock_version, until: Date.now() + PASS_DAYS * 86400_000, ...(email ? { email } : {}) } satisfies Pass));
+  }
+  /** The same for an hour, for the address of a frame: its page has no origin, so browsers may keep the cookie from it. */
+  ticket(pass: Pass): string {
+    return this.box.seal(JSON.stringify({ ...pass, until: Date.now() + 3600_000 } satisfies Pass));
   }
   /** While they wait for their code: which address they typed. Never says whether it is on the list. */
   waiting(link: ShareLink, email: string): string {

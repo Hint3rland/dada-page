@@ -20,7 +20,7 @@ export interface PageViewsDeps {
   store: Store;
   library: Library;
   /** The pages with an open link: the ones whose first opening is awaited. */
-  shared: (workspaceId: string) => Set<string>;
+  shared: (workspaceId: string) => ReadonlyMap<string, unknown>;
   /** The library's members, by the id it knows them under (see support.ts). */
   members?: (workspaceId: string) => Promise<{ id: string; email: string }[]>;
 }

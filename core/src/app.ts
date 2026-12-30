@@ -50,6 +50,8 @@ import { StorageQuota } from "./storage-quota.ts";
 import { Mediatheque } from "./mediatheque.ts";
 import { mountMediatheque } from "./mediatheque-routes.ts";
 import { MediaIndexer } from "./media-index.ts";
+import { Techniques } from "./techniques.ts";
+import { mountTechniques } from "./techniques-routes.ts";
 import { mountSkills } from "./skills.ts";
 import { mountRuleChecks, RuleChecks } from "./rule-checks.ts";
 import { aiConfigFromEnv, anthropicComplete, mountLive, type AiComplete } from "./live-routes.ts";
@@ -258,7 +260,7 @@ export async function createApp(
   app.use((req, _res, next) => withLang(langOf(req), () => pageScope.run({ embed: req.query.embed === "1" || req.get("sec-fetch-dest") === "iframe" }, next)));
   // Opened on their own in a browser tab (often from a link an agent gave), these pages go to their place inside the app, so nobody
   // lands on an older-looking page without the app's sidebar. ?classic=1 keeps the page alone (a core without the app).
-  app.get(/^\/id\/(team|connect|connections|roles|reports|updates|usage|support|inbox|transfers|move|transfer\/(import|(send|in)\/[\w-]+)|folders\/[\w-]+|hub\/settings|settings\/themes|settings\/skills|skills\/[\w-]+\/edit|agents\/agt_[a-f0-9]+|proposals\/[\w-]+|tasks\/[\w-]+|rules\/questions\/[\w-]+|projects(\/[\w-]+(\/[\w-]+)?)?|versions\/[\w-]+\/[\w.:-]+)$/i, (req, res, next) => {
+  app.get(/^\/id\/(team|connect|connections|roles|reports|updates|usage|support|inbox|transfers|move|transfer\/(import|(send|in)\/[\w-]+)|folders\/[\w-]+|hub\/settings|settings\/themes|settings\/skills|skills\/[\w-]+\/edit|agents\/agt_[a-f0-9]+|proposals\/[\w-]+|tasks\/[\w-]+|techniques(\/[\w-]+)?|rules\/questions\/[\w-]+|projects(\/[\w-]+(\/[\w-]+)?)?|versions\/[\w-]+\/[\w.:-]+)$/i, (req, res, next) => {
     if (req.get("sec-fetch-dest") !== "document" || req.query.embed === "1" || req.query.classic === "1") return next();
     const query = new URLSearchParams(req.query as Record<string, string>).toString();
     const path = `${req.path}${query ? `?${query}` : ""}`;
@@ -372,7 +374,7 @@ export async function createApp(
     if (!user) return;
     const { workspace, role } = currentWorkspace(req, user)!;
     if (role === "guest") {
-      // A guest sees only the projects they were invited to, not the team.
+      // A guest sees only the projects they were invited to, not the team. The sentence stays in the app (.hint): its title names the team.
       const mine = library.access
         .projectsOfUser(user.id)
         .map((m) => ({ m, f: library.folder(m.project_id) }))
@@ -382,7 +384,7 @@ export async function createApp(
         page({
           title: tr("Mes projets"),
           user,
-          body: tr`<h1>${esc(workspace.name)}</h1><p class="lead">Tu es invité dans ${mine.length > 1 ? tr("ces projets") : tr("ce projet")}.</p>${cards ? `<div class="cards">${cards}</div>` : tr`<p class="lead">Aucun projet pour l'instant.</p>`}${teamSwitcher(store, user, workspace.id, config.mode === "hosted")}`,
+          body: tr`<h1>${esc(workspace.name)}</h1><p class="hint" style="margin:0 0 12px">Tu es invité dans ${mine.length > 1 ? tr("ces projets") : tr("ce projet")}.</p>${cards ? `<div class="cards">${cards}</div>` : tr`<p class="lead">Aucun projet pour l'instant.</p>`}${teamSwitcher(store, user, workspace.id, config.mode === "hosted")}`,
         }),
       );
     }
@@ -1260,6 +1262,8 @@ export async function createApp(
       return t.applied_from === "default" ? "" : themeCss(t);
     },
   });
+  // Recipes the team keeps at its root, to use again in any project (see techniques.ts).
+  mountTechniques(app, { techniques: new Techniques(store.db, library, media, mediatheque, mediaAccess), actor, access: mediaAccess, publicUrl: config.publicUrl });
   mountSheets(app, {
     here,
     sheets,
@@ -1296,10 +1300,11 @@ export async function createApp(
   // ---------- connections: Google Drive and Obsidian (Réglages > Outils reliés) ----------
   const secretBox = SecretBox.fromEnv(config.dataDir);
   const connections = new Connections(store.db, secretBox);
-  // Docs, Sheets and Canvases shared by link with people who have no account.
+  // Pages of every kind shared by link with people who have no account.
   const links = new ShareLinks(store.db, secretBox);
   // A page in the archives opens for nobody.
   library.pageGrants = (userId) => links.grantsOf(userId).filter((g) => !library.isGone(g.ref, [g.kind]));
+  library.openLinks = (workspaceId) => links.openRefs(workspaceId);
   invitedTo = (userId) => [...new Set(library.pageGrants(userId).map((g) => g.workspace_id))];
   mountShare(app, {
     links,

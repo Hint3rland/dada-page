@@ -10,7 +10,7 @@ A kit of blocks and one short file per subject. Read this page, then only the fi
 ## Who decides the look
 
 1. What the person clearly asks.
-2. The project's skill, then the team's (`read_skills`), and their document "Modèles" if they have one.
+2. The project's instructions, then the team's (`read_skills`), and their document "Modèles" if they have one.
 3. This guide, for everything they did not decide. It is a start, not a law.
 
 - **A clear request wins, fully**: "a maximalist style", "cyberpunk", "my own menu at the bottom", "only for a big screen". Never refuse it, water it down or ask them to justify it. Read `references/own-style.md`.

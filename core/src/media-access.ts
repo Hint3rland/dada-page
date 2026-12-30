@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Library, Viewer } from "./library.ts";
 
 /**
- * Projects whose files are private (Membres > Accès général > Fichiers).
+ * Projects whose files are private (Partager, at the top of the project > Photos, vidéos et PDF).
  *
  * A media file has an unguessable address that opens without an account, because pages are shown on
  * another domain, which has no session. In a project whose files are private, that address alone is not
@@ -69,6 +69,13 @@ export class MediaAccess {
     return this.library.access.anyFilesPrivate() && this.places(fileId).some((p) => p.private);
   }
 
+  /** Whether any member of the team may see it already: it is filed nowhere, or in a project open to all, whose files are not private. */
+  openToTeam(fileId: string): boolean {
+    const places = this.places(fileId);
+    const anyone: Viewer = { userId: "", workspaceId: this.workspaceOf(fileId), role: "member" };
+    return !places.length || places.some((p) => !p.private && this.library.canSeeFolder(anyone, p.folder_id));
+  }
+
   /** Whether this person may take a file along: file it in another folder, or send it to another organisation. */
   mayTake(viewer: Viewer, fileId: string): boolean {
     return !this.isPrivate(fileId) || this.mayOpen(viewer, fileId);
@@ -107,7 +114,7 @@ export class MediaAccess {
   }
 
   /**
-   * A Doc, a Sheet or a Canvas shown to someone who has its link, with the keys of the private files of its project.
+   * A page of any kind shown to someone who has its link, with the keys of the private files of its project.
    * The caller has checked the link and its lock.
    */
   sealForLink(item: { workspace_id: string; folder_id: string | null }, text: string): string {

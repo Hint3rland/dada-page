@@ -572,10 +572,18 @@ document.addEventListener('input',e=>{if(e.target.classList&&e.target.classList.
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&e.target.classList&&e.target.classList.contains('rv-input')&&target){e.preventDefault();show(0);}});
 document.addEventListener('click',e=>{const bk=e.target.closest&&e.target.closest('.rv-back');if(bk&&history.length>1&&document.referrer&&new URL(document.referrer).origin===location.origin){e.preventDefault();history.back();return;}if(e.target.closest&&e.target.closest('.rv-fl-done')){show(0);return;}const l=e.target.closest&&e.target.closest('.rv-hc label');if(l){e.preventDefault();const m=/^pk-(\\d+)-(ok|fb|no)$/.exec(l.htmlFor);if(m)set(+m[1],m[2]);return;}
 const b=e.target.closest&&e.target.closest('.rv-ch');if(b&&!e.target.closest('textarea'))go(+b.dataset.n,false);});
+/* Side by side, each page is drawn at a desktop width and scaled down to its half (--w and --k), so a rich page keeps its real layout. */
+const fit=()=>$$('.rv-wide .paper').forEach(p=>{const w=p.clientWidth||1,W=Math.max(1280,w);p.style.setProperty('--w',W+'px');p.style.setProperty('--k',String(w/W))});addEventListener('resize',fit);
+/* The views change in place: a note, or a change already refused, stays. */
+document.addEventListener('click',e=>{const l=e.target.closest&&e.target.closest('.rv-bar .seg a');if(!l||e.metaKey||e.ctrlKey||e.shiftKey||e.button)return;e.preventDefault();
+$$('.rv-bar .seg a').forEach(x=>x.classList.toggle('on',x===l));
+fetch(l.href,{credentials:'same-origin'}).then(r=>{if(!r.ok||r.redirected)throw 0;return r.text()}).then(h=>{if(!l.classList.contains('on'))return;
+const n=new DOMParser().parseFromString(h,'text/html').querySelector('.rv-panes'),v=$('.rv-panes');if(!n||!v)throw 0;v.replaceWith(document.adoptNode(n));cur=0;ready();}).catch(()=>{location.href=l.href});});
 addEventListener('message',e=>{const d=e.data;const w=frame();if(!d||d.type!=='dada-set'||!w||e.source!==w)return;set(+d.n,String(d.pick));});
 document.addEventListener('keydown',e=>{if(!$('.rv-ch')||e.metaKey||e.ctrlKey||e.altKey||/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)||e.target.isContentEditable)return;
 if(e.key==='j'||e.key==='J'){e.preventDefault();go((cur||0)+1,true);}else if(e.key==='k'||e.key==='K'){e.preventDefault();go((cur||2)-1,true);}});
-const init=()=>{if(!$('.rv'))return;target=0;show(0);sync();const f=$('.rv-page iframe');if(f)f.addEventListener('load',()=>setTimeout(sync,150));const h=/^#c-(\\d+)$/.exec(location.hash);if(h)go(+h[1],true);};init();addEventListener('pageshow',init);})();
+const ready=()=>{fit();sync();const f=$('.rv-page iframe');if(f)f.addEventListener('load',()=>setTimeout(sync,150));};
+const init=()=>{if(!$('.rv'))return;target=0;show(0);ready();const h=/^#c-(\\d+)$/.exec(location.hash);if(h)go(+h[1],true);};init();addEventListener('pageshow',init);})();
 document.querySelectorAll('.code').forEach(box=>{const ins=[...box.querySelectorAll('input')];
 ins.forEach((i,n)=>{i.addEventListener('input',()=>{const v=i.value.replace(/\\D/g,'');if(v.length>1){v.slice(0,6).split('').forEach((c,k)=>{if(ins[k])ins[k].value=c});(ins[Math.min(v.length,5)]).focus();}else{i.value=v;if(v&&ins[n+1])ins[n+1].focus();}
 if(ins.every(x=>x.value))box.closest('form').requestSubmit();});

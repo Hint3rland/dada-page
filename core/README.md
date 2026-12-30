@@ -108,7 +108,7 @@ and calls `/id/api/live` with the person's session.
 ## Private files
 
 A media file (`/id/media/<id>/<name>`) opens for whoever has its address: pages live on another domain,
-which has no session. A project can close them (Membres > Photos, vidéos et PDF; `files_private` in
+which has no session. A project can close them (Partager, at the top of the project > Photos, vidéos et PDF; `files_private` in
 `/id/api/projects/:id/members`, changed by a person, never by an agent). See `src/media-access.ts`.
 
 - A file belongs to the folder it is filed in and, when it was found in a page, to that first page's folder.
@@ -122,6 +122,25 @@ which has no session. A project can close them (Membres > Photos, vidéos et PDF
   file that may not be opened refuses the whole .zip. Any new route that serves media must ask `MediaAccess`.
 - Files copied by a browser or a shared cache before the change are out of reach.
 - An address built piece by piece in a page's script gets no key: write it whole.
+
+## Skills (« techniques » in the code)
+
+Ways of making something that work, kept once at the root of the organisation and used again in any project
+(`src/techniques.ts`, pages and API in `src/techniques-routes.ts`). `/id/techniques` shows the gallery,
+`/id/techniques/<id>` one skill. Agents write them (the connector's `save_technique`, guide `dada-technique`);
+people look, choose, copy, give stars and may remove.
+
+- `GET /id/api/techniques?q=&result=`, `/count`, `/:id?version=`; `POST /id/api/techniques`; `PATCH`, `DELETE /:id`;
+  `POST /:id/restore`, `/:id/use {project_id?}`, `/:id/rate {stars?, words?, subject?, picture?, project_id?}`.
+- For the team only: a guest gets 403. Anyone in the team saves one; its author, an owner or an admin changes or
+  removes it. Each change keeps the version before.
+- What is saved comes with advice (a project's name left in the text, a choice missing from the prompt, what was
+  not noted). It never stops a save, and nothing is made up: the page says "N'a pas été noté".
+- Its picture, an image or a film, is a copy: it stays when the first one goes. A picture the whole team cannot see
+  needs `share_picture`, once the person agreed (409, `closed_picture`).
+- A use is one line: who, which agent, which project, on what, how many stars. The same person within 24 hours is one
+  use. What was tried in a project shows only to those who see that project; the counts show to all.
+- To look at it: `npx tsx test/dev-techniques.ts [folder of pictures]`.
 
 ## Media library
 

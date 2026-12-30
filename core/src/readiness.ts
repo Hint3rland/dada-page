@@ -110,22 +110,22 @@ export function assessReadiness(f: ReadinessFacts, now = new Date()): Readiness 
       id: "skill",
       label: tr("Méthode du projet"),
       state: "todo",
-      detail: tr("Pas de skill pour ce projet : le prochain agent ne saura pas comment on y travaille."),
+      detail: tr("Pas d'instructions pour ce projet : le prochain agent ne saura pas comment on y travaille."),
       things: [],
       fix_by: "agent",
-      agent_hint: "The project has no skill. Write one from what you know (colours, presentation, tone, how files and versions are named, who decides what) and send it with propose_skill. A lead confirms it.",
+      agent_hint: "The project has no instructions. Write them from what you know (colours, presentation, tone, how files and versions are named, who decides what) and send them with propose_skill. A lead confirms them.",
     });
   else if (!skillIsFilled(f.skill.content))
     checks.push({
       id: "skill",
       label: tr("Méthode du projet"),
       state: "warn",
-      detail: tr("Le skill du projet existe mais il est encore vide."),
+      detail: tr("Les instructions du projet existent mais elles sont encore vides."),
       things: [],
       fix_by: "agent",
-      agent_hint: "The project skill is still the empty starter. Fill it from what you know and send it with propose_skill.",
+      agent_hint: "The project instructions are still the empty starter. Fill them from what you know and send them with propose_skill.",
     });
-  else checks.push({ id: "skill", label: tr("Méthode du projet"), state: "ok", detail: tr("Le skill du projet est écrit."), things: [], fix_by: "agent", agent_hint: "" });
+  else checks.push({ id: "skill", label: tr("Méthode du projet"), state: "ok", detail: tr("Les instructions du projet sont écrites."), things: [], fix_by: "agent", agent_hint: "" });
 
   // 2. Sources: where the files live, or a folder that holds them.
   const sourceFolders = f.folders.filter((x) => SOURCES_NAME.test(x.name));
@@ -172,7 +172,7 @@ export function assessReadiness(f: ReadinessFacts, now = new Date()): Readiness 
       detail: tr("Pas de thème propre : les pages suivent celui de l'équipe."),
       things: [],
       fix_by: "person",
-      agent_hint: "The project has no theme of its own. If its pages share colours and fonts, make a theme from them with save_theme and ask an admin to choose it for the project (Settings > Themes). Ask once; if the person says the team theme is fine, say so in the project skill.",
+      agent_hint: "The project has no theme of its own. If its pages share colours and fonts, make a theme from them with save_theme and ask an admin to choose it for the project (Settings > Themes). Ask once; if the person says the team theme is fine, say so in the project instructions.",
     });
 
   // 4. Pages that belong together, linked as tabs (a set).
@@ -310,5 +310,5 @@ Fix yourself what is easy to undo. Ask the person once, grouped, for the rest. P
 
 /** Copied by "Copier pour l'agent" in Réglages du projet > Reprise. */
 export function readinessAsk(projectName: string): string {
-  return tr`Dans le projet « ${projectName} » sur Dada Page, rends le projet prêt à reprendre par quelqu'un d'autre de l'équipe. Lis le contrôle avec l'outil check_project. Fais toi-même ce qui se défait facilement (onglets avec make_set, tâches, skill proposé avec propose_skill, lieux des fichiers avec report_setup). Pour le reste (thème, responsables des tâches, validations, propositions), pose-moi une seule question groupée, avec ta recommandation.`;
+  return tr`Dans le projet « ${projectName} » sur Dada Page, rends le projet prêt à reprendre par quelqu'un d'autre de l'équipe. Lis le contrôle avec l'outil check_project. Fais toi-même ce qui se défait facilement (onglets avec make_set, tâches, instructions du projet proposées avec propose_skill, lieux des fichiers avec report_setup). Pour le reste (thème, responsables des tâches, validations, propositions), pose-moi une seule question groupée, avec ta recommandation.`;
 }

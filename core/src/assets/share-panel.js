@@ -1,7 +1,12 @@
-/* Dada Page: the "Share" panel of a Doc, a Sheet or a Canvas. Served at /id/share.js, with tr() in front.
+/* Dada Page: the "Share" panel of a page of any kind. Served at /id/share.js, with tr() in front.
  * window.dadaShare.open({kind, ref, anchor}) opens it under the button; false when the page is not in the
- * library (nothing to share yet).
+ * library (nothing to share yet). A Web page or a Deck also gives:
+ *   address  {url, close()}: its own public address in the page library, when that one is open. close() shuts it.
+ *   changed  called after each change, for a screen that says who can open the page.
+ *   more     called for "Plus d'options", what only that screen has.
  * The icons come from Pond's icon set, MIT License, Copyright (c) 2026 Raphael Salaja, https://github.com/raphaelsalaja/pond. */
+/** The colours of the avatars in the top bar (here.ts). */
+const COLORS = ["#2f6fe0", "#0f9d76", "#b4579b", "#d08a12", "#7a5af5", "#c2412d", "#1d8fb0", "#5f7d1f"];
 const CSS = `.dsh{--bg:var(--d-bg-raised,var(--d-bg,#fff));--ink:var(--d-ink,#1f1e1c);--ink2:var(--d-ink-2,#73726e);--ink3:var(--d-ink-3,#a6a5a1);--line:var(--d-line,#ebeae6);--soft:color-mix(in srgb,var(--ink) 6%,var(--bg));--hover:var(--d-hover,rgba(55,53,47,.06));--shadow:var(--d-shadow-menu,0 0 0 1px rgba(15,15,15,.05),0 3px 6px rgba(15,15,15,.08),0 9px 24px rgba(15,15,15,.14));
 position:fixed;margin:0;inset:auto;width:400px;max-width:calc(100vw - 16px);max-height:calc(100dvh - 72px);padding:0;border:0;border-radius:12px;background:var(--bg);color:var(--ink);box-shadow:var(--shadow);font:400 14px/1.35 var(--d-font,Inter,ui-sans-serif,system-ui,sans-serif);overflow:auto;outline:0;animation:dsh .14s cubic-bezier(.2,.8,.2,1)}
 @keyframes dsh{from{opacity:0;translate:0 -4px}}
@@ -28,6 +33,7 @@ position:fixed;margin:0;inset:auto;width:400px;max-width:calc(100vw - 16px);max-
 .dsh button.item:hover,.dsh .item[aria-expanded=true]{background:var(--hover)}
 .dsh .item>.tx,.dsh .opt>.tx{flex:1;min-width:0}
 .dsh .tx b{display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh .tx .plain{font-weight:400}
 .dsh .tx small{display:block;font-size:12px;color:var(--ink2)}
 .dsh .item .tx small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dsh .item>.val{color:var(--ink2);font-size:13px;white-space:nowrap}
@@ -76,6 +82,7 @@ position:fixed;margin:0;inset:auto;width:400px;max-width:calc(100vw - 16px);max-
 .dsh .opt:disabled{opacity:.45;cursor:default}
 .dsh .opt>svg{color:var(--ink2)}.dsh .opt>.tick{width:16px;height:16px;color:var(--ink)}
 .dsh .day{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+${COLORS.map((c, i) => `.dsh .c${i}{background:${c}}`).join("")}
 @media (max-width:480px){.dsh .field input{font-size:16px}}
 @media (prefers-reduced-motion:reduce){.dsh,.dsh *{animation:none;transition:none}}`;
 const DRAWINGS = {
@@ -98,14 +105,12 @@ const DRAWINGS = {
 const icon = (name, cls) => `<svg viewBox="0 0 18 18" aria-hidden="true"${cls ? ` class="${cls}"` : ""}>${DRAWINGS[name]}</svg>`;
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const initials = (name) => String(name).split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
-/** The same colour as this person's avatar in the top bar (here.ts). */
-const COLORS = ["#2f6fe0", "#0f9d76", "#b4579b", "#d08a12", "#7a5af5", "#c2412d", "#1d8fb0", "#5f7d1f"];
 const colorOf = (id) => {
   let h = 0;
   for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) >>> 0;
-  return COLORS[h % COLORS.length];
+  return h % COLORS.length;
 };
-const face = (m) => `<span class="av" style="background:${colorOf(m.id)}" aria-hidden="true">${esc(initials(m.name))}</span>`;
+const face = (m) => `<span class="av c${colorOf(m.id)}" aria-hidden="true">${esc(initials(m.name))}</span>`;
 async function call(url, method, body) {
   const r = await fetch(url, { method: method || "GET", credentials: "same-origin", headers: { accept: "application/json", ...(body ? { "content-type": "application/json" } : {}) }, body: body && JSON.stringify(body) });
   const data = await r.json().catch(() => ({}));
@@ -123,7 +128,7 @@ const inDays = (n) => {
 
 let box = null;
 let opening = false;
-async function open({ kind, ref, anchor }) {
+async function open({ kind, ref, anchor, address, changed, more }) {
   if (box || opening) return true;
   opening = true;
   const api = `/id/api/share/${encodeURIComponent(kind)}/${encodeURIComponent(ref)}`;
@@ -151,7 +156,10 @@ async function open({ kind, ref, anchor }) {
   // In its own shadow: each page has its styles, none of them reaches this panel.
   const host = document.createElement("dada-share");
   const root = host.attachShadow({ mode: "open" });
-  root.innerHTML = `<style>${CSS}</style>`;
+  // Not a <style>: the screen of a Web page refuses the ones written in a page.
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(CSS);
+  root.adoptedStyleSheets = [sheet];
   root.appendChild(box);
   document.body.appendChild(host);
   const $ = (sel) => box?.querySelector(sel);
@@ -163,13 +171,15 @@ async function open({ kind, ref, anchor }) {
   let note = null;
   const noteAt = (at) => (note?.at === at ? `<p role="status" class="hint${note.bad ? " bad" : ""}">${esc(note.text)}</p>` : "");
   const isLive = () => Boolean(share.link?.active && !share.link.ended);
+  // A Web page and a Deck are read only for the people invited to them.
+  const readOnly = kind === "page" || kind === "deck";
   const LOCKS = () => [
     { id: "off", icon: "lock", name: share.project ? tr("Personnes du projet seulement") : tr("L'équipe seulement"), sub: tr("Aucun lien pour l'extérieur") },
-    { id: "email", icon: "mail", name: tr("Certaines adresses e-mail"), sub: share.can_mail ? tr("Chacun avec son code et ses droits") : tr("Ce serveur n'envoie pas d'e-mails"), off: !share.can_mail },
+    { id: "email", icon: "mail", name: tr("Certaines adresses e-mail"), sub: share.can_mail ? (readOnly ? tr("Chacun avec son code, en lecture seule") : tr("Chacun avec son code et ses droits")) : tr("Ce serveur n'envoie pas d'e-mails"), off: !share.can_mail },
     { id: "password", icon: "key", name: tr("Avec un mot de passe"), sub: tr("Sans compte, en lecture seule") },
     { id: "public", icon: "globe", name: tr("Toute personne qui a le lien"), sub: tr("Sans compte, en lecture seule") },
   ];
-  const lockNow = () => (share.link?.active ? share.link.lock : "off");
+  const lockNow = () => (share.link?.active ? share.link.lock : address ? "public" : "off");
 
   /** One line to write addresses in: Enter invites. */
   const field = (name, text, more = "") =>
@@ -184,7 +194,7 @@ async function open({ kind, ref, anchor }) {
     { id: "suggest", name: tr("Suggérer"), sub: tr("Propose, l'équipe accepte ou refuse") },
     { id: "comment", name: tr("Commenter"), sub: tr("Lit et laisse des commentaires") },
     { id: "view", name: tr("Lire"), sub: tr("Lit, rien d'autre") },
-  ].filter((x) => x.id === "edit" || x.id === "view" || kind === "write" || (kind === "sheet" && x.id === "comment"));
+  ].filter((x) => (x.id === "edit" && !readOnly) || x.id === "view" || kind === "write" || (kind === "sheet" && x.id === "comment"));
   const levelOf = (entry) => share.link.levels[entry] ?? "view";
   const levelName = (id) => LEVELS.find((x) => x.id === id).name;
   /** The level given to the next address. */
@@ -216,18 +226,21 @@ ${rest > 0 ? `<p class="hint">${tr`Et ${rest} plus anciennes.`}</p>` : ""}<p cla
   };
   const linkHtml = () => {
     if (!share.can_link) return "";
-    const l = share.link;
+    const l = share.link ?? {};
     const lock = LOCKS().find((x) => x.id === lockNow());
-    let html = `<button type="button" class="item" data-menu="lock" aria-haspopup="menu"><span class="sq${isLive() ? " on" : ""}">${icon(lock.icon)}</span><span class="tx"><b>${lock.name}</b><small>${lock.sub}</small></span>${icon("down", "go")}</button>`;
+    let html = `<button type="button" class="item" data-menu="lock" aria-haspopup="menu"><span class="sq${isLive() || address ? " on" : ""}">${icon(lock.icon)}</span><span class="tx"><b>${lock.name}</b><small>${lock.sub}</small></span>${icon("down", "go")}</button>`;
     if (lock.id === "email")
-      html += `<div class="guests">${field("entry", tr("Inviter par e-mail"), pickOne("level", levelName(level)))}${noteAt("link")}${l.allowed
+      html += `<div class="guests">${field("entry", tr("Inviter par e-mail"), readOnly ? "" : pickOne("level", levelName(level)))}${noteAt("link")}${l.allowed
         .filter((a) => !l.guests.includes(a))
         .map((a) => waiting(a, pickOne("level", levelName(levelOf(a)), a), a.startsWith("@") ? tr("Tout le domaine") : tr("En attente")))
         .join("")}</div>`;
     if (lock.id === "password")
       html += `<div class="in"><form class="field" data-password><input name="password" autocomplete="off" spellcheck="false" maxlength="128" aria-label="${tr("Mot de passe")}" value="${esc(l.password)}"><button type="button" class="quiet" data-copy-password>${tr("Copier")}</button></form></div>`;
     if (lock.id !== "email" && noteAt("link")) html += `<div class="in">${noteAt("link")}</div>`;
-    if (lock.id !== "off") {
+    // Both are open: said, with a way to close the one this window does not make.
+    if (address && l.active)
+      html += `<div class="item"><span class="sq on">${icon("globe")}</span><span class="tx"><b>${tr("Aussi ouverte par son adresse publique")}</b><small>${tr("Toute personne qui l'a peut la lire")}</small></span><button type="button" class="quiet" data-address>${tr("Fermer")}</button></div>`;
+    if (l.active) {
       const end = l.expires_at && new Date(l.expires_at);
       const said = !end ? tr("Aucune") : l.ended ? tr("Expiré") : end.toLocaleDateString(LOCALE, { day: "numeric", month: "long", ...(end.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
       html += `<button type="button" class="item thin" data-menu="end" aria-haspopup="menu">${icon("clock")}<span class="tx">${tr("Date de fin")}</span><span class="val">${said}</span>${icon("down", "go")}</button><input type="date" class="day" data-day tabindex="-1" aria-hidden="true" min="${dayOf(new Date())}">
@@ -254,7 +267,7 @@ ${(people?.members ?? []).map((m) => row(face(m), m.name, m.email, mayInvite && 
         ? peopleView()
         : view === "views"
           ? viewsView()
-          : `<section>${peopleRow()}${viewsRow()}</section>${linkHtml()}<section class="foot">${isLive() ? `<a class="quiet" href="${esc(share.link.url)}?view=1" target="_blank" rel="noopener">${icon("ext")}${tr("Aperçu")}</a>` : ""}<button class="main" type="button" data-copy>${icon("link")}<span>${isLive() ? tr("Copier le lien") : tr("Copier le lien de l'équipe")}</span></button></section>`;
+          : `<section>${peopleRow()}${viewsRow()}</section>${linkHtml()}${more ? `<section><button type="button" class="item thin" data-more><span class="tx">${tr("Plus d'options")}</span>${icon("chev", "go")}</button></section>` : ""}<section class="foot">${isLive() ? `<a class="quiet" href="${esc(share.link.url)}?view=1" target="_blank" rel="noopener">${icon("ext")}${tr("Aperçu")}</a>` : ""}<button class="main" type="button" data-copy>${icon("link")}<span>${isLive() || address ? tr("Copier le lien") : tr("Copier le lien de l'équipe")}</span></button></section>`;
     box.scrollTop = top;
     typed.forEach((value, i) => {
       const field = $(`[name=${FIELDS[i]}]`);
@@ -340,7 +353,7 @@ ${(people?.members ?? []).map((m) => row(face(m), m.name, m.email, mayInvite && 
     const el = document.createElement("div");
     el.className = `menu${small ? " small" : ""}`;
     el.setAttribute("role", "menu");
-    el.innerHTML = list.map((o) => `<button type="button" class="opt${o.apart ? " apart" : ""}" ${o.apart ? `role="menuitem"` : `role="menuitemradio" aria-checked="${o.on}"`} data-pick="${esc(o.id)}"${o.off ? " disabled" : ""}>${o.icon ? icon(o.icon) : ""}<span class="tx"><b style="font-weight:${o.sub ? 500 : 400}">${esc(o.name)}</b>${o.sub ? `<small>${esc(o.sub)}</small>` : ""}</span>${o.on ? icon("check", "tick") : ""}</button>`).join("");
+    el.innerHTML = list.map((o) => `<button type="button" class="opt${o.apart ? " apart" : ""}" ${o.apart ? `role="menuitem"` : `role="menuitemradio" aria-checked="${o.on}"`} data-pick="${esc(o.id)}"${o.off ? " disabled" : ""}>${o.icon ? icon(o.icon) : ""}<span class="tx"><b${o.sub ? "" : ` class="plain"`}>${esc(o.name)}</b>${o.sub ? `<small>${esc(o.sub)}</small>` : ""}</span>${o.on ? icon("check", "tick") : ""}</button>`).join("");
     box.appendChild(el);
     const r = from.getBoundingClientRect();
     el.style.left = `${Math.max(8, Math.min(r.right - el.offsetWidth, innerWidth - el.offsetWidth - 8))}px`;
@@ -368,7 +381,13 @@ ${(people?.members ?? []).map((m) => row(face(m), m.name, m.email, mayInvite && 
     queue = queue.then(async () => {
       note = null;
       try {
+        // Who may open it was chosen here: its own public address closes first, so nothing stays open behind.
+        if (address && "active" in change) {
+          await address.close();
+          address = null;
+        }
         share = await call(api, "PUT", change);
+        changed?.();
       } catch (e) {
         note = { at: "link", text: e.message, bad: true };
       }
@@ -421,7 +440,12 @@ ${(people?.members ?? []).map((m) => row(face(m), m.name, m.email, mayInvite && 
       paint();
       $(view !== "main" ? "[data-back]" : from === "views" ? "[data-views]" : "[data-people]").focus({ focusVisible: false });
     }
-    if ("copy" in b.dataset) void copy(isLive() ? share.link.url : share.app_url, b.querySelector("span"));
+    if ("copy" in b.dataset) void copy(isLive() ? share.link.url : (address?.url ?? share.app_url), b.querySelector("span"));
+    if ("address" in b.dataset) void save({ active: true });
+    if ("more" in b.dataset) {
+      box.close();
+      more();
+    }
     if ("copyPassword" in b.dataset) void copy($("[name=password]").value, b);
   });
   box.addEventListener("input", (e) => {

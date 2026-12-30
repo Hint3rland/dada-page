@@ -1,6 +1,6 @@
 import express from "express";
 import type { Server } from "node:http";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ArtifactServerBridge } from "../src/artifact-server.ts";
 import { createApp } from "../src/app.ts";
 import { loadConfig } from "../src/config.ts";
@@ -11,7 +11,7 @@ import { emailAllowed, newPassword } from "../src/share-links.ts";
 import { Browser, connectAgent, fakeBridge, listen, signInWithCode } from "./helpers.ts";
 
 /**
- * A Doc, a Sheet and a Canvas shared by link with people who have no account.
+ * A Doc, a Sheet, a Canvas, a Web page and a Deck shared by link with people who have no account.
  * Camille owns the team. Sam edits the project, Léa only looks at it, Nora is a member outside it.
  */
 const PORT = 4971;
@@ -34,6 +34,9 @@ describe("a page shared by link", () => {
   const mailer = new LogMailer();
   const people: Record<string, Browser> = {};
   const id: Record<string, string> = {};
+  /** The accounts a Web page was read as, the last one at the end. */
+  const readAs: string[] = [];
+  let deckHtml = true;
   let server: Server;
   let connector: { url: string; close: () => void };
 
@@ -64,6 +67,12 @@ describe("a page shared by link", () => {
         markdown: `# Le lieu\n\nLe quai, la nuit. <script>x</script>\n\n![Quai](${base}/id/write/api/docs/${req.params.id}/files/${FILE})\n\n![Autre](${base}/id/write/api/docs/autre/files/${FILE})\n\n[piège](javascript:alert(1))`,
       }),
     );
+    // A Web page and a Deck are both published as a page: the same address gives their HTML.
+    c.get("/internal/export/page/:id", (req, res) => {
+      readAs.push(String(JSON.parse(Buffer.from(req.get("authorization")!.split(".")[1]!, "base64url").toString()).sub));
+      res.json({ name: "Page", html: `<!doctype html><title>${req.params.id}</title><h1>Nuit blanche</h1><script>document.title = "ok"</script>` });
+    });
+    c.get("/internal/export/deck/:id", (req, res) => void res.json({ deck: { title: "Pitch", slides: [] }, ...(deckHtml ? { html: `<!doctype html><title>${req.params.id}</title>` } : {}) }));
     c.get("/internal/export/write/:id/files/:name", (_req, res) => void res.type("png").send(Buffer.from("PNG")));
     connector = await listen(c);
 
@@ -92,6 +101,12 @@ describe("a page shared by link", () => {
       return (await r.json()) as Json;
     };
     id.write = "doc_note";
+    id.page = "art_site";
+    id.deck = "art_deck";
+    lib.upsertItem(owner, { kind: "page", ref: "art_site", title: "Site du film", folderId: project });
+    // Listed twice, as a page that nobody filed and as a deck in the project.
+    lib.upsertItem(owner, { kind: "page", ref: "art_deck", title: "Pitch" });
+    lib.upsertItem(owner, { kind: "deck", ref: "art_deck", title: "Pitch", folderId: project });
     id.sheet = (await make("/id/api/sheet", { title: "Planning", folder_id: project })).sheet.id;
     await make(`/id/api/sheet/${id.sheet}/edit`, {
       changes: [
@@ -157,6 +172,168 @@ describe("a page shared by link", () => {
     const board = await (await visitor().get(await share("board", { lock: "public" }))).text();
     expect(board).toContain("<svg");
     expect(board).not.toContain("<script");
+  });
+
+  describe("for a Web page and a Deck, which run their own code", () => {
+    const frame = (b: Browser, path: string, headers: Record<string, string> = {}) => fetch(`${base}${path}/page`, { redirect: "manual", headers: { cookie: b.cookie, ...headers } });
+    /** The address of the frame, as the page gives it. */
+    const frameOf = async (b: Browser, path: string) => /<iframe src="([^"]+)"/.exec(await (await b.get(path)).text())![1]!;
+
+    it("shows them in a closed frame, under the same bar as the others", async () => {
+      for (const kind of ["page", "deck"]) {
+        const path = await share(kind, { lock: "public" });
+        const r = await visitor().get(path);
+        const html = await r.text();
+        expect(r.status, kind).toBe(200);
+        expect(html).toContain(`src="${path}/page"`);
+        expect(html).not.toContain("allow-same-origin");
+        expect(html).not.toContain("Nuit blanche");
+        expect(r.headers.get("content-security-policy")).toMatch(/default-src 'none'.*frame-src 'self'/);
+        const inside = await frame(visitor(), path, { "sec-fetch-dest": "iframe" });
+        expect(inside.status).toBe(200);
+        expect(await inside.text()).toContain("Nuit blanche");
+        // Without our origin, even if its address is opened some other way, and in no one else's page.
+        const policy = inside.headers.get("content-security-policy")!;
+        expect(policy).toMatch(/^sandbox allow-scripts/);
+        expect(policy).not.toContain("allow-same-origin");
+        expect(policy).toContain("frame-ancestors 'self'");
+        expect(inside.headers.get("cache-control")).toBe("no-store");
+        expect(inside.headers.get("referrer-policy")).toBe("no-referrer");
+        expect((await frame(visitor(), path, { "sec-fetch-dest": "document" })).headers.get("location")).toBe(path);
+      }
+      // The frame is for these two only.
+      const doc = await share("write", { lock: "public" });
+      expect((await visitor().get(doc)).headers.get("content-security-policy")).not.toContain("frame-src");
+      expect((await frame(visitor(), doc)).status).toBe(404);
+    });
+
+    it("keeps the frame behind the same lock", async () => {
+      for (const kind of ["page", "deck"]) {
+        const path = await share(kind, { lock: "password", password: "tulip-canoe-lamp-42" });
+        const v = visitor();
+        expect((await v.get(path)).status).toBe(401);
+        expect((await frame(v, path)).status).toBe(401);
+        await v.post(`${path}/password`, { password: "tulip-canoe-lamp-42" });
+        expect((await frame(v, path)).status).toBe(200);
+        // A browser may keep the cookie from a page without an origin: the frame's address is enough, for this lock only.
+        const src = await frameOf(v, path);
+        const bare = async (address: string) => (await visitor().get(address)).status;
+        expect(await bare(src)).toBe(200);
+        expect(await bare(`${path}/page?k=x`)).toBe(401);
+        expect(await bare(src.replace("/page?", "?"))).toBe(401);
+        expect(await bare(src.replace(path, await share(kind === "page" ? "deck" : "page", { lock: "password" })))).toBe(401);
+        vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 61 * 60_000 });
+        expect(await bare(src)).toBe(401);
+        // The page reloads itself in a tab left open: the visitor's own pass still counts.
+        expect((await v.get(src)).status).toBe(200);
+        vi.useRealTimers();
+        await share(kind, { lock: "email", allowed: ["ines@client.test"] });
+        expect(await bare(src)).toBe(401);
+        await settle();
+        expect((await frame(v, path)).status).toBe(401);
+        await v.post(`${path}/email`, { email: "ines@client.test" });
+        await settle();
+        expect((await v.post(`${path}/code`, { code: "00000000" })).status).toBe(401);
+        await v.post(`${path}/code`, { code: lastCode() });
+        expect((await v.get(path)).status).toBe(200);
+        expect((await frame(v, path)).status).toBe(200);
+        const invited = await frameOf(v, path);
+        await share(kind, { allowed: ["@partner.test"] });
+        expect((await frame(v, path)).status).toBe(401);
+        expect((await visitor().get(invited)).status).toBe(401);
+        await share(kind, { active: false });
+        expect((await frame(v, path)).status).toBe(410);
+      }
+    });
+
+    it("is read only for people invited to it, and makes them no account", async () => {
+      for (const kind of ["page", "deck"]) {
+        for (const level of ["edit", "suggest", "comment"]) expect((await api("camille", kind, { lock: "email", allowed: ["max@client.test"], levels: { "max@client.test": level } })).status, `${kind} ${level}`).toBe(400);
+        const path = await share(kind, { lock: "email", allowed: ["max@client.test"], levels: { "max@client.test": "view" } });
+        const v = visitor();
+        await settle();
+        await v.post(`${path}/email`, { email: "max@client.test" });
+        await settle();
+        await v.post(`${path}/code`, { code: lastCode() });
+        expect((await v.get(path)).status).toBe(200);
+        expect(store.userByEmail("max@client.test")).toBeFalsy();
+        expect((await api("camille", kind)).body.link.guests).toEqual(["max@client.test"]);
+      }
+      const team = await (await people.camille!.get("/id/team")).text();
+      expect(team).toContain("max@client.test");
+      expect(team).toContain("Site du film");
+      expect(team).toContain("Pitch");
+    });
+
+    it("has one link when it is listed both as a page and as a deck", async () => {
+      const path = await share("deck", { lock: "public" });
+      const asPage = async (change?: Json) => {
+        const r = await fetch(`${base}/id/api/share/page/art_deck`, { method: change ? "PUT" : "GET", headers: { cookie: people.camille!.cookie, origin: base, "content-type": "application/json" }, ...(change ? { body: JSON.stringify(change) } : {}) });
+        return (await r.json()) as Json;
+      };
+      expect(await asPage()).toMatchObject({ project: { name: "Film" }, link: { url: `${base}${path}` } });
+      await asPage({ active: false });
+      expect((await api("camille", "deck")).body.link.active).toBe(false);
+      expect((await visitor().get(path)).status).toBe(410);
+      expect(store.db.prepare("SELECT COUNT(*) AS n FROM share_links WHERE ref = 'art_deck'").get()).toEqual({ n: 1 });
+    });
+
+    it("is shared by the people who edit the project, and closes with the page in the archives", async () => {
+      for (const kind of ["page", "deck"]) {
+        const path = await share(kind, { lock: "public" });
+        expect((await api("lea", kind, { lock: "public" })).status).toBe(403);
+        expect((await api("lea", kind)).body).toMatchObject({ can_link: false, link: null });
+        expect((await api("nora", kind)).status).toBe(404);
+        // The Deck is listed a second time outside the project: the archives of the project still close it.
+        const put = store.db.prepare("UPDATE lib_folders SET deleted_at = ? WHERE name = 'Film'");
+        put.run(new Date().toISOString());
+        expect((await visitor().get(path)).status).toBe(404);
+        expect((await frame(visitor(), path)).status).toBe(404);
+        expect((await api("camille", kind)).status).toBe(404);
+        put.run(null);
+        expect((await visitor().get(path)).status).toBe(200);
+      }
+    });
+
+    it("gives its files to take away, unless they are closed", async () => {
+      const page = await share("page", { lock: "public" });
+      expect(await (await visitor().get(page)).text()).toContain(`${page}/get/html`);
+      expect((await visitor().get(`${page}/get/html`)).headers.get("content-disposition")).toContain("Site");
+      const deck = await share("deck", { lock: "public" });
+      expect(await (await visitor().get(deck)).text()).toMatch(/\/get\/pptx.*\/get\/md.*\/get\/html/);
+      await share("page", { allow_download: false });
+      expect((await visitor().get(`${page}/get/html`)).status).toBe(403);
+      // A Deck read from its saved copy has no HTML.
+      deckHtml = false;
+      expect((await visitor().get(`${deck}/get/html`)).status).toBe(502);
+      deckHtml = true;
+    });
+
+    it("still opens when the person who made the link left the project", async () => {
+      const sam = store.userByEmail("sam@studio.test")!.id;
+      const film = lib.itemByRef(store.membershipsOf(sam)[0]!.workspace_id, "page", "art_site")!.folder_id!;
+      store.db.prepare("DELETE FROM share_links WHERE ref = 'art_site'").run();
+      const path = new URL((await api("sam", "page", { active: true, lock: "public" })).body.link.url).pathname;
+      expect((await frame(visitor(), path)).status).toBe(200);
+      expect(readAs.at(-1)).toBe(sam);
+      store.db.prepare("DELETE FROM project_members WHERE user_id = ?").run(sam);
+      expect((await frame(visitor(), path)).status).toBe(200);
+      expect(readAs.at(-1)).toBe(store.userByEmail("camille@studio.test")!.id);
+      lib.access.setMember(film, sam, "editor", store.userByEmail("camille@studio.test")!.id);
+    });
+
+    it("says in the library which pages are open, and how", async () => {
+      const shared = async () => {
+        const { items } = (await (await people.camille!.get("/id/api/library/tree")).json()) as Json;
+        return Object.fromEntries(items.map((i: Json) => [i.ref, i.shared]));
+      };
+      await share("page", { lock: "public" });
+      await share("deck", { lock: "password" });
+      await share("write", { active: false });
+      expect(await shared()).toMatchObject({ art_site: "public", art_deck: "password", doc_note: undefined });
+      await share("page", { active: false });
+      expect((await shared()).art_site).toBeUndefined();
+    });
   });
 
   it("opens with the password, and closes again when it changes", async () => {

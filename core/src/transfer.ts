@@ -655,7 +655,7 @@ export class Transfers {
     const travels = [
       parts.length ? `${parts.join(", ")}.` : tr`Le ${what} est vide.`,
       files ? tr`${plural(files, tr("média"), tr("médias"))} de la médiathèque (${sizeFr(bytes)}), avec leurs tags et leur statut, et les images des pages.` : tr("Les images des pages."),
-      root.parent_id ? tr("Le thème et les liens entre les pages.") : tr("La skill, les règles, le thème, les tâches ouvertes et les liens entre les pages."),
+      root.parent_id ? tr("Le thème et les liens entre les pages.") : tr("Les instructions, les règles, le thème, les tâches ouvertes et les liens entre les pages."),
       access.open
         ? tr`Le ${what} est ouvert à toute l'équipe : il le sera aussi à l'arrivée.`
         : tr`Le ${what} est privé : il le restera à l'arrivée, avec les personnes nommées qui sont aussi dans l'autre organisation.`,
@@ -963,12 +963,12 @@ export class Transfers {
         kind: SKILL_KIND,
         ref: newRoot.id,
         file: SKILL_FILE,
-        title: `Skill · ${newRoot.name}`,
+        title: `Instructions · ${newRoot.name}`,
         content: rw(m.skill),
         person: a.user,
         agent: null,
       });
-    } else if (m.skill) notes.push(tr("La skill du projet n'a pas été reprise : le dossier est arrivé dans un autre projet, qui garde la sienne."));
+    } else if (m.skill) notes.push(tr("Les instructions du projet n'ont pas été reprises : le dossier est arrivé dans un autre projet, qui garde les siennes."));
     if (m.rules && isNewProject) this.d.work.setRules(newRoot.id, { publish: m.rules.publish as never, confirm: m.rules.confirm as never });
     if (m.tasks.length && isNewProject) {
       const taskMap = new Map<string, string>();

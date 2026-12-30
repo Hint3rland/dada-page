@@ -1,0 +1,268 @@
+From 83f785490712880c6628167de643e48bc93a025a Mon Sep 17 00:00:00 2001
+From: christophedbr <88616489+christophedbr@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 12:07:53 +0000
+Subject: [PATCH] =?UTF-8?q?Dada:=20les=20techniques=20de=20l'=C3=A9quipe?=
+ =?UTF-8?q?=20dans=20le=20menu?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/web/src/dada/core-pages.tsx |  23 ++++++-
+ apps/web/src/dada/dada-shell.tsx |  14 ++++-
+ apps/web/src/dada/i18n.ts        |   1 +
+ apps/web/src/dada/icons.tsx      |   2 +
+ tests/browser/dada-techniques.ts | 104 +++++++++++++++++++++++++++++++
+ 5 files changed, 139 insertions(+), 5 deletions(-)
+ create mode 100644 tests/browser/dada-techniques.ts
+
+diff --git a/apps/web/src/dada/core-pages.tsx b/apps/web/src/dada/core-pages.tsx
+index 075a0d2..ab24648 100644
+--- a/apps/web/src/dada/core-pages.tsx
++++ b/apps/web/src/dada/core-pages.tsx
+@@ -35,10 +35,11 @@ export function withoutEmbed(path: string): string {
+ }
+ 
+ function isCorePage(path: string): boolean {
+-  return /^\/id\/(projects|mediatheque|tasks|proposals|versions|inbox|agents|roles|folders|transfer\/(send|in|import)|skills|settings\/skills|rules\/questions)(\/|$|\?)/.test(path);
++  return /^\/id\/(projects|mediatheque|techniques|tasks|proposals|versions|inbox|agents|roles|folders|transfer\/(send|in|import)|skills|settings\/skills|rules\/questions)(\/|$|\?)/.test(path);
+ }
+ 
+ const isMedia = (path: string): boolean => /^\/id\/mediatheque(\/|\?|$)/.test(path);
++const isTechnique = (path: string): boolean => /^\/id\/techniques(\/|\?|$)/.test(path);
+ 
+ /** Unread notifications in the inbox, refreshed every minute and when the window comes back. */
+ export function useInboxCount(enabled: boolean, seen: unknown, projectId: string | null = null): number {
+@@ -64,6 +65,21 @@ export function useInboxCount(enabled: boolean, seen: unknown, projectId: string
+   return unread;
+ }
+ 
++/** Techniques belong to the team: a guest has no such row. An older core does not know them: no row either. */
++export function useTechniques(enabled: boolean): boolean {
++  const [shown, setShown] = useState(false);
++  useEffect(() => {
++    if (!enabled) return;
++    let current = true;
++    fetch("/id/api/techniques/count", { credentials: "same-origin" })
++      .then((r) => (r.ok ? r.json() : null))
++      .then((data: { team?: boolean } | null) => { if (current) setShown(data?.team === true); })
++      .catch(() => undefined);
++    return () => { current = false; };
++  }, [enabled]);
++  return shown;
++}
++
+ /** True when Dada core runs beside the library. */
+ export function useCore(): boolean {
+   const [present, setPresent] = useState(false);
+@@ -273,9 +289,12 @@ export function CoreView({
+         <button aria-label={t("Menu")} className="dada-b dada-b--icon dada-mobile" onClick={onMenu} type="button"><Icon name="side" /></button>
+         <ChatButton />
+         {onOpenSide !== null ? <button aria-label={t("Déplier la barre latérale")} className="dada-b dada-b--icon dada-desktop" onClick={onOpenSide} type="button"><Icon name="side" /></button> : null}
+-        {!inProject && !ownBar && (up !== null || onBack !== null) ? <button aria-label={t("Retour")} className="dada-b dada-b--icon" onClick={goBack} title={t("Retour")} type="button"><Icon name="back" /></button> : null}
++        {!inProject && !ownBar && !(isTechnique(path) && up === null) && (up !== null || onBack !== null) ? <button aria-label={t("Retour")} className="dada-b dada-b--icon" onClick={goBack} title={t("Retour")} type="button"><Icon name="back" /></button> : null}
+         {isMedia(path) ? (
+           <span className="dada-pagename dada-pagename--project"><Icon name="image" /><span>{t("Médias")}</span></span>
++        ) : isTechnique(path) ? (
++          // One technique says its own title, big: the bar says where it is.
++          <span className="dada-pagename dada-pagename--project"><Icon name="technique" /><span>{t("Skills")}</span></span>
+         ) : inProject ? (
+           // One top bar for the whole project: the project first, a link back to it, then what this page is.
+           <span className="dada-pagename dada-pagename--project">
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index cdacd59..090b2e2 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -19,7 +19,7 @@ import { DadaComments } from "./comments.tsx";
+ import { ReviewPreview } from "../review/review-preview.tsx";
+ import { setTabIcon } from "./favicon.ts";
+ 
+-import { CoreView, coreHref, readCorePath, useCore, useInboxCount, useOpenProposals } from "./core-pages.tsx";
++import { CoreView, coreHref, readCorePath, useCore, useInboxCount, useOpenProposals, useTechniques } from "./core-pages.tsx";
+ import { DraftFrame, publishKept, StreamFrame, useStreamingDraft } from "./live-draft.tsx";
+ import { HereAvatars, HereOnScreen, type HerePerson, useHereRoom } from "./here.tsx";
+ import { Icon, type IconName } from "./icons.tsx";
+@@ -224,6 +224,7 @@ export function DadaShell({
+     document.head.appendChild(script);
+   }, [hasCore]);
+   const unread = useInboxCount(hasCore, corePath);
++  const techniques = useTechniques(hasCore);
+   const openCore = useCallback((path: string): void => {
+     window.history.pushState(null, "", coreHref(path));
+     setCorePath(path);
+@@ -443,6 +444,7 @@ export function DadaShell({
+     ? { id: hereProject.id, title: hereProject.title }
+     : corePath?.startsWith("/id/inbox") === true ? { id: "inbox", title: t("Boîte de réception") }
+       : corePath?.startsWith("/id/mediatheque") === true ? { id: "media", title: t("Médias") }
++      : corePath?.startsWith("/id/techniques") === true ? { id: "techniques", title: t("Skills") }
+       : route.folderId === UNFILED || ((route.artifactId !== null || route.doc != null) && settingsPath === null && corePath === null) ? { id: "unfiled", title: t("À ranger") }
+         : { id: "home", title: t("Accueil") };
+   // The chat is for the work in a project or in À ranger: Accueil, the inbox, the members and the settings show none (owner, 21 Dec).
+@@ -464,14 +466,14 @@ export function DadaShell({
+   useEffect(() => {
+     setChatUnread(0);
+     setChatWorking(false);
+-    if (placeId !== "home" && placeId !== "inbox" && placeId !== "media") agent.show();
++    if (placeId !== "home" && placeId !== "inbox" && placeId !== "media" && placeId !== "techniques") agent.show();
+   // eslint-disable-next-line react-hooks/exhaustive-deps
+   }, [placeId]);
+   const onHome = settingsPath === null && corePath === null && route.artifactId === null && route.projectId === null && (route.folderId ?? null) === null && editing === null;
+   const whoName = session.principal.displayName === "Local administrator" ? t("Administrateur") : (session.principal.displayName ?? t("Connecté"));
+ 
+   // One selected row at a time (owner, 22 Dec): on the inbox, the members or the media, that row and not the project too.
+-  const onTopRow = corePath?.startsWith("/id/inbox") === true || corePath?.startsWith("/id/mediatheque") === true || coreTab === "/proposals" || settingsPath !== null;
++  const onTopRow = corePath?.startsWith("/id/inbox") === true || corePath?.startsWith("/id/mediatheque") === true || corePath?.startsWith("/id/techniques") === true || coreTab === "/proposals" || settingsPath !== null;
+   const onTeam = settingsPath === "/review/settings/team";
+   // The folder on screen, or the one that holds the page on screen.
+   const pageFolder = route.artifactId === null ? docItem?.folder_id : tree?.items.find((item) => item.ref === route.artifactId)?.folder_id;
+@@ -515,6 +517,12 @@ export function DadaShell({
+           <Icon name="image" /><span>{t("Médias")}</span>
+         </button>
+       ) : null}
++      {/* The team's recipes, at the root of the organisation: never inside a project (owner, 28 Dec). */}
++      {techniques ? (
++        <button className={`dada-si ${corePath?.startsWith("/id/techniques") ? "is-sel" : ""}`} onClick={() => openCore("/id/techniques")} type="button">
++          <Icon name="technique" /><span>{t("Skills")}</span>
++        </button>
++      ) : null}
+       <div className="dada-side__rule" />
+       {tree !== null ? (
+         <FolderTree
+diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
+index f37e0e0..a90de39 100644
+--- a/apps/web/src/dada/i18n.ts
++++ b/apps/web/src/dada/i18n.ts
+@@ -342,6 +342,7 @@ const EN: Readonly<Record<string, string>> = {
+   "Fichiers": "Files",
+   "Médiathèque": "Media library",
+   "Médias": "Media",
++  "Skills": "Skills",
+   "Adresse": "Address",
+   "Canvas libre": "Free canvas",
+   "Bientôt": "Soon",
+diff --git a/apps/web/src/dada/icons.tsx b/apps/web/src/dada/icons.tsx
+index 1a2cbd0..a3ad4a0 100644
+--- a/apps/web/src/dada/icons.tsx
++++ b/apps/web/src/dada/icons.tsx
+@@ -18,6 +18,8 @@ const drawings = {
+   pointer: "<path d=\"M 4.5 3.5 L 13.5 8.25 L 9.25 9.5 L 7.75 13.75 Z\"/>",
+   play: "<path d=\"M 7.375 4.375 L 13.25 7.875 A 1.25 1.25 0 0 1 13.25 10.125 L 7.375 13.625 A 1.25 1.25 0 0 1 5.5 12.5 L 5.5 5.5 A 1.25 1.25 0 0 1 7.375 4.375 Z\"/>",
+   image: "<path d=\"M 4.625 3.375 L 13.375 3.375 A 2.25 2.25 0 0 1 15.625 5.625 L 15.625 12.375 A 2.25 2.25 0 0 1 13.375 14.625 L 4.625 14.625 A 2.25 2.25 0 0 1 2.375 12.375 L 2.375 5.625 A 2.25 2.25 0 0 1 4.625 3.375 Z\"/><path d=\"M 2.375 11.25 L 5.625 8.5 A 1.25 1.25 0 0 1 7.375 8.625 L 12.75 14.625\"/><path d=\"M 10.75 7 A 1.25 1.25 0 1 0 13.25 7 A 1.25 1.25 0 1 0 10.75 7 Z\" fill=\"currentColor\" stroke=\"none\"/>",
++  // Ours, on the same grid: layers, for the team's techniques.
++  technique: "<path d=\"M 9 2.75 L 15.5 6.25 L 9 9.75 L 2.5 6.25 Z\"/><path d=\"M 2.75 9.25 L 9 12.5 L 15.25 9.25\"/><path d=\"M 2.75 12.25 L 9 15.5 L 15.25 12.25\"/>",
+   upload: "<path d=\"M 9 10.75 V 2.375\"/><path d=\"M 5.5 5.875 L 8.125 3.25 A 1.25 1.25 0 0 1 9.875 3.25 L 12.5 5.875\"/><path d=\"M 2.375 11.25 L 2.375 13.375 A 2.25 2.25 0 0 0 4.625 15.625 L 13.375 15.625 A 2.25 2.25 0 0 0 15.625 13.375 L 15.625 11.25\"/>",
+   pen: "<path d=\"M 4.125 14.5 L 6.75 13.625 A 0.625 0.625 0 0 0 7 13.5 L 14.125 6.375 A 1.25 1.25 0 0 0 14.125 4.625 L 13.375 3.875 A 1.25 1.25 0 0 0 11.625 3.875 L 4.5 11 A 0.625 0.625 0 0 0 4.375 11.25 L 3.5 13.875 A 0.5 0.5 0 0 0 4.125 14.5 Z\"/><path d=\"M 10.25 5.375 L 12.625 7.75\"/>",
+   deck: "<path d=\"M 4.375 5.875 H 11.625 A 2 2 0 0 1 13.625 7.875 V 13.625 A 2 2 0 0 1 11.625 15.625 H 4.375 A 2 2 0 0 1 2.375 13.625 V 7.875 A 2 2 0 0 1 4.375 5.875 Z\"/><path d=\"M 5.375 5.875 V 3.875 A 1.5 1.5 0 0 1 6.875 2.375 H 14.125 A 1.5 1.5 0 0 1 15.625 3.875 V 11.125 A 1.5 1.5 0 0 1 14.125 12.625 H 13.625\"/>",
+diff --git a/tests/browser/dada-techniques.ts b/tests/browser/dada-techniques.ts
+new file mode 100644
+index 0000000..73a4c11
+--- /dev/null
++++ b/tests/browser/dada-techniques.ts
+@@ -0,0 +1,104 @@
++// Checks and captures: « Skills » in the side menu, the gallery and one technique, inside the app.
++// Needs core's test/dev-techniques.ts running (port 4782, /tmp/devtechniques/info.json). /id/* is sent to it.
++import {mkdir, readFile} from "node:fs/promises";
++import {chromium, type Page} from "@playwright/test";
++import {createTestInstallation, removeTestInstallation, startTestServer} from "../support/runtime-harness.js";
++
++const out = process.argv[2] ?? "/tmp/techniques-shots";
++const info = JSON.parse(await readFile("/tmp/devtechniques/info.json", "utf8")) as {port: number; cookies: Record<string, string>};
++const core = `http://localhost:${info.port}`;
++process.env["DADA_INTERNAL_SECRET"] = "s3cret";
++const installation = await createTestInstallation();
++const server = await startTestServer(installation);
++const browser = await chromium.launch({headless: true, executablePath: process.env["CHROMIUM_PATH"] ?? "/opt/pw-browsers/chromium"});
++const errors: string[] = [];
++const check = (ok: boolean, what: string): void => { console.log(ok ? "ok  " : "FAIL", what); if (!ok) errors.push(what); };
++
++const open = async (who: string, view: {width: number; height: number; dark?: boolean; lang?: string; older?: boolean}): Promise<Page> => {
++  const lang = view.lang ?? "fr";
++  const ctx = await browser.newContext({colorScheme: view.dark === true ? "dark" : "light", deviceScaleFactor: 2, viewport: {height: view.height, width: view.width}});
++  ctx.setDefaultTimeout(10_000);
++  await ctx.addInitScript(([l, dark]) => { try { localStorage.setItem("dada-lang", l as string); localStorage.setItem("artifact-review-theme", dark === true ? "moon" : "dawn"); } catch { /* sandboxed frame */ } }, [lang, view.dark === true] as const);
++  const page = await ctx.newPage();
++  page.on("pageerror", (e) => { if (!/ViewTransition/.test(e.message)) errors.push(e.message); });
++  await page.route(/\/id\//, async (route) => {
++    const url = new URL(route.request().url());
++    if (url.pathname.endsWith("/stream")) { await route.abort(); return; }
++    if (view.older === true && url.pathname.startsWith("/id/api/techniques")) { await route.fulfill({status: 404, body: "{}"}); return; }
++    const response = await route.fetch({url: `${core}${url.pathname}${url.search}`, maxRedirects: 0, headers: {...route.request().headers(), cookie: `${info.cookies[who] ?? ""}; dada-lang=${lang}`, origin: core}});
++    await route.fulfill({response});
++  });
++  await page.goto(`${server.baseUrl}/review`);
++  await page.locator(".dada-si").first().waitFor({state: "attached"});
++  return page;
++};
++const row = (page: Page) => page.locator(".dada-side .dada-si", {hasText: "Skills"});
++
++const member = async (): Promise<void> => {
++  const page = await open("camille", {height: 860, width: 1440});
++  await row(page).click();
++  const frame = page.frameLocator("iframe.dada-core-frame");
++  await frame.locator(".tq-card").first().waitFor();
++  await page.waitForTimeout(700);
++  check(await page.locator(".dada-side .is-sel").count() === 1 && await row(page).evaluate((e) => e.classList.contains("is-sel")), "only « Skills » is lit in the menu");
++  check(await page.locator(".dada-agent:visible").count() === 0, "no chat beside the gallery");
++  await page.screenshot({path: `${out}/1-galerie.png`});
++  await frame.locator(".tq-card", {hasText: "rendu 3D"}).click();
++  await frame.locator(".tq-sheet h1").waitFor();
++  await page.waitForTimeout(700);
++  check(new URL(page.url()).href.includes("techniques"), "the address names the technique, to send it to someone");
++  await page.screenshot({path: `${out}/2-fiche.png`});
++  const address = page.url();
++  await page.reload();
++  await frame.locator(".tq-sheet h1").waitFor();
++  check(page.url() === address, "a reload stays on it");
++  await page.getByRole("button", {name: "Retour"}).click();
++  await frame.locator(".tq-card").first().waitFor();
++  check(true, "the arrow at the top goes back to the gallery");
++  await frame.locator(".tq-card", {hasText: "logo"}).click();
++  await frame.locator(".tq-film-go").click();
++  await page.waitForTimeout(1200);
++  check(await frame.locator(".tq-film video").evaluate((v) => (v as HTMLVideoElement).currentTime > 0.3), "a film plays inside the app");
++  await page.screenshot({path: `${out}/3-film.png`});
++  await page.locator(".dada-side .dada-si").first().click();
++  await page.waitForTimeout(400);
++  check(!await row(page).evaluate((e) => e.classList.contains("is-sel")), "Accueil lights Accueil");
++};
++const phone = async (): Promise<void> => {
++  const page = await open("camille", {height: 844, width: 390});
++  await page.getByRole("button", {name: "Menu"}).first().click();
++  await row(page).click();
++  const frame = page.frameLocator("iframe.dada-core-frame");
++  await frame.locator(".tq-card").first().waitFor();
++  await page.waitForTimeout(700);
++  await page.screenshot({path: `${out}/4-telephone-galerie.png`});
++  await frame.locator(".tq-card", {hasText: "rendu 3D"}).click();
++  await frame.locator(".tq-sheet h1").waitFor();
++  await page.waitForTimeout(700);
++  check(await frame.locator("html").evaluate((e) => e.scrollWidth <= e.clientWidth), "phone: nothing is wider than the screen");
++  await page.screenshot({path: `${out}/5-telephone-fiche.png`});
++};
++const dark = async (): Promise<void> => {
++  const page = await open("camille", {dark: true, height: 860, lang: "en", width: 1440});
++  await row(page).click();
++  await page.frameLocator("iframe.dada-core-frame").locator(".tq-card").first().waitFor();
++  await page.waitForTimeout(700);
++  await page.screenshot({path: `${out}/6-sombre-anglais.png`});
++};
++const others = async (): Promise<void> => {
++  const [guest, older] = await Promise.all([open("lea", {height: 860, width: 1440}), open("camille", {height: 860, older: true, width: 1440})]);
++  await guest.waitForTimeout(1000);
++  check(await row(guest).count() === 0, "a guest has no « Skills »");
++  check(await row(older).count() === 0, "nor does someone whose core is older");
++};
++
++try {
++  await mkdir(out, {recursive: true});
++  await Promise.all([member(), phone(), dark(), others()]);
++} finally {
++  await browser.close();
++  await server.stop();
++  await removeTestInstallation(installation);
++}
++console.log(errors.length === 0 ? "all good" : errors.join("\n"));
++process.exit(errors.length === 0 ? 0 : 1);
+-- 
+2.43.0
+

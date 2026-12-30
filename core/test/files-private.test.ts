@@ -156,6 +156,17 @@ describe("private files of a project", () => {
     expect((await anyone(read)).status).toBe(200);
   });
 
+  it("shows the real page of a deck to confirm, with a private photo on it", async () => {
+    const deck = (title: string) => JSON.stringify({ title: "Point", slides: [{ id: "a", layout: "image", title, image: photo }] });
+    lib.upsertItem(owner, { kind: "deck", ref: "dck_family", title: "Point", folderId: family });
+    await call(camille.email, "/id/api/versions", { kind: "deck", ref: "dck_family", title: "Point", content: deck("Avant") });
+    const { proposal } = (await call(camille.email, "/id/api/proposals", { kind: "deck", ref: "dck_family", content: deck("Après"), render: `<p>Vraies slides</p><img src="${photo}">` })).body;
+    const shown = await (await browsers.camille!.get(`/id/proposals/${proposal.id}`)).text();
+    expect(shown).toContain("Vraies slides");
+    expect(shown).toContain(`${idOf(photo)}~`);
+    await browsers.camille!.post(`/id/proposals/${proposal.id}/refuse`, {});
+  });
+
   it("puts private files in a .zip only with the key of each one, or the session of a person who sees them", async () => {
     const [a, b] = [idOf(photo), idOf(onPage)];
     const [until, signA] = access.key(a).split(".") as [string, string];

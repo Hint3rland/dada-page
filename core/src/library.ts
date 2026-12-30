@@ -179,6 +179,8 @@ export class Library {
   readonly access: ProjectAccess;
   /** The pages someone was invited to. Set by the app; it adds rights on those pages only, never on a folder. */
   pageGrants: (userId: string) => PageGrant[] = () => [];
+  /** The team's pages open to people outside by a link, with its lock. Set by the app (share-links.ts). */
+  openLinks: (workspaceId: string) => ReadonlyMap<string, string> = () => new Map();
   constructor(readonly db: DatabaseSync) {
     db.exec(SCHEMA);
     const cols = (db.prepare("PRAGMA table_info(lib_folders)").all() as { name: string }[]).map((c) => c.name);
@@ -275,6 +277,13 @@ export class Library {
   /** Every line of the library about a page, in any team. */
   private itemsByRef(ref: string, kinds: readonly ItemKind[]): Item[] {
     return this.db.prepare(`SELECT * FROM lib_items WHERE ref = ? AND kind IN (${kinds.map(() => "?").join(", ")})`).all(ref, ...kinds) as unknown as Item[];
+  }
+
+  /** The line of a page in this team. For a Deck listed twice (as a page and as a deck): the filed one, then the deck's. */
+  lineOf(workspaceId: string, kind: ItemKind, ref: string): Item | null {
+    const rows = this.itemsByRef(ref, sameThing(kind)).filter((i) => i.workspace_id === workspaceId);
+    const rank = (i: Item) => (i.folder_id ? 0 : 2) + (i.kind === "page" ? 1 : 0);
+    return rows.sort((a, b) => rank(a) - rank(b))[0] ?? null;
   }
 
   /** Filing or moving a page changes who sees it: the person must already be able to change it where it is. */

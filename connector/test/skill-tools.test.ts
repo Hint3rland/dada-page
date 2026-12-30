@@ -30,7 +30,7 @@ describe("shared skills tools", () => {
         };
       if (path === "/proposals" && method === "POST") {
         sent.push({ path, body });
-        return { revised: false, proposal: { id: "prp_2", title: "Skill · Aube", link: "/id/proposals/prp_2" } };
+        return { revised: false, proposal: { id: "prp_2", title: "Instructions · Aube", link: "/id/proposals/prp_2" } };
       }
       throw new Error(`unexpected ${method} ${path}`);
     },
@@ -40,7 +40,7 @@ describe("shared skills tools", () => {
     const c = await connect(createServer({ client: {} as ArtifactServerClient, library: lib }));
     const out = text(await c.callTool({ name: "read_skills", arguments: { project: "aube" } }));
     expect(out).toContain("Une tâche à la fois.");
-    expect(out).toContain("This project has no skill yet. Offer the person, once");
+    expect(out).toContain("This project has no instructions yet. Offer the person, once");
     expect(out).toContain('do not propose again: "Tout en anglais"');
   });
 

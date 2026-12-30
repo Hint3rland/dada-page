@@ -40,7 +40,7 @@ function filmProject(): ReadinessFacts {
       { id: "tsk_3", title: "Essai scène 2", status: "review", assignee: "agt_x", holder: "agt_x", updated_at: daysAgo(3), waits_for: [] },
       { id: "tsk_4", title: "Essai scène 3", status: "review", assignee: "agt_x", holder: "agt_x", updated_at: daysAgo(0.2), waits_for: [] },
     ],
-    proposals: [{ id: "prp_1", title: "Skill · Aube", kind: "skill", created_at: daysAgo(2) }],
+    proposals: [{ id: "prp_1", title: "Instructions · Aube", kind: "skill", created_at: daysAgo(2) }],
   };
 }
 
@@ -58,7 +58,7 @@ describe("prêt à reprendre", () => {
     expect(by.owners!.things.map((t) => t.title)).toEqual(["Scène 1"]);
     expect(by.blocked!.things[0]).toMatchObject({ title: "Scène 1", note: "attend « Repérages »" });
     expect(by.review!.detail).toBe("2 tâches attendent une validation, la plus ancienne depuis 3 jours.");
-    expect(by.proposals!.things[0]).toMatchObject({ title: "Skill · Aube", note: "depuis 2 jours", link: "/id/proposals/prp_1" });
+    expect(by.proposals!.things[0]).toMatchObject({ title: "Instructions · Aube", note: "depuis 2 jours", link: "/id/proposals/prp_1" });
     expect(r.summary).toBe("Prêt à reprendre : 2 sur 8.");
   });
 

@@ -28,7 +28,7 @@ export const capLabel: Record<Cap, string> = live({
   assign: "Créer et confier des tâches",
   confirm: "Confirmer les propositions",
   members: "Inviter, changer les rôles des personnes",
-  settings: "Régler le projet : accès, règles, rôles, skills",
+  settings: "Régler le projet : accès, règles, rôles, instructions",
 });
 
 export interface RoleDef {

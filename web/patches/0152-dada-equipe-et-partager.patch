@@ -1,0 +1,399 @@
+From c237b9a5d3a26a5a13eed9c46ba7df4451338f01 Mon Sep 17 00:00:00 2001
+From: christophedbr <88616489+christophedbr@users.noreply.github.com>
+Date: Tue, 29 Dec 2026 11:10:37 +0000
+Subject: [PATCH] =?UTF-8?q?Dada:=20=C2=AB=20=C3=89quipe=20=C2=BB=20ouvre?=
+ =?UTF-8?q?=20toujours=20l'organisation,=20=C2=AB=20Partager=20=C2=BB=20le?=
+ =?UTF-8?q?s=20personnes=20du=20projet?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ apps/web/src/dada/core-pages.tsx   |  22 +++---
+ apps/web/src/dada/dada-shell.tsx   |  25 ++++---
+ apps/web/src/dada/folder-menu.css  |   1 +
+ apps/web/src/dada/i18n.ts          |   4 +-
+ apps/web/src/dada/motion.css       |   9 ++-
+ apps/web/src/dada/org-switcher.tsx |  17 +++++
+ apps/web/src/dada/settings.tsx     |   6 +-
+ tests/browser/dada-team-share.ts   | 108 +++++++++++++++++++++++++++++
+ 8 files changed, 169 insertions(+), 23 deletions(-)
+ create mode 100644 tests/browser/dada-team-share.ts
+
+diff --git a/apps/web/src/dada/core-pages.tsx b/apps/web/src/dada/core-pages.tsx
+index ab62653..075a0d2 100644
+--- a/apps/web/src/dada/core-pages.tsx
++++ b/apps/web/src/dada/core-pages.tsx
+@@ -1,7 +1,7 @@
+ import { useCallback, useEffect, useRef, useState } from "react";
+ 
+ import { ChatButton } from "./agent-panel.tsx";
+-import { Icon, type IconName } from "./icons.tsx";
++import { Icon } from "./icons.tsx";
+ import { ProjectIcon } from "./project-icons.tsx";
+ import { t } from "./i18n.ts";
+ 
+@@ -163,6 +163,7 @@ export function CoreView({
+   onNew,
+   onOpenSide,
+   onPath,
++  onProject,
+   onSearch,
+   project,
+   theme,
+@@ -176,6 +177,8 @@ export function CoreView({
+   readonly onMenu: () => void;
+   readonly onOpenSide: (() => void) | null;
+   readonly onPath: (path: string) => void;
++  /** The project's name in the top bar leads back to its pages. */
++  readonly onProject: (folderId: string) => void;
+   /** The app's theme setting; when it changes, the frame looks again at what the app shows. */
+   readonly theme: "dawn" | "moon";
+ }) {
+@@ -259,11 +262,10 @@ export function CoreView({
+   const part = title.split(" · ")[1] ?? "";
+   // The title comes from the server, in the language of the interface.
+   const is = (...names: string[]): boolean => names.some((name) => part === name || part === t(name));
+-  const section: { readonly icon: IconName; readonly label: string } =
+-    part === "" || is("Tâches") ? { icon: "todo", label: t("Tâches") }
+-      : is("Propositions") ? { icon: "tray", label: t("Propositions") }
+-        : is("Membres", "Rôles") ? { icon: "users", label: t("Membres") }
+-          : { icon: "gear", label: t("Réglages du projet") };
++  const section = part === "" || is("Tâches") ? t("Tâches")
++    : is("Propositions") ? t("Propositions")
++      : is("Partage", "Membres", "Rôles") ? t("Partage")
++        : t("Réglages du projet");
+   const quiet = /^\/id\/projects\/[^/?]+\/(members|rules|skills|storage|software|roles)(\/|$|\?)/.test(path);
+   return (
+     <>
+@@ -275,14 +277,14 @@ export function CoreView({
+         {isMedia(path) ? (
+           <span className="dada-pagename dada-pagename--project"><Icon name="image" /><span>{t("Médias")}</span></span>
+         ) : inProject ? (
+-          // One top bar for the whole project: what this page is, then the project, its icon and colour.
++          // One top bar for the whole project: the project first, a link back to it, then what this page is.
+           <span className="dada-pagename dada-pagename--project">
+-            <Icon name={section.icon} /><span>{section.label}</span>
+-            <small>· <ProjectIcon folder={project!} size={14} />{project!.title}</small>
++            <button className="dada-b dada-pagename__up" onClick={() => onProject(project!.id)} type="button"><ProjectIcon folder={project!} /><span>{project!.title}</span></button>
++            <i>/</i><span>{section}</span>
+           </span>
+         ) : <span className="dada-pagename">{title.replace(/ · .*$/, "")}</span>}
+         {ownBar ? null : <span className="dada-sp" />}
+-        {/* Members and the project's settings have nothing to search or create (owner, 18 Dec). */}
++        {/* Partage and the project's settings have nothing to search or create (owner, 18 Dec). */}
+         {inProject && !quiet && !ownBar && onSearch !== undefined ? (
+           <button className="dada-find dada-find--top dada-find--button" style={{ marginLeft: "auto" }} onClick={onSearch} type="button"><Icon name="search" /><span>{t("Chercher")}</span></button>
+         ) : null}
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index 0bc1b55..5cf08e6 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -456,7 +456,8 @@ export function DadaShell({
+   const whoName = session.principal.displayName === "Local administrator" ? t("Administrateur") : (session.principal.displayName ?? t("Connecté"));
+ 
+   // One selected row at a time (owner, 22 Dec): on the inbox, the members or the media, that row and not the project too.
+-  const onTopRow = corePath?.startsWith("/id/inbox") === true || corePath?.startsWith("/id/mediatheque") === true || coreTab === "/proposals" || coreTab === "/members";
++  const onTopRow = corePath?.startsWith("/id/inbox") === true || corePath?.startsWith("/id/mediatheque") === true || coreTab === "/proposals" || settingsPath !== null;
++  const onTeam = settingsPath === "/review/settings/team";
+   // The folder on screen, or the one that holds the page on screen.
+   const pageFolder = route.artifactId === null ? docItem?.folder_id : tree?.items.find((item) => item.ref === route.artifactId)?.folder_id;
+   const hereFolder: string | null = corePath === null && settingsPath === null ? pageFolder ?? routeProject ?? hereProject?.id ?? null : hereProject?.id ?? null;
+@@ -488,13 +489,10 @@ export function DadaShell({
+           {(hereProject === null ? unread : projectUnread) > 0 ? <span className="dada-count dada-count--badge">{(hereProject === null ? unread : projectUnread) > 99 ? "99+" : (hereProject === null ? unread : projectUnread)}</span> : null}
+         </button>
+       ) : null}
+-      {/* The members of the project one is in; at home, the team. The task board is for the agents (owner, 21 Dec). */}
+-      <button
+-        className={`dada-si ${coreTab === "/members" || settingsPath === "/review/settings/team" ? "is-sel" : ""}`}
+-        onClick={() => hasCore && hereProject !== null ? openCore(`/id/projects/${encodeURIComponent(hereProject.id)}/members`) : openSettings("/review/settings/team")}
+-        type="button"
+-      >
+-        <Icon name="users" /><span>{t("Membres")}</span>
++      {/* Always the organisation's team, wherever one is: a row of the menu leads to one place only.
++          The people of a project are behind « Partager », in the project (owner, 29 Dec). */}
++      <button className={`dada-si ${onTeam ? "is-sel" : ""}`} onClick={() => openSettings("/review/settings/team")} type="button">
++        <Icon name="users" /><span>{t("Équipe")}</span>
+       </button>
+       {/* The whole library, from anywhere; inside it, a project is a filter (owner, 22 Dec). */}
+       {hasCore ? (
+@@ -513,7 +511,7 @@ export function DadaShell({
+         />
+       ) : <div className="dada-sh4">{t("Favoris")}</div>}
+       <SideFoot hasCore={hasCore} onBilling={() => openSettings("/review/settings/billing")} onUpdates={() => openSettings("/review/settings/updates")} usage={usage}>
+-        <WhoMenu here={settingsPath} name={whoName} onSettings={openSettings} plan={footPlanLabel(usage)} sections={quickSettings(hasCore, usage.plan !== null || usage.agent !== null)} />
++        <WhoMenu here={onTeam ? null : settingsPath} name={whoName} onSettings={openSettings} plan={footPlanLabel(usage)} sections={quickSettings(hasCore, usage.plan !== null || usage.agent !== null)} />
+       </SideFoot>
+       {sideCompact ? <SideTip /> : null}
+     </aside>
+@@ -547,6 +545,7 @@ export function DadaShell({
+             onMenu={() => setMobileSide(true)}
+             onOpenSide={null}
+             onPath={(next) => { window.history.replaceState(null, "", coreHref(next)); setCorePath(next); }}
++            onProject={(folderId) => navigate({ artifactId: null, folderId, projectId: null, versionId: null })}
+             path={corePath}
+             theme={theme}
+           />
+@@ -608,6 +607,7 @@ export function DadaShell({
+             onOpenSide={null}
+             onLeave={leaveFolder}
+             onMedia={(folderId) => openCore(`/id/mediatheque?folder=${encodeURIComponent(folderId)}`)}
++            onShare={hasCore ? (projectId) => openCore(`/id/projects/${encodeURIComponent(projectId)}/members`) : null}
+             onTreeChanged={refreshTree}
+             tree={tree}
+             projectName={route.folderId === UNFILED ? t("À ranger") : route.folderId != null ? (tree?.folders.find((folder) => folder.id === route.folderId)?.title ?? t("Dossier")) : route.projectId === null ? null : projectName(route.projectId)}
+@@ -726,6 +726,7 @@ function Library({
+   onOpenSide,
+   onLeave,
+   onMedia,
++  onShare,
+   onTreeChanged,
+   projectName,
+   projects,
+@@ -734,6 +735,8 @@ function Library({
+   readonly folder: { readonly id: string; readonly tree: LibraryTree } | null;
+   readonly onLeave: (folder: LibraryFolder) => void;
+   readonly onMedia: (folderId: string) => void;
++  /** Who can open the project: its people, guests and access. Null without core. */
++  readonly onShare: ((projectId: string) => void) | null;
+   readonly onTreeChanged: () => Promise<void>;
+   readonly tree: LibraryTree | null;
+   readonly navigate: (route: Route) => void;
+@@ -973,6 +976,10 @@ function Library({
+               <Icon name="search" />
+               <input aria-label={t("Chercher une page")} id="dada-q" onChange={(event) => setQuery(event.target.value)} placeholder={t("Chercher")} type="search" value={query} />
+             </label>
++            {/* Same word and same meaning as on a page: who can open this (owner, 29 Dec). */}
++            {onShare !== null && here !== undefined && here.parent_id === null ? (
++              <button aria-label={t("Partager « {name} »", { name: here.title })} className="dada-b dada-b--share-project" onClick={() => onShare(here.id)} type="button"><Icon name="share" /><span>{t("Partager")}</span></button>
++            ) : null}
+             <button aria-haspopup="menu" aria-keyshortcuts="N" className="dada-b dada-b--primary" data-new-page="" onClick={onNew} title={`${t("Nouveau")} (N)`} type="button"><Icon name="plus" />{t("Nouveau")}<Icon name="down" size={12} /></button>
+           </>
+         }
+diff --git a/apps/web/src/dada/folder-menu.css b/apps/web/src/dada/folder-menu.css
+index 039a315..3eef2df 100644
+--- a/apps/web/src/dada/folder-menu.css
++++ b/apps/web/src/dada/folder-menu.css
+@@ -51,4 +51,5 @@ button.dada-away__name:hover span { text-decoration: underline; }
+   .dada-top:has(.dada-crumb__more) .dada-find--top { overflow: hidden; }
+   .dada-top:has(.dada-crumb__more) .dada-find--top:not(:focus-within) { width: 34px; }
+   .dada-top:has(.dada-crumb__more) .dada-find--top svg { flex: none; }
++  .dada-b--share-project > span { display: none; }
+ }
+diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
+index 367d306..5c31194 100644
+--- a/apps/web/src/dada/i18n.ts
++++ b/apps/web/src/dada/i18n.ts
+@@ -562,7 +562,9 @@ const EN: Readonly<Record<string, string>> = {
+   "Ton nom, ton adresse et l'apparence.": "Your name, address and appearance.",
+   "Compte": "Account",
+   "Profil": "Profile",
+-  "Les personnes de l'espace, leurs rôles et les invitations.": "People in the workspace, their roles and invitations.",
++  "Toute l'organisation : les membres, les invités et leurs rôles.": "The whole organisation: members, guests and their roles.",
++  "Équipe {name}": "{name} team",
++  "Partage": "Sharing",
+   "Espace": "Workspace",
+   "Les personnes qui peuvent ouvrir les pages réservées à l'équipe.": "People who can open team-only pages.",
+   "Membres": "Members",
+diff --git a/apps/web/src/dada/motion.css b/apps/web/src/dada/motion.css
+index a8709da..e40c6f0 100644
+--- a/apps/web/src/dada/motion.css
++++ b/apps/web/src/dada/motion.css
+@@ -491,9 +491,16 @@
+ .as-artifact-frame.is-beside-index { margin-left: 250px; width: calc(100% - 250px); }
+ @media (max-width: 760px) { .dada-pidx-column { display: none; } .as-artifact-frame.is-beside-index { margin-left: 0; width: 100%; } }
+ @keyframes dn-toc-open { from { opacity: 0; transform: scale(.97); } }
+-/* One top bar for a project's own pages (Tâches, Propositions, Membres, Réglages), like its folders. */
++/* One top bar for a project's own pages (Tâches, Propositions, Partage, Réglages), like its folders. */
+ .dada-pagename--project { align-items: center; display: inline-flex; gap: 7px; min-width: 0; }
+ .dada-pagename--project > svg { color: var(--d-ink-2); flex: none; }
++/* It takes the room there is; a long project name is cut, never the name of the page. */
++.dada-top > .dada-pagename.dada-pagename--project { flex: 0 1 auto; max-width: none; }
++.dada-pagename--project > span, .dada-pagename--project i { flex: none; }
++.dada-pagename--project i { color: var(--d-ink-3); font-style: normal; font-weight: 400; }
++.dada-pagename--project .dada-pagename__up { color: var(--d-ink-2); flex: 0 1 auto; gap: 7px; margin: 0 0 0 -6px; min-width: 0; padding: 0 0 0 6px; }
++.dada-pagename__up > span { line-height: 20px; overflow: hidden; text-overflow: ellipsis; }
++.dada-pagename--project .dada-pagename__up:hover { color: var(--d-ink); }
+ .dada-pagename--project small { align-items: center; color: var(--d-ink-3); display: inline-flex; font-size: 14px; font-weight: 400; gap: 5px; white-space: nowrap; }
+ .dada-find--button { background: none; border: 0; color: var(--d-ink-3); cursor: pointer; font: 14px var(--d-font); }
+ /* The pencil beside the project's name: icon, colour and name in one small panel. */
+diff --git a/apps/web/src/dada/org-switcher.tsx b/apps/web/src/dada/org-switcher.tsx
+index d1f7e51..5a4d7aa 100644
+--- a/apps/web/src/dada/org-switcher.tsx
++++ b/apps/web/src/dada/org-switcher.tsx
+@@ -6,6 +6,23 @@ import { Icon } from "./icons.tsx";
+ 
+ interface OrgLink { readonly name: string; readonly url: string; readonly current: boolean }
+ 
++/** The organisation's name, for the titles that must say whose people they show. Null: self-hosted, or not known yet. */
++export function useOrgName(): string | null {
++  const [name, setName] = useState<string | null>(null);
++  useEffect(() => {
++    let live = true;
++    fetch("/id/api/orgs", { credentials: "same-origin" })
++      .then(async (response) => {
++        if (!response.ok || !live) return;
++        const body = (await response.json()) as { orgs: OrgLink[] };
++        setName(body.orgs.find((org) => org.current)?.name ?? null);
++      })
++      .catch(() => undefined);
++    return () => { live = false; };
++  }, []);
++  return name;
++}
++
+ /**
+  * Top of the sidebar. In a hosted organisation (core answers /id/api/orgs): the organisation's name, and a
+  * menu to go to the person's other organisations, like Slack or Figma. Each one is a separate install;
+diff --git a/apps/web/src/dada/settings.tsx b/apps/web/src/dada/settings.tsx
+index 5b17fd3..0705777 100644
+--- a/apps/web/src/dada/settings.tsx
++++ b/apps/web/src/dada/settings.tsx
+@@ -8,6 +8,7 @@ import { parseSettingsRoute } from "../review/review-routes.ts";
+ import { SettingsContent } from "../review/review-settings.tsx";
+ import { loadLibrary } from "./dada-shell.tsx";
+ import { Icon, type IconName } from "./icons.tsx";
++import { useOrgName } from "./org-switcher.tsx";
+ import { type MotionChoice, readMotion, setMotion, Swap } from "./pond.tsx";
+ import { ACCENTS, readAccent, setAccent } from "./pond2.tsx";
+ import { type Lang, lang, setLang, t } from "./i18n.ts";
+@@ -28,7 +29,7 @@ export interface Section {
+ 
+ const SECTIONS: readonly Section[] = [
+   { description: t("Ton nom, ton adresse et l'apparence."), group: t("Compte"), href: "/review/settings/profile", icon: "user", id: "profile", label: t("Profil") },
+-  { description: t("Les personnes de l'espace, leurs rôles et les invitations."), group: t("Espace"), href: "/review/settings/team", icon: "users", id: "team", label: t("Équipe") },
++  { description: t("Toute l'organisation : les membres, les invités et leurs rôles."), group: t("Espace"), href: "/review/settings/team", icon: "users", id: "team", label: t("Équipe") },
+   { description: t("Chaque agent a son identifiant et agit pour une seule personne, jamais avec plus de droits qu'elle."), group: t("Espace"), href: "/review/settings/agents", icon: "bot", id: "agents", label: t("Agents") },
+   { description: t("Les personnes qui peuvent ouvrir les pages réservées à l'équipe."), group: t("Espace"), href: "/review/settings/members", icon: "users", id: "members", label: t("Membres") },
+   { description: t("Les pages que toute personne avec le lien peut ouvrir."), group: t("Espace"), href: "/review/settings/public-links", icon: "globe", id: "public", label: t("Pages publiques") },
+@@ -109,6 +110,7 @@ export function DadaSettings({
+   readonly theme: "dawn" | "moon";
+ }) {
+   const hasCore = useCore();
++  const orgName = useOrgName();
+   const plan = usePlan(hasCore, 0, true);
+   // The team's agent may sell its own credits: then « Abonnement » shows its plans (owner, 21 Dec).
+   const agentBilling = useAgentBilling(hasCore);
+@@ -192,7 +194,7 @@ export function DadaSettings({
+           <main className="ds-main" key={current.id} onClickCapture={keepInApp}>
+             <header className="ds-head">
+               <div className="ds-head__text">
+-                <h1>{current.label}</h1>
++                <h1>{current.id === "team" && orgName !== null ? t("Équipe {name}", { name: orgName }) : current.label}</h1>
+                 <p>{current.description}</p>
+               </div>
+               {current.id === "members" || current.id === "billing" || current.id === "account" || current.id in CORE_SCREENS ? null : (
+diff --git a/tests/browser/dada-team-share.ts b/tests/browser/dada-team-share.ts
+new file mode 100644
+index 0000000..9babee3
+--- /dev/null
++++ b/tests/browser/dada-team-share.ts
+@@ -0,0 +1,108 @@
++// Checks and captures: « Équipe » is always the organisation's team; the people of a project are behind « Partager ».
++// Needs core's test/dev-people.ts running (port 4779, /tmp/devpeople/info.json). /id/* is sent to it.
++import {mkdir, readFile} from "node:fs/promises";
++import {chromium, type Page} from "@playwright/test";
++import {createTestInstallation, removeTestInstallation, startTestServer} from "../support/runtime-harness.js";
++
++const out = process.argv[2] ?? "/tmp/team-share-shots";
++type Who = "cookie" | "guest" | "member";
++const info = JSON.parse(await readFile("/tmp/devpeople/info.json", "utf8")) as Record<Who, string> & {port: number; project: string};
++const core = `http://localhost:${info.port}`;
++const installation = await createTestInstallation();
++const server = await startTestServer(installation);
++const browser = await chromium.launch({headless: true, executablePath: process.env["CHROMIUM_PATH"] ?? "/opt/pw-browsers/chromium"});
++const failures: string[] = [];
++const check = (ok: boolean, what: string): void => {
++  console.log(ok ? "ok  " : "FAIL", what);
++  if (!ok) failures.push(what);
++};
++const WORDS = {
++  en: {share: "Share", sharing: "Film Nord/Sharing", team: "Team", title: "Studio Nord team", whose: "Studio Nord members · 3"},
++  fr: {share: "Partager", sharing: "Film Nord/Partage", team: "Équipe", title: "Équipe Studio Nord", whose: "Membres de Studio Nord · 3"},
++} as const;
++
++async function newPage(theme: "light" | "dark", lang: "fr" | "en", who: Who, width: number): Promise<Page> {
++  const ctx = await browser.newContext({colorScheme: theme, viewport: {height: 760, width}, deviceScaleFactor: 2});
++  ctx.setDefaultTimeout(15_000);
++  await ctx.addInitScript(([t, l]) => { try { localStorage.setItem("dada-lang", l!); localStorage.setItem("artifact-review-theme", t === "dark" ? "moon" : "dawn"); } catch { /* sandboxed frame */ } }, [theme, lang]);
++  const page = await ctx.newPage();
++  page.on("pageerror", (e) => { if (!/ViewTransition/.test(e.message)) failures.push(e.message); });
++  await page.route(/\/id\//, async (route) => {
++    const url = new URL(route.request().url());
++    const response = await route.fetch({url: `${core}${url.pathname}${url.search}`, headers: {...route.request().headers(), cookie: `${info[who]}; dada-lang=${lang}`, origin: core}});
++    await route.fulfill({response});
++  });
++  return page;
++}
++
++async function run(theme: "light" | "dark", lang: "fr" | "en", who: Who = "cookie", width = 1240): Promise<void> {
++  const page = await newPage(theme, lang, who, width);
++  const w = WORDS[lang];
++  const tag = `${lang}-${theme}${who === "cookie" ? "" : `-${who}`}${width < 700 ? "-mobile" : ""}`;
++  const shot = async (name: string): Promise<void> => {
++    await page.waitForTimeout(700);
++    await page.screenshot({path: `${out}/${name}-${tag}.png`});
++  };
++  // The names of the selected rows, without the count at their end.
++  const selected = async (): Promise<string> => (await page.locator(".dada-side .is-sel").allInnerTexts()).map((text) => text.trim().split("\n")[0]).join(" + ");
++  const share = page.locator(".dada-b--share-project");
++  const row = page.locator(".dada-side .dada-si", {hasText: w.team});
++  const atHome = `${server.baseUrl}/review`;
++  const atProject = `${atHome}?folder=${info.project}`;
++
++  await page.goto(atProject);
++  await share.waitFor();
++  await shot("1-project");
++  await share.click();
++  await page.frameLocator(".dada-core-frame").locator(".share").waitFor();
++  await shot("2-sharing");
++  const bar = page.locator(".dada-pagename--project");
++  check((await bar.innerText()).replace(/\s*\n\s*/g, "").replace(/\s*\/\s*/, "/") === w.sharing, `${tag}: the top bar says whose people: ${w.sharing}`);
++  check((await page.frameLocator(".dada-core-frame").locator("h3").first().innerText()).startsWith(w.whose), `${tag}: the first group says « ${w.whose} »`);
++  if (width >= 700) {
++    if (who === "cookie") check(await selected() === "Film Nord", `${tag}: on its sharing page, the project stays the selected row`);
++    await row.click();
++    await page.locator(".ds-main h1").waitFor();
++    await page.locator(".ds-main h1", {hasText: w.title}).waitFor();
++    check(new URL(page.url()).pathname === "/review/settings/team", `${tag}: from a project, « ${w.team} » opens « ${w.title} »`);
++    check(await selected() === w.team, `${tag}: « ${w.team} » is the only selected row`);
++    if (who === "guest") check(await page.frameLocator("iframe.ds-frame--core").getByText("You are invited to these projects.").isVisible(), `${tag}: a guest reads that these are their projects, not the team`);
++    await shot("3-team");
++    await page.goto(atHome);
++    await row.click();
++    await page.locator(".ds-main h1", {hasText: w.title}).waitFor();
++    check(new URL(page.url()).pathname === "/review/settings/team", `${tag}: from the home page, it opens the same page`);
++    check(await share.count() === 0, `${tag}: no « ${w.share} » outside a project`);
++  }
++  await page.goto(`${atHome}/projets?p=${encodeURIComponent(`/id/projects/${info.project}/members`)}`);
++  const up = page.locator(".dada-pagename__up");
++  await up.waitFor();
++  if (width < 700) {
++    // A long name on a phone: the name is cut, « Sharing » stays whole and the bar does not run over.
++    await up.locator("span").evaluate((node) => { node.textContent = "Vitrines d'hiver et catalogue de printemps"; });
++    await shot("4-long-name");
++    check(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${tag}: a long project name does not widen the page`);
++  }
++  await up.click();
++  await share.waitFor();
++  check(new URL(page.url()).searchParams.get("folder") === info.project, `${tag}: the project's name in the top bar leads back to it`);
++  // Requests still on their way when the page closes are not a failure.
++  await page.unrouteAll({behavior: "ignoreErrors"});
++  await page.context().close();
++}
++
++try {
++  await mkdir(out, {recursive: true});
++  const runs = await Promise.allSettled([run("light", "en"), run("dark", "en"), run("light", "fr"), run("light", "en", "cookie", 390), run("light", "en", "guest"), run("light", "en", "member")]);
++  for (const result of runs) if (result.status === "rejected") failures.push(String(result.reason).slice(0, 500));
++} finally {
++  await browser.close();
++  await server.stop();
++  await removeTestInstallation(installation).catch(() => undefined);
++}
++if (failures.length > 0) {
++  console.error(failures.join("\n"));
++  process.exit(1);
++}
++console.log("all good");
++process.exit(0);

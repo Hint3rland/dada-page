@@ -159,6 +159,7 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
       const sets = new Set(library.setFolders(viewer));
       const favorites = library.favorites(viewer);
       const media = library.mediaCounts(viewer.workspaceId);
+      const links = library.openLinks(viewer.workspaceId);
       // Pictures for the folders' cards: an agent has no use for them.
       const thumbs = res.locals.browser ? library.mediaThumbs(viewer.workspaceId) : new Map<string, string[]>();
       return {
@@ -174,7 +175,7 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
           ...(thumbs.has(f.id) ? { thumbs: thumbs.get(f.id) } : {}),
           ...(f.parent_id ? {} : { role: library.roleAt(viewer, f.id), open: library.access.isOpen(f), archived: !!f.archived_at }),
         })),
-        items: items.map((i) => ({ ...library.entryForItem(i, byId), ref: i.ref, updated_at: i.updated_at })),
+        items: items.map((i) => ({ ...library.entryForItem(i, byId), ref: i.ref, updated_at: i.updated_at, ...(links.has(i.ref) ? { shared: links.get(i.ref) } : {}) })),
       };
     }),
   );
@@ -528,7 +529,7 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
   });
 
   // A folder's description and who sees it (the app opens this page from the folder's « … » menu).
-  // A project's people are in its Membres page; an older access list on a project can still be changed here.
+  // A project's people are in its Partage page; an older access list on a project can still be changed here.
   const folderPage = (req: Request, who: { user: User; viewer: Viewer }, f: Folder, opts: { error?: string; saved?: boolean } = {}) => {
     const edit = library.allowed(who.viewer, f.id, f.parent_id ? "edit" : "settings");
     const manage = f.created_by === who.viewer.userId || library.allowed(who.viewer, f.id, "members");
@@ -540,7 +541,7 @@ export function mountLibrary(app: Express, deps: LibraryDeps): void {
       .map((m) => `<label class="fp-check"><input type="checkbox" name="members" value="${esc(m.user_id)}"${on.has(m.user_id) || m.user_id === who.viewer.userId ? " checked" : ""}><span>${esc(m.name)} <small>${esc(m.email)}</small></span></label>`)
       .join("");
     const access = !f.parent_id && !f.restricted
-      ? tr`<h2>Qui voit ce projet</h2><p class="hint">Dans la page <a class="link" href="/id/projects/${esc(f.id)}/members">Membres</a> du projet.</p>`
+      ? tr`<h2>Qui voit ce projet</h2><p class="hint"><a class="link" href="/id/projects/${esc(f.id)}/members">Ouvrir le partage du projet</a></p>`
       : manage
         ? tr`<h2>Qui voit ce ${what}</h2>
 <label class="fp-check"><input type="radio" name="restricted" value="0"${f.restricted ? "" : " checked"}><span>${f.parent_id ? tr("Toutes les personnes du projet") : tr("Toute l'équipe")}</span></label>

@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { closeSync, existsSync, fstatSync, mkdirSync, openSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, fstatSync, linkSync, mkdirSync, openSync, renameSync, rmSync, statSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { Viewer } from "./library.ts";
@@ -242,7 +242,7 @@ export class Media {
     const id = `med_${randomBytes(16).toString("hex")}`;
     const bytes = statSync(srcPath).size;
     const hash = createHash("sha256");
-    const { createReadStream, copyFileSync } = await import("node:fs");
+    const { createReadStream } = await import("node:fs");
     for await (const chunk of createReadStream(srcPath)) hash.update(chunk as Buffer);
     try {
       renameSync(srcPath, this.filePath(id));
@@ -255,6 +255,24 @@ export class Media {
       .prepare("INSERT INTO media_files (id, workspace_id, name, mime, bytes, received, state, sha256, created_by, created_at, completed_at) VALUES (?, ?, ?, ?, ?, ?, 'complete', ?, ?, ?, ?)")
       .run(id, viewer.workspaceId, name, input.mime, bytes, bytes, hash.digest("hex"), viewer.userId, now, now);
     return this.view(this.row(id)!);
+  }
+
+  /** The same file again, at its own address: it stays when the first one goes. On disk both share the same bytes. */
+  duplicate(viewer: Viewer, id: string): MediaFile {
+    const row = this.row(id);
+    const from = this.localPath(viewer.workspaceId, id);
+    if (!row || !from) throw new MediaError(404, `No file ${id}.`);
+    const copy = `med_${randomBytes(16).toString("hex")}`;
+    try {
+      linkSync(from, this.filePath(copy));
+    } catch {
+      copyFileSync(from, this.filePath(copy));
+    }
+    const at = new Date().toISOString();
+    this.db
+      .prepare("INSERT INTO media_files (id, workspace_id, name, mime, bytes, received, state, sha256, created_by, created_at, completed_at) VALUES (?, ?, ?, ?, ?, ?, 'complete', ?, ?, ?, ?)")
+      .run(copy, row.workspace_id, row.name, row.mime, row.bytes, row.bytes, row.sha256, viewer.userId, at, at);
+    return this.view(this.row(copy)!);
   }
 
   /** Where a finished file of the team is on disk (for making previews). Null when it is not there. */

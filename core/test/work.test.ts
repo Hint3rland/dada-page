@@ -132,7 +132,11 @@ describe("an agent proposes, a person confirms, the agent pushes", () => {
 
     const view = await (await partner.get(`/id/proposals/${proposal.id}`)).text();
     expect(view).toContain("Confirmer");
+    // It opens on the new version alone; the other views are one click away.
     expect(view).toContain("encore plus claire");
+    expect(view).not.toContain("Version 1");
+    expect(view).toMatch(/<a class="on" [^>]*>Après<\/a>/);
+    for (const how of ["changes", "both"]) expect(await (await partner.get(`/id/proposals/${proposal.id}?view=${how}`)).text()).toContain("Version 1");
     // Inside the app, the view links keep "embed=1" last, so the app can strip it without breaking the id.
     const inApp = await (await partner.get(`/id/proposals/${proposal.id}?embed=1`)).text();
     expect(inApp).toContain(`/id/proposals/${proposal.id}?view=before&embed=1`);
@@ -352,6 +356,32 @@ describe("an agent proposes, a person confirms, the agent pushes", () => {
     // What gets published stays exactly what was sent.
     expect(((await (await call(`/id/api/proposals/${proposal.id}`)).json()) as { content: string }).content).toBe(living);
     await call(`/id/api/proposals/${proposal.id}/chat-refuse`, { said: "non" });
+  });
+
+  it("keeps some changes of a page, and names the one that was dropped", async () => {
+    const page = (time: string, sound: string) => `<html><body><h2>Le film</h2><p>Un film de ${time} minutes.</p><h2>Le son</h2><p>Musique : ${sound}.</p></body></html>`;
+    await call("/id/api/versions", { kind: "page", ref: "art_two", title: "Deux idées", content: page("7", "à trouver") });
+    const { proposal } = (await (await call("/id/api/proposals", { kind: "page", ref: "art_two", content: page("9", "piano seul") })).json()) as { proposal: { id: string } };
+    expect((await owner.post(`/id/proposals/${proposal.id}/confirm`, { "pick:z1": "no", "note:z1": "Reste à sept", "pick:z2": "ok" })).status).toBe(302);
+    const after = await (await owner.get(`/id/proposals/${proposal.id}`)).text();
+    expect(after).toContain("<b>Rejeté</b> · Le film <em class=\"rv-said\">« Reste à sept »</em>");
+    expect(after).toContain("Un film de 7 minutes.");
+    expect(after).toContain("piano seul");
+    await call(`/id/api/proposals/${proposal.id}/pushed`, {});
+  });
+
+  it("opens a deck on its new slides, and shows its real page only when it was made from them", async () => {
+    const deck = (v: string) => JSON.stringify({ title: "Point", slides: [{ id: "a", layout: "title", title: "Film Nord", subtitle: v }] });
+    await call("/id/api/versions", { kind: "deck", ref: "dck_seen", title: "Point", content: deck("Décembre") });
+    const { proposal } = (await (await call("/id/api/proposals", { kind: "deck", ref: "dck_seen", content: deck("Janvier") })).json()) as { proposal: { id: string } };
+    const open = async (view = "") => (await owner.get(`/id/proposals/${proposal.id}${view}`)).text();
+    expect(await open()).toContain("Janvier");
+    expect(await open()).not.toMatch(/Décembre|<iframe/);
+    expect(await open("?view=before")).toContain("Décembre");
+    await call("/id/api/proposals", { kind: "deck", ref: "dck_seen", content: deck("Février"), render: "<p>Vraies slides de février</p>" });
+    expect(await open()).toContain("Vraies slides de février");
+    expect(await open("?view=both")).not.toContain("Vraies slides");
+    await owner.post(`/id/proposals/${proposal.id}/refuse`, {});
   });
 
   it("lets Nora's agent ask, but keeps the project's rule on who confirms", async () => {
