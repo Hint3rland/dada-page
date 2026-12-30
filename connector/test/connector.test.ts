@@ -54,7 +54,7 @@ describe("skills", () => {
 
   it("loads every skill in skills/", async () => {
     const guides = await loadGuides(SKILLS);
-    expect([...guides.index.keys()].sort()).toEqual(["dada-canvas", "dada-deck", "dada-design", "dada-doc", "dada-pages", "dada-project", "dada-sheet", "dada-web"]);
+    expect([...guides.index.keys()].sort()).toEqual(["dada-canvas", "dada-deck", "dada-design", "dada-doc", "dada-pages", "dada-project", "dada-sheet", "dada-technique", "dada-web"]);
     expect(guides.files.has("dada-deck/references/layouts.md")).toBe(true);
   });
 

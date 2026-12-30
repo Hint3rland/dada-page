@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { readSheet, type FileInfo, type MadeWith, type Probed } from "./media-sheet.ts";
 
@@ -71,6 +71,24 @@ export function kindOf(mime: string): MediaKind {
 
 /** Browsers show these as they are. */
 export const WEB_IMAGES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif", "image/avif", "image/svg+xml"]);
+
+/**
+ * The image that says most about a film, for a card and before it plays. Films often start and end on
+ * nothing: of five moments, the one with the most in it (its JPEG weighs the most). null: none could be made.
+ */
+export async function bestStill(input: string, work: string, px = 1280): Promise<string | null> {
+  if (!(await ffmpegAvailable())) return null;
+  const length = (await probeFile(input)).duration ?? 0;
+  let best: { path: string; bytes: number } | null = null;
+  for (const [i, part] of [0.2, 0.4, 0.6, 0.8, 0.95].entries()) {
+    const path = join(work, `still-${i}.jpg`);
+    await run(FFMPEG, ["-v", "error", "-y", "-ss", (length * part).toFixed(2), ...READ, "-i", input, "-frames:v", "1", "-vf", scale(px), "-q:v", "4", path], 30_000).catch(() => undefined);
+    const bytes = existsSync(path) ? statSync(path).size : 0;
+    if (bytes > (best?.bytes ?? 0)) best = { path, bytes };
+    if (!length) break;
+  }
+  return best?.path ?? null;
+}
 
 /** Makes the thumb and the preview of a file in `work`. Paths returned are inside `work`. */
 export async function makePreviews(input: string, mime: string, bytes: number, work: string): Promise<Made> {

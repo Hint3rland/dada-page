@@ -3,7 +3,7 @@ import { mkdtempSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { probeFile, READ_FORMATS } from "../src/previews.ts";
+import { bestStill, probeFile, READ_FORMATS } from "../src/previews.ts";
 
 let hasFfmpeg = true;
 try {
@@ -43,5 +43,17 @@ describe.skipIf(!hasFfmpeg)("previews read only the formats we accept", () => {
       renameSync(made, join(dir, ext));
       expect(await probeFile(join(dir, ext)), ext).toMatchObject({ width: 40, height: 30 });
     }
+  });
+
+  it("shows a film by its fullest image, not by the empty one it starts or ends on", async () => {
+    const film = join(dir, "film.mp4");
+    // Black for two seconds, a picture for one, black again.
+    execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "color=black:s=64x48:d=2", "-f", "lavfi", "-i", "testsrc=s=64x48:d=1", "-f", "lavfi", "-i", "color=black:s=64x48:d=1", "-filter_complex", "[0][1][2]concat=n=3:v=1", "-pix_fmt", "yuv420p", film]);
+    const still = await bestStill(film, mkdtempSync(join(tmpdir(), "dada-still-")));
+    const light = Number(execFileSync("ffmpeg", ["-v", "error", "-i", still!, "-vf", "scale=1:1,format=gray", "-f", "rawvideo", "pipe:1"])[0]);
+    expect(light).toBeGreaterThan(60);
+    const text = join(dir, "text.mp4");
+    writeFileSync(text, "not a film");
+    expect(await bestStill(text, dir)).toBeNull();
   });
 });

@@ -26,6 +26,7 @@ import { DECISION_CARD_URI, registerAskToPublish } from "./chat-confirm.js";
 import { registerDeleteTools } from "./delete-tools.js";
 import { LIVE_INSTRUCTIONS, registerLiveTools } from "./live-tools.js";
 import { registerSkillTools, SKILL_INSTRUCTIONS } from "./skill-tools.js";
+import { registerTechniqueTools, TECHNIQUE_INSTRUCTIONS } from "./technique-tools.js";
 import { checkRules, checksField, questionField, RULE_INSTRUCTIONS, withNote } from "./rule-checks.js";
 import { registerRoleTools, ROLE_INSTRUCTIONS } from "./role-tools.js";
 import { CANVAS_INSTRUCTIONS, registerCanvasTools } from "./canvas-tools.js";
@@ -115,6 +116,7 @@ export function createServer(options: ConnectorOptions): McpServer {
         options.library ? KEEPER_INSTRUCTIONS : "",
         options.library ? WORK_INSTRUCTIONS : "",
         options.library ? SKILL_INSTRUCTIONS : "",
+        options.library ? TECHNIQUE_INSTRUCTIONS : "",
         options.library ? RULE_INSTRUCTIONS : "",
         options.library ? ROLE_INSTRUCTIONS : "",
         options.themes ? THEME_INSTRUCTIONS : "",
@@ -298,6 +300,7 @@ export function createServer(options: ConnectorOptions): McpServer {
     registerSmallChanges(server, client, options.library, options.deckEditorBase);
   }
   if (options.library) registerSkillTools(server, options.library);
+  if (options.library) registerTechniqueTools(server, options.library);
   if (options.library) registerRoleTools(server, options.library);
   if (options.library) {
     registerLibraryTools(server, options.library);

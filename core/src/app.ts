@@ -50,6 +50,8 @@ import { StorageQuota } from "./storage-quota.ts";
 import { Mediatheque } from "./mediatheque.ts";
 import { mountMediatheque } from "./mediatheque-routes.ts";
 import { MediaIndexer } from "./media-index.ts";
+import { Techniques } from "./techniques.ts";
+import { mountTechniques } from "./techniques-routes.ts";
 import { mountSkills } from "./skills.ts";
 import { mountRuleChecks, RuleChecks } from "./rule-checks.ts";
 import { aiConfigFromEnv, anthropicComplete, mountLive, type AiComplete } from "./live-routes.ts";
@@ -1260,6 +1262,8 @@ export async function createApp(
       return t.applied_from === "default" ? "" : themeCss(t);
     },
   });
+  // Recipes the team keeps at its root, to use again in any project (see techniques.ts).
+  mountTechniques(app, { techniques: new Techniques(store.db, library, media, mediatheque, mediaAccess), actor, access: mediaAccess, publicUrl: config.publicUrl });
   mountSheets(app, {
     here,
     sheets,
