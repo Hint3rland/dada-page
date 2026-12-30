@@ -2477,7 +2477,9 @@ ${props.length ? tr`<h2>Propositions</h2><table>${props.map((x) => proposalRow(x
       if (p.kind === ROLES_KIND) return rolesPreview(a.workspaceId, p.ref, content, content);
       if (p.kind === "deck") {
         const kept = view === "both" ? null : side === "after" && !gone ? await draftHtml(a, p, true) : await versions.readAt(a.workspaceId, p.kind, p.ref, RENDER_FILE, p.status === "pushed" && p.base_sha ? p.base_sha : "main");
-        if (kept?.startsWith(`<!-- dada-render-of:${sha256(content)} -->`)) return previewOf("page", previewable(a, p.kind, p.ref, kept), label);
+        // Compared with the deck as it is kept: the one shown carries keys in the addresses of private files.
+        const exact = side === "before" || gone ? raw.left : raw.proposed;
+        if (exact && kept?.startsWith(`<!-- dada-render-of:${sha256(exact)} -->`)) return previewOf("page", previewable(a, p.kind, p.ref, kept), label);
         const cards = deckSlides(content);
         if (cards) return cards;
       }
