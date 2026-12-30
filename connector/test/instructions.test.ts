@@ -56,6 +56,15 @@ describe("the server's instructions agree with the guides", () => {
     expect(text).toMatch(/One exception: the first time .* say in one sentence/);
   });
 
+  it("tell the team's Skills from the instructions, whose tools keep the old name", () => {
+    // "Save this as a skill" goes to save_technique, a rule to follow every time to propose_skill.
+    expect(text).toMatch(/"save this as a skill"[^\n]*call save_technique/);
+    expect(text).toMatch(/"Project instructions"[^\n]*read_skills and propose_skill are their tools\. They are not the team's Skills/);
+    expect(text).not.toMatch(/propose_skill[^\n]*way of doing things/);
+    expect(tools.propose_skill).toContain("use save_technique instead");
+    expect(tools.read_skills).toContain("not the team's reusable Skills");
+  });
+
   it("ask before a bug report, and say who gets it", () => {
     expect(text).toMatch(/report_bug once they say yes/);
     expect(tools.report_bug).toContain("wait for their yes");

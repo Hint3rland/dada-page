@@ -93,7 +93,7 @@ Always rebuild `dist/web` before deploying.
 ## Patch 0038 (17 Dec): the sidebar of a project, sets
 
 - Home lists the projects only, one row each (no tree). A click enters the project.
-- Inside a project the sidebar is the project's: « ‹ » back to home, the project's name (a click lists the other projects), Rechercher, Boîte de réception, Nouvelle page, then Accueil du projet, Tâches, Membres, the project's folders, and Réglages du projet at the bottom.
+- Inside a project the sidebar is the project's: « ‹ » back to home, the project's name (a click lists the other projects), Rechercher, Boîte de réception, Nouvelle page, then Accueil du projet, Tâches, the project's folders, and Réglages du projet at the bottom.
 - A folder that is a set (core `PUT /id/api/library/folders/:id/set`, connector `make_set`) shows its pages in the sidebar, in tab order, under their short labels.
 - The tabs of a set are core's `/id/nav.js`, loaded by the shell, Doc (Write), Sheet and Canvas alike. It reads the page from the address and asks core which set holds it. Each brick's top bar has an empty `[data-dada-nav-slot]`: the tabs go there, on the bar's one line, and the page's own title (`[data-dada-nav-title]`) is hidden. A page with no slot gets a thin strip across its top (`--dada-nav-h`).
 - The tabs look like a browser's: the icon of the page's kind and its short name, a thin line between them, the open one a filled block. People who may edit the set get « + » after the tabs (a panel to add a page of the project, or make a new Doc, Sheet or Canvas in the set's folder) and « Détacher » on a tab under the mouse (the tab goes, the page stays).
@@ -121,6 +121,7 @@ Always rebuild `dist/web` before deploying.
 ## Patch 0144 (27 Dec): favourites in the side menu
 
 - The side menu lists only the projects and folders the person keeps as favourites, then « À ranger ». Every project is on the home page. What was deleted is there too, at the bottom, under « Archives ».
+- « Équipe » is the organisation's team, wherever one is; its title names the organisation (patch 0152). The people of a project are behind « Partager », at the top of the project: its page says « Film Nord / Partage », and the project stays the selected row. One row of the menu leads to one place, and one row at a time is selected. To ship: this server with core, or before it. Check: `tests/browser/dada-team-share.ts` with core's `test/dev-people.ts`.
 - The star on a card (on hover) or « ⋯ » adds or removes a favourite. Favourites are personal and kept by core (`PUT /id/api/library/folders/:id/favorite`).
 - One « ⋯ » menu for a project or a folder (`dada/folder-menu.tsx`): in the side menu, on a card, and beside the name of the open folder. « Changer la couverture » of a folder is in it.
 - One « ⋯ » menu for a page of any kind (`dada/page-menu.tsx`): on its card, on its line in the list, and once open. « Renommer », « Changer la couverture », « Supprimer ». A Doc, a Sheet and a Canvas keep the « ⋯ » of their own bar: it asks the app with a message (`dada-page-menu`).
@@ -162,3 +163,16 @@ Always rebuild `dist/web` before deploying.
 - The click fetches the script again before it reloads: the browser may still hold the old one.
 - To ship: core first (it lets `/id/agent/dada-panel.json` through), then this server.
 - Check: `tests/browser/dada-new-chat.ts` with core's `test/dev-nav.ts`.
+
+## Patch 0151 (29 Dec): the selected row of the side menu
+
+- Only the project or folder on screen is selected, or the one that holds the open page. In a folder that is not a favourite, no row is selected. Before, the closest favourite above it was, as if one were there.
+- Check: `tests/browser/dada-favorites.ts`.
+
+## Patch 0153 (29 Dec): the team's Skills in the side menu
+
+- « Skills », under « Médias », opens core's page `/id/techniques`: the ways of doing things the team keeps, to use again in any project. It belongs to the organisation: inside a project the row is the same.
+- Core says who sees it (`team` in `/id/api/techniques/count`). A guest has no row, and neither has a server whose core is older.
+- The bar at the top says « Skills ». On one of them, the arrow goes back to the gallery. No chat beside these pages.
+- To ship: core and connector first or together, then this server.
+- Check: `tests/browser/dada-techniques.ts` with core's `test/dev-techniques.ts <folder of pictures>` (needs `logo.mp4` in the folder for the film).

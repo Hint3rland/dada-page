@@ -23,6 +23,7 @@ It is a remote MCP server built on the [MCP Apps](https://github.com/modelcontex
 | `list_documents`, `create_document`, `read_document`, `add_content`, `replace_block`, `delete_blocks`, `rename_document` | Dada Doc, forwarded to the Doc (Write) server when `WRITE_MCP_URL` is set. Edits show live in people's editors. |
 | `read_page_data`, `write_page_data`, `check_page_requests`, `answer_page_request` | Living pages (core's `/id/api/live`), with the library: read and change what a page saved, and answer the questions people sent from a page. |
 | `list_folders`, `search_library`, `create_folder`, `move_to_folder` | Projects and folders (core's library), when `LIBRARY_URL` or `OAUTH_ISSUER` is set. `publish_page` and `create_deck` also take `folder` (a path such as `Nuit Blanche/Repérages`) and file what they publish. |
+| `list_techniques`, `use_technique`, `save_technique`, `rate_technique` | The team's Skills, called techniques in the code (core's `/id/api/techniques`), with the library: find one, take the whole recipe up in another project, save a way of doing things from the conversation, pass on the person's stars. Guide: `dada-technique`. |
 | `check_inbox` | Lists open comments that ask the agent (@Claude, @ChatGPT, @Agent, @IA) and have no agent answer yet, across recent pages and decks. |
 | `answer_comment` | Replies in a thread as the agent (marked 🤖) and resolves it, or leaves it open to ask a question back. |
 | `read_guide` | Returns one of the [skills](../skills/README.md), for hosts that do not load skills themselves. |

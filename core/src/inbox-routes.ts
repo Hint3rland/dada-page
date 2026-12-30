@@ -255,7 +255,7 @@ export class Notifier {
   }
 
   /** A skill proposal confirmed: the skill changed at once, so everyone's line closes and the proposer hears. */
-  skillPublished(p: Proposal, by: Who, what = tr("le skill est à jour")): void {
+  skillPublished(p: Proposal, by: Who, what = tr("les instructions sont à jour")): void {
     this.inbox.doneFor(p.workspace_id, { kind: "proposal", id: p.id });
     const line = (recipient: string) =>
       this.inbox.notify({

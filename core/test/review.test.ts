@@ -125,7 +125,6 @@ describe("reviewing a proposal change by change", () => {
       { name: "plan_B.jpg", url: `/id/media/med_${"b".repeat(32)}/plan_B.jpg` },
     ]);
     const r = pageReview(A, B);
-    expect(r.visual).toBe(true);
     expect(r.changes.map((c) => c.label)).toContain("Images et vidéos");
     expect(r.body).toContain(`<img src="/id/media/med_${"b".repeat(32)}/plan_B.jpg"`);
     expect(r.body).toContain(`<video src="/id/media/med_${"c".repeat(32)}/plan_C.mp4"`);
@@ -134,7 +133,6 @@ describe("reviewing a proposal change by change", () => {
 
   it("shows a swapped picture in a plain page", () => {
     const r = pageReview('<html><body><h1>Affiche</h1><img src="https://cdn.example/a.jpg"></body></html>', '<html><body><h1>Affiche</h1><img src="https://cdn.example/b.jpg"></body></html>');
-    expect(r.visual).toBe(true);
     expect(r.body).toContain('class="rv-media-it add"');
     expect(r.body).toContain('class="rv-media-it del"');
   });

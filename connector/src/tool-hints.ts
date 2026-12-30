@@ -54,6 +54,11 @@ export const TOOL_HINTS: Record<string, Hint> = {
   answer_proposal_card: W, // the card's buttons only, hidden from the model
   read_skills: R,
   propose_skill: W,
+  // Techniques: recipes used again in any project. Every version is kept.
+  list_techniques: R,
+  use_technique: W, // counts a use
+  save_technique: W,
+  rate_technique: W,
   list_roles: R,
   change_roles: D, // a role left out of the list is removed
   set_member_role: D, // can take someone out of a project

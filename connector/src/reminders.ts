@@ -81,7 +81,7 @@ export async function pathOf(library: LibraryClient | undefined, ref: string): P
 }
 
 /** Added when a task is finished or handed for review. */
-export const SKILL_NUDGE = ` Before you move on: did the person correct you, or settle something that will come back (a colour, a tone, a way of naming)? If so, keep it with propose_skill for this project (one grouped proposal per session; never again what was refused).`;
+export const SKILL_NUDGE = ` Before you move on: did the person correct you, or settle something that will come back (a colour, a tone, a way of naming)? If so, keep it in the project instructions with propose_skill (one grouped proposal per session; never again what was refused).`;
 
 /** Added when a new project was just created. */
-export const NEW_PROJECT_NUDGE = ` This is a new project: follow the guide "dada-project", section "New project". Ask the person once, with your recommendations: the kind of project (for the folders), the theme, where heavy files live, who to invite. Then set it up yourself: folders, a "Fiche du projet" document, the first tasks, and offer a project skill.`;
+export const NEW_PROJECT_NUDGE = ` This is a new project: follow the guide "dada-project", section "New project". Ask the person once, with your recommendations: the kind of project (for the folders), the theme, where heavy files live, who to invite. Then set it up yourself: folders, a "Fiche du projet" document, the first tasks, and offer to write the project instructions.`;
