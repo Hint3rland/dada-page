@@ -70,7 +70,7 @@ describe("home and older addresses", () => {
 
   it("keeps a folder's description and access, for the people who may change them", async () => {
     expect(await (await camille.get(`/id/folders/${folder.id}`)).text()).toContain("Seulement les personnes cochées");
-    // A project's people are in its Membres page.
+    // A project's people are in its Partage page.
     expect(await (await camille.get(`/id/folders/${project.id}`)).text()).toContain(`/id/projects/${project.id}/members`);
     const saved = await camille.post(`/id/folders/${folder.id}?embed=1`, { description: "Lieux à visiter", restricted: "1" });
     expect(saved.headers.get("location")).toBe(`/id/folders/${folder.id}?saved=1&embed=1`);

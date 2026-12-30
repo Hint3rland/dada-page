@@ -108,7 +108,7 @@ and calls `/id/api/live` with the person's session.
 ## Private files
 
 A media file (`/id/media/<id>/<name>`) opens for whoever has its address: pages live on another domain,
-which has no session. A project can close them (Membres > Photos, vidéos et PDF; `files_private` in
+which has no session. A project can close them (Partager, at the top of the project > Photos, vidéos et PDF; `files_private` in
 `/id/api/projects/:id/members`, changed by a person, never by an agent). See `src/media-access.ts`.
 
 - A file belongs to the folder it is filed in and, when it was found in a page, to that first page's folder.
