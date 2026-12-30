@@ -7,7 +7,7 @@ import { importJWK, jwtVerify, createLocalJWKSet, SignJWT, type JWK } from "jose
 import type Provider from "oidc-provider";
 import { ArtifactServerBridge } from "./artifact-server.ts";
 import type { Config } from "./config.ts";
-import { normalizeEmail, type Agent, type Role, type Store, type User, type Workspace } from "./db.ts";
+import { normalizeEmail, validEmail, type Agent, type Role, type Store, type User, type Workspace } from "./db.ts";
 import type { CoreExtension } from "./extensions.ts";
 import { agentPanelConfig, agentPanelRoutes, usesTeamAgent, type AgentPanelConfig } from "./agent-panel.ts";
 import { memberLimitMessage } from "./plans.ts";
@@ -40,6 +40,7 @@ import { mountShare } from "./share-routes.ts";
 import { packDoc, Transfers } from "./transfer.ts";
 import { mountTransfers } from "./transfer-routes.ts";
 import { agentFaceSvg, avatar } from "./viewer.ts";
+import { isProxy } from "./visitors.ts";
 import { Themes, themeCss } from "./themes.ts";
 import { mountThemes, parseDeckTheme, themeBanner, themePayload } from "./themes-routes.ts";
 import { Media } from "./media.ts";
@@ -148,7 +149,8 @@ export async function createApp(
   const social = opts.social ?? socialFromEnv(process.env);
 
   const app = express();
-  app.set("trust proxy", true);
+  // The visitor's address (req.ip): the last one in X-Forwarded-For that is not a proxy of ours (see visitors.ts).
+  app.set("trust proxy", isProxy);
   app.disable("x-powered-by");
   const form = express.urlencoded({ extended: false });
 
@@ -425,7 +427,7 @@ export async function createApp(
     if (!canManage(role)) return res.status(403).send(tr("Seuls les propriétaires et admins peuvent inviter."));
     const email = String(req.body.email ?? "");
     const newRole = String(req.body.role ?? "member") === "admin" ? "admin" : "member";
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) {
+    if (!validEmail(email)) {
       return res.status(400).send(team(user, workspace.id, role, { error: "Adresse email invalide." }));
     }
     const existing = store.userByEmail(email);
@@ -1171,7 +1173,7 @@ export async function createApp(
   /** Into one project: a team member is added at once; anyone else gets a link and joins as a guest of the team. */
   const inviteToProject = async (a: Actor, project: { id: string; name: string }, rawEmail: string, role: string): Promise<ProjectInviteResult> => {
     const email = normalizeEmail(rawEmail);
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return { kind: "error", email, error: "Adresse e-mail invalide." };
+    if (!validEmail(email)) return { kind: "error", email, error: "Adresse e-mail invalide." };
     const workspace = store.workspace(a.workspaceId)!;
     const existing = store.userByEmail(email);
     const membership = existing && store.membership(workspace.id, existing.id);

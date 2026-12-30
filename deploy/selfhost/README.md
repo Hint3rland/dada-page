@@ -179,5 +179,15 @@ If ports 80/443 are taken (an existing Caddy or nginx), run our stack behind it:
    Let's Encrypt): in its global options `on_demand_tls { ask http://127.0.0.1:4010/id/internal/tls-ok }`,
    and in the block `tls { on_demand }` instead of the `dns cloudflare` lines. Core answers on
    127.0.0.1:4010 only, and approves only this install's names.
+
+   The sign-in limits count per visitor, so the server in front must say who the visitor is: their address comes last
+   in the `X-Forwarded-For` it sends. The Caddy block above does it; in nginx, write
+   `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`. If a CDN or a load balancer stands before that
+   server, tell the server to trust it, then to send the visitor's address alone. In Caddy: `trusted_proxies` and
+   `trusted_proxies_strict` in the global options, and `header_up X-Forwarded-For {client_ip}` in `reverse_proxy`.
+   In nginx: the real IP module, and `$remote_addr` instead of `$proxy_add_x_forwarded_for`.
+   Without it, everyone who comes through the CDN counts as a few visitors.
+
+   When our own Caddy holds ports 80/443, nothing stands in front: at Cloudflare, keep both names "DNS only".
 3. To use the Dada Page interface rather than the upstream one, build the library image on the server
    (works on amd64 and arm64): `./build-library.sh`, then `ARTIFACT_SERVER_IMAGE=dada-pages/artifact-server:dada` in `.env`.

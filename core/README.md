@@ -37,7 +37,7 @@ DADA_PUBLIC_URL=https://pages.example.com DADA_INTERNAL_SECRET=... npm start
 | Path | What |
 | --- | --- |
 | `/id/setup/<token>` | First run: the one-time link printed in the log ("Premier accès"). Only someone who can read the server's log can claim the install. |
-| `/id/login`, `/id/logout` | Sign in and out. With e-mail: a 6-digit code and a one-click link (10 minutes, 5 tries, works only in the browser that asked). Without e-mail: a password. |
+| `/id/login`, `/id/logout` | Sign in and out. With e-mail: a 6-digit code and a one-click link (10 minutes, 5 tries, works only in the browser that asked). Without e-mail: a password. In 15 minutes, an address gets 5 codes or 5 wrong passwords, and a visitor 60 (600 from a private address): codes sent and refused tries count, pages opened do not. |
 | `/id/oauth/<google\|microsoft>` | Optional sign-in with Google or Microsoft. |
 | `/id/welcome`, `/id/space`, `/id/ready` | First time: your name, your team space (optionally open to everyone at your e-mail domain), then "C'est prêt". |
 | `/id/team` | Members (they make the subscription), guests (free) with their projects, open invitations. Owners and admins change someone's place there. |

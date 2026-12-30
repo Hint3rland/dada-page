@@ -3,12 +3,13 @@ import express, { type Request, type Response } from "express";
 import { rateLimit } from "express-rate-limit";
 import type { ArtifactServerBridge } from "./artifact-server.ts";
 import type { PageContext } from "./app.ts";
-import { normalizeEmail, type User, type Workspace } from "./db.ts";
+import { normalizeEmail, validEmail, type User, type Workspace } from "./db.ts";
 import { memberLimitMessage } from "./plans.ts";
 import { signInMail, type Mailer } from "./mail.ts";
 import { teamRank } from "./project-access.ts";
 import { finishSocial, SocialError, startSocial, type SocialProvider } from "./social.ts";
 import { authPage, errorBox, esc, icons, PRODUCT } from "./views.ts";
+import { CappedStore, onPrivateNetwork } from "./visitors.ts";
 import { tr } from "./lang/index.ts";
 
 /**
@@ -24,6 +25,11 @@ import { tr } from "./lang/index.ts";
 const FLOW_COOKIE = "dada_login";
 const SETUP_COOKIE = "dada_setup";
 
+/** Codes sent, or refused tries, for one visitor in 15 minutes: twelve people who each use their 5. */
+const VISITOR_MAX = 60;
+/** In res.locals: this request counts for its visitor, though it went well. */
+const COUNTS = "countsForVisitor";
+
 /** Addresses anyone can get: a space can't be "open to everyone @gmail.com". */
 const PUBLIC_DOMAINS = new Set(
   "gmail.com googlemail.com outlook.com outlook.fr hotmail.com hotmail.fr live.com live.fr msn.com yahoo.com yahoo.fr icloud.com me.com mac.com proton.me protonmail.com pm.me gmx.com gmx.de gmx.fr gmx.net web.de aol.com orange.fr wanadoo.fr free.fr sfr.fr laposte.net bluewin.ch hispeed.ch yandex.com yandex.ru mail.ru qq.com 163.com 126.com zoho.com tutanota.com fastmail.com hey.com".split(
@@ -38,8 +44,6 @@ export function emailDomain(email: string): string {
 export function isPublicDomain(domain: string): boolean {
   return PUBLIC_DOMAINS.has(domain) || /^(yahoo|hotmail|outlook|live|gmx)\./.test(domain);
 }
-
-const validEmail = (email: string) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim());
 
 /** Only same-site paths, so a crafted link can't send someone elsewhere after signing in. */
 export function safeNext(next: unknown, fallback = "/id"): string {
@@ -269,9 +273,36 @@ export function signInRoutes(deps: SignInDeps): SignIn {
 <p class="legal">Le même e-mail contient aussi un bouton « Se connecter » si tu préfères cliquer.</p>`,
     });
 
+  // ---------- limits per visitor ----------
+
+  // 5 codes and 5 wrong passwords per address are the first limits; these count one visitor over all addresses.
+  // A whole office can be one visitor, so opening pages and signing in never count, only a code sent, a sign-in
+  // started with Google or Microsoft, and a refused try. A private address leaves more room: it can stand for
+  // everyone, when a server in front does not say who is behind it.
+  const visitorLimit = (message: () => string) =>
+    rateLimit({
+      windowMs: 15 * 60_000,
+      limit: (req) => (onPrivateNetwork(req.ip) ? 10 * VISITOR_MAX : VISITOR_MAX),
+      store: new CappedStore(),
+      skipSuccessfulRequests: true,
+      requestWasSuccessful: (_req, res) => !res.locals[COUNTS] && ![400, 401, 403].includes(res.statusCode),
+      standardHeaders: "draft-8",
+      legacyHeaders: false,
+      handler: (req, res) => {
+        const { flow: id, next, email, password } = (req.body ?? {}) as Record<string, unknown>;
+        const flow = store.loginFlow(String(id ?? ""));
+        res.status(429).send(flow?.email ? codePage(flow.id, flow.email, message()) : page(req, { next: safeNext(next), email: String(email ?? ""), password: password !== undefined && !passwords, error: message() }));
+      },
+    });
+  const codesLimit = visitorLimit(() => tr("Trop de codes demandés. Attends quelques minutes."));
+  const triesLimit = visitorLimit(() => tr("Trop d'essais. Attends quelques minutes."));
+  // Links from an e-mail and round trips to Google or Microsoft have their own count, apart from the forms.
+  const linksLimit = visitorLimit(() => tr("Trop d'essais. Attends quelques minutes."));
+
   // ---------- e-mail code and link ----------
 
   const sendCode = async (req: Request, res: Response, email: string, next: string) => {
+    res.locals[COUNTS] = true;
     const { flow, code, link } = store.createEmailLogin(email, next);
     await mailer!.send(signInMail(PRODUCT, flow.email!, code, `${config.publicUrl}/id/login/link/${link}`));
     res.cookie(FLOW_COOKIE, flow.id, shortCookie);
@@ -287,7 +318,7 @@ export function signInRoutes(deps: SignInDeps): SignIn {
     res.send(page(req, { next, email: String(req.query.email ?? ""), password: req.query.password === "1" }));
   });
 
-  router.post("/id/login/email", form, sameOrigin, async (req, res) => {
+  router.post("/id/login/email", form, sameOrigin, codesLimit, async (req, res) => {
     const next = safeNext(req.body.next);
     const email = String(req.body.email ?? "").trim();
     if (!mailer) return res.redirect(303, `/id/login?next=${encodeURIComponent(next)}`);
@@ -309,7 +340,7 @@ export function signInRoutes(deps: SignInDeps): SignIn {
     res.send(codePage(flow.id, flow.email!));
   });
 
-  router.post("/id/login/code", form, sameOrigin, async (req, res) => {
+  router.post("/id/login/code", form, sameOrigin, triesLimit, async (req, res) => {
     const id = String(req.body.flow ?? "");
     const open = store.loginFlow(id);
     if (!open || open.kind !== "email") return res.status(400).send(page(req, { next: "/id", error: tr("Ce code a expiré. Demande-en un nouveau.") }));
@@ -323,7 +354,7 @@ export function signInRoutes(deps: SignInDeps): SignIn {
     await finish(req, res, flow.email!, flow.next);
   });
 
-  router.post("/id/login/resend", form, sameOrigin, async (req, res) => {
+  router.post("/id/login/resend", form, sameOrigin, codesLimit, async (req, res) => {
     const flow = store.loginFlow(String(req.body.flow ?? ""));
     if (!flow || !flow.email || !mailer) return res.redirect(303, "/id/login");
     if (store.loginThrottled(flow.email)) return res.status(429).send(codePage(flow.id, flow.email, tr("Trop de codes demandés. Attends quelques minutes.")));
@@ -338,7 +369,7 @@ export function signInRoutes(deps: SignInDeps): SignIn {
 
   // The link in the e-mail. It works only in the browser that asked for it, so a link scanner can't use it
   // and a forwarded link can't sign someone else in.
-  router.get("/id/login/link/:token", async (req, res) => {
+  router.get("/id/login/link/:token", linksLimit, async (req, res) => {
     const peek = store.peekLoginLink(req.params.token);
     if (!peek) return res.status(400).send(page(req, { next: "/id", error: tr("Ce lien a expiré ou a déjà servi. Demande un nouveau code.") }));
     if (cookies(req)[FLOW_COOKIE] !== peek.id) {
@@ -360,11 +391,11 @@ export function signInRoutes(deps: SignInDeps): SignIn {
   const PASSWORD_MAX_FAILS = 5;
   const PASSWORD_LOCK_MS = 15 * 60_000;
   const passwordFails = new Map<string, { count: number; since: number }>();
-  router.post("/id/login/password", form, sameOrigin, async (req, res) => {
+  router.post("/id/login/password", form, sameOrigin, triesLimit, async (req, res) => {
     const next = safeNext(req.body.next);
     const email = String(req.body.email ?? "");
     const key = email.trim().toLowerCase();
-    if (!passwords && !passwordAccounts.has(key)) {
+    if (!validEmail(key) || (!passwords && !passwordAccounts.has(key))) {
       return res.status(401).send(page(req, { next, email, password: passwordAccounts.size > 0, error: tr("Adresse ou mot de passe incorrect.") }));
     }
     const now = Date.now();
@@ -385,9 +416,10 @@ export function signInRoutes(deps: SignInDeps): SignIn {
 
   // ---------- Google and Microsoft ----------
 
-  router.get("/id/oauth/:provider", async (req, res, nextFn) => {
+  router.get("/id/oauth/:provider", linksLimit, async (req, res, nextFn) => {
     const p = social.find((s) => s.id === req.params.provider);
     if (!p) return res.status(404).end();
+    res.locals[COUNTS] = true;
     try {
       const state = randomBytes(24).toString("base64url");
       const { url, verifier, nonce } = await startSocial(p, config.publicUrl, state);
@@ -399,7 +431,7 @@ export function signInRoutes(deps: SignInDeps): SignIn {
     }
   });
 
-  router.get("/id/oauth/:provider/callback", async (req, res) => {
+  router.get("/id/oauth/:provider/callback", linksLimit, async (req, res) => {
     const p = social.find((s) => s.id === req.params.provider);
     const state = String(req.query.state ?? "");
     const flow = store.loginFlow(state);
