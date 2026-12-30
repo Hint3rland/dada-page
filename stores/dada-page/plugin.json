@@ -1,7 +1,6 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "dada-page",
-  "displayName": "Dada Page",
   "version": "1.0.0",
   "description": "Publish the web pages, slide decks, documents, boards and sheets you make with an agent to your team's Dada Page, with a stable link, comments and versions.",
   "author": {
@@ -12,8 +11,6 @@
   "homepage": "https://dadapage.com",
   "repository": "https://github.com/Hint3rland/dada-page",
   "license": "MIT",
-  "privacyPolicyUrl": "https://dadapage.com/confidentialite.html",
-  "termsOfServiceUrl": "https://dadapage.com/conditions.html",
   "keywords": ["pages", "slides", "documents", "whiteboard", "spreadsheet", "team", "comments", "publishing", "open source"],
   "extensions": {
     "com.nousresearch.hermes": {
