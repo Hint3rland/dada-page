@@ -45,8 +45,6 @@ export interface Review {
   body: string;
   /** The content with only the kept changes. */
   merge(keep: ReadonlySet<string>): string;
-  /** True when the change is best seen as pictures: the review opens on the two pages side by side. */
-  visual?: boolean;
 }
 
 // ---------- a small longest-common-subsequence diff ----------
@@ -534,6 +532,16 @@ function slideCard(before: SlideLike | null, after: SlideLike | null): string {
   return `<div class="rv-slide">${show("kicker", "k")}${show("title", "t")}${show("value", "v")}${show("label", "s")}${show("subtitle", "s")}${show("quote", "q")}${show("author", "s")}${show("body", "b")}${bullets}${cols}${show("html", "b")}${picture}${show("caption", "s")}</div>${notes}`;
 }
 
+/** A whole deck as slide cards, with no marks. Null when the content is not a deck. */
+export function deckSlides(content: string): string | null {
+  try {
+    const slides = (JSON.parse(content) as DeckLike).slides ?? [];
+    return slides.length ? `<div class="rv-deck">${slides.map((s, i) => `<div class="rv-slidewrap"><span class="rv-sn">${i + 1}</span>${slideCard(s, s)}</div>`).join("")}</div>` : null;
+  } catch {
+    return null;
+  }
+}
+
 export function deckReview(before: string, after: string): Review {
   let A: DeckLike;
   let B: DeckLike;
@@ -902,7 +910,6 @@ addEventListener("message",function(e){var d=e.data;if(d&&d.type==="dada-pick"){
   return {
     changes: media.html ? [...changes, mediaChange(media, changes.length + 1)] : changes,
     partial: revertible && !media.html,
-    visual: Boolean(media.html),
     body: tr`${media.html.replace("<section ", `<section id="c-${changes.length + 1}" `)}<div class="paper rv-page"><iframe sandbox="allow-scripts" title="Proposition" srcdoc="${esc(show(html))}"></iframe></div>`,
     merge: (keep) => {
       if (!revertible || media.html) return after;
@@ -935,7 +942,6 @@ function codeReview(before: string, after: string, show: (html: string) => strin
     return {
       changes,
       partial: false,
-      visual: true,
       body: tr`<p class="rv-code">Cette page dessine son contenu avec ses scripts. Les images et vidéos changées sont montrées en vignettes, les textes ligne à ligne. Pour voir la page entière, choisissez Côte à côte.</p>${media.html.replace("<section ", `<section id="c-${t.changes.length + 1}" `)}${t.changes.length ? t.body : ""}`,
       merge: () => after,
     };
@@ -943,7 +949,6 @@ function codeReview(before: string, after: string, show: (html: string) => strin
   return {
     changes: [{ key: "code", n: 1, type: "mod", group: "", label: tr("Code de la page"), detail: tr("Le texte ne change pas : seuls le code ou la mise en forme changent."), pos: 0 }],
     partial: false,
-    visual: true,
     body: tr`<p class="rv-code">Le texte ne change pas : seuls le code ou la mise en forme de la page changent. Comparez avec Côte à côte.</p>${livePage(show(after), tr("Proposition"))}`,
     merge: () => after,
   };
