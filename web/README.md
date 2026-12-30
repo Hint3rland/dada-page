@@ -162,3 +162,8 @@ Always rebuild `dist/web` before deploying.
 - The click fetches the script again before it reloads: the browser may still hold the old one.
 - To ship: core first (it lets `/id/agent/dada-panel.json` through), then this server.
 - Check: `tests/browser/dada-new-chat.ts` with core's `test/dev-nav.ts`.
+
+## Patch 0151 (29 Dec): the selected row of the side menu
+
+- Only the project or folder on screen is selected, or the one that holds the open page. In a folder that is not a favourite, no row is selected. Before, the closest favourite above it was, as if one were there.
+- Check: `tests/browser/dada-favorites.ts`.
