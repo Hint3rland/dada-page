@@ -1095,7 +1095,7 @@ ${list.length ? `<div class="cards">${cards}</div>` : tr`<p class="lead">Pas enc
 
   const projectHeader = (a: Actor, p: Folder, tab: string, req: Request, extra = "") => {
     // Inside the app the project's own sidebar already says where you are (Accueil, Tâches,
-    // Propositions, Membres, its folders, Réglages): the page shows one thin line, not a second header.
+    // Propositions, its folders, Réglages): the page shows one thin line, not a second header.
     if (embedded(req)) {
       if (tab === "tasks") {
         const open = work.tasks(p.id).filter((t) => t.status !== "done").length;
@@ -1126,7 +1126,7 @@ ${list.length ? `<div class="cards">${cards}</div>` : tr`<p class="lead">Pas enc
       ["tasks", tr("Tâches"), `/id/projects/${p.id}`],
       ["proposals", tr("Propositions"), `/id/projects/${p.id}/proposals`],
       ["skills", "Skills", `/id/projects/${p.id}/skills`],
-      ["members", tr("Membres"), `/id/projects/${p.id}/members`],
+      ["members", tr("Partage"), `/id/projects/${p.id}/members`],
       ["readiness", tr("Reprise"), `/id/projects/${p.id}/readiness`],
       ["rules", tr("Règles"), `/id/projects/${p.id}/rules`],
       ...(deps.setup
@@ -1588,7 +1588,7 @@ ${machines.length ? mrows : tr`<div class="sempty"><span>Aucune machine n'a enco
     };
     app.get("/id/projects/:id/storage", html((a, req) => settingsPage(a, project(a, String(req.params.id)), req, "storage")));
     app.get("/id/projects/:id/software", html((a, req) => settingsPage(a, project(a, String(req.params.id)), req, "software")));
-    // The old Setup tab: its agents live in Membres, its blocked tasks in Tâches, the rest here.
+    // The old Setup tab: its agents live in Partage, its blocked tasks in Tâches, the rest here.
     app.get("/id/projects/:id/setup", (req, res) => {
       res.redirect(`/id/projects/${encodeURIComponent(String(req.params.id))}/storage${req.query.embed === "1" ? "?embed=1" : ""}`);
     });
@@ -1667,7 +1667,7 @@ ${machines.length ? mrows : tr`<div class="sempty"><span>Aucune machine n'a enco
   }
 
 
-  // ---------- Members: who is in the project, with which role; invitations ----------
+  // ---------- Partage: who is in the project, with which role; invitations. The team of the organisation is /id/team. ----------
   /** Everyone who may see the project, with their role and why they have it. */
   const membersOf = (a: Actor, p: Folder) => {
     const named = new Map(library.access.members(p.id).map((m) => [m.user_id, m] as const));
@@ -1789,7 +1789,7 @@ ${machines.length ? mrows : tr`<div class="sempty"><span>Aucune machine n'a enco
     const legend = tr`<details class="roles"><summary>Ce que chaque rôle peut faire</summary><dl>${roles.map((r) => `<dt>${esc(r.label)}</dt><dd>${esc(r.description || r.can.map((c) => capLabel[c]).join(", "))}</dd>`).join("")}</dl><p>Un agent a toujours le rôle de sa personne, jamais plus, et ne confirme jamais. <a class="link" href="/id/projects/${esc(p.id)}/roles${q(req)}">${settings ? tr("Modifier les rôles") : tr("Voir le détail des rôles")}</a></p></details>`;
     const style = peopleStyle();
     return tr`${projectHeader(a, p, "members", req)}${memberTabs(a, p, "people", req)}${style}<div class="share">${inviteForm}
-<h3>Équipe · ${team_.length}</h3><ul>${team_.map(rowOf).join("")}</ul>
+<h3>Membres de ${esc(team)} · ${team_.length}</h3><ul>${team_.map(rowOf).join("")}</ul>
 ${guests_.length + invites.length + pageOnly.length ? tr`<h3>Invités de ce projet · ${guests_.length + invites.length + pageOnly.length}${billed ? tr`<span class="sh-h">Gratuit</span>` : ""}</h3><ul>${guests_.map(rowOf).join("")}${pageRows}${pendingRows}</ul>` : ""}
 <h3>Accès général</h3>${general}
 <h3>Photos, vidéos et PDF</h3>${fileAccess}${legend}</div>`;
@@ -1800,7 +1800,7 @@ ${guests_.length + invites.length + pageOnly.length ? tr`<h3>Invités de ce proj
 
   app.get("/id/projects/:id/members", html((a, req) => {
     const p = project(a, String(req.params.id));
-    return page({ title: `${p.name} · ${tr("Membres")}`, user: a.user, up: `/id/projects/${p.id}${q(req)}`, full: true, embed: embedded(req), body: req.query.tab === "views" && deskOf(a, p) ? viewsBody(a, p, req) : membersBody(a, p, req) });
+    return page({ title: `${p.name} · ${tr("Partage")}`, user: a.user, up: `/id/projects/${p.id}${q(req)}`, full: true, embed: embedded(req), body: req.query.tab === "views" && deskOf(a, p) ? viewsBody(a, p, req) : membersBody(a, p, req) });
   }));
   /** People with the right do it; their agents too, except invitations (an e-mail goes out) which stay a person's act. */
   const mayManage = (a: Actor, p: Folder, cap: "members" | "settings", personOnly?: string) => {
@@ -1831,7 +1831,7 @@ ${guests_.length + invites.length + pageOnly.length ? tr`<h3>Invités de ce proj
     const p = project(a, String(req.params.id));
     mayManage(a, p, "members", "Only a person sends invitations.");
     const results = await inviteAll(a, p, req.body.email, req.body.role);
-    return page({ title: `${p.name} · ${tr("Membres")}`, user: a.user, up: `/id/projects/${p.id}${q(req)}`, full: true, embed: embedded(req), body: membersBody(a, p, req, { results }) });
+    return page({ title: `${p.name} · ${tr("Partage")}`, user: a.user, up: `/id/projects/${p.id}${q(req)}`, full: true, embed: embedded(req), body: membersBody(a, p, req, { results }) });
   }));
   app.post("/id/projects/:id/members/open", form, sameOrigin, html((a, req, res) => {
     const p = project(a, String(req.params.id));
@@ -1963,7 +1963,7 @@ ${guests_.length + invites.length + pageOnly.length ? tr`<h3>Invités de ce proj
     if (gone.length)
       throw new WorkError(
         409,
-        gone.map((id) => tr`Le rôle « ${label(id)} » est donné à ${use.get(id)} personne${use.get(id)! > 1 ? "s" : ""} : change d'abord leur rôle dans Membres.`).join(" "),
+        gone.map((id) => tr`Le rôle « ${label(id)} » est donné à ${use.get(id)} personne${use.get(id)! > 1 ? "s" : ""} : change d'abord leur rôle avec Partager, en haut du projet.`).join(" "),
       );
   };
   /** Saves a role set now, with a version (who changed what, when). */
@@ -2325,7 +2325,7 @@ ${opt("publish", "direct", tr("Publient directement"), tr("Pour une petite équi
 ${opt("publish", "proposal", tr("Passent aussi par une proposition"), tr("Pour un projet client ou open source : rien ne change sans confirmation."), r.publish === "proposal")}
 <h2>Qui confirme</h2>
 ${opt("confirm", "members", tr("Les éditeurs et les responsables"), tr("Toute personne qui peut modifier le projet. Jamais l'agent lui-même."), r.confirm === "members")}
-${opt("confirm", "leads", tr("Les responsables seulement"), tr("Propriétaire, admins, la personne qui a créé le projet et les responsables nommés dans Membres."), r.confirm === "leads")}
+${opt("confirm", "leads", tr("Les responsables seulement"), tr("Propriétaire, admins, la personne qui a créé le projet et ses responsables."), r.confirm === "leads")}
 ${lead ? tr`<div class="actions"><button class="btn primary inline">Enregistrer</button></div>` : tr`<p class="lead">Seuls les responsables du projet peuvent changer ces règles.</p>`}</form>`,
     });
   }));

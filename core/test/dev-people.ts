@@ -58,8 +58,18 @@ lib.access.setMember(film.id, hugo.id, "editor", camille.id);
 store.createInvite(ws.id, "paul@maison-aube.test", "guest", camille.id, { id: film.id, role: "client" });
 lib.upsertItem(owner, { kind: "write", ref: "doc_devis", title: "Devis du film", url: "/id/write/d/doc_devis", folderId: film.id });
 
+for (const name of ["Film Nord/Découpage", "Film Nord/Repérages"]) {
+  const f = lib.ensurePath(owner, name);
+  for (let i = 1; i < 4; i++) lib.upsertItem(owner, { kind: "write", ref: `doc_${f.id}_${i}`, title: `${f.name} ${i}`, url: `/id/write/d/doc_${f.id}_${i}`, folderId: f.id });
+}
+// Two favourites, so that the side menu has a project to select.
+for (const f of [film, windows]) lib.setFavorite(owner, f.id, true);
 const browser = new Browser(() => base);
 await signInWithCode(browser, mailer, camille.email);
+// A guest and a member, to see the same screens as they do.
+const [guest, member] = [new Browser(() => base), new Browser(() => base)];
+await signInWithCode(guest, mailer, lea.email);
+await signInWithCode(member, mailer, "sam@studio-nord.test");
 await fetch(`${base}/id/api/share/write/doc_devis`, {
   method: "PUT",
   headers: { cookie: browser.cookie, "content-type": "application/json", origin: base },
@@ -67,5 +77,5 @@ await fetch(`${base}/id/api/share/write/doc_devis`, {
 });
 store.db.prepare("UPDATE share_guests SET opened_at = ? WHERE email LIKE 'compta@%'").run(new Date().toISOString());
 mkdirSync("/tmp/devpeople", { recursive: true });
-writeFileSync("/tmp/devpeople/info.json", JSON.stringify({ port: PORT, cookie: browser.cookie, project: film.id, lea: lea.id }));
+writeFileSync("/tmp/devpeople/info.json", JSON.stringify({ port: PORT, cookie: browser.cookie, guest: guest.cookie, member: member.cookie, project: film.id, lea: lea.id }));
 console.log("ready");

@@ -119,12 +119,14 @@ describe("inviting people into a project", () => {
   });
   afterAll(() => close());
 
-  it("shows the Members tab with everyone's role", async () => {
+  it("shows the project's Partage page, and says whose members they are", async () => {
     const page = await (await owner.get(`/id/projects/${projectId}/members`)).text();
-    expect(page).toContain("Membres");
+    expect(page).toContain("Clip Aurore · Partage");
     expect(page).toContain("Olivia");
     expect(page).toContain("Max");
-    expect(page).toContain("Équipe · ");
+    // The organisation's name, not « Équipe »: that word is the organisation's own page.
+    expect(page).toContain("<h3>Membres de Studio · 2</h3>");
+    expect(page).not.toContain("Équipe · ");
   });
 
   it("adds a team member at once with the role chosen, and that role holds", async () => {

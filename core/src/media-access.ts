@@ -3,7 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Library, Viewer } from "./library.ts";
 
 /**
- * Projects whose files are private (Membres > Accès général > Fichiers).
+ * Projects whose files are private (Partager, at the top of the project > Photos, vidéos et PDF).
  *
  * A media file has an unguessable address that opens without an account, because pages are shown on
  * another domain, which has no session. In a project whose files are private, that address alone is not
