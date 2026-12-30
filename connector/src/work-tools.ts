@@ -184,7 +184,7 @@ export function registerWorkTools(server: McpServer, client: ArtifactServerClien
     {
       title: "Check a project is ready to hand over",
       description:
-        "Can another person of the team, or their agent, take this project over without asking? Dada checks the project's method (skill), where its sources live, its theme, pages linked as tabs, tasks with someone in charge, tasks and proposals waiting for a person. Says what you can fix yourself and what needs a person. Call it at the start of work in a project, and before you end a session.",
+        "Can another person of the team, or their agent, take this project over without asking? Dada checks the project's method (its instructions), where its sources live, its theme, pages linked as tabs, tasks with someone in charge, tasks and proposals waiting for a person. Says what you can fix yourself and what needs a person. Call it at the start of work in a project, and before you end a session.",
       inputSchema: z.object({ project: z.string().describe("Project name or id.") }),
     },
     async ({ project }) =>

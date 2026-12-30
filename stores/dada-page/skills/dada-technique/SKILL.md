@@ -1,13 +1,15 @@
 ---
 name: dada-technique
-description: Keep a way of making something that works as a technique anyone in the team can use again in another project, and follow one that exists. Covers turning a conversation into a general recipe - what to give, what to choose, steps, pitfalls, software, AI, machine, cost, prompt - and rating it after use.
+description: The team's Skills page in Dada Page. Keep a way of making something that works as a Skill (technique) anyone in the team can use again in another project, and follow one that exists. Covers turning a conversation into a general recipe - what to give, what to choose, steps, pitfalls, software, AI, machine, cost, prompt - and rating it after use.
 ---
 
-# Techniques
+# Skills of the team
+
+People see « Skills » in the menu. The tools and this guide say "technique"; with the person, say "skill".
 
 A technique is a recipe the team keeps once, at the root of the organisation: a kind of image, a film, an animation, a page, a way of writing. Any project can use it. The person says "save this"; you do the sorting. They read a picture, a sentence and a few choices, never your notes.
 
-Skill or technique? A rule to follow every time ("our colours", "short sentences") is a skill: `propose_skill`. A way to make one thing, taken up when someone wants that thing, is a technique.
+Skill or instructions? A way to make one thing, taken up when someone wants that thing, is a Skill: `save_technique`. A rule to follow every time ("our colours", "short sentences") goes in the instructions of the project or the team: `propose_skill`, which keeps its old name.
 
 ## Save one
 

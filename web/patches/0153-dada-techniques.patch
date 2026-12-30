@@ -65,7 +65,7 @@ index 075a0d2..ab24648 100644
            <span className="dada-pagename dada-pagename--project"><Icon name="image" /><span>{t("Médias")}</span></span>
 +        ) : isTechnique(path) ? (
 +          // One technique says its own title, big: the bar says where it is.
-+          <span className="dada-pagename dada-pagename--project"><Icon name="technique" /><span>{t("Techniques")}</span></span>
++          <span className="dada-pagename dada-pagename--project"><Icon name="technique" /><span>{t("Skills")}</span></span>
          ) : inProject ? (
            // One top bar for the whole project: the project first, a link back to it, then what this page is.
            <span className="dada-pagename dada-pagename--project">
@@ -94,7 +94,7 @@ index cdacd59..090b2e2 100644
      ? { id: hereProject.id, title: hereProject.title }
      : corePath?.startsWith("/id/inbox") === true ? { id: "inbox", title: t("Boîte de réception") }
        : corePath?.startsWith("/id/mediatheque") === true ? { id: "media", title: t("Médias") }
-+      : corePath?.startsWith("/id/techniques") === true ? { id: "techniques", title: t("Techniques") }
++      : corePath?.startsWith("/id/techniques") === true ? { id: "techniques", title: t("Skills") }
        : route.folderId === UNFILED || ((route.artifactId !== null || route.doc != null) && settingsPath === null && corePath === null) ? { id: "unfiled", title: t("À ranger") }
          : { id: "home", title: t("Accueil") };
    // The chat is for the work in a project or in À ranger: Accueil, the inbox, the members and the settings show none (owner, 21 Dec).
@@ -122,7 +122,7 @@ index cdacd59..090b2e2 100644
 +      {/* The team's recipes, at the root of the organisation: never inside a project (owner, 28 Dec). */}
 +      {techniques ? (
 +        <button className={`dada-si ${corePath?.startsWith("/id/techniques") ? "is-sel" : ""}`} onClick={() => openCore("/id/techniques")} type="button">
-+          <Icon name="technique" /><span>{t("Techniques")}</span>
++          <Icon name="technique" /><span>{t("Skills")}</span>
 +        </button>
 +      ) : null}
        <div className="dada-side__rule" />
@@ -136,7 +136,7 @@ index f37e0e0..a90de39 100644
    "Fichiers": "Files",
    "Médiathèque": "Media library",
    "Médias": "Media",
-+  "Techniques": "Techniques",
++  "Skills": "Skills",
    "Adresse": "Address",
    "Canvas libre": "Free canvas",
    "Bientôt": "Soon",
@@ -159,7 +159,7 @@ index 0000000..73a4c11
 --- /dev/null
 +++ b/tests/browser/dada-techniques.ts
 @@ -0,0 +1,104 @@
-+// Checks and captures: « Techniques » in the side menu, the gallery and one technique, inside the app.
++// Checks and captures: « Skills » in the side menu, the gallery and one technique, inside the app.
 +// Needs core's test/dev-techniques.ts running (port 4782, /tmp/devtechniques/info.json). /id/* is sent to it.
 +import {mkdir, readFile} from "node:fs/promises";
 +import {chromium, type Page} from "@playwright/test";
@@ -193,7 +193,7 @@ index 0000000..73a4c11
 +  await page.locator(".dada-si").first().waitFor({state: "attached"});
 +  return page;
 +};
-+const row = (page: Page) => page.locator(".dada-side .dada-si", {hasText: "Techniques"});
++const row = (page: Page) => page.locator(".dada-side .dada-si", {hasText: "Skills"});
 +
 +const member = async (): Promise<void> => {
 +  const page = await open("camille", {height: 860, width: 1440});
@@ -201,7 +201,7 @@ index 0000000..73a4c11
 +  const frame = page.frameLocator("iframe.dada-core-frame");
 +  await frame.locator(".tq-card").first().waitFor();
 +  await page.waitForTimeout(700);
-+  check(await page.locator(".dada-side .is-sel").count() === 1 && await row(page).evaluate((e) => e.classList.contains("is-sel")), "only « Techniques » is lit in the menu");
++  check(await page.locator(".dada-side .is-sel").count() === 1 && await row(page).evaluate((e) => e.classList.contains("is-sel")), "only « Skills » is lit in the menu");
 +  check(await page.locator(".dada-agent:visible").count() === 0, "no chat beside the gallery");
 +  await page.screenshot({path: `${out}/1-galerie.png`});
 +  await frame.locator(".tq-card", {hasText: "rendu 3D"}).click();
@@ -249,7 +249,7 @@ index 0000000..73a4c11
 +const others = async (): Promise<void> => {
 +  const [guest, older] = await Promise.all([open("lea", {height: 860, width: 1440}), open("camille", {height: 860, older: true, width: 1440})]);
 +  await guest.waitForTimeout(1000);
-+  check(await row(guest).count() === 0, "a guest has no « Techniques »");
++  check(await row(guest).count() === 0, "a guest has no « Skills »");
 +  check(await row(older).count() === 0, "nor does someone whose core is older");
 +};
 +

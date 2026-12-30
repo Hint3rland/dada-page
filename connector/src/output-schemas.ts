@@ -91,7 +91,7 @@ export const OUTPUT_SCHEMAS: Record<string, z.ZodType> = {
   answer_deletion: shape({ request_id: str("The question's id."), state: str('"done" or "refused".'), titles: list("What was deleted.", z.string()), failed: list("What could not be deleted.", z.string()), kept: list("Folders that stay in the archives with their photos and videos.", z.string()) }),
   ask_to_delete_state: shape({ state: str('"waiting", "done", "refused" or "changed".'), ticket: str("For the card's buttons.") }),
   answer_deletion_card: shape({ request_id: str("The question's id."), state: str('"done" or "refused".'), titles: list("What was deleted.", z.string()), failed: list("What could not be deleted.", z.string()), kept: list("Folders that stay in the archives with their photos and videos.", z.string()) }),
-  read_skills: shape({ team: any("The team's skill."), project: any("The project's skill."), open_proposals: list("Skill changes waiting for a lead."), refused: list("Skill changes refused, with why.") }),
+  read_skills: shape({ team: any("The team's instructions."), project: any("The project's instructions."), open_proposals: list("Changes waiting for a lead."), refused: list("Changes refused, with why.") }),
   propose_skill: shape({ proposal_id: str("The proposal."), review_link: str("Where a lead confirms it.") }),
   list_techniques: shape({ techniques: list("Techniques, most used first: id, title, summary, result, uses, rating, link."), technique: any("With technique: the whole recipe.") }),
   use_technique: shape({ technique: any("The whole recipe to follow: gives, choices, stack, steps, watch, prompt.") }),

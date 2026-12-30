@@ -85,12 +85,12 @@ const rating = (r: TechniqueCard["rating"]) => (r ? `<span class="tq-star">${ICO
  */
 export function agentText(t: TechniqueFull, link: string): string {
   const need = (key: StackKey, n: Need) => {
-    const said = [n.need && sentence(n.need), n.tested_with && tr`Testée avec : ${sentence(n.tested_with)}`, n.note && sentence(n.note)].filter(Boolean).join(" ");
+    const said = [n.need && sentence(n.need), n.tested_with && tr`Testé avec : ${sentence(n.tested_with)}`, n.note && sentence(n.note)].filter(Boolean).join(" ");
     return `${STACK_LABEL[key]} : ${said}`;
   };
   const list = (items: string[]) => items.map((l) => `- ${l}`).join("\n");
   const parts = [
-    tr`Suis cette technique avec moi : ${t.title}`,
+    tr`Suis ce skill avec moi : ${t.title}`,
     tr`Si tu es relié à notre Dada Page, appelle d'abord use_technique avec « ${t.id} » : tu auras la dernière version. Sinon, tout est ci-dessous.`,
     `${tr("Le but")}\n${t.summary}`,
     t.gives.length ? `${tr("Ce que je te donne")}\n${list(t.gives)}` : "",
@@ -98,10 +98,10 @@ export function agentText(t: TechniqueFull, link: string): string {
     STACK.some((k) => t.stack[k]) ? `${tr("Ce qu'il faut (un équivalent convient)")}\n${list(STACK.filter((k) => t.stack[k]).map((k) => need(k, t.stack[k]!)))}` : "",
     t.steps.length ? `${tr("Comment faire")}\n${t.steps.map((s, i) => `${i + 1}. ${s}`).join("\n")}` : "",
     t.watch.length ? `${tr("À surveiller")}\n${list(t.watch)}` : "",
-    t.untried ? tr`Pas encore essayée sur : ${sentence(t.untried)}` : "",
+    t.untried ? tr`Pas encore essayé sur : ${sentence(t.untried)}` : "",
     t.prompt ? `${tr("La consigne à donner au modèle. Remplace les mots entre crochets par mes choix.")}\n${t.prompt}` : "",
     tr("Avant de commencer, demande-moi ce qui manque, dis-moi ce que ça coûtera, puis attends mon accord. N'installe rien sans me le demander."),
-    tr("À la fin, demande-moi combien d'étoiles je donne à cette technique, de 1 à 5."),
+    tr("À la fin, demande-moi combien d'étoiles je donne à ce skill, de 1 à 5."),
     tr`Sa page : ${link}`,
   ];
   return parts.filter(Boolean).join("\n\n");
@@ -168,8 +168,8 @@ export function mountTechniques(app: Express, deps: TechniquesDeps): void {
       send(200, fn(a, req));
     } catch (error) {
       if (!(error instanceof TechniqueError)) throw error;
-      const said = error.status === 403 ? tr("Les techniques sont réservées à l'équipe.") : tr("Cette technique est introuvable. Elle a peut-être été retirée.");
-      send(error.status, { title: tr("Techniques"), up: error.status === 404 ? "/id/techniques" : undefined, body: errorBox(said) });
+      const said = error.status === 403 ? tr("Les skills sont réservés à l'équipe.") : tr("Ce skill est introuvable. Il a peut-être été retiré.");
+      send(error.status, { title: tr("Skills"), up: error.status === 404 ? "/id/techniques" : undefined, body: errorBox(said) });
     }
   };
 
@@ -178,9 +178,9 @@ export function mountTechniques(app: Express, deps: TechniquesDeps): void {
     html((a, req) => {
       const v = viewer(a);
       const list = techniques.list(v);
-      const title = tr("Techniques");
+      const title = tr("Skills");
       const gone = typeof req.query.removed === "string" ? techniques.removed(v, req.query.removed) : null;
-      const undo = gone ? tr`<p class="tq-undo" role="status">« ${esc(gone.title)} » est retirée. <button type="button" class="tq-link" data-restore="${esc(gone.id)}">Annuler</button></p>` : "";
+      const undo = gone ? tr`<p class="tq-undo" role="status">« ${esc(gone.title)} » est retiré. <button type="button" class="tq-link" data-restore="${esc(gone.id)}">Annuler</button></p>` : "";
       const head = embedded(req) ? "" : `<h1 class="tq-h1">${title}</h1>`;
       if (!list.length) return { title, body: `<div class="tq">${head}${undo}${emptyBox()}</div>` };
       return { title, body: `<div class="tq">${head}${undo}${gallery(list, q(req))}</div>` };
@@ -196,8 +196,8 @@ export function mountTechniques(app: Express, deps: TechniquesDeps): void {
 }
 
 function emptyBox(): string {
-  const said = tr("Enregistre ce qu'on vient de faire comme une technique, pour qu'on puisse la reprendre dans un autre projet.");
-  return tr`<div class="tq-zero">${ICON.technique}<h2>Aucune technique pour l'instant</h2><p>Quand une façon de faire marche bien, demande à ton agent de l'enregistrer. Toute l'équipe pourra la reprendre dans un autre projet.</p><p class="tq-say">${esc(said)}</p><button type="button" class="tq-btn" data-copy-this="${esc(said)}" data-done="Copié">Copier cette phrase</button></div>`;
+  const said = tr("Enregistre ce qu'on vient de faire comme un skill de l'équipe, pour qu'on puisse le reprendre dans un autre projet.");
+  return tr`<div class="tq-zero">${ICON.technique}<h2>Aucun skill pour l'instant</h2><p>Quand une façon de faire marche bien, demande à ton agent de l'enregistrer. Toute l'équipe pourra la reprendre dans un autre projet.</p><p class="tq-say">${esc(said)}</p><button type="button" class="tq-btn" data-copy-this="${esc(said)}" data-done="Copié">Copier cette phrase</button></div>`;
 }
 
 function gallery(list: TechniqueCard[], query: string): string {
@@ -220,21 +220,21 @@ function gallery(list: TechniqueCard[], query: string): string {
     group(tr("Je pars de"), from.map(([k, s]) => chip("from", k, s.label)).join("")),
     group(tr("Avec"), tools.map(([k, s]) => chip("tool", k, s.label)).join("")),
     list.some((t) => t.ordinary_computer) ? group(tr("Machine"), chip("machine", "1", tr("Mon ordinateur suffit"))) : "",
-    group(tr("En premier"), chip("sort", "uses", tr("Les plus utilisées"), true) + (list.some((t) => t.rating) ? chip("sort", "stars", tr("Les mieux notées")) : "") + chip("sort", "new", tr("Les plus récentes"))),
+    group(tr("En premier"), chip("sort", "uses", tr("Les plus utilisés"), true) + (list.some((t) => t.rating) ? chip("sort", "stars", tr("Les mieux notés")) : "") + chip("sort", "new", tr("Les plus récents"))),
   ].join("");
   const card = (t: TechniqueCard) => {
     const words = plain([t.title, t.summary, t.starts_from, ...t.tools, RESULT_LABEL[t.result], t.created_by.name].filter(Boolean).join(" "));
-    const meta = [rating(t.rating), t.uses ? `<span>${tr`Utilisée ${times(t.uses)}`}</span>` : `<span>${tr("Pas encore utilisée")}</span>`].filter(Boolean).join("");
+    const meta = [rating(t.rating), t.uses ? `<span>${tr`Utilisé ${times(t.uses)}`}</span>` : `<span>${tr("Pas encore utilisé")}</span>`].filter(Boolean).join("");
     return `<a class="tq-card" href="/id/techniques/${esc(t.id)}${query}" data-result="${t.result}" data-from="${esc(plain(t.starts_from ?? ""))}" data-tools="${esc(t.tools.map(plain).join("|"))}" data-machine="${t.ordinary_computer ? 1 : ""}" data-uses="${t.uses}" data-stars="${t.rating?.average ?? 0}" data-new="${Date.parse(t.updated_at)}" data-words="${esc(words)}">${still(t.picture)}<span class="tq-card-b"><b>${esc(t.title)}</b><span class="tq-meta">${meta}</span></span></a>`;
   };
   const tabs = results.length > 1 ? [`<button type="button" class="tq-tab" aria-pressed="true" data-result="">${tr("Tout")}</button>`, ...results.map((r) => `<button type="button" class="tq-tab" aria-pressed="false" data-result="${r}">${RESULT_LABEL[r]}</button>`)].join("") : "";
-  return tr`<div class="tq-bar"><div class="tq-tabs" role="group" aria-label="Ce que la technique donne">${tabs}</div><span class="tq-on" data-close-icon="${esc(ICON.close)}" data-label="Enlever ce filtre"></span><label class="tq-find">${ICON.search}<input type="search" placeholder="Chercher une technique" aria-label="Chercher une technique" autocomplete="off"></label><span class="tq-filter"><button type="button" class="tq-b" aria-haspopup="dialog" aria-expanded="false">${ICON.filter}${tr("Filtrer")}</button><div class="tq-pop" role="dialog" aria-label="Filtrer" hidden>${pop}</div></span></div>
-<div class="tq-grid">${list.map(card).join("")}</div><p class="tq-none" hidden>Aucune technique pour ça.</p>`;
+  return tr`<div class="tq-bar"><div class="tq-tabs" role="group" aria-label="Ce que le skill donne">${tabs}</div><span class="tq-on" data-close-icon="${esc(ICON.close)}" data-label="Enlever ce filtre"></span><label class="tq-find">${ICON.search}<input type="search" placeholder="Chercher un skill" aria-label="Chercher un skill" autocomplete="off"></label><span class="tq-filter"><button type="button" class="tq-b" aria-haspopup="dialog" aria-expanded="false">${ICON.filter}${tr("Filtrer")}</button><div class="tq-pop" role="dialog" aria-label="Filtrer" hidden>${pop}</div></span></div>
+<div class="tq-grid">${list.map(card).join("")}</div><p class="tq-none" hidden>Aucun skill pour ça.</p>`;
 }
 
 function sheet(t: TechniqueFull, link: string): string {
-  const uses = t.uses ? tr`Utilisée <b>${times(t.uses)}</b>` : tr("Pas encore utilisée");
-  const stat = `${t.rating ? `${rating(t.rating)}<span class="tq-dot">·</span>` : ""}<span>${uses}</span>${t.rating ? "" : `<span class="tq-dot">·</span><span>${tr("Pas encore notée")}</span>`}`;
+  const uses = t.uses ? tr`Utilisé <b>${times(t.uses)}</b>` : tr("Pas encore utilisé");
+  const stat = `${t.rating ? `${rating(t.rating)}<span class="tq-dot">·</span>` : ""}<span>${uses}</span>${t.rating ? "" : `<span class="tq-dot">·</span><span>${tr("Pas encore noté")}</span>`}`;
   const picks = t.choices.length
     ? tr`<div class="tq-picks" role="group" aria-label="Tu choisis">${t.choices
         .map((c, i) => `<div data-choice="${i}"><span>${esc(capital(c.name))}</span><p>${c.examples.length ? c.examples.map((e) => `<button type="button" class="tq-pick" aria-pressed="false">${esc(e)}</button>`).join("") : `<i>${tr("à toi de dire")}</i>`}</p></div>`)
@@ -243,8 +243,8 @@ function sheet(t: TechniqueFull, link: string): string {
   const examples = t.choices.map((c) => (c.examples.length ? tr`par exemple ${c.examples.join(", ")}` : tr("à me demander")));
   const saved = [
     t.version > 1 ? tr`Version ${t.version}.` : "",
-    t.created_agent ? tr`Enregistrée par ${esc(t.created_by.name)} avec ${esc(t.created_agent)}, le ${day(t.created_at)}.` : tr`Enregistrée par ${esc(t.created_by.name)}, le ${day(t.created_at)}.`,
-    t.born_in ? tr`Née dans <a href="/review?folder=${encodeURIComponent(t.born_in.id)}">${esc(t.born_in.name)}</a>.` : "",
+    t.created_agent ? tr`Enregistré par ${esc(t.created_by.name)} avec ${esc(t.created_agent)}, le ${day(t.created_at)}.` : tr`Enregistré par ${esc(t.created_by.name)}, le ${day(t.created_at)}.`,
+    t.born_in ? tr`Né dans <a href="/review?folder=${encodeURIComponent(t.born_in.id)}">${esc(t.born_in.name)}</a>.` : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -253,7 +253,7 @@ function sheet(t: TechniqueFull, link: string): string {
   const mine = t.mine.used ? tr`<div class="tq-mine"><span>Ta note</span><div class="tq-stars" data-mine="${t.mine.stars ?? 0}">${stars(t.mine.stars)}</div></div>` : "";
 
   const tried = t.tried_on.length
-    ? tr`<section><h2>Essayée sur</h2><div class="tq-tried">${t.tried_on
+    ? tr`<section><h2>Essayé sur</h2><div class="tq-tried">${t.tried_on
         .slice(0, 12)
         .map((x) => `<div>${x.picture ? still(x.picture) : ""}<b>${esc(x.subject)}</b>${x.project ? `<small>${esc(x.project.name)}</small>` : ""}${x.words ? `<small>${quoted(esc(x.words))}</small>` : ""}</div>`)
         .join("")}</div>${t.tried_elsewhere ? `<p class="tq-note">${t.tried_elsewhere > 1 ? tr`Et ${t.tried_elsewhere} essais dans des projets que tu ne vois pas.` : tr("Et un essai dans un projet que tu ne vois pas.")}</p>` : ""}</section>`
@@ -262,7 +262,7 @@ function sheet(t: TechniqueFull, link: string): string {
     const n = t.stack[key];
     if (!n) return `<dt>${STACK_LABEL[key]}</dt><dd class="is-none">${tr("N'a pas été noté")}</dd>`;
     const first = n.need ?? n.tested_with ?? n.note!;
-    const more = [n.need && n.tested_with ? tr`Testée avec ${esc(inside(n.tested_with))}` : "", n.note && n.note !== first ? esc(n.note) : ""].filter(Boolean).map((s) => `<small>${sentence(s)}</small>`);
+    const more = [n.need && n.tested_with ? tr`Testé avec ${esc(inside(n.tested_with))}` : "", n.note && n.note !== first ? esc(n.note) : ""].filter(Boolean).map((s) => `<small>${sentence(s)}</small>`);
     return `<dt>${STACK_LABEL[key]}</dt><dd>${esc(first)}${more.join("")}</dd>`;
   };
   const lines = (items: string[]) => (items.length === 1 ? `<p>${esc(items[0]!)}</p>` : `<ul>${items.map((l) => `<li>${esc(l)}</li>`).join("")}</ul>`);
@@ -276,15 +276,15 @@ function sheet(t: TechniqueFull, link: string): string {
   const prompt = t.prompt ? fold(tr("La consigne"), `<blockquote>${marked(t.prompt, t)}</blockquote>`) : "";
   const versions = t.versions.length > 1 ? fold(tr("Ce qui a changé"), `<ul class="tq-versions">${t.versions.map((x) => `<li><b>${tr`Version ${x.version}`}</b> ${x.change ? esc(sentence(x.change)) : x.version === 1 ? tr("La première.") : ""} <small>${esc(x.by)}, ${day(x.at)}</small></li>`).join("")}</ul>`) : "";
   const remove = t.can_change
-    ? tr`<div class="tq-remove"><button type="button" class="tq-link" data-remove>Retirer cette technique</button><span hidden>La retirer pour toute l'équipe ? <button type="button" class="tq-link" data-remove-yes>Retirer</button> <button type="button" class="tq-link" data-remove-no>Garder</button></span></div>`
+    ? tr`<div class="tq-remove"><button type="button" class="tq-link" data-remove>Retirer ce skill</button><span hidden>Le retirer pour toute l'équipe ? <button type="button" class="tq-link" data-remove-yes>Retirer</button> <button type="button" class="tq-link" data-remove-no>Garder</button></span></div>`
     : "";
 
   return tr`<article class="tq-sheet" data-id="${esc(t.id)}"><div class="tq-view">${big(t.picture, t.title)}</div>
 <aside class="tq-side"><div><h1>${esc(t.title)}</h1><p class="tq-lead">${esc(t.summary)}</p><p class="tq-stat">${stat}</p>${picks}
 <textarea hidden class="tq-text" data-examples="${esc(JSON.stringify(examples))}">${esc(agentText(t, link))}</textarea>
 <button type="button" class="tq-btn is-main" data-use data-done="Copié. Colle-le dans ton agent.">Utiliser</button><button type="button" class="tq-btn" data-copy-this="${esc(link)}" data-done="Copié">Copier le lien</button>
-<p class="tq-note">Copie la technique avec tes choix, à coller dans ton agent, dans le projet que tu veux.</p>${mine}
-${t.untried ? tr`<p class="tq-note">Pas encore essayée sur : ${esc(sentence(t.untried))}</p>` : ""}<p class="tq-note">${saved}</p></div></aside>
+<p class="tq-note">Copie le skill avec tes choix, à coller dans ton agent, dans le projet que tu veux.</p>${mine}
+${t.untried ? tr`<p class="tq-note">Pas encore essayé sur : ${esc(sentence(t.untried))}</p>` : ""}<p class="tq-note">${saved}</p></div></aside>
 <div class="tq-body">${tried}<section><h2>La méthode</h2><div class="tq-two"><div>${left}</div><div><h3>Il faut</h3><dl>${STACK.map(need).join("")}</dl></div></div>${prompt}${versions}</section>${remove}</div></article>`;
 }
 

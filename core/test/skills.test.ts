@@ -68,8 +68,8 @@ describe("shared skills: agents propose, a lead confirms, the skill changes at o
     expect(r.project.skill).toBeNull();
     expect(r.starter).toMatch(/^---\nname: aube\ndescription: /);
     const tab = await (await owner.get(`/id/projects/${projectId}/skills`)).text();
-    expect(tab).toContain("Pas encore de skill pour ce projet");
-    expect(tab).toContain("Écrire le skill");
+    expect(tab).toContain("Pas encore d'instructions pour ce projet");
+    expect(tab).toContain("Écrire les instructions");
     expect(tab).toContain("Copier la demande pour un agent");
   });
 
@@ -81,13 +81,13 @@ describe("shared skills: agents propose, a lead confirms, the skill changes at o
     const made = await call("/id/api/proposals", { kind: "skill", ref: projectId, content: skill("Aube", "- On tutoie l'équipe."), summary: "Premier skill du projet" });
     expect(made.status).toBe(201);
     const { proposal } = (await made.json()) as { proposal: { id: string; title: string } };
-    expect(proposal.title).toBe("Skill · Aube");
+    expect(proposal.title).toBe("Instructions · Aube");
     // Not a lead: Marie sees it but cannot confirm. The agent cannot confirm either.
     expect((await member.post(`/id/proposals/${proposal.id}/confirm`, {})).status).toBe(403);
     expect((await call(`/id/api/proposals/${proposal.id}/confirm`, {})).status).toBe(403);
     // The lead hears about it in the inbox.
     const inbox = (await (await owner.get("/id/api/inbox")).json()) as { items: { title: string; reason: string }[] };
-    expect(inbox.items.some((i) => i.title === "Skill · Aube" && i.reason === "confirm")).toBe(true);
+    expect(inbox.items.some((i) => i.title === "Instructions · Aube" && i.reason === "confirm")).toBe(true);
     const tab = await (await owner.get(`/id/projects/${projectId}/skills`)).text();
     expect(tab).toContain("Voir la proposition");
     // Confirm: the skill changes now, no push needed.
@@ -107,7 +107,7 @@ describe("shared skills: agents propose, a lead confirms, the skill changes at o
     expect(tab).toContain("Version 2");
     expect(tab).not.toContain(`/id/skills/${projectId}/edit`);
     const history = await (await owner.get(`/id/versions/skill/${projectId}`)).text();
-    expect(history).toContain("Skill · Aube");
+    expect(history).toContain("Instructions · Aube");
     expect(history).toContain("2 versions");
   });
 

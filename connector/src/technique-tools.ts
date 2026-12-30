@@ -4,14 +4,14 @@ import type { LibraryClient } from "./library.js";
 import { findProject } from "./work-tools.js";
 
 /**
- * Techniques: the recipes a team keeps at the root of its organisation, to use again in any project.
+ * Techniques, shown to people as « Skills »: the recipes a team keeps at the root of its organisation, to use again in any project.
  * The agent does the sorting: it writes a general recipe from the conversation that found it, gives the
  * whole of it to whoever takes it up in another project, and notes what it was tried on.
  * How to write a good one: skills/dada-technique.
  */
-export const TECHNIQUE_INSTRUCTIONS = `Teams keep techniques: ways of making something that work, saved once at the root of the organisation and used again in any project (a kind of picture, a film, an animation, a page, a way of writing).
+export const TECHNIQUE_INSTRUCTIONS = `Teams keep Skills: ways of making something that work, saved once at the root of the organisation and used again in any project (a kind of picture, a film, an animation, a page, a way of writing). These tools call a Skill a "technique"; with the person, say "skill".
 Before you make something that takes several steps, look with list_techniques: if one fits, say so in one sentence and offer to use it. use_technique gives the whole recipe.
-When the person asks to keep a way of doing things ("save this as a technique", "enregistre cette technique"), read the guide "dada-technique", then call save_technique. When something they liked took real work to find, offer once, in one sentence, to save it.
+When the person asks to keep a way of doing things ("save this as a skill", "enregistre ça comme un skill"), read the guide "dada-technique", then call save_technique. When something they liked took real work to find, offer once, in one sentence, to save it.
 A technique never names its first project or subject: what would change for someone else is a choice. Write only what you know was used; leave out what nobody noted.
 Before you save or change the prompt of a technique, show the prompt to the person, say that everyone in the team can read it word for word and that earlier versions are kept, and wait for their yes. Without a yes, leave the prompt out.
 After using one, ask the person how many stars they give it and send their answer with rate_technique. Never give stars yourself.`;
@@ -117,9 +117,9 @@ export function registerTechniqueTools(server: McpServer, library: LibraryClient
   server.registerTool(
     "list_techniques",
     {
-      title: "List the team's techniques",
+      title: "List the team's Skills",
       description:
-        "The techniques the team keeps in Dada Page, to use again in any project: what each one makes, what it starts from, how often it was used and its rating. Look here before making something that takes several steps. With technique: the whole recipe of that one, to read it without using it. (Techniques that run on a service's credits, such as Dadaland's, are in that service's own tools.)",
+        "The team's Skills (techniques) in Dada Page, to use again in any project: what each one makes, what it starts from, how often it was used and its rating. Look here before making something that takes several steps. With technique: the whole recipe of that one, to read it without using it. (Techniques that run on a service's credits, such as Dadaland's, are in that service's own tools.)",
       inputSchema: z.object({
         query: z.string().max(200).optional().describe("Words to look for in the name, the summary, the steps, the tools."),
         result: z.enum(RESULTS).optional().describe("Only those that make this."),
@@ -150,9 +150,9 @@ export function registerTechniqueTools(server: McpServer, library: LibraryClient
   server.registerTool(
     "use_technique",
     {
-      title: "Use a technique",
+      title: "Use a Skill",
       description:
-        "Take up a technique of the team for the person's subject, in any project. Gives the whole recipe to follow and counts one use. Ask the person for what they give and choose, say what it will cost, and wait for their go before anything that costs or installs.",
+        "Take up a Skill (technique) of the team for the person's subject, in any project. Gives the whole recipe to follow and counts one use. Ask the person for what they give and choose, say what it will cost, and wait for their go before anything that costs or installs.",
       inputSchema: z.object({ technique: techniqueField, project: projectField("The project it is used in (name or id), if there is one.") }),
     },
     async ({ technique, project }) =>
@@ -170,9 +170,9 @@ export function registerTechniqueTools(server: McpServer, library: LibraryClient
   server.registerTool(
     "save_technique",
     {
-      title: "Save a technique",
+      title: "Save a Skill",
       description:
-        'Keep a way of doing things that works, for the whole team and any project. Read the guide "dada-technique" first. Write it for any subject: never the name of the project, the client or the first subject; what would change for someone else is a choice, written in brackets in the prompt. Write only what was really used; leave a field out when nobody noted it. With technique: change that one (send only the fields that change, plus change in one sentence).',
+        'Keep a way of doing things that works as a Skill (technique), for the whole team and any project. Read the guide "dada-technique" first. Write it for any subject: never the name of the project, the client or the first subject; what would change for someone else is a choice, written in brackets in the prompt. Write only what was really used; leave a field out when nobody noted it. With technique: change that one (send only the fields that change, plus change in one sentence).',
       inputSchema: z.object({
         technique: techniqueField.optional().describe("To change a technique that exists: its id, its name or its link. Leave out for a new one."),
         title: z.string().max(90).optional().describe('What it makes, in 3 to 7 words: "Animate a drawn face". Needed for a new one.'),
@@ -217,8 +217,8 @@ export function registerTechniqueTools(server: McpServer, library: LibraryClient
   server.registerTool(
     "rate_technique",
     {
-      title: "Rate a technique",
-      description: "Note what the person thought of a technique after using it: their stars, their words, what it was tried on. The stars and the words are theirs: ask, never guess. What it was tried on alone is fine too.",
+      title: "Rate a Skill",
+      description: "Note what the person thought of a Skill (technique) after using it: their stars, their words, what it was tried on. The stars and the words are theirs: ask, never guess. What it was tried on alone is fine too.",
       inputSchema: z.object({
         technique: techniqueField,
         stars: z.number().int().min(1).max(5).optional().describe("The person's own answer, from 1 to 5."),

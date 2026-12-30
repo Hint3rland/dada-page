@@ -120,7 +120,7 @@ describe("the team's techniques", () => {
   it("shows an empty gallery that says how to begin", async () => {
     const { status, html } = await view("Camille", "/id/techniques");
     expect(status).toBe(200);
-    expect(html).toContain("Aucune technique pour l'instant");
+    expect(html).toContain("Aucun skill pour l'instant");
     expect(html).toContain("Copier cette phrase");
   });
 
@@ -147,7 +147,7 @@ describe("the team's techniques", () => {
     expect((await call("Léa", `/id/api/techniques/${id}`)).status).toBe(403);
     const { status, html } = await view("Léa", "/id/techniques");
     expect(status).toBe(403);
-    expect(html).toContain("réservées à l&#39;équipe");
+    expect(html).toContain("réservés à l&#39;équipe");
   });
 
   it("is found by any of its words, without accents", async () => {
@@ -228,19 +228,19 @@ describe("the team's techniques", () => {
 
   it("draws the gallery and the page, with the text to paste in any agent", async () => {
     const list = await view("Sam", "/id/techniques");
-    expect(list.html).toContain("Utilisée 4 fois");
+    expect(list.html).toContain("Utilisé 4 fois");
     expect(list.html).toContain('data-tools="blender"');
     expect(list.html).toContain("Mon ordinateur suffit");
     const { status, html } = await view("Sam", `/id/techniques/${id}?embed=1`);
     expect(status).toBe(200);
     expect(html).toContain('<link rel="up" href="/id/techniques">');
     expect(html).toContain("<mark>la matière</mark>");
-    expect(html).toContain("Testée avec Blender 5.2.1, gratuit.");
+    expect(html).toContain("Testé avec Blender 5.2.1, gratuit.");
     expect(html).toContain("Et un essai dans un projet que tu ne vois pas.");
-    expect(html).toContain("Suis cette technique avec moi : Du rendu 3D à la vraie photo");
+    expect(html).toContain("Suis ce skill avec moi : Du rendu 3D à la vraie photo");
     expect(html).toContain("- La matière : {{0}}");
     expect(html).not.toContain("Secret");
-    expect(html).not.toContain("Retirer cette technique");
+    expect(html).not.toContain("Retirer ce skill");
     expect((await view("Sam", "/id/techniques/tec_none")).status).toBe(404);
   });
 
@@ -258,8 +258,8 @@ describe("the team's techniques", () => {
     expect((await call("Sam", `/id/api/techniques/${id}`, undefined, "DELETE")).status).toBe(403);
     expect((await call("Nora", `/id/api/techniques/${id}`, undefined, "DELETE")).body.removed).toEqual({ id, title: RECIPE.title });
     expect((await call("Nora", "/id/api/techniques")).body.techniques).toEqual([]);
-    expect((await view("Nora", `/id/techniques?removed=${id}`)).html).toContain("est retirée");
-    expect((await view("Sam", `/id/techniques?removed=${id}`)).html).not.toContain("est retirée");
+    expect((await view("Nora", `/id/techniques?removed=${id}`)).html).toContain("est retiré");
+    expect((await view("Sam", `/id/techniques?removed=${id}`)).html).not.toContain("est retiré");
     expect((await call("Sam", `/id/api/techniques/${id}/restore`, {})).status).toBe(404);
     expect((await call("Nora", `/id/api/techniques/${id}/restore`, {})).body.technique.uses).toBe(4);
   });

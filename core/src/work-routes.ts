@@ -214,7 +214,7 @@ const STREAM_FRAME = `<!doctype html><html><head><meta charset="utf-8"><style id
 })();
 </script></body></html>`;
 
-const KIND_LABEL: Record<string, string> = live({ page: "Page", deck: "Deck", write: "Document", sheet: "Tableur", skill: "Skill", roles: "Rôles" });
+const KIND_LABEL: Record<string, string> = live({ page: "Page", deck: "Deck", write: "Document", sheet: "Tableur", skill: "Instructions", roles: "Rôles" });
 
 /** Who acts, as stored on tasks and events: the agent when there is one. */
 function who(a: Actor): { id: string; name: string; owner?: string } {
@@ -672,7 +672,7 @@ export function mountWork(app: Express, deps: WorkDeps): void {
     const title =
       String(b.title ?? "").trim() ||
       (kind === SKILL_KIND
-        ? `Skill · ${skillProject ? skillProject.name : tr("équipe")}`
+        ? `Instructions · ${skillProject ? skillProject.name : tr("équipe")}`
         : kind === ROLES_KIND
           ? tr`Rôles · ${skillProject ? skillProject.name : tr("équipe")}`
           : (library.itemByRef(a.workspaceId, kind as never, ref)?.title ?? ref));
@@ -1110,7 +1110,7 @@ ${list.length ? `<div class="cards">${cards}</div>` : tr`<p class="lead">Pas enc
       const settings = [
         ["readiness", tr("Reprise"), `/id/projects/${p.id}/readiness`],
         ["rules", tr("Règles"), `/id/projects/${p.id}/rules`],
-        ["skills", "Skills", `/id/projects/${p.id}/skills`],
+        ["skills", tr("Instructions du projet"), `/id/projects/${p.id}/skills`],
         ...(deps.setup
           ? [
               ["storage", tr("Stockage"), `/id/projects/${p.id}/storage`],
@@ -1125,7 +1125,7 @@ ${list.length ? `<div class="cards">${cards}</div>` : tr`<p class="lead">Pas enc
     const tabs = [
       ["tasks", tr("Tâches"), `/id/projects/${p.id}`],
       ["proposals", tr("Propositions"), `/id/projects/${p.id}/proposals`],
-      ["skills", "Skills", `/id/projects/${p.id}/skills`],
+      ["skills", tr("Instructions du projet"), `/id/projects/${p.id}/skills`],
       ["members", tr("Partage"), `/id/projects/${p.id}/members`],
       ["readiness", tr("Reprise"), `/id/projects/${p.id}/readiness`],
       ["rules", tr("Règles"), `/id/projects/${p.id}/rules`],
@@ -1255,7 +1255,7 @@ ${embedded(req) ? "" : tr`<p class="hint">Une tâche n'a qu'un responsable à la
   app.get("/id/projects/:id/skills", html(async (a, req) => {
     const p = project(a, String(req.params.id));
     return page({
-      title: `${p.name} · Skills`,
+      title: `${p.name} · ${tr("Instructions du projet")}`,
       user: a.user,
       up: `/id/projects/${p.id}${q(req)}`,
       full: true,
@@ -2722,7 +2722,7 @@ ${deciding ? tr`<div class="rv-float">${noteFields}<p class="rv-recap"${picking 
           .map((c) => `<a class="chip${filter === c.who.key ? " on" : ""}" href="${link({ who: c.who.key, v: null })}">${avatar(c.who, 18)}${esc(c.who.name)}${c.who.owner ? ` · ${esc(c.who.owner)}` : ""}</a>`)
           .join("")}</div>`
       : "";
-    const title = kind === SKILL_KIND ? `Skill · ${ref === TEAM_SCOPE ? tr("équipe") : (library.folder(ref)?.name ?? ref)}` : (item?.title ?? ref);
+    const title = kind === SKILL_KIND ? `Instructions · ${ref === TEAM_SCOPE ? tr("équipe") : (library.folder(ref)?.name ?? ref)}` : (item?.title ?? ref);
     const stage = sel
       ? tr`<div class="vw-bar"><span class="ttl">Version ${sel.n}</span>${sel.n === history.length ? tr`<span class="now">Actuelle</span>` : ""}<span class="meta">${sel.who.owner ? tr`${esc(sel.who.name)} pour ${esc(sel.who.owner)}` : esc(sel.who.name)} · ${esc(dayLabel(sel.v.date).toLowerCase())} à ${esc(timeOf(sel.v.date))}</span><span class="sp"></span>${sel.n !== history.length ? tr`<a class="btn sm" href="${link({ v: null })}">Voir l'actuelle</a>` : undoable ? tr`<form method="post" action="/id/versions/${esc(kind)}/${esc(ref)}/undo${q(req)}"><input type="hidden" name="version" value="${esc(sel.v.sha)}"><button class="btn sm">Annuler ce changement</button></form>` : ""}${item?.url ? tr`<a class="btn sm" href="${esc(item.url)}" target="_top">Ouvrir</a>` : ""}</div><div class="vw-canvas"><div class="pane">${previewOf(kind, previewable(a, kind, ref, content), tr`Version ${sel.n}`)}</div></div>`
       : tr`<div class="vw-bar"><span class="ttl">${esc(title)}</span></div><div class="vw-canvas"><p class="vw-muted">Pas encore de version enregistrée.</p></div>`;

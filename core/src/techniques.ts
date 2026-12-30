@@ -10,7 +10,7 @@ import type { Mediatheque } from "./mediatheque.ts";
 import { bestStill } from "./previews.ts";
 
 /**
- * Techniques: recipes the team keeps, to use again in any project.
+ * Techniques, shown to people as « Skills »: recipes the team keeps, to use again in any project.
  *
  * A technique lives at the root of the organisation, never in a project. It says what you give, what you
  * choose, the steps, what to watch, what it takes (software, AI, machine, cost, agent) and the words given
