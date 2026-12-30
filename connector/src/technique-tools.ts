@@ -13,6 +13,7 @@ export const TECHNIQUE_INSTRUCTIONS = `Teams keep techniques: ways of making som
 Before you make something that takes several steps, look with list_techniques: if one fits, say so in one sentence and offer to use it. use_technique gives the whole recipe.
 When the person asks to keep a way of doing things ("save this as a technique", "enregistre cette technique"), read the guide "dada-technique", then call save_technique. When something they liked took real work to find, offer once, in one sentence, to save it.
 A technique never names its first project or subject: what would change for someone else is a choice. Write only what you know was used; leave out what nobody noted.
+Before you save or change the prompt of a technique, show the prompt to the person, say that everyone in the team can read it word for word and that earlier versions are kept, and wait for their yes. Without a yes, leave the prompt out.
 After using one, ask the person how many stars they give it and send their answer with rate_technique. Never give stars yourself.`;
 
 const RESULTS = ["image", "film", "3d", "page", "text", "sound", "other"] as const;
@@ -190,7 +191,7 @@ export function registerTechniqueTools(server: McpServer, library: LibraryClient
         tools: z.array(z.string().max(600)).max(12).optional().describe('Short names of what it uses, to filter by: "Blender", "Python".'),
         ordinary_computer: z.boolean().optional().describe("true when an ordinary computer is enough, false when it needs a strong machine. Leave out if you do not know."),
         untried: z.string().max(300).optional().describe('What it has not been tried on: "Several people in the same picture".'),
-        prompt: z.string().max(12_000).optional().describe("The words given to the model, whole, with each choice in brackets: [subject], [style]."),
+        prompt: z.string().max(12_000).optional().describe("The words given to the model, whole, with each choice in brackets: [subject], [style]. Only after the person said yes to saving this text: everyone in the team can read it word for word, and earlier versions are kept. Without a yes, leave it out and do not put its words in another field."),
         picture: z.string().max(500).optional().describe("One image or one film of the result: a media id (mit_…), a file id (med_…) or its address in Dada Page. The result alone, never a before and after. The technique keeps its own copy."),
         share_picture: z.boolean().optional().describe("Only after the person said yes: the picture comes from a project that is not open to the whole team, and everyone in the team will see it."),
         project: projectField("The project it was found in (name or id). Only those who see that project see its name."),
@@ -203,7 +204,7 @@ export function registerTechniqueTools(server: McpServer, library: LibraryClient
         if (!id && !(fields.title && fields.summary && fields.result)) throw new Error("A new technique needs a title, a summary and a result. To change one that exists, pass technique.");
         const r = await library.core<{ technique: Full; advice: string[] }>(id ? "PATCH" : "POST", id ? at(id) : "/techniques", { ...fields, ...(p ? { project_id: p.id } : {}) });
         const link = library.link(r.technique.link);
-        const better = r.advice.length ? `\n\nTo make it easier to use again:\n${r.advice.map((l) => `- ${l}`).join("\n")}\nFix what you can yourself by calling save_technique with technique "${r.technique.id}".` : "";
+        const better = r.advice.length ? `\n\nTo make it easier to use again:\n${r.advice.map((l) => `- ${l}`).join("\n")}\nFix what you can yourself by calling save_technique with technique "${r.technique.id}". Before you change its prompt, show the new text to the person and wait for their yes.` : "";
         return ok(`${id ? "Changed" : "Saved"} "${r.technique.title}" [${r.technique.id}], version ${r.technique.version}. The whole team can use it in any project: ${link} . Give the person this link.${better}`, {
           technique_id: r.technique.id,
           version: r.technique.version,

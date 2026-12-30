@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -113,6 +114,26 @@ describe("techniques tools", () => {
     const changed = await c.callTool({ name: "save_technique", arguments: { technique: "tec_1", watch: ["Lisser le contour."], change: "Plus net." } });
     expect(sent.at(-1)).toEqual({ method: "PATCH", path: "/techniques/tec_1", body: { watch: ["Lisser le contour."], change: "Plus net." } });
     expect(text(changed)).toContain("version 3");
+  });
+
+  it("asks before a prompt is saved: the server, the tool and the guide say the same", async () => {
+    const c = await client();
+    const tool = (await c.listTools()).tools.find((t) => t.name === "save_technique")!;
+    const field = (tool.inputSchema.properties as Record<string, { description?: string }>).prompt!.description!;
+    const guide = readFileSync(new URL("../../skills/dada-technique/SKILL.md", import.meta.url), "utf8");
+    const rule = guide.split("\n").find((l) => l.includes("**Ask before you save it.**")) ?? "";
+    const server = (c.getInstructions() ?? "").split("\n").find((l) => l.startsWith("Before you save or change the prompt")) ?? "";
+    for (const words of [server, field, rule]) {
+      expect(words).toContain("everyone in the team can read it word for word");
+      // The versions before stay readable: a yes asked afterwards comes too late.
+      expect(words).toContain("earlier versions are kept");
+      expect(words).toMatch(/wait for their yes|after the person said yes/);
+      expect(words).toMatch(/without a yes/i);
+    }
+    for (const words of [field, rule]) expect(words).toContain("do not put its words in another field");
+    // Advice after a save must not lead to a changed prompt nobody agreed to.
+    const made = await c.callTool({ name: "save_technique", arguments: { title: face.title, summary: face.summary, result: "film" } });
+    expect(text(made)).toContain("Before you change its prompt, show the new text to the person and wait for their yes.");
   });
 
   it("notes the person's stars and what it was tried on", async () => {

@@ -17,11 +17,12 @@ Skill or technique? A rule to follow every time ("our colours", "short sentences
    - No project, client or person's name, no file name, no private address, no key. The whole team reads it.
    - Do not list the first subject in "gives" ("a plaster bust"). Say what kind of thing works ("one object, lit from one side").
 4. **Name 2 to 5 choices.** Only what really changes the result: subject, style, length, colours. Give 2 to 4 examples that are far from each other, so nobody thinks the first one is the only one.
-5. **Give the prompt whole**, with each choice in brackets and the same name: `A portrait of [subject], [style], soft light`. If there were several prompts, put them one after the other with a line that says which step they belong to.
+5. **Give the prompt whole, if the person agrees**, with each choice in brackets and the same name: `A portrait of [subject], [style], soft light`. If there were several prompts, put them one after the other with a line that says which step they belong to.
+   **Ask before you save it.** Show the person the prompt as it will be saved. Tell them that everyone in the team can read it word for word, and that earlier versions are kept. Then wait for their yes: "save this" is not that yes. Ask in the same message as the rest (point 7), once for all the prompts. A new or changed prompt in a technique that exists: ask again, also when the tool's advice made you change it. Without a yes, leave `prompt` out (a technique that already has one keeps it) and do not put its words in another field. If the technique then has no prompt, say in a step, in general, what to ask the model for.
 6. **Say what it takes, in two parts.** `need` is general, so someone with other tools can follow: "A 3D program". `tested_with` is what was really used: "Blender 5.2, free". Do it for software, AI, machine, cost and agent.
-7. **Write only what you know.** You did not see the price, the machine or the version? Leave the field out: the page says it was not noted. Ask the person once, in one message, only for what someone would be stuck without. Never fill a gap with a guess.
+7. **Write only what you know.** You did not see the price, the machine or the version? Leave the field out: the page says it was not noted. Ask the person once, in one message, only for what someone would be stuck without, and for their yes to the prompt (point 5). Never fill a gap with a guess.
 8. **One picture**: the best result, one image or one film. Not a before and after, not a montage. If its project is closed, the tool asks for the person's yes first.
-9. Call `save_technique`, read its advice, fix what you can, and give the link in one line.
+9. Call `save_technique`, read its advice, fix what you can (a changed prompt needs a new yes), and give the link in one line.
 
 ### Words
 
