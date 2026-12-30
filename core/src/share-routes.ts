@@ -232,7 +232,7 @@ export function mountShare(app: Express, deps: ShareDeps): void {
     const v = find(String(req.params.token));
     if (!v) return void res.status(404).send(gone()), null;
     const ticket = part && typeof req.query.k === "string" ? req.query.k : undefined;
-    const decision = links.decide(v.link, links.readPass(ticket ?? cookie(req, passCookie(v.link))));
+    const decision = links.decide(v.link, links.readPass(ticket) ?? links.readPass(cookie(req, passCookie(v.link))));
     if (decision === "open") return v;
     if (decision === "inactive") res.status(410).send(gone());
     else if (part) res.status(401).end();

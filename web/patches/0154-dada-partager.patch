@@ -1,4 +1,4 @@
-From da41bc635d0e1dbbe9d57724ae70306c84a29d6d Mon Sep 17 00:00:00 2001
+From abf8b358e3510b5bfc439e9d66c8f44600b05378 Mon Sep 17 00:00:00 2001
 From: christophedbr <88616489+christophedbr@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 14:08:35 +0000
 Subject: [PATCH] =?UTF-8?q?Dada:=20=C2=AB=20Partager=20=C2=BB=20est=20la?=
@@ -9,13 +9,13 @@ Content-Transfer-Encoding: 8bit
 
 ---
  apps/web/src/dada/agent-copy.tsx |   9 +-
- apps/web/src/dada/dada-shell.tsx |  19 ++--
+ apps/web/src/dada/dada-shell.tsx |  20 ++--
  apps/web/src/dada/folders.ts     |  17 ++-
  apps/web/src/dada/i18n.ts        |   2 +
- apps/web/src/dada/settings.tsx   |  31 +++---
- apps/web/src/dada/share.tsx      | 103 +++++++++++++++++-
- tests/browser/dada-share.ts      | 174 +++++++++++++++++++++++++++++++
- 7 files changed, 321 insertions(+), 34 deletions(-)
+ apps/web/src/dada/settings.tsx   |  31 +++--
+ apps/web/src/dada/share.tsx      | 109 +++++++++++++++++-
+ tests/browser/dada-share.ts      | 191 +++++++++++++++++++++++++++++++
+ 7 files changed, 345 insertions(+), 34 deletions(-)
  create mode 100644 tests/browser/dada-share.ts
 
 diff --git a/apps/web/src/dada/agent-copy.tsx b/apps/web/src/dada/agent-copy.tsx
@@ -52,7 +52,7 @@ index 20939df..37e4a2c 100644
      }
  
 diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
-index eaecdc7..6843c15 100644
+index eaecdc7..941977f 100644
 --- a/apps/web/src/dada/dada-shell.tsx
 +++ b/apps/web/src/dada/dada-shell.tsx
 @@ -156,10 +156,15 @@ function store(key: string, value: string): void {
@@ -93,7 +93,15 @@ index eaecdc7..6843c15 100644
                      <td className="dada-muted dada-table__last">{formatRelativeTime(item.artifact.createdAt, now)}{libTree === null ? null : moreOfItem(item, "dada-b dada-b--icon dada-table__more")}</td>
                    </tr>
                  ))}
-@@ -1682,7 +1687,7 @@ function PageView({
+@@ -1502,6 +1507,7 @@ function PageView({
+           details={details}
+           download={download}
+           onArtifactChanged={(artifact) => setDetails((current) => current === null ? current : { ...current, artifact })}
++          onLinkChanged={() => void loadTree().then(() => setDetails((current) => current === null ? current : { ...current }))}
+           version={selected}
+         />
+         {hasCore && details !== null ? (
+@@ -1682,7 +1688,7 @@ function PageView({
                    <dt>Version</dt><dd>{number === null ? "…" : `${number}${isOld ? "" : t(" (actuelle)")}`}</dd>
                    <dt>{t("Dossier")}</dt><dd>{folder}</dd>
                    <dt>{t("Créée")}</dt><dd>{details === null ? "…" : formatTimestamp(details.artifact.createdAt)}</dd>
@@ -245,7 +253,7 @@ index 0705777..29c3b90 100644
              ) : null}
            </Row>
 diff --git a/apps/web/src/dada/share.tsx b/apps/web/src/dada/share.tsx
-index 2f084a1..973df71 100644
+index 2f084a1..4b159f2 100644
 --- a/apps/web/src/dada/share.tsx
 +++ b/apps/web/src/dada/share.tsx
 @@ -1,10 +1,12 @@
@@ -258,11 +266,11 @@ index 2f084a1..973df71 100644
  import { whenWords } from "./card-meta.tsx";
  import { initials } from "./comment-bubble.tsx";
 +import { loadLibrary } from "./dada-shell.tsx";
-+import { filePage, type LibraryFiled, loadTree } from "./folders.ts";
++import { cachedTree, filePage, type LibraryFiled, loadTree } from "./folders.ts";
  import { tint } from "./comments.tsx";
  import { Icon } from "./icons.tsx";
  import { Swap } from "./pond.tsx";
-@@ -34,9 +36,37 @@ async function readOpenings(ref: string): Promise<Openings | null> {
+@@ -34,23 +36,57 @@ async function readOpenings(ref: string): Promise<Openings | null> {
    }
  }
  
@@ -271,6 +279,7 @@ index 2f084a1..973df71 100644
 +  readonly open: (what: {
 +    readonly address?: { readonly close: () => Promise<void>; readonly url: string } | undefined;
 +    readonly anchor: Element;
++    readonly changed: () => void;
 +    readonly kind: "deck" | "page";
 +    readonly more: () => void;
 +    readonly ref: string;
@@ -302,7 +311,17 @@ index 2f084a1..973df71 100644
   */
  export function DadaShare({
    details,
-@@ -51,6 +81,8 @@ export function DadaShare({
+   download,
+   onArtifactChanged,
++  onLinkChanged,
+   version,
+ }: {
+   readonly details: ArtifactDetails | null;
+   readonly download: string | null;
+   readonly onArtifactChanged: (artifact: Artifact) => void;
++  /** The link of core's window was opened, changed or closed. */
++  readonly onLinkChanged: () => void;
+   readonly version: ArtifactVersion | null;
  }) {
    const [open, setOpen] = useState(false);
    const [step, setStep] = useState<Step>("main");
@@ -311,7 +330,7 @@ index 2f084a1..973df71 100644
    const [openings, setOpenings] = useState<Openings | null>(null);
    const [pending, setPending] = useState(false);
    const [copied, setCopied] = useState<Copied>(null);
-@@ -110,6 +142,30 @@ export function DadaShare({
+@@ -110,6 +146,32 @@ export function DadaShare({
      }
    };
  
@@ -326,13 +345,15 @@ index 2f084a1..973df71 100644
 +      const what: Parameters<SharePanel["open"]>[0] = {
 +        address: access === "public_link" ? { close: async () => { onArtifactChanged(await closeAddress(artifact)); }, url: link } : undefined,
 +        anchor,
++        changed: onLinkChanged,
 +        kind,
 +        more: () => { show("more"); },
 +        ref: artifact.id,
 +      };
 +      if (await panel?.open(what)) return;
-+      // Published and never filed: core does not know the page yet.
-+      const known = panel !== null && await filePage({ kind, ref: artifact.id, title: artifact.name, url: teamLink }).then(() => true, () => false);
++      // Published and never filed: core does not know the page yet. If the library lists it, core is older than this window.
++      const listed = cachedTree()?.items.some((item) => item.ref === artifact.id) ?? false;
++      const known = panel !== null && !listed && await filePage({ kind, ref: artifact.id, title: artifact.name, url: teamLink }).then(() => true, () => false);
 +      if (!known || !await panel.open(what)) show("main");
 +    } finally {
 +      setPending(false);
@@ -342,7 +363,7 @@ index 2f084a1..973df71 100644
    const agentPrompt = details === null || version === null ? "" : [
      t("Relis la page « {name} » sur Dada Page (version {n}).", { n: version.version.number, name: details.artifact.name }),
      `${t("Lien")}${lang === "en" ? "" : " "}: ${version.links.review}`,
-@@ -118,7 +174,7 @@ export function DadaShare({
+@@ -118,7 +180,7 @@ export function DadaShare({
  
    return (
      <>
@@ -351,7 +372,7 @@ index 2f084a1..973df71 100644
          <Icon name="share" /><span>{t("Partager")}</span>
        </button>
        {open && details !== null ? (
-@@ -134,7 +190,9 @@ export function DadaShare({
+@@ -134,7 +196,9 @@ export function DadaShare({
                  <OpeningsList onBack={() => setStep("main")} openings={openings} />
                ) : step === "more" ? (
                  <>
@@ -362,7 +383,7 @@ index 2f084a1..973df71 100644
                    <div className="dada-share__extra">
                  {version !== null ? (
                    <ShareRow copied={copied === "version"} label={t("Cette version précise")} onCopy={() => void copy(version.links.review, "version")} />
-@@ -189,6 +247,41 @@ export function DadaShare({
+@@ -189,6 +253,41 @@ export function DadaShare({
    );
  }
  
@@ -406,10 +427,10 @@ index 2f084a1..973df71 100644
    const last = openings.openings[0];
 diff --git a/tests/browser/dada-share.ts b/tests/browser/dada-share.ts
 new file mode 100644
-index 0000000..4ebec75
+index 0000000..c43ddb5
 --- /dev/null
 +++ b/tests/browser/dada-share.ts
-@@ -0,0 +1,174 @@
+@@ -0,0 +1,191 @@
 +// Checks: « Partager » on a Web page and a Deck opens core's window, the one of a Doc, and what a visitor sees by its link.
 +// Needs core's test/dev-nav.ts running (port 4779, /tmp/devnav/info.json). /id/* is sent to it.
 +import {createServer} from "node:http";
@@ -541,12 +562,29 @@ index 0000000..4ebec75
 +  // Open, its address leads to the page itself; closed, to the app, which asks to sign in.
 +  const visible = async (): Promise<boolean> => !/\/review/.test((await fetch(`${server.baseUrl}/artifacts/${old.id}`, {redirect: "manual"})).headers.get("location") ?? "/review");
 +  check(await visible(), "a page has its public address open");
-+  await open(old.url);
++  await page.goto(old.url);
++  await page.locator(".dada-top .dada-b--icon[aria-haspopup=menu]").last().click();
++  await page.getByRole("menuitem", {name: /Infos et export|Info and export/}).click();
++  const access = page.locator(".dada-dl dt", {hasText: /Accès|Access/}).locator("xpath=following-sibling::dd[1]");
++  check(/Lien public|Public link/.test((await access.textContent())!), "its details say it is public");
++  await page.locator(".dada-top .dada-b--share:enabled").click();
++  await panel.waitFor();
 +  check((await row.textContent())!.includes("Toute personne qui a le lien"), "a page open by its public address says so");
 +  check(await visible(), "opening the window changes nothing: links already sent still work");
 +  await pick("Certaines adresses e-mail");
 +  check(!await visible(), "choosing who closes the public address");
 +  check((await link("page", old.id)).active, "and the list is on");
++  await page.waitForTimeout(300);
++  check(/Certaines personnes|Certain people/.test((await access.textContent())!), `its details say so at once (${await access.textContent()})`);
++
++  // Core of before this window: it does not share a page the library already lists.
++  const before = await make("Ancien", ["deck"], true);
++  let filed = 0;
++  page.on("request", (request) => { if (request.method() === "POST" && request.url().endsWith("/id/api/library/items")) filed += 1; });
++  await page.route(/\/id\/api\/share\//, async (route) => { await route.fulfill({json: {error: "Not found."}, status: 404}); });
++  await open(before.url);
++  check(await page.locator(".dada-dialog.dada-share").isVisible() && filed === 0, `with an older core, the old window, and nothing written (${filed})`);
++  await page.unroute(/\/id\/api\/share\//);
 +
 +  const name = `Volante ${Date.now()}`;
 +  const loose = await make(name, [], false);

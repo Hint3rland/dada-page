@@ -224,6 +224,8 @@ describe("a page shared by link", () => {
         expect(await bare(src.replace(path, await share(kind === "page" ? "deck" : "page", { lock: "password" })))).toBe(401);
         vi.useFakeTimers({ toFake: ["Date"], now: Date.now() + 61 * 60_000 });
         expect(await bare(src)).toBe(401);
+        // The page reloads itself in a tab left open: the visitor's own pass still counts.
+        expect((await v.get(src)).status).toBe(200);
         vi.useRealTimers();
         await share(kind, { lock: "email", allowed: ["ines@client.test"] });
         expect(await bare(src)).toBe(401);

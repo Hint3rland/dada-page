@@ -2,6 +2,7 @@
  * window.dadaShare.open({kind, ref, anchor}) opens it under the button; false when the page is not in the
  * library (nothing to share yet). A Web page or a Deck also gives:
  *   address  {url, close()}: its own public address in the page library, when that one is open. close() shuts it.
+ *   changed  called after each change, for a screen that says who can open the page.
  *   more     called for "Plus d'options", what only that screen has.
  * The icons come from Pond's icon set, MIT License, Copyright (c) 2026 Raphael Salaja, https://github.com/raphaelsalaja/pond. */
 /** The colours of the avatars in the top bar (here.ts). */
@@ -127,7 +128,7 @@ const inDays = (n) => {
 
 let box = null;
 let opening = false;
-async function open({ kind, ref, anchor, address, more }) {
+async function open({ kind, ref, anchor, address, changed, more }) {
   if (box || opening) return true;
   opening = true;
   const api = `/id/api/share/${encodeURIComponent(kind)}/${encodeURIComponent(ref)}`;
@@ -386,6 +387,7 @@ ${(people?.members ?? []).map((m) => row(face(m), m.name, m.email, mayInvite && 
           address = null;
         }
         share = await call(api, "PUT", change);
+        changed?.();
       } catch (e) {
         note = { at: "link", text: e.message, bad: true };
       }
