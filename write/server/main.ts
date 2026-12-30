@@ -57,12 +57,16 @@ async function registerForUser(user: string | undefined, id: string, title: stri
 
 const dataDir = process.env.DATA_DIR ?? path.join(HERE, "..", "data");
 let collab: Server;
-/** The live document when someone has it open, else its saved state. */
+/** Documents erased for good since the start: a connection that closes late does not save them again. */
+const erased = new Set<string>();
+
+/** The live document when someone has it open, else its saved state. Nothing once it is being erased. */
 async function currentDoc(id: string): Promise<Y.Doc | null> {
+  if (erased.has(id)) return null;
   const live = collab.hocuspocus.documents.get(id);
   if (live) return live;
   const state = await store.load(id);
-  if (!state) return null;
+  if (!state || erased.has(id)) return null;
   const doc = new Y.Doc();
   Y.applyUpdate(doc, state);
   return doc;
@@ -83,9 +87,6 @@ function authorsOf(update: Uint8Array, doc: { awareness?: { getStates(): Map<num
   }
   return out;
 }
-
-/** Documents erased for good since the start: a connection that closes late does not save them again. */
-const erased = new Set<string>();
 
 /** Comments and suggestions live in the document too: whoever may write one keeps a writing connection. */
 const readOnly = (rights: Set<Right>) => !rights.has("edit") && !rights.has("comment") && !rights.has("propose");
@@ -204,7 +205,7 @@ app.post("/internal/docs", express.raw({ type: "application/x-dada-doc", limit: 
   const map = new Map<string, string>();
   for (const [k, v] of Object.entries(packed.meta.replace ?? {})) if (k && typeof v === "string") map.set(k, v);
   const wanted = typeof packed.meta.id === "string" ? packed.meta.id : "";
-  if (wanted && (!isValidId(wanted) || (await store.exists(wanted)))) return res.status(409).json({ error: "This document id is taken." });
+  if (wanted && (!isValidId(wanted) || erased.has(wanted) || (await store.exists(wanted)))) return res.status(409).json({ error: "This document id is taken." });
   try {
     let state: Uint8Array;
     let changed = 0;
@@ -382,6 +383,7 @@ app.all(mcpPath, async (req: Request, res: Response) => {
   const server = createMcpServer({
     hocuspocus: collab.hocuspocus,
     store,
+    currentDoc,
     publicUrl,
     agentName,
     agentId,

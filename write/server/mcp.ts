@@ -28,6 +28,8 @@ import { listComments, replyToComment } from "./comments.js";
 export interface WriteContext {
   hocuspocus: Hocuspocus;
   store: FileStore;
+  /** The live document when someone has it open, else its saved state. Nothing once it is being erased. */
+  currentDoc(id: string): Promise<Y.Doc | null>;
   /** Public address of the editor, used to build document links. */
   publicUrl: string;
   /** Name shown in the editor next to the agent's edits and cursor. */
@@ -94,15 +96,20 @@ export function createMcpServer(ctx: WriteContext): McpServer {
     }
   };
 
-  const read = async (id: string, pageId?: string) => {
+  /**
+   * A copy of the document, only to read it. Closing a Hocuspocus connection saves the document,
+   * which moves its date: a tool that changes nothing must not open one.
+   */
+  const copyOf = async (id: string): Promise<Y.Doc> => {
     await ensureExists(id);
-    const connection = await ctx.hocuspocus.openDirectConnection(id, { agent: ctx.agentName });
-    try {
-      return await readDocument(connection.document!, pageId);
-    } finally {
-      await connection.disconnect();
-    }
+    const current = await ctx.currentDoc(id);
+    if (!current) throw new UserError(`No document with id ${id}. Call list_documents to see the documents.`);
+    const copy = new Y.Doc();
+    Y.applyUpdate(copy, Y.encodeStateAsUpdate(current));
+    return copy;
   };
+
+  const pagesOf = (doc: Y.Doc) => listPages(doc).map((p) => p.id);
 
   server.registerTool(
     "list_documents",
@@ -152,7 +159,7 @@ export function createMcpServer(ctx: WriteContext): McpServer {
       inputSchema: z.object({ document_id: z.string(), page_id: z.string().optional().describe("Which page to read. Default: the first page.") }),
     },
     guard(async ({ document_id, page_id }) => {
-      const view = await read(document_id, page_id);
+      const view = await readDocument(await copyOf(document_id), page_id);
       const outline = view.outline
         .map((b) => `${"  ".repeat(b.depth)}[${b.id}] ${b.type}${b.level ? ` ${b.level}` : ""}: ${b.text}`)
         .join("\n");
@@ -336,17 +343,10 @@ export function createMcpServer(ctx: WriteContext): McpServer {
       inputSchema: z.object({ document_id: z.string(), include_resolved: z.boolean().optional() }),
     },
     guard(async ({ document_id, include_resolved }) => {
-      await ensureExists(document_id);
-      const connection = await ctx.hocuspocus.openDirectConnection(document_id, { agent: ctx.agentName });
-      try {
-        const doc = connection.document!;
-        const pages = (await readDocument(doc)).pages.map((p: { id: string }) => p.id);
-        const comments = listComments(doc, pages, include_resolved);
-        const waiting = comments.filter((c) => c.for_agent).length;
-        return ok(`${comments.length} open comment thread(s), ${waiting} waiting for you.\n` + JSON.stringify(comments, null, 1), { comments });
-      } finally {
-        await connection.disconnect();
-      }
+      const doc = await copyOf(document_id);
+      const comments = listComments(doc, pagesOf(doc), include_resolved);
+      const waiting = comments.filter((c) => c.for_agent).length;
+      return ok(`${comments.length} open comment thread(s), ${waiting} waiting for you.\n` + JSON.stringify(comments, null, 1), { comments });
     }),
   );
 
@@ -371,8 +371,6 @@ export function createMcpServer(ctx: WriteContext): McpServer {
     }),
   );
 
-  const pagesOf = async (doc: Y.Doc) => listPages(doc).map((p) => p.id);
-
   server.registerTool(
     "list_suggestions",
     {
@@ -382,15 +380,9 @@ export function createMcpServer(ctx: WriteContext): McpServer {
       inputSchema: z.object({ document_id: z.string() }),
     },
     guard(async ({ document_id }) => {
-      await ensureExists(document_id);
-      const connection = await ctx.hocuspocus.openDirectConnection(document_id, { agent: ctx.agentName });
-      try {
-        const doc = connection.document!;
-        const suggestions = listSuggestions(doc, pmSchema(), await pagesOf(doc));
-        return ok(`${suggestions.length} suggestion(s).\n` + JSON.stringify(suggestions, null, 1), { suggestions });
-      } finally {
-        await connection.disconnect();
-      }
+      const doc = await copyOf(document_id);
+      const suggestions = listSuggestions(doc, pmSchema(), pagesOf(doc));
+      return ok(`${suggestions.length} suggestion(s).\n` + JSON.stringify(suggestions, null, 1), { suggestions });
     }),
   );
 
