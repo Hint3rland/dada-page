@@ -7,6 +7,7 @@ import path from "node:path";
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from "@hocuspocus/provider";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import * as Y from "yjs";
+import { packDoc } from "../server/transfer.js";
 
 /**
  * The real server, in front of a stand-in for core. Camille works in the project, Léa only reads it,
@@ -268,6 +269,13 @@ describe("a document renamed or erased by the app", () => {
     expect(await open("camille", id).then((again) => (again.close(), again.scope))).toBe("refused");
     // Asked again after a lost answer.
     expect(await inside(id, "DELETE")).toBe(200);
+    // Its id is not given to another document: that one could not be opened.
+    const again = await fetch(`${base}/internal/docs`, {
+      method: "POST",
+      headers: { "x-dada-internal-secret": "s3cret", "content-type": "application/x-dada-doc" },
+      body: new Uint8Array(packDoc({ id, title: "Autre", markdown: "Bonjour" }, new Uint8Array())),
+    });
+    expect(again.status).toBe(409);
     expect(await inside(`${doc}/state`, "GET")).toBe(200);
   });
 });
