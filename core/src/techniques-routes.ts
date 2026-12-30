@@ -74,14 +74,14 @@ function still(p: Picture): string {
 function big(p: Picture, title: string): string {
   if (!p) return `<div class="tq-big is-empty">${ICON.technique}</div>`;
   if (p.kind === "image") return `<div class="tq-big"><img alt="${esc(title)}" src="${esc(p.url)}"></div>`;
-  return tr`<div class="tq-big"><div class="tq-film" data-pause="Pause" data-play="${tr("Lire|film")}" data-mute="Couper le son" data-unmute="Remettre le son" data-error="Ce film ne se charge pas."><div class="tq-film-v"><video playsinline preload="metadata"${p.poster_url ? ` poster="${esc(p.poster_url)}"` : ""} src="${esc(p.url)}"></video><button class="tq-film-go" type="button" data-do="play" aria-label="Lire le film">${ICON.play}</button></div><div class="tq-film-b"><button type="button" data-do="play" aria-label="${tr("Lire|film")}"><span class="i-play">${ICON.play}</span><span class="i-pause">${ICON.pause}</span></button><input type="range" min="0" max="1" step="any" value="0" aria-label="Avancer dans le film"><span class="tq-film-t">0:00</span><button type="button" data-do="sound" aria-label="Couper le son" hidden><span class="i-sound">${ICON.sound}</span><span class="i-muted">${ICON.muted}</span></button><button type="button" data-do="enlarge" aria-label="Agrandir">${ICON.enlarge}</button></div></div></div>`;
+  return tr`<div class="tq-big"><div class="tq-film" data-pause="${tr("Pause")}" data-play="${tr("Lire|film")}" data-mute="${tr("Couper le son")}" data-unmute="${tr("Remettre le son")}" data-error="${tr("Ce film ne se charge pas.")}"><div class="tq-film-v"><video playsinline preload="metadata"${p.poster_url ? ` poster="${esc(p.poster_url)}"` : ""} src="${esc(p.url)}"></video><button class="tq-film-go" type="button" data-do="play" aria-label="Lire le film">${ICON.play}</button></div><div class="tq-film-b"><button type="button" data-do="play" aria-label="${tr("Lire|film")}"><span class="i-play">${ICON.play}</span><span class="i-pause">${ICON.pause}</span></button><input type="range" min="0" max="1" step="any" value="0" aria-label="Avancer dans le film"><span class="tq-film-t">0:00</span><button type="button" data-do="sound" aria-label="Couper le son" hidden><span class="i-sound">${ICON.sound}</span><span class="i-muted">${ICON.muted}</span></button><button type="button" data-do="enlarge" aria-label="Agrandir">${ICON.enlarge}</button></div></div></div>`;
 }
 
 const rating = (r: TechniqueCard["rating"]) => (r ? `<span class="tq-star">${ICON.star}<b>${decimal(String(r.average))}</b></span>` : "");
 
 /**
  * The whole technique as a text for any agent, also one that is not connected to this Dada Page.
- * {{0}}, {{1}}… stand for the choices: the page writes what the person picked, else the examples.
+ * {{0}}, {{1}}… at the end of a line of choice stand for the choices: the page writes what the person picked, else the examples.
  */
 export function agentText(t: TechniqueFull, link: string): string {
   const need = (key: StackKey, n: Need) => {
@@ -143,7 +143,7 @@ export function mountTechniques(app: Express, deps: TechniquesDeps): void {
   app.delete("/id/api/techniques/:id", api((a, req) => ({ removed: techniques.remove(viewer(a), id(req)) })));
   app.post("/id/api/techniques/:id/restore", api((a, req) => ({ technique: techniques.restore(viewer(a), id(req)) })));
   app.post("/id/api/techniques/:id/use", json, api((a, req) => ({ technique: techniques.use(viewer(a), who(a), id(req), req.body ?? {}) })));
-  app.post("/id/api/techniques/:id/rate", json, api(async (a, req) => ({ technique: await techniques.rate(viewer(a), who(a), id(req), req.body ?? {}) })));
+  app.post("/id/api/techniques/:id/rate", json, api((a, req) => ({ technique: techniques.rate(viewer(a), who(a), id(req), req.body ?? {}) })));
 
   app.get("/id/techniques-app/:file", (req, res) => {
     const file = String(req.params.file);
@@ -197,7 +197,7 @@ export function mountTechniques(app: Express, deps: TechniquesDeps): void {
 
 function emptyBox(): string {
   const said = tr("Enregistre ce qu'on vient de faire comme un skill de l'équipe, pour qu'on puisse le reprendre dans un autre projet.");
-  return tr`<div class="tq-zero">${ICON.technique}<h2>Aucun skill pour l'instant</h2><p>Quand une façon de faire marche bien, demande à ton agent de l'enregistrer. Toute l'équipe pourra la reprendre dans un autre projet.</p><p class="tq-say">${esc(said)}</p><button type="button" class="tq-btn" data-copy-this="${esc(said)}" data-done="Copié">Copier cette phrase</button></div>`;
+  return tr`<div class="tq-zero">${ICON.technique}<h2>Aucun skill pour l'instant</h2><p>Quand une façon de faire marche bien, demande à ton agent de l'enregistrer. Toute l'équipe pourra la reprendre dans un autre projet.</p><p class="tq-say">${esc(said)}</p><button type="button" class="tq-btn" data-copy-this="${esc(said)}" data-done="${tr("Copié")}">Copier cette phrase</button></div>`;
 }
 
 function gallery(list: TechniqueCard[], query: string): string {
@@ -250,7 +250,7 @@ function sheet(t: TechniqueFull, link: string): string {
     .join(" ");
   const stars = (n: number | null) =>
     [1, 2, 3, 4, 5].map((i) => `<button type="button" class="${n && i <= n ? "on" : ""}" data-stars="${i}" aria-label="${esc(tr`${i} sur 5`)}">${full(STAR, 22)}</button>`).join("");
-  const mine = t.mine.used ? tr`<div class="tq-mine"><span>Ta note</span><div class="tq-stars" data-mine="${t.mine.stars ?? 0}">${stars(t.mine.stars)}</div></div>` : "";
+  const mine = t.mine.used ? tr`<div class="tq-mine"><span>Ta note</span><div class="tq-stars">${stars(t.mine.stars)}</div></div>` : "";
 
   const tried = t.tried_on.length
     ? tr`<section><h2>Essayé sur</h2><div class="tq-tried">${t.tried_on
@@ -282,7 +282,7 @@ function sheet(t: TechniqueFull, link: string): string {
   return tr`<article class="tq-sheet" data-id="${esc(t.id)}"><div class="tq-view">${big(t.picture, t.title)}</div>
 <aside class="tq-side"><div><h1>${esc(t.title)}</h1><p class="tq-lead">${esc(t.summary)}</p><p class="tq-stat">${stat}</p>${picks}
 <textarea hidden class="tq-text" data-examples="${esc(JSON.stringify(examples))}">${esc(agentText(t, link))}</textarea>
-<button type="button" class="tq-btn is-main" data-use data-done="Copié. Colle-le dans ton agent.">Utiliser</button><button type="button" class="tq-btn" data-copy-this="${esc(link)}" data-done="Copié">Copier le lien</button>
+<button type="button" class="tq-btn is-main" data-use data-done="${tr("Copié. Colle-le dans ton agent.")}">Utiliser</button><button type="button" class="tq-btn" data-copy-this="${esc(link)}" data-done="${tr("Copié")}">Copier le lien</button>
 <p class="tq-note">Copie le skill avec tes choix, à coller dans ton agent, dans le projet que tu veux.</p>${mine}
 ${t.untried ? tr`<p class="tq-note">Pas encore essayé sur : ${esc(sentence(t.untried))}</p>` : ""}<p class="tq-note">${saved}</p></div></aside>
 <div class="tq-body">${tried}<section><h2>La méthode</h2><div class="tq-two"><div>${left}</div><div><h3>Il faut</h3><dl>${STACK.map(need).join("")}</dl></div></div>${prompt}${versions}</section>${remove}</div></article>`;

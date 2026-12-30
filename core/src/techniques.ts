@@ -394,7 +394,8 @@ export class Techniques {
       tried_on: seen.map((u) => ({
         subject: u.subject!,
         project: project(u.project_id),
-        picture: this.picture(u.picture_kind, u.picture_file, u.poster_file),
+        // It stays in its own project, whatever project the try was noted with.
+        picture: u.picture_file && (this.access.openToTeam(u.picture_file) || this.access.mayOpen(viewer, u.picture_file)) ? this.picture(u.picture_kind, u.picture_file, u.poster_file) : null,
         stars: u.stars,
         words: u.words,
         by: names.get(u.user_id) ?? "",
@@ -432,31 +433,42 @@ export class Techniques {
   }
 
   async change(viewer: Viewer, who: Who, id: string, input: SaveInput): Promise<{ technique: TechniqueFull; advice: string[] }> {
-    const row = this.row(viewer, id);
-    if (!this.mayChange(viewer, row)) {
-      const author = this.names([row.created_by]).get(row.created_by) ?? "its author";
-      throw new TechniqueError(403, `Only ${author} or an admin of the team can change "${row.title}". Tell them what you found, or save yours as a new technique under another title if the method is really different.`);
-    }
-    const before = JSON.parse(row.data) as Recipe;
-    const recipe = readRecipe(input, before);
-    const twin = this.sameTitle(viewer, recipe.title);
-    if (twin && twin.id !== id) throw new TechniqueError(409, `Another technique is already called "${twin.title}" [${twin.id}].`, "exists");
+    const why = text(input.change, "change", LIMITS.summary);
+    const read = () => {
+      const row = this.row(viewer, id);
+      if (!this.mayChange(viewer, row)) {
+        const author = this.names([row.created_by]).get(row.created_by) ?? "its author";
+        throw new TechniqueError(403, `Only ${author} or an admin of the team can change "${row.title}". Tell them what you found, or save yours as a new technique under another title if the method is really different.`);
+      }
+      const before = JSON.parse(row.data) as Recipe;
+      const recipe = readRecipe(input, before);
+      const twin = this.sameTitle(viewer, recipe.title);
+      if (twin && twin.id !== id) throw new TechniqueError(409, `Another technique is already called "${twin.title}" [${twin.id}].`, "exists");
+      return { row, before, recipe, born: input.project_id ? this.project(viewer, input.project_id) : row.born_in };
+    };
+    // Refused before the picture is copied. Read again after: someone may have changed it meanwhile.
+    read();
     const picture = input.picture ? await this.copyPicture(viewer, input) : null;
+    const { row, before, recipe, born } = read();
     const dropped = picture !== null || input.picture === null;
-    const born = input.project_id ? this.project(viewer, input.project_id) : row.born_in;
     const same = JSON.stringify(before) === JSON.stringify(recipe);
     if (same && !dropped && born === row.born_in) return { technique: this.get(viewer, id), advice: this.advice(viewer, recipe, row.picture_file !== null) };
     // A new picture is not a new recipe: the version stays.
     const version = same ? row.version : row.version + 1;
     const at = now();
-    this.db
-      .prepare("UPDATE techniques SET title = ?, data = ?, version = ?, born_in = ?, updated_at = ? WHERE id = ?")
-      .run(recipe.title, JSON.stringify(recipe), version, born, at, id);
-    if (!same) this.keepVersion(id, version, recipe, text(input.change, "change", LIMITS.summary), viewer.userId, who.agent, at);
-    if (dropped) {
-      this.db.prepare("UPDATE techniques SET picture_kind = ?, picture_file = ?, poster_file = ? WHERE id = ?").run(picture?.kind ?? null, picture?.file ?? null, picture?.poster ?? null, id);
-      for (const f of [row.picture_file, row.poster_file]) if (f) this.media.remove(row.workspace_id, f);
+    this.db.exec("BEGIN");
+    try {
+      this.db
+        .prepare("UPDATE techniques SET title = ?, data = ?, version = ?, born_in = ?, updated_at = ? WHERE id = ?")
+        .run(recipe.title, JSON.stringify(recipe), version, born, at, id);
+      if (!same) this.keepVersion(id, version, recipe, why, viewer.userId, who.agent, at);
+      if (dropped) this.db.prepare("UPDATE techniques SET picture_kind = ?, picture_file = ?, poster_file = ? WHERE id = ?").run(picture?.kind ?? null, picture?.file ?? null, picture?.poster ?? null, id);
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
     }
+    if (dropped) for (const f of [row.picture_file, row.poster_file]) if (f) this.media.remove(row.workspace_id, f);
     return { technique: this.get(viewer, id), advice: this.advice(viewer, recipe, dropped ? picture !== null : row.picture_file !== null) };
   }
 
@@ -474,6 +486,7 @@ export class Techniques {
     return row && this.mayChange(viewer, row) ? { id, title: row.title } : null;
   }
   restore(viewer: Viewer, id: string): TechniqueFull {
+    this.mustBeTeam(viewer);
     if (!this.removed(viewer, id)) throw new TechniqueError(404, `No technique ${id} to bring back.`);
     this.db.prepare("UPDATE techniques SET removed_at = NULL, removed_by = NULL WHERE id = ?").run(id);
     return this.get(viewer, id);
@@ -489,7 +502,7 @@ export class Techniques {
   }
 
   /** What the person thought of it, and what it was tried on. */
-  async rate(viewer: Viewer, who: Who, id: string, input: { stars?: unknown; words?: unknown; subject?: unknown; picture?: unknown; project_id?: unknown }): Promise<TechniqueFull> {
+  rate(viewer: Viewer, who: Who, id: string, input: { stars?: unknown; words?: unknown; subject?: unknown; picture?: unknown; project_id?: unknown }): TechniqueFull {
     this.row(viewer, id);
     const stars = input.stars === undefined || input.stars === null ? null : Number(input.stars);
     if (stars !== null && !(Number.isInteger(stars) && stars >= 1 && stars <= 5)) throw new TechniqueError(400, "stars is a whole number from 1 to 5.");
@@ -572,8 +585,8 @@ export class Techniques {
     const from = this.findPicture(viewer, input.picture);
     if (input.share_picture !== true && !this.access.openToTeam(from.file))
       throw new TechniqueError(409, "This picture comes from a project that is not open to the whole team, and a technique is. Ask the person if everyone in the team may see it. If yes, call again with share_picture: true. If not, give another picture, or none.", "closed_picture");
-    const file = await this.media.duplicate(viewer, from.file);
-    const poster = from.kind === "video" ? ((await this.still(viewer, file.id)) ?? (from.poster ? await this.media.duplicate(viewer, from.poster) : null)) : null;
+    const file = this.media.duplicate(viewer, from.file);
+    const poster = from.kind === "video" ? ((await this.still(viewer, file.id)) ?? (from.poster ? this.media.duplicate(viewer, from.poster) : null)) : null;
     return { kind: from.kind, file: file.id, poster: poster?.id ?? null };
   }
 

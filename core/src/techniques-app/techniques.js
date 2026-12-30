@@ -131,7 +131,8 @@
       if (e.target.closest("[data-use]")) {
         const examples = JSON.parse(text.dataset.examples);
         const chosen = examples.map((said, i) => $(`[data-choice="${i}"] [aria-pressed=true]`)?.textContent ?? said);
-        copy(text.value.replace(/\{\{(\d+)\}\}/g, (_, i) => chosen[i])).then(() => toast(e.target.closest("[data-use]").dataset.done));
+        // Only on the lines of the choices: a prompt may hold {{0}} of its own.
+        copy(text.value.replace(/^(- .+ : )\{\{(\d+)\}\}$/gm, (all, name, i) => (i in chosen ? name + chosen[i] : all))).then(() => toast(e.target.closest("[data-use]").dataset.done));
         send(`${id}/use`).catch(() => {});
       }
       const star = e.target.closest("[data-stars]");

@@ -6,7 +6,10 @@ import { loadConfig } from "../src/config.ts";
 import { Store } from "../src/db.ts";
 import { Library } from "../src/library.ts";
 import { LogMailer } from "../src/mail.ts";
-import { adviceOn, readRecipe } from "../src/techniques.ts";
+import type { Media } from "../src/media.ts";
+import type { MediaAccess } from "../src/media-access.ts";
+import type { Mediatheque } from "../src/mediatheque.ts";
+import { Techniques, adviceOn, readRecipe } from "../src/techniques.ts";
 import { Browser, connectAgent, fakeBridge, signInWithCode } from "./helpers.ts";
 
 /**
@@ -226,6 +229,48 @@ describe("the team's techniques", () => {
     expect(more.body.technique.uses).toBe(4);
   });
 
+  it("shows the picture of a try only to those who may see it, whatever project the agent gave", async () => {
+    const t = (await byAgent("/id/api/techniques", { ...RECIPE, title: "Un essai discret" })).body.technique.id as string;
+    const pic = await upload("Nora", "montre-secrete.png");
+    const filed = await call("Nora", "/id/api/mediatheque/items", { file_id: pic.id, folder_id: secret });
+    await expect.poll(async () => (await call("Nora", `/id/api/mediatheque/items/${filed.body.id}`)).body.preview_state, { timeout: 8000 }).not.toMatch(/pending|working/);
+    await byAgent(`/id/api/techniques/${t}/rate`, { subject: "La montre", picture: pic.id });
+    await byAgent(`/id/api/techniques/${t}/rate`, { subject: "La bague", picture: filed.body.id, project_id: windows });
+    const seen = async (who: string) => (await call(who, `/id/api/techniques/${t}`)).body.technique.tried_on.map((x: Json) => [x.subject, x.picture !== null]).sort();
+    expect(await seen("Sam")).toEqual([["La bague", false], ["La montre", false]]);
+    expect(await seen("Nora")).toEqual([["La bague", true], ["La montre", true]]);
+    expect((await view("Sam", `/id/techniques/${t}`)).html).not.toContain("montre-secrete");
+    // A picture of a project open to the team shows to all.
+    const open = await upload("Nora", "vitrine.png");
+    await call("Nora", "/id/api/mediatheque/items", { file_id: open.id, folder_id: windows });
+    await expect.poll(async () => (await byAgent(`/id/api/techniques/${t}/rate`, { subject: "Le vase", picture: open.id, project_id: windows })).status, { timeout: 8000 }).toBe(200);
+    expect(await seen("Sam")).toContainEqual(["Le vase", true]);
+    await byAgent(`/id/api/techniques/${t}`, undefined, "DELETE");
+  });
+
+  it("a refused change leaves nothing behind", async () => {
+    const t = (await byAgent("/id/api/techniques", { ...RECIPE, title: "Un refus propre" })).body.technique.id as string;
+    const pic = await upload("Nora", "nouvelle.png");
+    const files = () => (store.db.prepare("SELECT COUNT(*) AS n FROM media_files").get() as { n: number }).n;
+    const before = files();
+    for (const wrong of [{ change: "x".repeat(301) }, { project_id: "fld_none" }]) expect((await byAgent(`/id/api/techniques/${t}`, { summary: "Autre.", picture: pic.id, ...wrong }, "PATCH")).status).toBeGreaterThanOrEqual(400);
+    expect(files()).toBe(before);
+    expect((await byAgent(`/id/api/techniques/${t}`)).body.technique).toMatchObject({ version: 1, summary: RECIPE.summary, picture: null });
+    expect((await byAgent(`/id/api/techniques/${t}`, { summary: "Autre." }, "PATCH")).body.technique).toMatchObject({ version: 2, versions: [{ version: 2 }, { version: 1 }] });
+    await byAgent(`/id/api/techniques/${t}`, undefined, "DELETE");
+  });
+
+  it("keeps what someone else changed while a picture is copied", async () => {
+    const media = { get: (_: unknown, f: string) => ({ id: f, name: "x.png", mime: "image/png", state: "complete" }), duplicate: () => ({ id: "med_copy" }), remove: () => {} };
+    const alone = new Techniques(store.db, lib, media as unknown as Media, { byFile: () => null } as unknown as Mediatheque, { openToTeam: () => true } as unknown as MediaAccess);
+    const { technique } = await alone.create(owner, { agent: null }, { ...RECIPE, title: "À deux" });
+    const picture = alone.change(owner, { agent: null }, technique.id, { picture: `med_${"a".repeat(32)}` });
+    await alone.change(owner, { agent: null }, technique.id, { summary: "Le nouveau but." });
+    await picture;
+    expect(alone.get(owner, technique.id)).toMatchObject({ version: 2, summary: "Le nouveau but." });
+    alone.remove(owner, technique.id);
+  });
+
   it("draws the gallery and the page, with the text to paste in any agent", async () => {
     const list = await view("Sam", "/id/techniques");
     expect(list.html).toContain("Utilisé 4 fois");
@@ -242,6 +287,13 @@ describe("the team's techniques", () => {
     expect(html).not.toContain("Secret");
     expect(html).not.toContain("Retirer ce skill");
     expect((await view("Sam", "/id/techniques/tec_none")).status).toBe(404);
+    // What the page says after a click is in the person's language too.
+    const english = await (await fetch(`${base}/id/techniques/${id}`, { headers: { cookie: `${browsers.Sam!.cookie}; dada-lang=en` } })).text();
+    expect(english).toContain('data-done="Copied');
+    expect(english).not.toContain("Copié");
+    // A link an agent gave opens inside the app.
+    const link = await fetch(`${base}/id/techniques/${id}`, { redirect: "manual", headers: { cookie: browsers.Sam!.cookie, "sec-fetch-dest": "document" } });
+    expect(link.headers.get("location")).toBe(`/review/projets?p=${encodeURIComponent(`/id/techniques/${id}`)}`);
   });
 
   it("says what nobody noted, and never lets a text become code", async () => {
@@ -261,6 +313,7 @@ describe("the team's techniques", () => {
     expect((await view("Nora", `/id/techniques?removed=${id}`)).html).toContain("est retiré");
     expect((await view("Sam", `/id/techniques?removed=${id}`)).html).not.toContain("est retiré");
     expect((await call("Sam", `/id/api/techniques/${id}/restore`, {})).status).toBe(404);
+    expect((await call("Léa", `/id/api/techniques/${id}/restore`, {})).status).toBe(403);
     expect((await call("Nora", `/id/api/techniques/${id}/restore`, {})).body.technique.uses).toBe(4);
   });
 });

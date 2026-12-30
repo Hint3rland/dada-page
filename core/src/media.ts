@@ -258,7 +258,7 @@ export class Media {
   }
 
   /** The same file again, at its own address: it stays when the first one goes. On disk both share the same bytes. */
-  async duplicate(viewer: Viewer, id: string): Promise<MediaFile> {
+  duplicate(viewer: Viewer, id: string): MediaFile {
     const row = this.row(id);
     const from = this.localPath(viewer.workspaceId, id);
     if (!row || !from) throw new MediaError(404, `No file ${id}.`);
