@@ -7,7 +7,7 @@ import type { ArtifactServerClient } from "../src/artifact-server.js";
 import { BugSink } from "../src/bug-reports.js";
 import type { LibraryClient } from "../src/library.js";
 import type { MediaClient } from "../src/media-tools.js";
-import { createServer } from "../src/server.js";
+import { createServer, serverInstructions, type ConnectorOptions } from "../src/server.js";
 import { loadGuides } from "../src/skills.js";
 
 /**
@@ -15,6 +15,26 @@ import { loadGuides } from "../src/skills.js";
  * an agent that reads both must not be told to do without asking what the guides say to ask first.
  */
 const SKILLS = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "skills");
+
+it("tell how to report a problem in the first 4,000 characters, whatever the server offers", async () => {
+  const always = { bugs: {} };
+  const parts = Object.entries({
+    organisation: { name: "Atelier de Bretagne et des Pays de la Loire", url: "https://atelier-de-bretagne-et-des-pays-de-la-loire.example.com" },
+    guides: await loadGuides(SKILLS),
+    write: { tools: [{}] },
+    library: {},
+    themes: {},
+    media: {},
+    setup: {},
+    dadaland: {},
+    sources: {},
+  });
+  for (let mix = 0; mix < 2 ** parts.length; mix++) {
+    const some = Object.fromEntries(parts.filter((_, i) => mix & (1 << i)));
+    const seen = serverInstructions({ ...always, ...some } as unknown as ConnectorOptions).slice(0, 4000);
+    expect(seen, `with ${Object.keys(some).join(", ")}`).toMatch(/call report_bug once they say yes[^\n]*without waiting\./);
+  }
+});
 
 describe("the server's instructions agree with the guides", () => {
   let text = "";
