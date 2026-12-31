@@ -36,7 +36,7 @@
     "@types/node": "^22.20.8",
     "@types/nodemailer": "^8.0.2",
     "@types/oidc-provider": "^9.16.1",
-    "typescript": "^5.9.3",
+    "typescript": "^7.1.2",
     "vitest": "^5.1.2"
   },
   "overrides": {
