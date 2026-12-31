@@ -21,7 +21,7 @@
     "@hocuspocus/provider": "^4.10.0",
     "@hocuspocus/server": "^4.10.0",
     "@mantine/core": "^9.9.1",
-    "@modelcontextprotocol/express": "^2.0.2",
+    "@modelcontextprotocol/express": "^2.0.3",
     "@modelcontextprotocol/node": "^2.1.2",
     "@modelcontextprotocol/server": "^2.5.0",
     "cors": "^2.8.6",
