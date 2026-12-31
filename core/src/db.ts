@@ -214,6 +214,16 @@ export function verifyPassword(password: string, stored: string): boolean {
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
 }
+/** The longest address mail servers take. */
+const EMAIL_MAX = 254;
+/** Reads as an e-mail address: one @, no space, and a dot inside the domain. The time it takes grows with the length only. */
+export function validEmail(raw: string): boolean {
+  const email = raw.trim();
+  if (email.length > EMAIL_MAX || /\s/.test(email)) return false;
+  const at = email.indexOf("@");
+  if (at < 1 || at !== email.lastIndexOf("@")) return false;
+  return email.slice(at + 2, -1).includes(".");
+}
 
 /** All storage for core. One SQLite file; small enough to back up by copying the data folder. */
 export class Store {
