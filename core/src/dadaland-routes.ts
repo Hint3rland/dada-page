@@ -62,12 +62,20 @@ export function mountDadaland(app: Express, d: DadalandRouteDeps): { card: (a: A
       else res.redirect(`/id/login?next=${encodeURIComponent(req.originalUrl)}`);
       return null;
     }
+    // The credits and the history belong to the team: guests, and the agents acting for them, have neither.
+    if (a.role === "guest") {
+      const error = tr("Dadaland est réservé aux membres de l'équipe.");
+      if (req.path.startsWith("/id/api/")) res.status(403).json({ error, code: "GUEST" });
+      else res.status(403).send(error);
+      return null;
+    }
     return a;
   };
 
   // ---------- the card ----------
 
   const card = async (a: Actor, req: Request): Promise<string> => {
+    if (a.role === "guest") return "";
     const link = dadaland.link(a.workspaceId);
     const admin = isAdmin(a);
     const head = (right: string) =>
