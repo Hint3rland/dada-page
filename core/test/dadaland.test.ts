@@ -95,7 +95,9 @@ describe("Dadaland http", () => {
   let close: () => void;
   let camille = "";
   let sam = "";
+  let lea = "";
   let agentAuth = "";
+  let guestAgentAuth = "";
   let projectId = "";
 
   beforeAll(async () => {
@@ -109,24 +111,33 @@ describe("Dadaland http", () => {
     store.addMember(ws.id, member.id, "member");
     camille = `dada_session=${store.createSession(owner.id)}`;
     sam = `dada_session=${store.createSession(member.id)}`;
-    projectId = new Library(store.db).createFolder({ userId: owner.id, workspaceId: ws.id, role: "owner" }, { name: "Le Lac" }).id;
+    const library = new Library(store.db);
+    projectId = library.createFolder({ userId: owner.id, workspaceId: ws.id, role: "owner" }, { name: "Le Lac" }).id;
+    const guest = store.createUser("lea@example.com", "Léa", "guest-password");
+    store.addMember(ws.id, guest.id, "guest");
+    library.access.setMember(projectId, guest.id, "editor", owner.id);
+    lea = `dada_session=${store.createSession(guest.id)}`;
     const made = await createApp(config, store, { dadalandMcp: new DadalandMcp(fake.url) });
     const server = made.app.listen(0);
     await new Promise((r) => server.once("listening", r));
     base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
     close = () => server.close();
-    const agent = store.ensureAgent(ws.id, owner.id, "client-claude", "Claude");
     const jwks = JSON.parse(store.getSetting("oidc.jwks")!) as { keys: JWK[] };
     const key = await importJWK(jwks.keys[0]!, "RS256");
-    const token = await new SignJWT({ scope: "mcp", agent_id: agent.id })
-      .setProtectedHeader({ alg: "RS256", kid: jwks.keys[0]!.kid })
-      .setIssuer(config.issuer)
-      .setSubject(owner.id)
-      .setAudience(config.connectorResource!)
-      .setIssuedAt()
-      .setExpirationTime("5m")
-      .sign(key);
-    agentAuth = `Bearer ${token}`;
+    const agentOf = async (userId: string) => {
+      const agent = store.ensureAgent(ws.id, userId, "client-claude", "Claude");
+      const token = await new SignJWT({ scope: "mcp", agent_id: agent.id })
+        .setProtectedHeader({ alg: "RS256", kid: jwks.keys[0]!.kid })
+        .setIssuer(config.issuer)
+        .setSubject(userId)
+        .setAudience(config.connectorResource!)
+        .setIssuedAt()
+        .setExpirationTime("5m")
+        .sign(key);
+      return `Bearer ${token}`;
+    };
+    agentAuth = await agentOf(owner.id);
+    guestAgentAuth = await agentOf(guest.id);
   });
   afterAll(() => {
     close();
@@ -191,6 +202,24 @@ describe("Dadaland http", () => {
     expect((await use({ tool: "delete_workflow", arguments: { workflow_id: "w" } })).status).toBe(400);
     expect((await use({ tool: "get_run", arguments: { run_id: "someone-elses" } })).status).toBe(404);
     expect(fake.calls.some((c) => c.tool === "delete_workflow")).toBe(false);
+  });
+
+  it("is closed to guests and their agents: no run, no list, no balance, no history", async () => {
+    const before = fake.calls.length;
+    for (const body of [{ tool: "generate", arguments: { model_id: "img-1", prompt: "a boat" }, project: projectId }, { tool: "list_generations" }, { tool: "get_balance" }]) {
+      const r = await use(body, guestAgentAuth);
+      expect([body.tool, r.status, r.body.code]).toEqual([body.tool, 403, "GUEST"]);
+    }
+    const byHand = await fetch(`${base}/id/api/dadaland/use`, { method: "POST", headers: { cookie: lea, "content-type": "application/json" }, body: JSON.stringify({ tool: "generate", arguments: { model_id: "img-1", prompt: "a boat" }, project: projectId }) });
+    expect(byHand.status).toBe(403);
+    expect((await get("/id/api/dadaland", lea)).status).toBe(403);
+    const history = await get("/id/connections/dadaland/history", lea);
+    expect(history.status).toBe(403);
+    expect(await history.text()).not.toContain("Le Lac");
+    expect(await (await get("/id/connections", lea)).text()).not.toContain("Studio Camille");
+    expect(fake.calls.length).toBe(before);
+    // A member of the team still gets in.
+    expect((await get("/id/connections/dadaland/history", sam)).status).toBe(200);
   });
 
   it("cuts the link but keeps the history", async () => {
