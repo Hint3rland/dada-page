@@ -38,9 +38,9 @@ const NAMES = [
   String.raw`cl[eé] (?:d['’]|de l['’])?api`,
   String.raw`secret|password|passwd|mot[ _]de[ _]passe`,
 ].join("|");
-/** A name, then its value: `API_KEY=…`, `"token": "…"`, or on a command line `--api-key …`. In quotes, or a bare word. */
+/** A name, then its value: `API_KEY=…`, `"token": "…"`, or on a command line `--api-key …`, `--token=…`. In quotes, or a bare word. */
 const GIVEN = new RegExp(
-  String.raw`(?:(?<name>${NAMES}|token)["']?\s{0,20}[:=]\s{0,20}|(?<flag>(?<![\w-])--[\w-]{0,40}(?:${NAMES}|token))\s{1,20})(?:["'](?<quoted>[^"'\s<>{}$[\]]{12,})["']|(?<bare>[\w+/=.:~-]{12,200})(?<call>[([])?)`,
+  String.raw`(?:(?<name>${NAMES}|token)["']?\s{0,20}[:=]\s{0,20}|(?<flag>(?<![\w-])--[\w-]{0,40}(?:${NAMES}|token))(?:\s{1,20}|=))(?:(?<q>["'])(?<quoted>[^"'\s<>{}$[\]]{12,})\k<q>|(?<bare>[\w+/=.:~-]{12,200})(?<call>[([])?)`,
   "gi",
 );
 /** A token by this name is surely one: in capitals, as the option itself, or with what it opens. Else it may be a colour or a size. */
@@ -52,9 +52,12 @@ const mixed = (value: string) => (value.match(/\d[A-Za-z]/g)?.length ?? 0) >= 2 
 /** A value read from somewhere: `load_key_2()`, `config_2.token`, `process.env.RENDER_2D_KEY`. */
 const isCode = (bare: string, call: boolean) => call || (bare.includes(".") && bare.split(".").every((part) => /^[A-Za-z_]\w*$/.test(part) && !mixed(part)));
 
+/** Where something is, not what it is: an address, `~/.ssh/id_2`, `/run/secrets/db1`. */
+const isPlace = (value: string) => /^(?:\w+:\/\/|~\/|\.{1,2}\/)/.test(value) || (value.startsWith("/") && !mixed(value));
+
 function isSecret(g: Record<string, string | undefined>): boolean {
   const value = g.quoted ?? g.bare!.replace(/[.:]+$/, "");
-  if (value.length < 12 || /^\w+:\/\//.test(value) || (g.bare && isCode(value, Boolean(g.call)))) return false;
+  if (value.length < 12 || isPlace(value) || (g.bare && isCode(value, Boolean(g.call)))) return false;
   if (!SURE.some((name) => name.test(g.name ?? g.flag!))) return value.length >= 16 && mixed(value);
   return Boolean(g.quoted) || (/\d/.test(value) && /[A-Za-z]/.test(value));
 }
@@ -64,6 +67,7 @@ function findSecret(body: string): number | null {
   const key = KEYS.exec(body);
   GIVEN.lastIndex = 0;
   for (let m = GIVEN.exec(body); m; m = GIVEN.exec(body)) {
+    if (key && key.index <= m.index) break;
     if (isSecret(m.groups!)) return m.index;
     // A name may stand in the value of another one: read on from there.
     const { quoted, bare, call } = m.groups!;
