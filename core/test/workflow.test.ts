@@ -198,6 +198,23 @@ describe("workflow rules", () => {
     expect(() => w.do(...many)).toThrow(/At most 500/);
   });
 
+  it("works on after an older version of Dada Page put a note, a page or a link of its own there", () => {
+    const db = new Store(":memory:").db;
+    const own = new Canvases(db);
+    const { id } = own.create(lea, { workflow: true }).canvas;
+    own.apply(lea, id, FILM);
+    // The older version wrote what a canvas may hold.
+    const add = db.prepare("INSERT INTO canvas_nodes (canvas_id, id, type, page_id, data, seq, by_id, by_name, updated_at) SELECT canvas_id, ?, ?, ?, ?, seq, by_id, by_name, updated_at FROM canvas_nodes WHERE canvas_id = ? AND id = 'idea'");
+    for (const [nid, type, page, data] of [["n", "sticky", "p1", { x: 0, y: 0, text: "Note" }], ["p2", "page", null, { name: "Deux" }], ["n2", "sticky", "p2", { x: 0, y: 0 }], ["an", "arrow", "p1", { from: "n", to: "film" }]] as const) add.run(nid, type, page, JSON.stringify({ id: nid, type, page, ...data }), id);
+    const read = own.read(lea, id);
+    expect(read.nodes.map((n) => n.id).sort()).toEqual(["film", "idea", "idea-poster-prompt", "p1", "photo", "photo-poster-image", "poster", "poster-film"]);
+    expect(own.apply(lea, id, [set("idea", { text: "Un pont" })]).steps!.order).toHaveLength(4);
+    const { n } = own.saveVersion(lea, id, "Avec une note");
+    own.apply(lea, id, [{ op: "del", id: "film" }]);
+    expect(own.restore(lea, id, n).steps!.order).toHaveLength(4);
+    expect(() => own.apply(lea, id, [set("n", { text: "Encore" })])).toThrow(/not a sticky/);
+  });
+
   it("stays up to date when its files take new addresses, and keeps its marks", () => {
     const w = done();
     w.do(set("film", { text: "Un plan fixe" }));

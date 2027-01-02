@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { tr } from "./lang/index.ts";
-import { isWorkflow, stamped, stepStates, wrongStep, wrongWorkflow, type StepStates } from "./workflow.ts";
+import { isWorkflow, parts, stamped, stepStates, wrongStep, wrongWorkflow, type StepStates } from "./workflow.ts";
 
 /**
  * Dada Canvas: an infinite board shared by a team and its agents.
@@ -231,7 +231,9 @@ export class Canvases {
     const rows = this.db.prepare("SELECT * FROM canvas_nodes WHERE canvas_id = ? AND deleted = 0 ORDER BY seq").all(id) as unknown as NodeRow[];
     const now = this.now().getTime();
     const nodes = rows.map(toNode).filter((n) => !expired(n, now));
-    return { canvas, nodes, ...(isWorkflow(id) ? { steps: stepStates(nodes) } : {}) };
+    if (!isWorkflow(id)) return { canvas, nodes };
+    const own = parts(nodes);
+    return { canvas, nodes: own, steps: stepStates(own) };
   }
 
   /** What changed after `since` (deleted nodes come as tombstones). */
@@ -314,13 +316,13 @@ export class Canvases {
     }
     let steps: StepStates | undefined;
     if (isWorkflow(id)) {
-      const wrong = wrongWorkflow(after.values());
+      const wrong = wrongWorkflow(after.values(), touched.keys());
       if (wrong) throw new CanvasError(400, wrong);
-      for (const node of stamped(after.values()) as CanvasNode[]) {
+      for (const node of stamped(parts(after.values())) as CanvasNode[]) {
         after.set(node.id, node);
         touched.set(node.id, node);
       }
-      steps = stepStates(after.values());
+      steps = stepStates(parts(after.values()));
     }
 
     const now = this.stamp();
@@ -439,7 +441,8 @@ export class Canvases {
       | { n: number; seq: number; label: string; snapshot: string; nodes: number; by_name: string; by_agent: string | null; created_at: string }
       | undefined;
     if (!r) throw new CanvasError(404, "Version not found.");
-    const nodes = JSON.parse(r.snapshot) as CanvasNode[];
+    const saved = JSON.parse(r.snapshot) as CanvasNode[];
+    const nodes = isWorkflow(id) ? parts(saved) : saved;
     return {
       version: { n: r.n, seq: r.seq, label: r.label, by: { name: r.by_name, agent: r.by_agent }, created_at: r.created_at, nodes: r.nodes },
       nodes,

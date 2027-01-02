@@ -49,6 +49,18 @@ const plain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 const stepsOf = (nodes: Iterable<Node>) => [...nodes].filter((n) => n.type === "step");
 const arrowsOf = (nodes: Iterable<Node>) => [...nodes].filter((n) => n.type === "arrow");
 
+/**
+ * What belongs to a workflow: its page, its steps, the arrows between them, comments and claims. The rest is left out: an
+ * older version, which takes a workflow for a canvas, may have put a note or a second page there.
+ */
+export function parts<T extends Node>(nodes: Iterable<T>): T[] {
+  const all = [...nodes];
+  const steps = new Set(all.filter((n) => n.type === "step").map((s) => s.id));
+  const page = all.find((n) => n.type === "step")?.page ?? all.find((n) => n.type === "page")?.id;
+  const links = (a: T) => steps.has(String(a.from)) && steps.has(String(a.to));
+  return all.filter((n) => (n.type === "page" ? n.id === page : n.page === page && HOLDS.includes(n.type) && (n.type !== "arrow" || links(n))));
+}
+
 /** Checks a step's own fields. Returns what is wrong, in words for an agent, or null. */
 export function wrongStep(n: Node): string | null {
   const bad = (what: string) => `Step ${n.id}: ${what}`;
@@ -91,24 +103,25 @@ export function inOrder(nodes: Iterable<Node>): Node[] | null {
   return out.length === steps.size ? out : null;
 }
 
-/** Checks a whole workflow after a change. Returns what is wrong, or null. */
-export function wrongWorkflow(nodes: Iterable<Node>): string | null {
-  const all = [...nodes];
-  const other = all.find((n) => !HOLDS.includes(n.type));
-  if (other) return `A workflow holds steps, arrows and comments, not a ${other.type}. Use a canvas for the rest.`;
-  if (all.filter((n) => n.type === "page").length > 1) return "A workflow has one page.";
-  const steps = new Map(stepsOf(all).map((s) => [s.id, s]));
+/** Checks a whole workflow after a change to some of its nodes. Returns what is wrong, or null. */
+export function wrongWorkflow(nodes: Iterable<Node>, changed: Iterable<string>): string | null {
+  const all = new Map([...nodes].map((n) => [n.id, n]));
+  const own = new Map(parts(all.values()).map((n) => [n.id, n]));
+  for (const n of [...changed].flatMap((id) => all.get(id) ?? [])) {
+    if (own.has(n.id)) continue;
+    if (!HOLDS.includes(n.type)) return `A workflow holds steps, arrows and comments, not a ${n.type}. Use a canvas for the rest.`;
+    return n.type === "arrow" ? `Arrow ${n.id} must link two steps.` : "A workflow has one page.";
+  }
   const seen = new Set<string>();
-  for (const a of arrowsOf(all)) {
-    const to = steps.get(String(a.to));
-    if (!steps.has(String(a.from)) || !to) return `Arrow ${a.id} must link two steps.`;
+  for (const a of arrowsOf(own.values())) {
+    const to = own.get(String(a.to))!;
     if (!to.ai) return `Arrow ${a.id}: step ${to.id} receives nothing, only a step with ai: true does.`;
     if (a.port !== undefined && typeof a.port !== "string") return `Arrow ${a.id}: port must be text.`;
     const key = JSON.stringify([a.from, a.to, a.port ?? ""]);
     if (seen.has(key)) return `Arrow ${a.id}: these two steps are already linked.`;
     seen.add(key);
   }
-  return inOrder(all) ? null : "This link makes a loop: a step cannot wait for itself.";
+  return inOrder(own.values()) ? null : "This link makes a loop: a step cannot wait for itself.";
 }
 
 /** The same text for the same values, whatever the order of the keys. */
