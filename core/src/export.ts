@@ -6,6 +6,7 @@ import { markdownToDocx, markdownToHtml } from "./export-doc.ts";
 import { escapeHtml, printPage, withPrint } from "./export-print.ts";
 import { flattenSheet, sheetToCsv, sheetToMarkdown, sheetToPrint, sheetToXlsx, type FlatSheet } from "./export-sheet.ts";
 import type { Canvases } from "./canvas.ts";
+import { brickOf, workflowToMarkdown, type Brick } from "./workflow.ts";
 import type { Folder, Item, ItemKind, Library, Viewer } from "./library.ts";
 import type { Sheets } from "./sheet.ts";
 import type { VersionStore } from "./versions.ts";
@@ -19,6 +20,7 @@ import { live, tr } from "./lang/index.ts";
  *   Sheet   → Excel (.xlsx), PDF, CSV, Markdown
  *   Deck    → PowerPoint (.pptx), PDF, Markdown
  *   Canvas  → PDF, image (SVG), Markdown
+ *   Workflow → Markdown
  *   Web     → HTML (the page itself, works offline), PDF
  *   Project → .zip: its folders, and each item in its main formats, with a summary
  *
@@ -49,26 +51,28 @@ const F: Record<ExportFormat, Omit<FormatInfo, "format">> = live({
 });
 
 /** The formats each brick offers, the main one first. */
-export const FORMATS: Record<ItemKind, ExportFormat[]> = {
+export const FORMATS: Record<Brick, ExportFormat[]> = {
   write: ["docx", "pdf", "md"],
   sheet: ["xlsx", "pdf", "csv", "md"],
   deck: ["pptx", "pdf", "md", "html"],
   board: ["pdf", "svg", "md"],
+  workflow: ["md"],
   page: ["html", "pdf"],
 };
 
 /** What goes into a project archive for each brick. */
-const IN_ARCHIVE: Record<ItemKind, ExportFormat[]> = {
+const IN_ARCHIVE: Record<Brick, ExportFormat[]> = {
   write: ["docx", "md"],
   sheet: ["xlsx", "csv"],
   deck: ["pptx", "md", "html"],
   board: ["svg", "md"],
+  workflow: ["md"],
   page: ["html"],
 };
 
-export const KIND_LABEL: Record<ItemKind, string> = { write: "Doc", sheet: "Sheet", deck: "Deck", board: "Canvas", page: "Web" };
+export const KIND_LABEL: Record<Brick, string> = { write: "Doc", sheet: "Sheet", deck: "Deck", board: "Canvas", workflow: "Workflow", page: "Web" };
 
-export function formatsFor(kind: ItemKind): FormatInfo[] {
+export function formatsFor(kind: Brick): FormatInfo[] {
   return (FORMATS[kind] ?? []).map((format) => ({ format, ...F[format] }));
 }
 
@@ -231,7 +235,8 @@ export class Exporter {
   // ---------- one item ----------
 
   async exportItem(a: Actor, item: Item, format: ExportFormat, outside = false): Promise<ExportFile[]> {
-    if (!FORMATS[item.kind]?.includes(format)) throw new ExportError(400, tr`Un ${KIND_LABEL[item.kind] ?? item.kind} ne s'exporte pas en ${F[format]?.label ?? format}.`);
+    const brick = brickOf(item.kind, item.ref);
+    if (!FORMATS[brick]?.includes(format)) throw new ExportError(400, tr`Un ${KIND_LABEL[brick] ?? brick} ne s'exporte pas en ${F[format]?.label ?? format}.`);
     const base = safeName(item.title);
     const author = a.user.name || a.user.email;
     const file = (body: Buffer | string, ext: string = format, name = base): ExportFile => ({ filename: `${name}.${ext}`, contentType: TYPES[ext as ExportFormat] ?? "application/octet-stream", body });
@@ -259,6 +264,10 @@ export class Exporter {
         return [print(html ? withPrint(html) : deckToPrint(deck))];
       }
       case "board": {
+        if (brick === "workflow") {
+          const { canvas, nodes } = this.d.canvases.read({ workspaceId: a.workspaceId }, item.ref);
+          return [file(workflowToMarkdown(canvas.title, nodes))];
+        }
         const b = this.boardOf(a, item);
         if (format === "md") return [file(canvasToMarkdown(b.title, b.nodes))];
         if (format === "svg") return b.svgs.map((s) => file(s.svg, "svg", b.svgs.length > 1 ? `${base} - ${safeName(s.name, "Page")}` : base));
@@ -299,7 +308,8 @@ export class Exporter {
       summary.push(`${"  ".repeat(depth)}- **${f.name}/**`);
       const items = tree.items.filter((i) => i.folder_id === f.id).sort((x, y) => x.title.localeCompare(y.title, "fr"));
       for (const item of items) {
-        const formats = IN_ARCHIVE[item.kind] ?? [];
+        const brick = brickOf(item.kind, item.ref);
+        const formats = IN_ARCHIVE[brick] ?? [];
         const names: string[] = [];
         for (const format of formats) {
           try {
@@ -309,11 +319,11 @@ export class Exporter {
               names.push(path.slice(dir.length + 1));
             }
           } catch (error) {
-            failed.push(`- ${item.title} (${KIND_LABEL[item.kind]}, ${F[format].label}) : ${error instanceof Error ? error.message : String(error)}`);
+            failed.push(`- ${item.title} (${KIND_LABEL[brick]}, ${F[format].label}) : ${error instanceof Error ? error.message : String(error)}`);
           }
         }
         count++;
-        summary.push(tr`${"  ".repeat(depth + 1)}- ${KIND_LABEL[item.kind] ?? item.kind} « ${item.title} » : ${names.length ? names.join(", ") : tr("non exporté")}`);
+        summary.push(tr`${"  ".repeat(depth + 1)}- ${KIND_LABEL[brick] ?? brick} « ${item.title} » : ${names.length ? names.join(", ") : tr("non exporté")}`);
       }
       for (const sub of (children.get(f.id) ?? []).sort((x, y) => x.name.localeCompare(y.name, "fr"))) {
         await walk(sub, `${dir}/${safeName(sub.name, tr("Dossier"))}`, depth + 1);
@@ -327,7 +337,7 @@ export class Exporter {
       "",
       tr`Exporté de Dada Page le ${date.split("-").reverse().join("/")} par ${a.user.name || a.user.email}. ${count} élément${count > 1 ? "s" : ""}.`,
       "",
-      tr("Docs en Word (.docx) et Markdown (.md), Sheets en Excel (.xlsx) et CSV, Decks en PowerPoint (.pptx), Markdown et page HTML, Canvas en image (.svg) et Markdown, pages Web en HTML."),
+      tr("Docs en Word (.docx) et Markdown (.md), Sheets en Excel (.xlsx) et CSV, Decks en PowerPoint (.pptx), Markdown et page HTML, Canvas en image (.svg) et Markdown, Workflows en Markdown, pages Web en HTML."),
       tr("Pour un PDF : ouvrez l'élément dans Dada Page, puis Exporter, puis PDF."),
       "",
       "## Contenu",
@@ -343,7 +353,7 @@ export class Exporter {
 }
 
 /** The "Exporter" page: one button per format, or the whole project. */
-export function exportChooser(input: { title: string; kind: ItemKind | "folder"; id: string; count?: number }): string {
+export function exportChooser(input: { title: string; kind: Brick | "folder"; id: string; count?: number }): string {
   const rows =
     input.kind === "folder"
       ? tr`<a class="fmt main" href="/id/export/${encodeURIComponent(input.id)}/zip" download><b>Tout le projet (.zip)</b><span>Chaque élément dans son format : Word, Excel, PowerPoint, Markdown, HTML, images${input.count !== undefined ? tr` · ${input.count} élément${input.count > 1 ? "s" : ""}` : ""}</span></a>`

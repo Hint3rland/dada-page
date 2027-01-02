@@ -13,6 +13,7 @@ import { shareCodeMail, shareInviteMail, type Mailer } from "./mail.ts";
 import { emailAllowed, Limits, plainEmail, sharedKind, ShareError, type ShareLink, type ShareLinks } from "./share-links.ts";
 import { esc, FAVICON, FONTS, logoSvg, PRODUCT, TOKENS, WHEN_JS } from "./views.ts";
 import { refusesViews } from "./page-views.ts";
+import { isWorkflow } from "./workflow.ts";
 import { explained, refusal, setNoViews, type ViewsDesk } from "./page-views-routes.ts";
 import type { Actor } from "./work-routes.ts";
 
@@ -88,7 +89,7 @@ export function mountShare(app: Express, deps: ShareDeps): void {
   const describe = (viewer: Viewer, item: Item) => {
     const caps = library.capsAt(viewer, item.folder_id);
     const link = links.of(item.workspace_id, sharedKind(item.kind)!, item.ref);
-    const canLink = caps.has("edit");
+    const canLink = caps.has("edit") && !isWorkflow(item.ref);
     const project = item.folder_id && library.seesPlace(viewer, item) ? library.pathOf(item.folder_id)[0] : undefined;
     return {
       title: item.title,
@@ -178,7 +179,7 @@ export function mountShare(app: Express, deps: ShareDeps): void {
     const link = /^[\w-]{22}$/.test(token) ? links.byToken(token) : null;
     const item = link && library.lineOf(link.workspace_id, link.kind, link.ref);
     // In the archives: the link waits closed, and works again if the page comes back.
-    if (!link || !item || library.isGone(item.ref, [item.kind])) return null;
+    if (!link || !item || isWorkflow(item.ref) || library.isGone(item.ref, [item.kind])) return null;
     const active = store.members(link.workspace_id).filter((m) => m.status === "active");
     // The page is read as this person: someone taken out of its project no longer opens it, the owner does.
     const sees = (m: (typeof active)[number]) => library.seesPlace({ userId: m.id, workspaceId: link.workspace_id, role: m.role }, item);

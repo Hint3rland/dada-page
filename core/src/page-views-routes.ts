@@ -6,6 +6,7 @@ import { isVisit, KEPT_DAYS, NO_VIEWS_COOKIE, type Opening, type PageViews, refu
 import { avatar } from "./viewer.ts";
 import { esc, page, timeTag } from "./views.ts";
 import type { Actor } from "./work-routes.ts";
+import { brickOf, type Brick } from "./workflow.ts";
 
 /**
  * The openings of a project's pages: where they are noticed, and who reads them (page-views.ts keeps them).
@@ -158,12 +159,13 @@ export class ViewsDesk {
 // ---------- the screens ----------
 
 /** The app's icon of each format (web, icons.tsx). From Pond's icon set, MIT License, Copyright (c) 2026 Raphael Salaja, https://github.com/raphaelsalaja/pond. */
-const FORMATS: Record<Item["kind"], [color: string, paths: string]> = {
+const FORMATS: Record<Brick, [color: string, paths: string]> = {
   page: ["#d9634c", '<path d="M 6.5 4.75 L 3.25 8.125 A 1.25 1.25 0 0 0 3.25 9.875 L 6.5 13.25"/><path d="M 11.5 4.75 L 14.75 8.125 A 1.25 1.25 0 0 1 14.75 9.875 L 11.5 13.25"/><path d="M 9 3.375 V 14.625"/>'],
   deck: ["#2f6fe0", '<path d="M 4.375 5.875 H 11.625 A 2 2 0 0 1 13.625 7.875 V 13.625 A 2 2 0 0 1 11.625 15.625 H 4.375 A 2 2 0 0 1 2.375 13.625 V 7.875 A 2 2 0 0 1 4.375 5.875 Z"/><path d="M 5.375 5.875 V 3.875 A 1.5 1.5 0 0 1 6.875 2.375 H 14.125 A 1.5 1.5 0 0 1 15.625 3.875 V 11.125 A 1.5 1.5 0 0 1 14.125 12.625 H 13.625"/>'],
   write: ["#c8900e", '<path d="M 5.625 2.375 L 12.375 2.375 A 2.25 2.25 0 0 1 14.625 4.625 L 14.625 13.375 A 2.25 2.25 0 0 1 12.375 15.625 L 5.625 15.625 A 2.25 2.25 0 0 1 3.375 13.375 L 3.375 4.625 A 2.25 2.25 0 0 1 5.625 2.375 Z"/><path d="M 6.375 6.25 H 11.625"/><path d="M 6.375 9 H 11.625"/><path d="M 6.375 11.75 H 9.625"/>'],
   sheet: ["#2f9e5b", '<path d="M 4.625 3.375 L 13.375 3.375 A 2.25 2.25 0 0 1 15.625 5.625 L 15.625 12.375 A 2.25 2.25 0 0 1 13.375 14.625 L 4.625 14.625 A 2.25 2.25 0 0 1 2.375 12.375 L 2.375 5.625 A 2.25 2.25 0 0 1 4.625 3.375 Z"/><path d="M 2.375 6.875 H 15.625"/><path d="M 6.625 6.875 V 14.625"/><path d="M 2.375 10.75 H 15.625"/>'],
   board: ["#8b5cf6", '<path d="M 3.625 2.375 H 7.625 A 1.25 1.25 0 0 1 8.875 3.625 V 7.625 A 1.25 1.25 0 0 1 7.625 8.875 H 3.625 A 1.25 1.25 0 0 1 2.375 7.625 V 3.625 A 1.25 1.25 0 0 1 3.625 2.375 Z"/><path d="M 10.125 12.875 A 2.75 2.75 0 1 0 15.625 12.875 A 2.75 2.75 0 1 0 10.125 12.875 Z"/><path d="M 8.875 5.625 H 10.875 A 2 2 0 0 1 12.875 7.625 V 10.125"/>'],
+  workflow: ["#c2399b", '<path d="M 3.7 2.9 H 5.3 A 1.3 1.3 0 0 1 6.6 4.2 V 5.8 A 1.3 1.3 0 0 1 5.3 7.1 H 3.7 A 1.3 1.3 0 0 1 2.4 5.8 V 4.2 A 1.3 1.3 0 0 1 3.7 2.9 Z"/><path d="M 3.7 10.9 H 5.3 A 1.3 1.3 0 0 1 6.6 12.2 V 13.8 A 1.3 1.3 0 0 1 5.3 15.1 H 3.7 A 1.3 1.3 0 0 1 2.4 13.8 V 12.2 A 1.3 1.3 0 0 1 3.7 10.9 Z"/><path d="M 12.7 6.9 H 14.3 A 1.3 1.3 0 0 1 15.6 8.2 V 9.8 A 1.3 1.3 0 0 1 14.3 11.1 H 12.7 A 1.3 1.3 0 0 1 11.4 9.8 V 8.2 A 1.3 1.3 0 0 1 12.7 6.9 Z"/><path d="M 6.6 5 H 8 A 1.4 1.4 0 0 1 9.4 6.4 V 7.6 A 1.4 1.4 0 0 0 10.8 9 H 11.4 M 6.6 13 H 8 A 1.4 1.4 0 0 0 9.4 11.6 V 10.4 A 1.4 1.4 0 0 1 10.8 9"/>'],
 };
 const KEY = "<path d='M 2.375 12.25 A 3.375 3.375 0 1 0 9.125 12.25 A 3.375 3.375 0 1 0 2.375 12.25 Z'/><path d='M 8.125 9.875 L 14.75 3.25'/><path d='M 14 4 L 15.25 5.125'/><path d='M 12.125 5.875 L 13.125 7'/>";
 const LINK = "<path d='M 7.5 5.5 H 6 A 3.5 3.5 0 0 0 6 12.5 H 7.5'/><path d='M 10.5 5.5 H 12 A 3.5 3.5 0 0 1 12 12.5 H 10.5'/><path d='M 6.5 9 H 11.5'/>";
@@ -190,7 +192,7 @@ summary.pv-row{cursor:pointer}summary.pv-row::-webkit-details-marker{display:non
 export function viewsTab(pages: PageOpenings[], since: string): string {
   const total = pages.reduce((n, p) => n + p.count, 0);
   const lately = pages.reduce((n, p) => n + p.week, 0);
-  const icon = (i: Item) => `<span class="pv-k">${svg(FORMATS[i.kind][1], FORMATS[i.kind][0])}</span>`;
+  const icon = (i: Item) => `<span class="pv-k">${svg(FORMATS[brickOf(i.kind, i.ref)][1], FORMATS[brickOf(i.kind, i.ref)][0])}</span>`;
   const face = (o: ShownOpening) => (o.email ? avatar({ key: o.email, name: o.name, owner: null }, 22) : `<span class="pv-k">${svg(o.via === "password" ? KEY : LINK)}</span>`);
   const rows = pages.map(({ item, count, openings: [last, ...rest] }) => {
     const text = (sub: string) => `${icon(item)}<span class="pv-t"><b>${esc(item.title)}</b><small>${sub}</small></span>`;

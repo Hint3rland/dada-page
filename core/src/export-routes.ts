@@ -4,6 +4,7 @@ import { ExportError, exportChooser, Exporter, formatsFor, KIND_LABEL, type Expo
 import { PRINT_HEADERS } from "./export-print.ts";
 import { errorBox, page } from "./views.ts";
 import type { Actor } from "./work-routes.ts";
+import { brickOf } from "./workflow.ts";
 import { SCRIPT_CACHE, tr, trScript } from "./lang/index.ts";
 
 /**
@@ -67,7 +68,7 @@ export function mountExport(app: Express, deps: ExportRouteDeps): void {
       res.json({
         kind: found.item.kind,
         title: found.item.title,
-        formats: formatsFor(found.item.kind).map((f) => ({ ...f, url: `${base}/${f.format}` })),
+        formats: formatsFor(brickOf(found.item.kind, found.item.ref)).map((f) => ({ ...f, url: `${base}/${f.format}` })),
         page: base,
       });
     } catch (error) {
@@ -85,7 +86,7 @@ export function mountExport(app: Express, deps: ExportRouteDeps): void {
       const body =
         "folder" in found
           ? exportChooser({ title: found.folder.name, kind: "folder", id: found.folder.id })
-          : exportChooser({ title: found.item.title, kind: found.item.kind, id: found.item.id });
+          : exportChooser({ title: found.item.title, kind: brickOf(found.item.kind, found.item.ref), id: found.item.id });
       res.set("Cache-Control", "no-store").send(page({ title: tr("Exporter"), body, user: a.user, embed }));
     } catch (error) {
       if (error instanceof ExportError) return res.status(error.status).send(page({ title: tr("Exporter"), body: errorBox(error.message) }));
@@ -103,7 +104,7 @@ export function mountExport(app: Express, deps: ExportRouteDeps): void {
         if (format !== "zip") throw new ExportError(400, tr("Un projet s'exporte en .zip."));
         return sendExport(res, await exporter.exportFolder(a, found.folder));
       }
-      if (format === "zip") throw new ExportError(400, tr`Un ${KIND_LABEL[found.item.kind]} ne s'exporte pas en .zip.`);
+      if (format === "zip") throw new ExportError(400, tr`Un ${KIND_LABEL[brickOf(found.item.kind, found.item.ref)]} ne s'exporte pas en .zip.`);
       if (!exporter.mayTake(a, found.item)) throw new ExportError(403, tr("Cette page se lit en ligne seulement."));
       const files = await exporter.exportItem(a, found.item, format as ExportFormat);
       if (!files.length) throw new ExportError(404, tr("Rien à exporter dans ce format."));

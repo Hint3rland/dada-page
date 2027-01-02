@@ -30,6 +30,7 @@ const DRY_RUN = new Set(["generate", "run_workflow", "edit_image", "erase_object
 const READS = new Set([
   "list_techniques",
   "get_technique",
+  "get_workflow",
   "list_models",
   "get_model_settings",
   "list_node_types",

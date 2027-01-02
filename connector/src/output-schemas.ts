@@ -126,7 +126,7 @@ export const OUTPUT_SCHEMAS: Record<string, z.ZodType> = {
   answer_page_request: shape({ request: any("The request, answered.") }),
   // Canvas
   create_canvas: shape({ canvas_id: str("The canvas."), page_id: str("Its first page."), link }),
-  read_canvas: shape({ canvas: any("The canvas: id, title, pages."), nodes: list("What is on it: id, type, page, position, size, text.") }),
+  read_canvas: shape({ canvas: any("The canvas: id, title, pages."), nodes: list("What is on it: id, type, page, position, size, text."), steps: any("A workflow: each step's signature, and the steps to redo.") }),
   claim_area: shape({ claim_id: str("Pass it to finish_area.") }),
   finish_area: shape({}),
   edit_canvas: shape({ nodes: list("What changed: id, type, deleted.") }),
