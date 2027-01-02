@@ -13,6 +13,7 @@ Dada Page keeps what you make with people, so they can open it by link, comment 
 | Slides, a deck, a pitch, a presentation | Deck | `create_deck`, `read_deck`, `edit_deck` | `dada-deck` |
 | A text to write together: notes, brief, script, plan, letter | Doc | `create_document`, `read_document`, `add_content`... | `dada-doc` |
 | A board to lay things side by side: brainstorm, UI iterations, rounds of work, several pages together | Canvas | `create_canvas`, `read_canvas`, `claim_area`, `edit_canvas`, `place_page`, `finish_area` | `dada-canvas` |
+| How something is made with AI, step by step: prompts, models, results that feed each other | Workflow | `create_canvas` (`kind: "workflow"`), `read_canvas`, `edit_canvas` | `dada-workflow` |
 | A table to keep up to date: planning, casting, places, people, tasks, budget lines; as a list, kanban or timeline | Sheet | `create_sheet`, `read_sheet`, `edit_sheet`, `list_tags`, `save_tag` | `dada-sheet` |
 | To keep and sort photos, videos, sounds: rushes, references, drafts, stills | Media library | `add_file`, `add_media`, `list_media`, `read_media`, `tag_media`, `add_to_gallery` | below |
 | To keep a way of making something and use it again in another project | Skills (techniques) | `list_techniques`, `use_technique`, `save_technique`, `rate_technique` | `dada-technique` |

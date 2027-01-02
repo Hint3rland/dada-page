@@ -51,7 +51,7 @@ export function registerDadalandTools(server: McpServer, dadaland: DadalandClien
     {
       title: "Use Dadaland",
       description:
-        "Run a Dadaland tool on the team's credits, through Dada Page. Spending: generate, run_technique, run_workflow, edit_image, erase_objects, remove_background (pass project; dry_run: true gives the price). Follow: get_run, cancel_run. Free: get_balance, list_techniques, get_technique, list_models, get_model_settings, list_node_types, read_guide, select_objects, upload_image, create_upload_url, complete_upload, list_uploads, list_generations. arguments are the Dadaland tool's own arguments.",
+        "Run a Dadaland tool on the team's credits, through Dada Page. Spending: generate, run_technique, run_workflow, edit_image, erase_objects, remove_background (pass project; dry_run: true gives the price). Follow: get_run, cancel_run. Free: get_balance, list_techniques, get_technique, get_workflow (one workflow by its id, to copy it here), list_models, get_model_settings, list_node_types, read_guide, select_objects, upload_image, create_upload_url, complete_upload, list_uploads, list_generations. arguments are the Dadaland tool's own arguments.",
       inputSchema: z.object({
         tool: z.string().describe('The Dadaland tool, e.g. "run_technique".'),
         arguments: z.record(z.string(), z.unknown()).optional().describe("Its arguments, as in Dadaland."),

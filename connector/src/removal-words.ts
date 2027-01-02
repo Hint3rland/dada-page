@@ -21,6 +21,7 @@ const KINDS: Record<string, [en: string, fr: string]> = {
   write: ["Doc", "Doc"],
   sheet: ["Sheet", "Sheet"],
   board: ["Canvas", "Canvas"],
+  workflow: ["Workflow", "Workflow"],
 };
 const pagesOf = (n: number) => `${n} page${n > 1 ? "s" : ""}`;
 const mediaOf = (n: number, say: Say) => (n > 1 ? say(`${n} photos and videos`, `${n} photos et vidéos`) : say("1 photo or video", "1 photo ou vidéo"));

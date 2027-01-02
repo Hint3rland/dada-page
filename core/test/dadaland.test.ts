@@ -42,6 +42,7 @@ async function fakeDadaland() {
       else if (name === "generate" && args.dry_run) out = { dry_run: true, estimated_credits: { low: 10, high: Number(args.prompt === "big" ? 300 : 12) } };
       else if (name === "generate") out = { run_id: `run_${++runs}` };
       else if (name === "list_techniques") out = { techniques: [{ slug: "upscale", estimated_credits: 40 }] };
+      else if (name === "get_workflow") out = { id: args.workflow_id, nodes: [{ id: "n1", type: "textPrompt" }], edges: [] };
       else if (name === "run_technique") out = { run_id: `run_${++runs}` };
       else if (name === "get_run") {
         credits -= 11;
@@ -198,7 +199,8 @@ describe("Dadaland http", () => {
     expect(again.body.code).toBe("MONTH_LIMIT");
   });
 
-  it("refuses tools that are not for agents, and runs it is not following", async () => {
+  it("reads a workflow to copy it, and refuses tools that are not for agents and runs it is not following", async () => {
+    expect((await use({ tool: "get_workflow", arguments: { workflow_id: "w" } })).body).toMatchObject({ id: "w", nodes: [{ id: "n1" }] });
     expect((await use({ tool: "delete_workflow", arguments: { workflow_id: "w" } })).status).toBe(400);
     expect((await use({ tool: "get_run", arguments: { run_id: "someone-elses" } })).status).toBe(404);
     expect(fake.calls.some((c) => c.tool === "delete_workflow")).toBe(false);

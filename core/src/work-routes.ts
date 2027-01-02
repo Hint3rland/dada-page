@@ -25,6 +25,7 @@ import { live, locale, shownName, tr } from "./lang/index.ts";
 import type { Live } from "./live.ts";
 import { withPageData } from "./preview-data.ts";
 import { whyNotSmall, type WhyAsk } from "./small-change.ts";
+import { brickOf } from "./workflow.ts";
 
 /**
  * Projects, their task board, proposals and the versions timeline.
@@ -1144,8 +1145,8 @@ ${list.length ? `<div class="cards">${cards}</div>` : tr`<p class="lead">Pas enc
 <p class="lead"><a class="link" href="${files}" data-tab>${plural(c.folders.length, tr("dossier"), tr("dossiers"))} · ${plural(c.items.length, "page", "pages")}</a> · <a class="link" href="/id/export/${esc(p.id)}/zip" download title="Docs en Word, Sheets en Excel, Decks en PowerPoint, et Markdown">Exporter le projet (.zip)</a></p><nav class="tabs" data-swap>${tabs}</nav>`;
   };
 
-  const KIND_ICON: Record<string, string> = { page: "◩", deck: "▭", write: "≡", sheet: "▦", board: "▧" };
-  const KIND_NAME: Record<string, string> = { page: "Web", deck: "Deck", write: "Doc", sheet: "Sheet", board: "Canvas" };
+  const KIND_ICON: Record<string, string> = { page: "◩", deck: "▭", write: "≡", sheet: "▦", board: "▧", workflow: "⧟" };
+  const KIND_NAME: Record<string, string> = { page: "Web", deck: "Deck", write: "Doc", sheet: "Sheet", board: "Canvas", workflow: "Workflow" };
   /** A folder opens in the app's library. */
   const folderHref = (id: string) => `/review?folder=${encodeURIComponent(id)}`;
   const itemHref = (i: { id: string; url: string | null }) => i.url ?? `/id/library/i/${i.id}`;
@@ -1225,7 +1226,7 @@ ${embedded(req) ? "" : tr`<p class="hint">Une tâche n'a qu'un responsable à la
     const { folders, items } = projectContent(a, p);
     const members = new Map(store.members(a.workspaceId).map((m) => [m.id, m.name] as const));
     const row = (i: (typeof items)[number], depth: number) =>
-      `<a class="frow" style="--d:${depth}" href="${esc(itemHref(i))}"><span class="fic k-${esc(i.kind)}">${KIND_ICON[i.kind] ?? "◩"}</span><span class="ft">${esc(i.title)}</span><span class="fk">${esc(KIND_NAME[i.kind] ?? i.kind)}</span><span class="fm">${esc(members.get(i.created_by) ?? "")} · ${esc(when(i.updated_at))}</span></a>`;
+      `<a class="frow" style="--d:${depth}" href="${esc(itemHref(i))}"><span class="fic k-${esc(brickOf(i.kind, i.ref))}">${KIND_ICON[brickOf(i.kind, i.ref)] ?? "◩"}</span><span class="ft">${esc(i.title)}</span><span class="fk">${esc(KIND_NAME[brickOf(i.kind, i.ref)] ?? i.kind)}</span><span class="fm">${esc(members.get(i.created_by) ?? "")} · ${esc(when(i.updated_at))}</span></a>`;
     const level = (parent: string, depth: number): string => {
       const subs = folders.filter((f) => f.parent_id === parent);
       const here = items.filter((i) => i.folder_id === parent).sort((x, y) => y.updated_at.localeCompare(x.updated_at));

@@ -11,7 +11,7 @@ import { browserTr, tr, trPage } from "./lang/index.ts";
  * HTTP for Dada Canvas. JSON under /id/api/canvas (the board in the browser and the connector use
  * the same calls), the board itself at /id/canvas/:id, images at /id/canvas-files/:name.
  *
- *   POST  /id/api/canvas                       {title?, folder_id?}  a new canvas, filed in the library
+ *   POST  /id/api/canvas                       {title?, folder_id?, kind?}  a new canvas (or kind "workflow"), filed in the library
  *   GET   /id/api/canvas/:id                   every element
  *   PATCH /id/api/canvas/:id                   {title}
  *   GET   /id/api/canvas/:id/changes?since=N   what changed after N (deleted ones as tombstones)
@@ -93,7 +93,7 @@ export function mountCanvas(app: Express, deps: CanvasDeps): void {
       (a, req, res) => {
         const folderId = req.body?.folder_id ? String(req.body.folder_id) : null;
         if (!library.allowed(viewer(a), folderId, "edit")) throw new CanvasError(403, "Your role in this project does not let you add a canvas here.");
-        const made = canvases.create(who(a, req), { title: req.body?.title, pageName: req.body?.page_name });
+        const made = canvases.create(who(a, req), { title: req.body?.title, pageName: req.body?.page_name, workflow: req.body?.kind === "workflow" });
         const item = library.upsertItem(viewer(a), { kind: "board", ref: made.canvas.id, title: made.canvas.title, url: `/id/canvas/${made.canvas.id}`, folderId });
         res.status(201);
         return { ...made, item_id: item.id, folder_id: item.folder_id, ...withLinks(made.canvas.id) };

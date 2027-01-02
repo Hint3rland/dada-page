@@ -4,6 +4,7 @@ import type { SecretBox } from "./connections.ts";
 import type { ItemKind, PageGrant } from "./library.ts";
 import { tr } from "./lang/index.ts";
 import { WORDS } from "./share-words.ts";
+import { isWorkflow } from "./workflow.ts";
 
 /**
  * Sharing a Doc, a Sheet, a Canvas, a Web page or a Deck with people who have no account: one link per thing, with one lock.
@@ -16,6 +17,8 @@ import { WORDS } from "./share-words.ts";
  * The link itself shows the thing, read only. Someone invited by their own address can be given more (LEVELS): once their
  * code proved the address, their account may comment, suggest or edit on that page alone (see grantsOf). Nothing else of
  * the team opens, and they are not one of its members.
+ *
+ * A workflow has no link: it would show the team's prompts. One that exists anyway (made by an older version) stays shut.
  */
 const SHARED_KINDS = ["write", "sheet", "board", "page"] as const satisfies readonly ItemKind[];
 export type SharedKind = (typeof SHARED_KINDS)[number];
@@ -183,7 +186,7 @@ export class ShareLinks {
   private row(r: unknown): ShareLink | null {
     if (!r) return null;
     const x = r as Omit<ShareLink, "allowed" | "levels" | "allow_download" | "active"> & { allowed: string; levels: string; allow_download: number; active: number };
-    return { ...x, allowed: JSON.parse(x.allowed) as string[], levels: JSON.parse(x.levels) as Record<string, Level>, allow_download: x.allow_download === 1, active: x.active === 1 };
+    return { ...x, allowed: JSON.parse(x.allowed) as string[], levels: JSON.parse(x.levels) as Record<string, Level>, allow_download: x.allow_download === 1, active: x.active === 1 && !isWorkflow(x.ref) };
   }
   of(workspaceId: string, kind: SharedKind, ref: string): ShareLink | null {
     return this.row(this.db.prepare("SELECT * FROM share_links WHERE workspace_id = ? AND kind = ? AND ref = ?").get(workspaceId, kind, ref));
@@ -204,6 +207,7 @@ export class ShareLinks {
 
   /** Makes the link or changes it. Only what is given changes. */
   save(at: { workspaceId: string; kind: SharedKind; ref: string; by: string }, input: Partial<Record<keyof ShareSettings, unknown>>): ShareLink {
+    if (isWorkflow(at.ref)) throw new ShareError(403, tr("Un workflow se partage seulement avec les membres de son projet : un lien montrerait les consignes."));
     const before = this.of(at.workspaceId, at.kind, at.ref);
     const lock = input.lock === undefined ? (before?.lock ?? "email") : (input.lock as Lock);
     if (!LOCKS.includes(lock)) throw new ShareError(400, tr("Choisis qui peut ouvrir le lien."));
@@ -319,21 +323,21 @@ export class ShareLinks {
     return rows.flatMap((r) => {
       const link = this.row(r)!;
       const level = this.levelOf(link, (r as { guest: string }).guest);
-      if (level === "view" || ended(link.expires_at, Date.now())) return [];
+      if (level === "view" || !link.active || ended(link.expires_at, Date.now())) return [];
       return [{ workspace_id: link.workspace_id, kind: link.kind, ref: link.ref, caps: LEVEL_CAPS[level], download: link.allow_download }];
     });
   }
   /** The pages of this team that have an open link, with its lock. */
   openRefs(workspaceId: string): Map<string, Lock> {
     const rows = this.db.prepare("SELECT ref, lock, expires_at FROM share_links WHERE workspace_id = ? AND active = 1").all(workspaceId) as { ref: string; lock: Lock; expires_at: string | null }[];
-    return new Map(rows.filter((r) => !ended(r.expires_at, Date.now())).map((r) => [r.ref, r.lock]));
+    return new Map(rows.filter((r) => !isWorkflow(r.ref) && !ended(r.expires_at, Date.now())).map((r) => [r.ref, r.lock]));
   }
   /** Everyone invited by their own address to one page of the team, on the links that are open now. */
   invited(workspaceId: string): { kind: SharedKind; ref: string; email: string; level: Level; opened: boolean }[] {
     const rows = this.db.prepare("SELECT * FROM share_links WHERE workspace_id = ? AND active = 1 AND lock = 'email' ORDER BY updated_at").all(workspaceId);
     return rows.flatMap((r) => {
       const link = this.row(r)!;
-      if (ended(link.expires_at, Date.now())) return [];
+      if (!link.active || ended(link.expires_at, Date.now())) return [];
       const came = new Set(this.guests(link));
       return [...new Set([...link.allowed.filter((e) => !e.startsWith("@")), ...came])].map((email) => ({ kind: link.kind, ref: link.ref, email, level: this.levelOf(link, email), opened: came.has(email) }));
     });

@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
 import type { Canvases } from "./canvas.ts";
+import { isWorkflow, moved, parts } from "./workflow.ts";
 import type { Store } from "./db.ts";
 import type { Folder, Item, ItemKind, Library, Viewer } from "./library.ts";
 import type { Media } from "./media.ts";
@@ -843,7 +844,7 @@ export class Transfers {
         const s = this.d.sheets.create(actor, { title: it.title, columns: [{ name: tr("Nom"), kind: "text" }] });
         made.set(it.id, { ref: s.sheet.id, url: `/id/sheet/${s.sheet.id}`, title: s.sheet.title });
       } else if (it.kind === "board") {
-        const c = this.d.canvases.create(actor, { title: it.title });
+        const c = this.d.canvases.create(actor, { title: it.title, workflow: isWorkflow(it.ref) });
         made.set(it.id, { ref: c.canvas.id, url: `/id/canvas/${c.canvas.id}`, title: c.canvas.title });
       }
     }
@@ -908,9 +909,11 @@ export class Transfers {
           const current = this.d.sheets.read({ workspaceId: a.workspaceId }, r.ref).items;
           this.d.sheets.apply(actor, r.ref, [...current.map((x) => ({ op: "del" as const, id: x.id })), ...items.map((item) => ({ op: "put" as const, item: item as never }))], { noAutoVersion: true });
         } else if (it.kind === "board") {
-          const nodes = rwJson(data.nodes as { id: string }[]);
+          const sent = data.nodes as { id: string; type: string }[];
+          const own = isWorkflow(r.ref) ? parts(sent) : sent;
+          const nodes = isWorkflow(r.ref) ? moved(own, rwJson(own)) : rwJson(own);
           const current = this.d.canvases.read({ workspaceId: a.workspaceId }, r.ref).nodes;
-          this.d.canvases.apply(actor, r.ref, [...current.map((x) => ({ op: "del" as const, id: x.id })), ...nodes.map((node) => ({ op: "put" as const, node: node as never }))], { noAutoVersion: true });
+          this.d.canvases.apply(actor, r.ref, [...current.map((x) => ({ op: "del" as const, id: x.id })), ...nodes.map((node) => ({ op: "put" as const, node: node as never }))], { noAutoVersion: true, anyCount: true });
         } else if (needsFix.includes(it)) {
           // A second version only when a link changed.
           if (it.kind === "page") {

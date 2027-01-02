@@ -110,6 +110,57 @@ describe.skipIf(!withCore)("canvas tools, against core", () => {
     expect(p.content[0]!.text).toContain('No page "Archives"');
   });
 
+  it("makes a workflow, places its steps, and says what is to redo", async () => {
+    const made = await call("create_canvas", { title: "Affiche du film", kind: "workflow", folder: "Nuit Blanche" });
+    expect(made.content[0]!.text).toContain('Workflow "Affiche du film" created in "Nuit Blanche"');
+    const id = made.structuredContent.canvas_id;
+    expect(id).toMatch(/^wfl_/);
+    const added = await call("edit_canvas", {
+      canvas_id: id,
+      changes: [
+        { action: "add", id: "poster", type: "step", title: "Affiche", output: "image", ai: true, text: "Une affiche sobre", model: "image-1", settings: { ratio: "4:3" } },
+        { action: "add", id: "idea", type: "step", title: "Idée", output: "text", ai: false, text: "Un quai, la nuit" },
+        { action: "add", id: "photo", type: "step", title: "Photo", output: "image", ai: false, src: "https://files.example.com/quai.png" },
+        { action: "add", id: "a1", type: "arrow", from: "idea", to: "poster", port: "prompt" },
+        { action: "add", id: "a2", type: "arrow", from: "photo", to: "poster", port: "image" },
+      ],
+    });
+    expect(added.content[0]!.text).toContain("Steps to redo: poster.");
+    const read = await call("read_canvas", { canvas_id: id });
+    const at = Object.fromEntries(read.structuredContent.nodes.filter((n: any) => n.type === "step").map((n: any) => [n.id, [n.x, n.y]]));
+    expect(at).toEqual({ idea: [0, 0], photo: [0, 240], poster: [440, 0] });
+    const text = read.content[0]!.text;
+    expect(text).toContain('Workflow "Affiche du film"');
+    expect(text).toContain('Step [poster] "Affiche": AI makes image, model image-1 at (440, 0) · TO REDO\n  receives [idea] "Idée" as "prompt" (arrow a1)\n  receives [photo] "Photo" as "image" (arrow a2)\n  settings: {"ratio":"4:3"}\n  prompt: Une affiche sobre');
+    expect(text.indexOf("Step [idea]")).toBeLessThan(text.indexOf("Step [poster]"));
+
+    // Someone changes the idea during the run: the result says which state it was made from.
+    const sig = read.structuredContent.steps.sig.poster;
+    expect(text).toContain(`signature: ${sig}`);
+    await call("edit_canvas", { canvas_id: id, changes: [{ action: "update", id: "idea", text: "Un quai, le jour" }] });
+    const late = await call("edit_canvas", { canvas_id: id, changes: [{ action: "update", id: "poster", result: { src: "https://files.example.com/affiche.png", made: sig } }] });
+    expect(late.content[0]!.text).toContain("Steps to redo: poster.");
+    const again = (await call("read_canvas", { canvas_id: id })).structuredContent.steps.sig.poster;
+    const done = await call("edit_canvas", { canvas_id: id, changes: [{ action: "update", id: "poster", result: { src: "https://files.example.com/affiche-2.png", made: again } }] });
+    expect(done.content[0]!.text).not.toContain("to redo");
+    // A step added later goes under those already in its column. A loop is refused, in words.
+    await call("edit_canvas", { canvas_id: id, changes: [{ action: "add", id: "film", type: "step", output: "video", ai: true, model: "video-1" }, { action: "add", type: "arrow", from: "idea", to: "film" }] });
+    const film = (await call("read_canvas", { canvas_id: id })).structuredContent.nodes.find((n: any) => n.id === "film");
+    expect([film.x, film.y]).toEqual([440, 360]);
+    await expect(call("edit_canvas", { canvas_id: id, changes: [{ action: "add", type: "arrow", from: "film", to: "film" }] })).rejects.toThrow(/loop/);
+    await expect(call("edit_canvas", { canvas_id: id, changes: [{ action: "add", type: "sticky", text: "Note" }] })).rejects.toThrow(/Use a canvas/);
+    // What people said on a step, who works there, and a file taken away.
+    const said = { id: "c1", type: "pin", page: "p1", x: 440, y: 0, step_id: "poster", thread: [{ name: "Nora", text: "Plus sombre ?", at: "2027-01-02T09:00:00Z" }] };
+    const sent = await fetch(`${base}/id/api/canvas/${id}/ops`, { method: "POST", headers: { cookie, origin: "http://localhost:4996", "content-type": "application/json" }, body: JSON.stringify({ ops: [{ op: "put", node: said }] }) });
+    expect(sent.status).toBe(200);
+    await call("claim_area", { canvas_id: id, x: 440, y: 0, w: 400, h: 400, note: "Affiche plus sombre" });
+    await call("edit_canvas", { canvas_id: id, changes: [{ action: "update", id: "photo", src: null }] });
+    const now = (await call("read_canvas", { canvas_id: id })).content[0]!.text;
+    expect(now).toMatch(/Open comments:\n.*Nora.*Plus sombre \?.* on step \[poster\] "Affiche"/);
+    expect(now).toMatch(/Areas being worked on.*\n.*Affiche plus sombre/);
+    expect(now).not.toContain("quai.png");
+  });
+
   async function treeItem(title: string) {
     const tree = await (await fetch(`${base}/id/api/library/tree`, { headers: { cookie } })).json();
     return tree.items.find((i: any) => i.title === title);

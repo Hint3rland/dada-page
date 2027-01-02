@@ -1,3 +1,4 @@
+import { strFromU8, strToU8 } from "fflate";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -156,6 +157,58 @@ describe("sending a project to another organisation", () => {
     // Twice: a second project, never merged into the first.
     const again = await sud.transfers.import(sud.a, back);
     expect(again.name).toBe("Nuit Blanche (2)");
+  });
+
+  it("makes a workflow again, up to date although its files moved, and a canvas of any size", async () => {
+    const nord = org("nord", "https://nord.example.com");
+    const sud = org("sud", "https://sud.example.com");
+    const from = (nord.deps.d as { canvases: Canvases }).canvases;
+    const actor = { userId: nord.a.user.id, userName: "Camille", workspaceId: nord.ws.id, agent: null };
+    const project = nord.library.ensurePath(nord.viewer, "Film");
+    const image = async (n: number) => {
+      const { url } = await nord.media.put(nord.viewer, { name: `${n}.png`, mime: "image/png", bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 4, 5, n]) });
+      return new URL(url, "https://nord.example.com").href;
+    };
+    const put = (node: Record<string, unknown>) => ({ op: "put" as const, node: { page: "p1", x: 0, y: 0, ...node } as never });
+    const file = (canvas: { id: string; title: string }) => nord.library.upsertItem(nord.viewer, { kind: "board", ref: canvas.id, title: canvas.title, url: `/id/canvas/${canvas.id}`, folderId: project.id });
+
+    const { canvas: workflow } = from.create(actor, { title: "Étapes", workflow: true });
+    from.apply(actor, workflow.id, [
+      put({ id: "photo", type: "step", output: "image", ai: false, src: await image(1) }),
+      put({ id: "poster", type: "step", output: "image", ai: true, text: "Une affiche", model: "image-1", result: { src: await image(2) } }),
+      put({ id: "big", type: "step", output: "image", ai: true, model: "image-2", result: { src: "https://files.example.com/affiche.png" } }),
+      put({ id: "film", type: "step", output: "video", ai: true, text: "Un film", model: "video-1" }),
+      put({ id: "a3", type: "arrow", from: "poster", to: "big" }),
+      put({ id: "a1", type: "arrow", from: "photo", to: "poster" }),
+      put({ id: "a2", type: "arrow", from: "poster", to: "film" }),
+    ]);
+    file(workflow);
+    const { canvas: wall } = from.create(actor, { title: "Mur" });
+    for (const half of [0, 1]) from.apply(actor, wall.id, Array.from({ length: 300 }, (_, i) => put({ id: `n${half * 300 + i}`, type: "sticky", text: "Idée" })));
+    file(wall);
+
+    // An older version packed what it had added, tied to the steps.
+    const bundle = unpackBundle(packBundle(await nord.transfers.build(nord.a, project.id, { org: "Nord" })));
+    const name = Object.keys(bundle.files).find((f) => strFromU8(bundle.files[f]!).includes('"type":"step"'))!;
+    const data = JSON.parse(strFromU8(bundle.files[name]!));
+    data.nodes.push(
+      { id: "p2", type: "page", page: null, name: "Deux" },
+      { id: "note", type: "sticky", page: "p1", x: 0, y: 0, text: "Note" },
+      { id: "n1", type: "arrow", page: "p1", from: "photo", to: "note" },
+      { id: "n2", type: "arrow", page: "p1", from: "note", to: "poster" },
+    );
+    bundle.files[name] = strToU8(JSON.stringify(data));
+    const result = await sud.transfers.import(sud.a, bundle);
+    expect(result.notes).toEqual([]);
+    const to = (sud.deps.d as { canvases: Canvases }).canvases;
+    const arrived = (title: string) => to.read({ workspaceId: sud.ws.id }, sud.library.tree(sud.viewer).items.find((i) => i.title === title)!.ref);
+    const steps = arrived("Étapes");
+    expect(steps.canvas.id).toMatch(/^wfl_/);
+    expect(steps.nodes.find((n) => n.id === "photo")!.src).toMatch(/^https:\/\/sud\.example\.com\/id\/media\//);
+    expect((steps.nodes.find((n) => n.id === "poster") as { result?: { src: string } }).result!.src).toMatch(/^https:\/\/sud\.example\.com\/id\/media\//);
+    expect(steps.nodes.map((n) => n.id).sort()).toEqual(["a1", "a2", "a3", "big", "film", "p1", "photo", "poster"]);
+    expect(steps.steps!.redo).toEqual(["film"]);
+    expect(arrived("Mur").nodes).toHaveLength(601);
   });
 
   it("brings the media library, fixes links to what travelled, and keeps a private project private", async () => {

@@ -4,6 +4,7 @@ import express, { type Request, type Response, type Router } from "express";
 import type { Archives } from "./archives.ts";
 import type { Agent } from "./db.ts";
 import { LibraryError, type Entry, type Folder, type Item, type Library, type Viewer } from "./library.ts";
+import { brickOf, type Brick } from "./workflow.ts";
 import { ChatTickets } from "./work-routes.ts";
 
 /**
@@ -23,7 +24,7 @@ import { ChatTickets } from "./work-routes.ts";
 export type RemovalKind = "delete" | "empty";
 export type RemovalState = "waiting" | "done" | "refused" | "changed";
 /** `media`: the photos, videos and sounds a folder holds. Deleted with it, never erased (archives.ts). */
-export type RemovalEntry = Entry & { pages: number; media: number };
+export type RemovalEntry = Omit<Entry, "kind"> & { kind: Entry["kind"] | Brick; pages: number; media: number };
 
 export interface Removal {
   id: string;
@@ -111,7 +112,7 @@ export class Removals {
     if (r.status !== "waiting") return { state: r.status, entries: [], pages: 0 };
     const targets = this.current(viewer, r);
     if (!targets) return { state: "changed", entries: [], pages: 0 };
-    const entries = targets.map((t) => ({ ...(isFolder(t) ? this.library.entryForFolder(t.folder) : this.library.entryForItem(t.page)), pages: refsOf(t).length, media: mediaOf(t) }));
+    const entries = targets.map((t) => ({ ...(isFolder(t) ? this.library.entryForFolder(t.folder) : { ...this.library.entryForItem(t.page), kind: brickOf(t.page.kind, t.page.ref) }), pages: refsOf(t).length, media: mediaOf(t) }));
     return { state: "waiting", entries, pages: new Set(targets.flatMap(refsOf)).size };
   }
 

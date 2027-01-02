@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { tr } from "./lang/index.ts";
+import { isWorkflow, parts, stamped, stepStates, wrongStep, wrongWorkflow, type StepStates } from "./workflow.ts";
 
 /**
  * Dada Canvas: an infinite board shared by a team and its agents.
@@ -16,9 +17,11 @@ import { tr } from "./lang/index.ts";
  * Versions: a snapshot of every node, saved when someone asks, when an agent finishes a claimed
  * area, and on the first change after an hour without a version. A Web page placed on the board
  * is a link to that page (its ref), never a copy: it keeps its own versions.
+ *
+ * A workflow ("wfl_…") is a canvas that holds linked steps: its rules are in workflow.ts.
  */
 
-export const NODE_TYPES = ["page", "section", "frame", "sticky", "text", "shape", "arrow", "card", "image", "pin", "claim"] as const;
+export const NODE_TYPES = ["page", "section", "frame", "sticky", "text", "shape", "arrow", "card", "image", "pin", "claim", "step"] as const;
 export type NodeType = (typeof NODE_TYPES)[number];
 
 export const CANVAS_LIMITS = {
@@ -84,6 +87,13 @@ export interface VersionInfo {
   by: { name: string; agent: string | null };
   created_at: string;
   nodes: number;
+}
+
+/** What is sent: the canvas, its nodes, and for a workflow the state of its steps. */
+export interface CanvasOut {
+  canvas: CanvasInfo;
+  nodes: NodeOut[];
+  steps?: StepStates;
 }
 
 export type Op =
@@ -190,9 +200,9 @@ export class Canvases {
 
   // ---------- canvases ----------
 
-  create(actor: CanvasActor, input: { title?: string; pageName?: string }): { canvas: CanvasInfo; nodes: NodeOut[] } {
-    const title = cleanTitle(input.title) || tr("Canvas sans titre");
-    const id = `cnv_${randomUUID().replace(/-/g, "").slice(0, 20)}`;
+  create(actor: CanvasActor, input: { title?: string; pageName?: string; workflow?: boolean }): CanvasOut {
+    const title = cleanTitle(input.title) || (input.workflow ? tr("Workflow sans titre") : tr("Canvas sans titre"));
+    const id = `${input.workflow ? "wfl" : "cnv"}_${randomUUID().replace(/-/g, "").slice(0, 20)}`;
     const now = this.stamp();
     this.db
       .prepare("INSERT INTO canvases (id, workspace_id, title, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)")
@@ -216,30 +226,34 @@ export class Canvases {
   }
 
   /** The whole canvas: every live node. Expired claims are left out. */
-  read(actor: Pick<CanvasActor, "workspaceId">, id: string): { canvas: CanvasInfo; nodes: NodeOut[] } {
+  read(actor: Pick<CanvasActor, "workspaceId">, id: string): CanvasOut {
     const canvas = this.info(actor, id);
     const rows = this.db.prepare("SELECT * FROM canvas_nodes WHERE canvas_id = ? AND deleted = 0 ORDER BY seq").all(id) as unknown as NodeRow[];
     const now = this.now().getTime();
-    return { canvas, nodes: rows.map(toNode).filter((n) => !expired(n, now)) };
+    const nodes = rows.map(toNode).filter((n) => !expired(n, now));
+    if (!isWorkflow(id)) return { canvas, nodes };
+    const own = parts(nodes);
+    return { canvas, nodes: own, steps: stepStates(own) };
   }
 
   /** What changed after `since` (deleted nodes come as tombstones). */
-  changes(actor: Pick<CanvasActor, "workspaceId">, id: string, since: number): { canvas: CanvasInfo; nodes: NodeOut[] } {
+  changes(actor: Pick<CanvasActor, "workspaceId">, id: string, since: number): CanvasOut {
     const canvas = this.info(actor, id);
     const rows = this.db.prepare("SELECT * FROM canvas_nodes WHERE canvas_id = ? AND seq > ? ORDER BY seq").all(id, since) as unknown as NodeRow[];
-    return { canvas, nodes: rows.map(toNode) };
+    return { canvas, nodes: rows.map(toNode), ...(rows.length && isWorkflow(id) ? { steps: this.read(actor, id).steps } : {}) };
   }
 
   /**
    * Applies a list of changes in one go (all or nothing) and returns the nodes as they now stand.
    * put: the whole node (creates or replaces). patch: some fields of an existing node (null removes a field).
-   * del: removes a node; removing a page removes everything on it, removing a node removes the arrows tied to it.
+   * del: removes a node; removing a page removes everything on it, removing a node removes the arrows tied to it
+   * (and for a step, its comments).
    */
-  apply(actor: CanvasActor, id: string, ops: Op[], opts: { noAutoVersion?: boolean } = {}): { canvas: CanvasInfo; nodes: NodeOut[] } {
+  apply(actor: CanvasActor, id: string, ops: Op[], opts: { noAutoVersion?: boolean; anyCount?: boolean } = {}): CanvasOut {
     const row = this.db.prepare("SELECT * FROM canvases WHERE id = ? AND workspace_id = ?").get(id, actor.workspaceId) as CanvasRow | undefined;
     if (!row) throw new CanvasError(404, "Canvas not found.");
     if (!Array.isArray(ops) || ops.length === 0) throw new CanvasError(400, "No change sent.");
-    if (ops.length > CANVAS_LIMITS.opsPerCall) throw new CanvasError(400, `At most ${CANVAS_LIMITS.opsPerCall} changes at once.`);
+    if (ops.length > CANVAS_LIMITS.opsPerCall && !opts.anyCount) throw new CanvasError(400, `At most ${CANVAS_LIMITS.opsPerCall} changes at once.`);
 
     const current = new Map<string, CanvasNode>();
     for (const r of this.db.prepare("SELECT * FROM canvas_nodes WHERE canvas_id = ? AND deleted = 0").all(id) as unknown as NodeRow[]) current.set(r.id, strip(toNode(r)));
@@ -252,6 +266,7 @@ export class Canvases {
       const live = () => [...new Set([...current.keys(), ...touched.keys()])].map(get).filter((n): n is CanvasNode => !!n);
       if (node.type === "page") for (const n of live()) if (n.page === nid) remove(n.id);
       for (const n of live()) if (n.type === "arrow" && (n.from === nid || n.to === nid)) remove(n.id);
+      if (node.type === "step") for (const n of live()) if (n.type === "pin" && n.step_id === nid) remove(n.id);
     };
 
     for (const raw of ops) {
@@ -297,6 +312,17 @@ export class Canvases {
           if (typeof end !== "string" || !after.has(end)) throw new CanvasError(400, `Arrow ${nid} must link two elements of the canvas.`);
         }
       }
+      if (node.type === "step" && !isWorkflow(id)) throw new CanvasError(400, "A step goes on a workflow, not on a canvas.");
+    }
+    let steps: StepStates | undefined;
+    if (isWorkflow(id)) {
+      const wrong = wrongWorkflow(after.values(), touched.keys());
+      if (wrong) throw new CanvasError(400, wrong);
+      for (const node of stamped(parts(after.values())) as CanvasNode[]) {
+        after.set(node.id, node);
+        touched.set(node.id, node);
+      }
+      steps = stepStates(parts(after.values()));
     }
 
     const now = this.stamp();
@@ -337,7 +363,7 @@ export class Canvases {
         // A listener never breaks a change.
       }
     }
-    return { canvas: this.info(actor, id), nodes: rows.map(toNode) };
+    return { canvas: this.info(actor, id), nodes: rows.map(toNode), ...(steps ? { steps } : {}) };
   }
 
   // ---------- claims: an agent shows where it works before it starts ----------
@@ -409,20 +435,23 @@ export class Canvases {
     return rows.map((r) => ({ n: r.n, seq: r.seq, label: r.label, by: { name: r.by_name, agent: r.by_agent }, created_at: r.created_at, nodes: r.nodes }));
   }
 
-  version(actor: Pick<CanvasActor, "workspaceId">, id: string, n: number): { version: VersionInfo; nodes: CanvasNode[] } {
+  version(actor: Pick<CanvasActor, "workspaceId">, id: string, n: number): { version: VersionInfo; nodes: CanvasNode[]; steps?: StepStates } {
     this.info(actor, id);
     const r = this.db.prepare("SELECT * FROM canvas_versions WHERE canvas_id = ? AND n = ?").get(id, n) as
       | { n: number; seq: number; label: string; snapshot: string; nodes: number; by_name: string; by_agent: string | null; created_at: string }
       | undefined;
     if (!r) throw new CanvasError(404, "Version not found.");
+    const saved = JSON.parse(r.snapshot) as CanvasNode[];
+    const nodes = isWorkflow(id) ? parts(saved) : saved;
     return {
       version: { n: r.n, seq: r.seq, label: r.label, by: { name: r.by_name, agent: r.by_agent }, created_at: r.created_at, nodes: r.nodes },
-      nodes: JSON.parse(r.snapshot) as CanvasNode[],
+      nodes,
+      ...(isWorkflow(id) ? { steps: stepStates(nodes) } : {}),
     };
   }
 
   /** Puts the canvas back as it was in version n. The current state is saved as a version first. */
-  restore(actor: CanvasActor, id: string, n: number): { canvas: CanvasInfo; nodes: NodeOut[] } {
+  restore(actor: CanvasActor, id: string, n: number): CanvasOut {
     const { nodes: old } = this.version(actor, id, n);
     this.saveVersion(actor, id, tr`Avant le retour à la version ${n}`);
     const now = this.read(actor, id).nodes.filter((x) => x.type !== "claim");
@@ -435,7 +464,9 @@ export class Canvases {
       ...now.filter((x) => !keep.has(x.id) && x.type !== "page").map((x) => ({ op: "del" as const, id: x.id })),
       ...now.filter((x) => !keep.has(x.id) && x.type === "page").map((x) => ({ op: "del" as const, id: x.id })),
     ];
-    for (let i = 0; i < ops.length; i += CANVAS_LIMITS.opsPerCall) this.apply(actor, id, ops.slice(i, i + CANVAS_LIMITS.opsPerCall), { noAutoVersion: true });
+    // A workflow is checked as a whole: half of an old version could hold a loop.
+    if (isWorkflow(id)) this.apply(actor, id, ops, { noAutoVersion: true, anyCount: true });
+    else for (let i = 0; i < ops.length; i += CANVAS_LIMITS.opsPerCall) this.apply(actor, id, ops.slice(i, i + CANVAS_LIMITS.opsPerCall), { noAutoVersion: true });
     return this.read(actor, id);
   }
 
@@ -548,6 +579,8 @@ function validNode(input: unknown): CanvasNode {
   out.page = type === "page" ? null : n.page == null ? null : String(n.page);
   if (type !== "page" && type !== "arrow") for (const k of ["x", "y"]) out[k] = num(out[k]);
   if (type === "page") out.name = cleanTitle(out.name) || "Page";
+  const wrong = type === "step" ? wrongStep(out as CanvasNode) : null;
+  if (wrong) throw new CanvasError(400, wrong);
   if (JSON.stringify(out).length > CANVAS_LIMITS.nodeBytes) throw new CanvasError(413, `Node ${id} is too large (64 KB at most). Put images as files, not inside the node.`);
   return out as CanvasNode;
 }

@@ -54,7 +54,7 @@ describe("skills", () => {
 
   it("loads every skill in skills/", async () => {
     const guides = await loadGuides(SKILLS);
-    expect([...guides.index.keys()].sort()).toEqual(["dada-canvas", "dada-deck", "dada-design", "dada-doc", "dada-pages", "dada-project", "dada-sheet", "dada-technique", "dada-web"]);
+    expect([...guides.index.keys()].sort()).toEqual(["dada-canvas", "dada-deck", "dada-design", "dada-doc", "dada-pages", "dada-project", "dada-sheet", "dada-technique", "dada-web", "dada-workflow"]);
     expect(guides.files.has("dada-deck/references/layouts.md")).toBe(true);
   });
 
@@ -80,6 +80,8 @@ describe("skills", () => {
     // "dada-canvas" is now the infinite board's guide (it pointed at dada-web before the rename).
     const board = await client.callTool({ name: "read_guide", arguments: { name: "dada-canvas" } });
     expect((board.content as { text: string }[])[0].text.startsWith("# Dada Canvas")).toBe(true);
+    const workflow = await client.callTool({ name: "read_guide", arguments: { name: "dada-workflow" } });
+    expect((workflow.content as { text: string }[])[0].text.startsWith("# Dada Workflow")).toBe(true);
     const doc = await client.callTool({ name: "read_guide", arguments: { name: "dada-doc" } });
     const docText = (doc.content as { text: string }[])[0].text;
     expect(docText.startsWith("# Dada Doc")).toBe(true);
