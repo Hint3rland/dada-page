@@ -175,7 +175,7 @@ a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outlin
 .row b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row small { margin-left: auto; padding-left: 8px; color: var(--pmut); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40%; }
 .none { padding: 6px 8px; color: var(--pmut); }
-.tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 .tile { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 14px 14px 12px; border: 0; border-radius: 12px; background: var(--ptile);
   color: var(--ptx); font: inherit; font-size: 13.5px; font-weight: 500; cursor: pointer; text-align: left; }
 .tile:hover, .tile:focus-visible { background: var(--phov); outline: 0; }
@@ -239,7 +239,10 @@ ${"`"};
     write: '<path d="M4.5 2.5h6l3 3v10h-9z"/><path d="M7 8.5h4M7 11h4"/>',
     sheet: '<rect x="2.5" y="3.5" width="13" height="11" rx="1.5"/><path d="M2.5 7.5h13M2.5 11h13M7 7.5v7"/>',
     board: '<rect x="2.5" y="2.5" width="13" height="13" rx="2"/><path d="M6 6h3v3M12 12H9V9"/>',
+    workflow: '<rect x="2.4" y="2.9" width="4.2" height="4.2" rx="1.3"/><rect x="2.4" y="10.9" width="4.2" height="4.2" rx="1.3"/><rect x="11.4" y="6.9" width="4.2" height="4.2" rx="1.3"/><path d="M6.6 5H8a1.4 1.4 0 0 1 1.4 1.4v1.2A1.4 1.4 0 0 0 10.8 9h.6M6.6 13H8a1.4 1.4 0 0 0 1.4-1.4v-1.2A1.4 1.4 0 0 1 10.8 9"/>',
   };
+  // A workflow is filed as a canvas: its address tells them apart.
+  const tabIcon = (t) => icon(/\/id\/canvas\/wfl_/.test(t.url) ? "workflow" : t.kind);
   const icon = (kind) => '<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round">' + (PATHS[kind] || PATHS.page) + "</svg>";
   const SVG = (d) => '<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">' + d + "</svg>";
   const PLUS = SVG('<path d="M9 3.5v11M3.5 9h11"/>');
@@ -258,7 +261,7 @@ ${"`"};
   const refresh = () => { const k = lastKey; lastKey = ""; if (k) show(Object.fromEntries(new URLSearchParams(k))); };
 
   // Add a tab to the set: a page of the project ({item_id}) or a new one in the set's folder ({new: "write" | "sheet"
-  // | "board", title?}). Used by « + » and by the site around the page (an agent). Resolves with the new set.
+  // | "board" | "workflow", title?}). Used by « + » and by the site around the page (an agent). Resolves with the new set.
   const addTab = (spec) => {
     if (!lastSet) return Promise.reject(new Error("Cette page n'est dans aucun ensemble."));
     if (!lastSet.can_edit) return Promise.reject(new Error("Tu ne peux pas changer cet ensemble."));
@@ -266,12 +269,12 @@ ${"`"};
     const first = () => (lastSet.starting ? send("POST", setPath() + "/tabs", { item_id: lastSet.current }) : Promise.resolve());
     if (spec && spec.item_id) return first().then(() => send("POST", setPath() + "/tabs", { item_id: String(spec.item_id), move: spec.move === true })).then((b) => b.set);
     const kind = spec && spec.new;
-    if (kind !== "write" && kind !== "sheet" && kind !== "board") return Promise.reject(new Error("Donne item_id, ou new: write, sheet ou board."));
+    if (!["write", "sheet", "board", "workflow"].includes(kind)) return Promise.reject(new Error("Donne item_id, ou new: write, sheet, board ou workflow."));
     const folder = lastSet.folder.id;
-    const title = (spec.title && String(spec.title).trim().slice(0, 200)) || (kind === "write" ? "Sans titre" : kind === "sheet" ? "Nouveau sheet" : "Nouveau canvas");
+    const title = (spec.title && String(spec.title).trim().slice(0, 200)) || (kind === "write" ? "Sans titre" : kind === "sheet" ? "Nouveau sheet" : kind === "workflow" ? "Nouveau workflow" : "Nouveau canvas");
     return first().then(() => kind === "write"
       ? send("POST", "/id/write/api/docs", { title, folder_id: folder }).then((b) => send("POST", setPath() + "/tabs", { kind: "write", ref: b.id, title, url: "/id/write/d/" + b.id }))
-      : send("POST", kind === "sheet" ? "/id/api/sheet" : "/id/api/canvas", { title, folder_id: folder }).then((b) => send("POST", setPath() + "/tabs", { item_id: b.item_id })))
+      : send("POST", kind === "sheet" ? "/id/api/sheet" : "/id/api/canvas", { title, folder_id: folder, kind }).then((b) => send("POST", setPath() + "/tabs", { item_id: b.item_id })))
       .then((b) => b.set);
   };
 
@@ -328,7 +331,8 @@ ${"`"};
       '<div class="h">Nouveau</div><div class="tiles">' +
       '<button class="tile" type="button" data-new="write">' + icon("write") + "Doc</button>" +
       '<button class="tile" type="button" data-new="sheet">' + icon("sheet") + "Sheet</button>" +
-      '<button class="tile" type="button" data-new="board">' + icon("board") + "Canvas</button></div>" +
+      '<button class="tile" type="button" data-new="board">' + icon("board") + "Canvas</button>" +
+      '<button class="tile" type="button" data-new="workflow">' + icon("workflow") + "Workflow</button></div>" +
       '<div class="err" hidden></div>';
     host.shadowRoot.appendChild(pop);
     const left = Math.max(8, Math.min(r.left - 8, innerWidth - pop.offsetWidth - 8));
@@ -422,7 +426,7 @@ ${"`"};
   // A portal that shows this page in a frame, and its agent, can read and change the tabs with postMessage:
   //   frame.contentWindow.postMessage({ type: "dada-tabs", action: "list" | "open" | "add" | "remove" | "move", id, ... }, dadaOrigin)
   //   open:   {item_id} or {index} (from 0) or {label}
-  //   add:    {item_id} (a page of the project) or {new: "write" | "sheet" | "board", title?}; open: false to stay here
+  //   add:    {item_id} (a page of the project) or {new: "write" | "sheet" | "board" | "workflow", title?}; open: false to stay here
   //   remove: {item_id} (the page stays in its folder)
   //   move:   {item_id | index | label, to} puts that tab at place « to » (from 0)
   // Each request gets one answer {type: "dada-tabs", reply_to: id, ok, set?, error?}. The page also sends
@@ -561,7 +565,7 @@ ${"`"};
     const folderLink = "/review?folder=" + encodeURIComponent(set.folder.id);
     const tabs = (alone ? [] : set.tabs).map((t) =>
       '<a class="tab" href="' + esc(t.url) + '" data-item="' + esc(t.item_id) + '"' + (set.can_edit && !set.starting ? ' draggable="true"' : ' draggable="false"') + (t.item_id === set.current ? ' aria-current="page"' : "") + '>' +
-      icon(t.kind) + "<span>" + esc(t.label) + "</span>" +
+      tabIcon(t) + "<span>" + esc(t.label) + "</span>" +
       (set.can_edit && !set.starting ? '<span class="unlink" role="button" tabindex="-1" data-unlink="' + esc(t.item_id) + '" data-tip="Détacher l\'onglet (la page reste dans le dossier)" aria-label="Détacher ' + esc(t.label) + '">' + CLOSE + "</span>" : "") +
       "</a>").join("");
     // Drawn again, the strip stays where the person left it.

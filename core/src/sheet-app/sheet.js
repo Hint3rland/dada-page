@@ -43,6 +43,7 @@ const P = {
   deck: '<path d="M 4.625 2.375 L 13.375 2.375 A 2.25 2.25 0 0 1 15.625 4.625 L 15.625 9.625 A 2.25 2.25 0 0 1 13.375 11.875 L 4.625 11.875 A 2.25 2.25 0 0 1 2.375 9.625 L 2.375 4.625 A 2.25 2.25 0 0 1 4.625 2.375 Z"/><path d="M 9 11.875 V 15.625"/><path d="M 6.25 15.625 H 11.75"/>',
   web: '<circle cx="9" cy="9" r="6.25"/><path d="M 2.75 9 H 15.25"/><path d="M 9 2.75 C 11.3 5 11.3 13 9 15.25 C 6.7 13 6.7 5 9 2.75 Z"/>',
   board: '<path d="M 4.625 2.375 L 13.375 2.375 A 2.25 2.25 0 0 1 15.625 4.625 L 15.625 13.375 A 2.25 2.25 0 0 1 13.375 15.625 L 4.625 15.625 A 2.25 2.25 0 0 1 2.375 13.375 L 2.375 4.625 A 2.25 2.25 0 0 1 4.625 2.375 Z"/><path d="M 6 6 L 10.75 6 A 1.25 1.25 0 0 1 12 7.25 L 12 12"/>',
+  workflow: '<rect x="2.4" y="2.9" width="4.2" height="4.2" rx="1.3"/><rect x="2.4" y="10.9" width="4.2" height="4.2" rx="1.3"/><rect x="11.4" y="6.9" width="4.2" height="4.2" rx="1.3"/><path d="M6.6 5H8a1.4 1.4 0 0 1 1.4 1.4v1.2A1.4 1.4 0 0 0 10.8 9h.6M6.6 13H8a1.4 1.4 0 0 0 1.4-1.4v-1.2A1.4 1.4 0 0 1 10.8 9"/>',
   eyeoff: '<path d="M 3 3 L 15 15"/><path d="M 7.4 7.5 A 2.2 2.2 0 0 0 10.5 10.6"/><path d="M 5.2 5.4 C 3.9 6.3 3 7.6 2.5 9 C 3.6 11.9 6 13.75 9 13.75 C 10.3 13.75 11.5 13.4 12.5 12.8"/><path d="M 8 4.3 C 8.3 4.27 8.65 4.25 9 4.25 C 12 4.25 14.4 6.1 15.5 9 C 15.2 9.8 14.8 10.5 14.3 11.1"/>',
   trash: '<path d="M 3.5 5 H 14.5"/><path d="M 7 5 V 3.5 H 11 V 5"/><path d="M 5 5 L 5.75 14.5 A 1 1 0 0 0 6.75 15.5 H 11.25 A 1 1 0 0 0 12.25 14.5 L 13 5"/>',
   pen: '<path d="M 4.125 14.5 L 6.75 13.625 A 0.625 0.625 0 0 0 7 13.5 L 14.125 6.375 A 1.25 1.25 0 0 0 14.125 4.625 L 13.375 3.875 A 1.25 1.25 0 0 0 11.625 3.875 L 4.5 11 A 0.625 0.625 0 0 0 4.375 11.25 L 3.5 13.875 A 0.5 0.5 0 0 0 4.125 14.5 Z"/>',
@@ -63,7 +64,7 @@ const COLOR_FR = { gray: tr("Gris"), brown: tr("Brun"), orange: "Orange", yellow
 const KIND_FR = { text: tr("Texte"), number: tr("Nombre"), status: tr("Statut"), tags: tr("Étiquettes"), people: tr("Personnes"), date: tr("Date"), link: tr("Lien Dada"), check: tr("Case à cocher") };
 const KIND_HELP = { text: tr("Un nom, une note"), number: tr("Un montant, une durée"), status: tr("À faire, En cours, Fait…"), tags: tr("Une liste d'équipe"), people: tr("Équipe, agents, contacts"), date: tr("Un jour"), link: tr("Un Doc, un Deck, une page…"), check: tr("Oui ou non") };
 const LAYOUT_FR = { table: tr("Tableau"), kanban: "Kanban", timeline: tr("Frise") };
-const BRICK = { write: ["doc", "Doc"], deck: ["deck", "Deck"], page: ["web", "Web"], board: ["board", "Canvas"], sheet: ["sheet", "Sheet"] };
+const BRICK = { write: ["doc", "Doc"], deck: ["deck", "Deck"], page: ["web", "Web"], board: ["board", "Canvas"], workflow: ["workflow", "Workflow"], sheet: ["sheet", "Sheet"] };
 const MOIS = Array.from({ length: 12 }, (_, i) => new Date(2024, i, 1).toLocaleDateString(LOCALE, { month: "short" }));
 const fmtDate = (d) => { if (!d) return ""; const x = new Date(`${d}T00:00:00`); return `${x.getDate()} ${MOIS[x.getMonth()]}${x.getFullYear() !== new Date().getFullYear() ? ` ${x.getFullYear()}` : ""}`; };
 const iso = (x) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
@@ -600,7 +601,7 @@ let libCache = null;
 async function library() {
   if (libCache) return libCache;
   const t = await call("GET", "/tree", undefined, "/id/api/library");
-  libCache = (t.items || []).filter((x) => x.ref !== BOOT.id);
+  libCache = (t.items || []).filter((x) => x.ref !== BOOT.id).map((x) => (x.kind === "board" && /^wfl_/.test(x.ref) ? { ...x, kind: "workflow" } : x));
   setTimeout(() => (libCache = null), 60000);
   return libCache;
 }

@@ -1,0 +1,121 @@
+/* Dada Workflow: what the canvas's own styles (board.css) do not have. The classes big, drop and line are theirs. */
+.flow{display:flex;flex-direction:column;height:calc(100dvh - var(--dada-nav-h,0px));position:relative}
+.flow [hidden]{display:none!important}
+.flow .body{flex:1;display:flex;min-height:0;position:relative}
+.flow .k{color:#c2399b}
+.flow .top{z-index:9}
+.flow .stage{cursor:grab}
+.flow .stage.panning{cursor:grabbing}
+.flow .top .crumb{align-items:center;gap:8px}
+.flow .folder{flex:none;max-width:40%;overflow:hidden;text-overflow:ellipsis}
+.flow .folder:empty{display:none}.flow .folder::after{content:" /"}
+#title{field-sizing:content;min-width:80px;max-width:100%;height:28px;padding:0 6px;margin-left:-6px;border:0;border-radius:4px;background:none;color:var(--d-ink);font-weight:500;text-overflow:ellipsis}
+#title:not([readonly]):hover{background:var(--d-hover)}
+.state{color:var(--d-accent-ink)}
+.state::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--d-accent)}
+/* The accent, dark enough to be read as text. */
+.flow,.menu{--d-accent-ink:#c0352a}
+html[data-dada-column][data-theme=dark] .flow .top{--d-accent-ink:#ff8a7f}
+.flow .tools .b{width:auto;padding:0 12px;gap:7px;color:var(--d-ink);font-weight:500}
+.flow .toast{top:auto;bottom:76px;transform:translateX(-50%) translateY(12px);max-width:calc(100% - 24px);font-size:14px;z-index:20}
+.flow .toast.show{transform:translateX(-50%)}
+.flow .toast span{padding-right:6px}
+.flow .links path{stroke:#a3a29e}
+.flow .links path.on{stroke:var(--d-accent)}
+.flow .links path.tmp{stroke:var(--d-accent);stroke-dasharray:6 6}
+
+/* a step */
+.step{position:absolute;width:280px;border-radius:12px;background:var(--d-bg);box-shadow:0 0 0 1px var(--d-line-strong),0 4px 14px rgba(15,15,15,.06);cursor:pointer;user-select:none}
+.step.wide{width:360px}
+.step.sel,.step.onto{box-shadow:0 0 0 2px var(--d-accent),0 6px 20px rgba(15,15,15,.1)}
+.step:focus-visible{outline-offset:4px;border-radius:12px}
+.step .head{display:flex;align-items:center;gap:8px;height:44px;padding:0 12px;color:var(--d-ink-2)}
+.step .head b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--d-ink);font-weight:600}
+.step .tag{color:var(--d-accent-ink);white-space:nowrap}
+.step .cnt{display:inline-flex;align-items:center;gap:4px}
+.step .in{display:grid;gap:8px;padding:0 12px 12px}
+.step p{margin:0;display:-webkit-box;-webkit-line-clamp:5;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;white-space:pre-line}
+.step img{display:block;width:100%;height:150px;object-fit:contain;border-radius:7px;background:var(--d-bg-soft)}
+.step.wide img{height:auto;aspect-ratio:4/3}
+.step .recv{display:none}
+.quiet{color:var(--d-ink-2);overflow-wrap:anywhere}
+.file{display:inline-flex;align-items:center;gap:7px;color:inherit;text-underline-offset:3px;overflow-wrap:anywhere}
+.port{position:absolute;top:14px;width:16px;height:16px;border-radius:50%;background:var(--d-bg);border:2px solid #8c8b87;padding:0}
+.port.to{left:-8px}
+.port.from{right:-8px}
+.port[data-from]{cursor:crosshair;touch-action:none}
+.port[data-from]::after{content:"";position:absolute;inset:-14px}
+.port[data-from]:hover{background:var(--d-accent);border-color:var(--d-accent)}
+.flow .claim{position:absolute}
+
+/* the panel of the open step */
+.panel{flex:none;width:360px;overflow:auto;padding:12px 18px 28px;border-left:1px solid var(--d-line);background:var(--d-bg);font-size:15px;z-index:8;overscroll-behavior:contain}
+.panel .ph{display:flex;align-items:center;gap:8px;margin-bottom:8px;color:var(--d-ink-2)}
+.panel .ph input{flex:1;height:34px;padding:0;border:0;background:none;color:var(--d-ink);font-size:18px;font-weight:600;text-overflow:ellipsis}
+.panel section{padding:14px 0;border-top:1px solid var(--d-line)}
+.panel h3{margin:0 0 8px;font-size:15px;font-weight:600}
+.panel label.f{display:block;margin-bottom:10px;color:var(--d-ink-2);font-size:14px}
+.panel .box{display:block;width:100%;min-height:38px;margin-top:4px;padding:7px 10px;border:1px solid var(--d-line-strong);border-radius:8px;background:var(--d-bg);color:var(--d-ink);font:inherit;font-size:15px}
+.panel textarea.box{min-height:120px;line-height:1.45;resize:vertical;field-sizing:content;max-height:50vh}
+.panel .box[readonly]{background:var(--d-bg-soft);border-color:transparent}
+.panel img{display:block;width:100%;max-height:50vh;object-fit:contain;border-radius:8px;background:var(--d-bg-soft)}
+.panel .row{display:flex;align-items:center;gap:8px;margin-top:8px}
+.panel .row .sp{flex:1}
+.panel .row .box{margin:0;flex:1}
+.panel .it{display:flex;align-items:center;gap:8px;min-height:40px;margin-bottom:6px;color:var(--d-ink-2)}
+.panel .it>b{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--d-ink);font-weight:400}
+.panel .it .box{width:108px;flex:none;margin:0}
+.panel .it.set>.box{flex:1;width:auto}
+.panel .it.set>span{flex:none;width:96px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px}
+.panel .say{margin:0 0 8px;padding:9px 11px;border-radius:9px;background:var(--d-bg-soft);overflow-wrap:anywhere;white-space:pre-wrap}
+.panel .say b{display:block;font-size:14px;font-weight:600}.panel .say small{font-size:14px;font-weight:400;color:var(--d-ink-2)}
+.panel .chk{display:flex;align-items:center;gap:7px;color:var(--d-ink-2);font-size:14px}
+.panel .chk input{width:17px;height:17px;margin:0;accent-color:var(--d-ink)}
+.panel .pick{position:relative;cursor:pointer}
+.panel .pick input{position:absolute;opacity:0;width:1px;height:1px}
+.panel .pick:focus-within{outline:2px solid var(--d-accent);outline-offset:1px}
+.panel .b{height:34px;flex:none}.panel .b.line{padding:0 12px;border-radius:8px}.panel .b.icon{width:34px}
+.panel .b.flat{margin-left:-8px}
+.flow .tools,.flow .zoom,.flow .toast{font-size:14px}
+.flow .zoom{top:12px;bottom:auto;right:12px}
+.flow .body:has(.panel:not([hidden])) .zoom{right:372px}
+.flow .body:has(.panel:not([hidden])) .tools,.flow:has(.panel:not([hidden])) .toast{left:calc(50% - 180px)}
+.menu{overflow-y:auto;overscroll-behavior:contain}
+.menu .mh,.menu small{font-size:13px}
+.menu .ver{height:auto}
+.menu div.ver:hover{background:none}
+
+/* a phone or a small window: the steps one under the other, in the order they run */
+@media (max-width:900px){
+  .flow .stage{overflow:auto;padding:14px 14px 92px;touch-action:auto;cursor:default}
+  .flow .dots,.flow .links,.flow .zoom,.flow .port,.flow .claim{display:none}
+  .flow .world{position:static;display:flex;flex-direction:column;gap:12px;max-width:560px;margin:0 auto;transform:none!important}
+  .step,.step.wide{position:relative;left:auto!important;top:auto!important;width:100%}
+  .step .recv{display:block}
+  .panel{position:fixed;inset:0;width:auto;border:0;z-index:30;padding-bottom:60px}
+  .flow .top .b,.panel .b,.flow .tools .b,.menu button:not(.ver),.flow .toast .b{height:44px}
+  .flow .top .b.icon,.panel .b.icon{width:44px}
+  .flow #shareBtn{height:44px}
+  #title{height:44px;font-size:16px}
+  .panel .box,.panel .ph input{min-height:44px;font-size:16px}
+  .panel .chk{min-height:44px}
+  .flow .body:has(.panel:not([hidden])) .tools{display:none}
+  .flow:has(.panel:not([hidden])) .toast{left:50%;z-index:31}
+}
+/* From here board.css shows the button as an icon alone. */
+@media (max-width:760px){.flow #shareBtn{width:44px}}
+@media (max-width:640px){
+  .flow .tools{left:12px;right:12px;transform:none}
+  .flow .tools .b{flex:1;justify-content:center}
+}
+@media (max-width:560px){
+  .flow .folder{display:none}
+  .flow .top{padding:0 4px;gap:0;height:52px}
+  /* The name and what is to redo on a line of their own, unless the app shows the name itself. */
+  html:not([data-dada-column]) .flow .top{flex-wrap:wrap;height:auto;padding:4px 4px 2px}
+  html:not([data-dada-column]) .flow .top::after{content:"";order:1;flex-basis:100%}
+  html:not([data-dada-column]) .flow .top .crumb{order:2;padding-left:12px}
+  html:not([data-dada-column]) .flow .top [role=status]{order:3}
+  .flow #shareBtn{margin-left:auto}
+}
+@media (prefers-reduced-motion:reduce){.flow *{transition:none!important;animation:none!important}}

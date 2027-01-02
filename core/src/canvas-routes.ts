@@ -6,6 +6,7 @@ import { errorBox, esc, page } from "./views.ts";
 import type { Actor } from "./work-routes.ts";
 import type { Here } from "./here.ts";
 import { browserTr, tr, trPage } from "./lang/index.ts";
+import { isWorkflow } from "./workflow.ts";
 
 /**
  * HTTP for Dada Canvas. JSON under /id/api/canvas (the board in the browser and the connector use
@@ -158,10 +159,10 @@ export function mountCanvas(app: Express, deps: CanvasDeps): void {
     res.set("Cache-Control", "private, max-age=31536000, immutable").set("Content-Security-Policy", "sandbox").type(f.contentType).send(Buffer.from(f.bytes));
   });
 
-  // The board script and styles (plain files, no build step).
+  // The scripts and styles of the board and of a workflow (plain files, no build step).
   app.get("/id/canvas-app/:file", (req, res) => {
     const file = String(req.params.file);
-    if (!/^board\.(js|css)$/.test(file)) return res.status(404).end();
+    if (!/^(board|workflow)\.(js|css)$/.test(file)) return res.status(404).end();
     // The script reads its texts through tr, in the language of the person.
     const js = file.endsWith(".js");
     res.type(js ? "js" : "css").set("Cache-Control", "no-cache").send(js ? browserTr() + asset(file) : asset(file));
@@ -193,14 +194,16 @@ export function mountCanvas(app: Express, deps: CanvasDeps): void {
         .type("html")
         .set("Cache-Control", "no-store")
         .send(
-          trPage(asset("board.html"))
-            .replace("{{TITLE}}", esc(canvas.title))
-            .replace("{{BOOT}}", JSON.stringify(boot).replace(/</g, "\\u003c"))
-            .replace("<!--theme-->", deps.themeCss ? themeStyle(deps.themeCss(a, folder?.id ?? null)) : ""),
+          trPage(asset(isWorkflow(id) ? "workflow.html" : "board.html"))
+            // Functions: in a name, "$'" and "$&" are text, not patterns.
+            .replace("{{TITLE}}", () => esc(canvas.title))
+            .replace("{{BOOT}}", () => JSON.stringify(boot).replace(/</g, "\\u003c"))
+            .replace("<!--theme-->", () => (deps.themeCss ? themeStyle(deps.themeCss(a, folder?.id ?? null)) : "")),
         );
     } catch (error) {
       if (!(error instanceof CanvasError)) throw error;
-      res.status(error.status).send(page({ title: "Canvas", user: a.user, body: errorBox(tr("Ce canvas est introuvable, ou vous n'y avez pas accès.")) }));
+      const gone = isWorkflow(id) ? tr("Ce workflow est introuvable, ou vous n'y avez pas accès.") : tr("Ce canvas est introuvable, ou vous n'y avez pas accès.");
+      res.status(error.status).send(page({ title: isWorkflow(id) ? "Workflow" : "Canvas", user: a.user, body: errorBox(gone) }));
     }
   });
 }

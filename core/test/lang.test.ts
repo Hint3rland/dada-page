@@ -12,7 +12,7 @@ import { page } from "../src/views.ts";
 
 const SRC = new URL("../src/", import.meta.url);
 const read = (name: string) => readFileSync(new URL(name, SRC), "utf8");
-const APPS = ["sheet-app/sheet", "canvas-app/board", "mediatheque-app/mediatheque"];
+const APPS = ["sheet-app/sheet", "canvas-app/board", "canvas-app/workflow", "mediatheque-app/mediatheque"];
 const FRENCH = /[éèêàçùôîûœÉÀÊ«»]|\b(le|la|les|des|du|une|et|ou|pour|dans|sur|avec|ton|ta|tes|votre|aucune?|voir|tout|pas|est|sont|au|aux|jours?|heures?|seulement|jamais)\b/i;
 
 /** The texts a source file gives to tr, as the dictionary writes them. */

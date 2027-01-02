@@ -8,6 +8,7 @@ import { errorBox, esc, page } from "./views.ts";
 import type { Actor } from "./work-routes.ts";
 import type { Here } from "./here.ts";
 import { browserTr, live, tr, trPage } from "./lang/index.ts";
+import { brickOf } from "./workflow.ts";
 
 /**
  * HTTP for Dada Sheet. JSON under /id/api/sheet (the browser and the connector use the same calls),
@@ -138,7 +139,7 @@ export function mountSheets(app: Express, deps: SheetDeps): void {
     const out: Record<string, { title: string; kind: string; url: string }> = {};
     for (const id of ids) {
       const it = library.item(id);
-      if (it && library.canSeeItem(viewer(a), it)) out[id] = { title: it.title, kind: it.kind, url: `/id/library/go/${it.id}` };
+      if (it && library.canSeeItem(viewer(a), it)) out[id] = { title: it.title, kind: brickOf(it.kind, it.ref), url: `/id/library/go/${it.id}` };
     }
     return out;
   };
@@ -412,9 +413,9 @@ export function mountSheets(app: Express, deps: SheetDeps): void {
         .set("Cache-Control", "no-store")
         .send(
           trPage(asset("sheet.html"))
-            .replace("{{TITLE}}", esc(sheet.title))
-            .replace("{{BOOT}}", JSON.stringify(boot).replace(/</g, "\\u003c"))
-            .replace("<!--theme-->", deps.themeCss ? themeStyle(deps.themeCss(a, folder?.id ?? null)) : ""),
+            .replace("{{TITLE}}", () => esc(sheet.title))
+            .replace("{{BOOT}}", () => JSON.stringify(boot).replace(/</g, "\\u003c"))
+            .replace("<!--theme-->", () => (deps.themeCss ? themeStyle(deps.themeCss(a, folder?.id ?? null)) : "")),
         );
     } catch (error) {
       if (!(error instanceof SheetError)) throw error;

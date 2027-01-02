@@ -1,0 +1,411 @@
+From 0b56c2ea77523d0d67431c7c54c905cef393223c Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 2 Jan 2027 00:49:37 +0000
+Subject: [PATCH] =?UTF-8?q?Dada:=20un=20type=20=C2=AB=20Workflow=20=C2=BB?=
+ =?UTF-8?q?=20dans=20le=20menu=20et=20la=20biblioth=C3=A8que?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+« Nouveau › Workflow » en crée un, rangé comme un Canvas : seul son numéro
+(wfl_) les distingue. Il a son nom, son icône et sa couleur, et sa couverture
+est l'image de sa dernière étape. Le menu « Nouveau » se ferme quand un Canvas,
+un Workflow ou un Sheet s'ouvre dans la colonne des pages.
+---
+ apps/web/src/dada/archives.tsx   |  4 +-
+ apps/web/src/dada/card-meta.tsx  |  2 +-
+ apps/web/src/dada/covers.ts      | 10 +++-
+ apps/web/src/dada/dada-shell.tsx | 36 +++++++++------
+ apps/web/src/dada/favicon.ts     |  1 +
+ apps/web/src/dada/i18n.ts        |  3 ++
+ apps/web/src/dada/icons.tsx      |  1 +
+ apps/web/src/dada/motion.css     |  3 ++
+ apps/web/src/dada/page-menu.tsx  |  4 +-
+ apps/web/src/dada/thumb.tsx      |  8 ++--
+ tests/browser/dada-workflow.ts   | 78 ++++++++++++++++++++++++++++++++
+ 11 files changed, 127 insertions(+), 23 deletions(-)
+ create mode 100644 tests/browser/dada-workflow.ts
+
+diff --git a/apps/web/src/dada/archives.tsx b/apps/web/src/dada/archives.tsx
+index 9437712..359a1c7 100644
+--- a/apps/web/src/dada/archives.tsx
++++ b/apps/web/src/dada/archives.tsx
+@@ -7,7 +7,7 @@ import { t } from "./i18n.ts";
+ import { Icon } from "./icons.tsx";
+ import { toast } from "./pond.tsx";
+ import { ProjectIcon } from "./project-icons.tsx";
+-import { KindIcon, type ThumbKind } from "./thumb.tsx";
++import { brickOf, KindIcon, type ThumbKind } from "./thumb.tsx";
+ import "./folder-menu.css";
+ 
+ /** « 2 dossiers, 5 pages » */
+@@ -45,7 +45,7 @@ export function ArchiveList({ onChanged, onOpen, tree }: {
+   const restored = (title: string): string => t("« {title} » restauré.", { title });
+   const lines = [
+     ...away.folders.map((folder) => ({ entry: folder, icon: folder.parent_id === null ? <ProjectIcon folder={folder} /> : <Icon name="folder" />, restore: () => restoreFolder(folder.id) })),
+-    ...away.pages.map((page) => ({ entry: page, icon: <KindIcon kind={(page.kind === "page" ? "canvas" : page.kind) as ThumbKind} />, restore: () => restorePage(page.id, page.ref) })),
++    ...away.pages.map((page) => ({ entry: page, icon: <KindIcon kind={brickOf((page.kind === "page" ? "canvas" : page.kind) as ThumbKind, page.ref)} />, restore: () => restorePage(page.id, page.ref) })),
+   ].toSorted((a, b) => b.entry.deleted_at.localeCompare(a.entry.deleted_at));
+   const count = lines.length + projects.length;
+   if (count === 0) return null;
+diff --git a/apps/web/src/dada/card-meta.tsx b/apps/web/src/dada/card-meta.tsx
+index 73ecfa3..d33c955 100644
+--- a/apps/web/src/dada/card-meta.tsx
++++ b/apps/web/src/dada/card-meta.tsx
+@@ -8,7 +8,7 @@ import { api } from "@/api/client";
+ import { lang, t } from "./i18n.ts";
+ import { KindIcon, type ThumbKind } from "./thumb.tsx";
+ 
+-const LABEL: Record<ThumbKind, string> = { board: "Canvas", canvas: "Web", deck: "Deck", sheet: "Sheet", write: "Doc" };
++const LABEL: Record<ThumbKind, string> = { board: "Canvas", canvas: "Web", deck: "Deck", sheet: "Sheet", workflow: "Workflow", write: "Doc" };
+ 
+ /** « à l'instant », « 5 min », « 3 h », « hier », « 4 j », « 12 déc. », « 12 déc. 2025 ». */
+ export function shortWhen(value: string, now: number): string {
+diff --git a/apps/web/src/dada/covers.ts b/apps/web/src/dada/covers.ts
+index 3f9aae5..342d265 100644
+--- a/apps/web/src/dada/covers.ts
++++ b/apps/web/src/dada/covers.ts
+@@ -336,7 +336,7 @@ async function find(task: CoverTask): Promise<CoverBody | null> {
+     case "page":
+     case "deck": return findForPage(task);
+     case "write": return findForDoc(task.ref);
+-    case "board": return findForCanvas(task.ref);
++    case "board": return task.ref.startsWith("wfl_") ? findForWorkflow(task.ref) : findForCanvas(task.ref);
+     case "sheet": return findForSheet(task.ref);
+   }
+ }
+@@ -390,6 +390,14 @@ interface BoardNode { readonly id?: string; readonly type: string; readonly page
+ 
+ const STICKY: Record<string, string> = { blue: "#dbe7fb", green: "#dcf1e1", orange: "#fde4cc", pink: "#fbdde6", purple: "#e9e0fb", red: "#fbdcd8", yellow: "#fdf0b5" };
+ 
++/** A workflow shows what came out of it: the picture of its last AI step that has one. Without one, its icon. */
++async function findForWorkflow(id: string): Promise<CoverBody | null> {
++  const data = await getJson<{ nodes: { ai?: boolean; id: string; output?: string; result?: { src?: string } }[]; steps?: { order: string[] } }>(`/id/api/canvas/${encodeURIComponent(id)}`);
++  const made = (data?.steps?.order ?? []).map((step) => data!.nodes.find((n) => n.id === step)).filter((n) => n?.ai === true && n.output === "image" && n.result?.src !== undefined);
++  const src = made.at(-1)?.result?.src;
++  return src === undefined ? null : bodyFor({ kind: "image", src });
++}
++
+ async function findForCanvas(id: string): Promise<CoverBody | null> {
+   const data = await getJson<{ nodes: BoardNode[] }>(`/id/api/canvas/${encodeURIComponent(id)}`);
+   if (data === null) return null;
+diff --git a/apps/web/src/dada/dada-shell.tsx b/apps/web/src/dada/dada-shell.tsx
+index 941977f..e46c494 100644
+--- a/apps/web/src/dada/dada-shell.tsx
++++ b/apps/web/src/dada/dada-shell.tsx
+@@ -28,7 +28,7 @@ import { entryName, SideTip } from "./side-tip.tsx";
+ import { notifyMentions } from "./mentions.ts";
+ import { DadaSettings, quickSettings, sectionOf, type Section } from "./settings.tsx";
+ import { DadaShare } from "./share.tsx";
+-import { CoverArt, KindCover, KindIcon, kindOf, Thumb } from "./thumb.tsx";
++import { brickOf, CoverArt, KindCover, KindIcon, kindOf, Thumb } from "./thumb.tsx";
+ import { CardMeta } from "./card-meta.tsx";
+ import { CoverButton, type CoverTarget, folderMosaic } from "./cover-picker.tsx";
+ import { type CoverTask, useCovers, wantCover } from "./covers.ts";
+@@ -1080,7 +1080,7 @@ function Library({
+                   {moreOfDoc(entry, "dada-coverbtn")}
+                   <span className="dada-card__body">
+                     <span className="dada-card__title">{entry.title || t("Sans titre")}</span>
+-                    <span className="dada-card__meta"><CardMeta kind={coreKind(entry.kind)} now={now} source={{ kind: coreKind(entry.kind), ref: entry.ref }} /></span>
++                    <span className="dada-card__meta"><CardMeta kind={brickOf(coreKind(entry.kind), entry.ref)} now={now} source={{ kind: coreKind(entry.kind), ref: entry.ref }} /></span>
+                   </span>
+                 </a>
+               ))}
+@@ -1121,7 +1121,7 @@ function Library({
+               <tbody>
+                 {writeDocs.map((entry) => (
+                   <tr key={entry.id} onClick={() => window.location.assign(`/id/library/go/${encodeURIComponent(entry.id)}`)}>
+-                    <td className="dada-table__name"><a href={`/id/library/go/${encodeURIComponent(entry.id)}`}><KindIcon kind={coreKind(entry.kind)} />{entry.title || t("Sans titre")}</a></td>
++                    <td className="dada-table__name"><a href={`/id/library/go/${encodeURIComponent(entry.id)}`}><KindIcon kind={brickOf(coreKind(entry.kind), entry.ref)} />{entry.title || t("Sans titre")}</a></td>
+                     <td className="dada-hm dada-muted">—</td>
+                     <td className="dada-hm dada-muted">{t("Équipe")}</td>
+                     <td className="dada-muted dada-table__last">—{libTree === null ? null : moreOfDoc(entry, "dada-b dada-b--icon dada-table__more")}</td>
+@@ -1716,7 +1716,8 @@ function CoreCover({ kind, reference }: { readonly kind: string; readonly refere
+   const cover = covers?.get(reference);
+   const brick = coreKind(kind);
+   useEffect(() => { wantCover({ kind: brick, ref: reference }, true); }, [brick, reference]);
+-  return <span className="dada-thumb dada-thumb--cover">{cover === undefined ? <KindCover kind={brick} /> : <CoverArt cover={cover} kind={brick} />}</span>;
++  const shown = brickOf(brick, reference);
++  return <span className="dada-thumb dada-thumb--cover">{cover === undefined ? <KindCover kind={shown} /> : <CoverArt cover={cover} kind={shown} />}</span>;
+ }
+ 
+ function FolderCard({ folder, onChanged, onLeave, onOpen, tasks, tree }: {
+@@ -1746,7 +1747,7 @@ function FolderCard({ folder, onChanged, onLeave, onOpen, tasks, tree }: {
+       asked += 1;
+     }
+   }, [covers, refs, tasks]);
+-  const kinds = pages.slice(0, 3).map((item) => (item.kind === "deck" ? "deck" : item.kind === "write" ? "write" : item.kind === "board" ? "board" : item.kind === "sheet" ? "sheet" : "canvas"));
++  const kinds = pages.slice(0, 3).map((item) => (item.kind === "deck" ? "deck" : item.kind === "write" ? "write" : item.kind === "board" ? brickOf("board", item.ref) : item.kind === "sheet" ? "sheet" : "canvas"));
+   const folders = tree.folders.filter((entry) => entry.parent_id === folderId).length;
+   // The sheets keep their drawn look; a sheet shows a picture when the folder has one, the front sheet first.
+   const sheetKinds: string[] = [...kinds];
+@@ -1827,7 +1828,7 @@ function NewPageMenu({ anchor, folderId, onClose, onConnector, onCreated, onFold
+   const [naming, setNaming] = useState(false);
+   const fileRef = useRef<HTMLInputElement>(null);
+   const menuRef = useRef<HTMLDivElement>(null);
+-  const [busy, setBusy] = useState<"canvas" | "deck" | "folder" | "import" | "sheet" | null>(null);
++  const [busy, setBusy] = useState<"canvas" | "deck" | "folder" | "import" | "sheet" | "workflow" | null>(null);
+   const [error, setError] = useState<string | null>(null);
+   useEffect(() => {
+     const onKey = (event: KeyboardEvent): void => {
+@@ -1891,23 +1892,26 @@ function NewPageMenu({ anchor, folderId, onClose, onConnector, onCreated, onFold
+     }
+   };
+ 
+-  const newCanvas = async (): Promise<void> => {
+-    setBusy("canvas");
++  /** A workflow is made by the same address as a canvas. */
++  const newCanvas = async (kind: "canvas" | "workflow"): Promise<void> => {
++    const failed = kind === "workflow" ? t("Le workflow n'a pas pu être créé.") : t("Le canvas n'a pas pu être créé.");
++    setBusy(kind);
+     setError(null);
+     try {
+       const response = await fetch("/id/api/canvas", {
+-        body: JSON.stringify({ title: t("Nouveau canvas"), ...(folderId === null ? {} : { folder_id: folderId }) }),
++        body: JSON.stringify({ kind, title: kind === "workflow" ? t("Nouveau workflow") : t("Nouveau canvas"), ...(folderId === null ? {} : { folder_id: folderId }) }),
+         credentials: "same-origin",
+         headers: { accept: "application/json", "content-type": "application/json" },
+         method: "POST",
+       });
+       const body = (await response.json().catch(() => null)) as { link?: string; error?: string } | null;
+       if (!response.ok || body?.link === undefined) {
+-        throw new Error(response.status === 404 && body?.error === undefined ? t("Le Canvas arrive bientôt sur ce serveur.") : body?.error ?? t("Le canvas n'a pas pu être créé."));
++        throw new Error(response.status === 404 && body?.error === undefined ? t("Le Canvas arrive bientôt sur ce serveur.") : body?.error ?? failed);
+       }
++      onClose();
+       openInApp(body.link);
+     } catch (caught) {
+-      setError(caught instanceof Error ? caught.message : t("Le canvas n'a pas pu être créé."));
++      setError(caught instanceof Error ? caught.message : failed);
+       setBusy(null);
+     }
+   };
+@@ -1926,6 +1930,7 @@ function NewPageMenu({ anchor, folderId, onClose, onConnector, onCreated, onFold
+       if (!response.ok || body?.link === undefined) {
+         throw new Error(response.status === 404 && body?.error === undefined ? t("Le Sheet arrive bientôt sur ce serveur.") : body?.error ?? t("Le sheet n'a pas pu être créé."));
+       }
++      onClose();
+       openInApp(body.link);
+     } catch (caught) {
+       setError(caught instanceof Error ? caught.message : t("Le sheet n'a pas pu être créé."));
+@@ -1952,9 +1957,12 @@ function NewPageMenu({ anchor, folderId, onClose, onConnector, onCreated, onFold
+       <button className="dada-newmenu__it" disabled={busy !== null} onClick={() => void newDeck()} role="menuitem" type="button">
+         <Icon name="deck" /><span>{busy === "deck" ? t("Création…") : "Deck"}</span><kbd>{t("présentation")}</kbd>
+       </button>
+-      <button className="dada-newmenu__it" disabled={busy !== null} onClick={() => void newCanvas()} role="menuitem" type="button">
++      <button className="dada-newmenu__it" disabled={busy !== null} onClick={() => void newCanvas("canvas")} role="menuitem" type="button">
+         <Icon name="board" /><span>{busy === "canvas" ? t("Création…") : "Canvas"}</span><kbd>{t("tableau infini")}</kbd>
+       </button>
++      <button className="dada-newmenu__it" disabled={busy !== null} onClick={() => void newCanvas("workflow")} role="menuitem" type="button">
++        <Icon name="workflow" /><span>{busy === "workflow" ? t("Création…") : "Workflow"}</span><kbd>{t("étapes d'IA reliées")}</kbd>
++      </button>
+       <button className="dada-newmenu__it" disabled={busy !== null} onClick={() => void newSheet()} role="menuitem" type="button">
+         <Icon name="sheet" /><span>{busy === "sheet" ? t("Création…") : "Sheet"}</span><kbd>{t("tableau, kanban, frise")}</kbd>
+       </button>
+@@ -2121,10 +2129,10 @@ function FeedList({ hereId, items, now, onOpen, tree, writeDocs }: {
+           const kind = coreKind(entry.kind);
+           return (
+             <a className="dada-feed__row" href={`/id/library/go/${encodeURIComponent(entry.id)}`} key={entry.id}>
+-              <KindIcon kind={kind} />
++              <KindIcon kind={brickOf(kind, entry.ref)} />
+               <span className="dada-feed__title">{entry.title || t("Sans titre")}</span>
+               {where === "" ? null : <span className="dada-feed__where"><Icon name="folder" size={13} />{where}</span>}
+-              <span className="dada-feed__meta"><CardMeta kind={kind} now={now} source={{ kind, ref: entry.ref }} /></span>
++              <span className="dada-feed__meta"><CardMeta kind={brickOf(kind, entry.ref)} now={now} source={{ kind, ref: entry.ref }} /></span>
+             </a>
+           );
+         }
+diff --git a/apps/web/src/dada/favicon.ts b/apps/web/src/dada/favicon.ts
+index 4f25b0f..26cd8e7 100644
+--- a/apps/web/src/dada/favicon.ts
++++ b/apps/web/src/dada/favicon.ts
+@@ -10,6 +10,7 @@ const FORMAT: Record<ThumbKind, { readonly color: string; readonly icon: IconNam
+   canvas: { color: "#d9634c", icon: "code" },
+   deck: { color: "#2f6fe0", icon: "deck" },
+   sheet: { color: "#2f9e5b", icon: "sheet" },
++  workflow: { color: "#c2399b", icon: "workflow" },
+   write: { color: "#c8900e", icon: "doc" },
+ };
+ 
+diff --git a/apps/web/src/dada/i18n.ts b/apps/web/src/dada/i18n.ts
+index 179a945..8eee864 100644
+--- a/apps/web/src/dada/i18n.ts
++++ b/apps/web/src/dada/i18n.ts
+@@ -392,6 +392,9 @@ const EN: Readonly<Record<string, string>> = {
+   "Le canvas n'a pas pu être créé.": "The canvas could not be created.",
+   "Le Canvas arrive bientôt sur ce serveur.": "Canvas is coming soon to this server.",
+   "Nouveau canvas": "New canvas",
++  "Nouveau workflow": "New workflow",
++  "Le workflow n'a pas pu être créé.": "The workflow could not be created.",
++  "étapes d'IA reliées": "linked AI steps",
+   "tableau infini": "infinite board",
+   "Nouveau sheet": "New sheet",
+   "Le sheet n'a pas pu être créé.": "The sheet could not be created.",
+diff --git a/apps/web/src/dada/icons.tsx b/apps/web/src/dada/icons.tsx
+index a3ad4a0..0938747 100644
+--- a/apps/web/src/dada/icons.tsx
++++ b/apps/web/src/dada/icons.tsx
+@@ -53,6 +53,7 @@ const drawings = {
+   chev: "<path d=\"M 7 4.875 L 10.25 8.125 A 1.25 1.25 0 0 1 10.25 9.875 L 7 13.125\"/>",
+   code: "<path d=\"M 6.5 4.75 L 3.25 8.125 A 1.25 1.25 0 0 0 3.25 9.875 L 6.5 13.25\"/><path d=\"M 11.5 4.75 L 14.75 8.125 A 1.25 1.25 0 0 1 14.75 9.875 L 11.5 13.25\"/><path d=\"M 9 3.375 V 14.625\"/>",
+   board: "<path d=\"M 3.625 2.375 H 7.625 A 1.25 1.25 0 0 1 8.875 3.625 V 7.625 A 1.25 1.25 0 0 1 7.625 8.875 H 3.625 A 1.25 1.25 0 0 1 2.375 7.625 V 3.625 A 1.25 1.25 0 0 1 3.625 2.375 Z\"/><path d=\"M 10.125 12.875 A 2.75 2.75 0 1 0 15.625 12.875 A 2.75 2.75 0 1 0 10.125 12.875 Z\"/><path d=\"M 8.875 5.625 H 10.875 A 2 2 0 0 1 12.875 7.625 V 10.125\"/>",
++  workflow: "<rect x=\"2.4\" y=\"2.9\" width=\"4.2\" height=\"4.2\" rx=\"1.3\"/><rect x=\"2.4\" y=\"10.9\" width=\"4.2\" height=\"4.2\" rx=\"1.3\"/><rect x=\"11.4\" y=\"6.9\" width=\"4.2\" height=\"4.2\" rx=\"1.3\"/><path d=\"M6.6 5H8a1.4 1.4 0 0 1 1.4 1.4v1.2A1.4 1.4 0 0 0 10.8 9h.6M6.6 13H8a1.4 1.4 0 0 0 1.4-1.4v-1.2A1.4 1.4 0 0 1 10.8 9\"/>",
+   sheet: "<path d=\"M 4.625 3.375 L 13.375 3.375 A 2.25 2.25 0 0 1 15.625 5.625 L 15.625 12.375 A 2.25 2.25 0 0 1 13.375 14.625 L 4.625 14.625 A 2.25 2.25 0 0 1 2.375 12.375 L 2.375 5.625 A 2.25 2.25 0 0 1 4.625 3.375 Z\"/><path d=\"M 2.375 6.875 H 15.625\"/><path d=\"M 6.625 6.875 V 14.625\"/><path d=\"M 2.375 10.75 H 15.625\"/>",
+   doc: "<path d=\"M 5.625 2.375 L 12.375 2.375 A 2.25 2.25 0 0 1 14.625 4.625 L 14.625 13.375 A 2.25 2.25 0 0 1 12.375 15.625 L 5.625 15.625 A 2.25 2.25 0 0 1 3.375 13.375 L 3.375 4.625 A 2.25 2.25 0 0 1 5.625 2.375 Z\"/><path d=\"M 6.375 6.25 H 11.625\"/><path d=\"M 6.375 9 H 11.625\"/><path d=\"M 6.375 11.75 H 9.625\"/>",
+   chevDown: "<path d=\"M 4.875 7 L 8.125 10.25 A 1.25 1.25 0 0 0 9.875 10.25 L 13.125 7\"/>",
+diff --git a/apps/web/src/dada/motion.css b/apps/web/src/dada/motion.css
+index e40c6f0..e2b5595 100644
+--- a/apps/web/src/dada/motion.css
++++ b/apps/web/src/dada/motion.css
+@@ -166,6 +166,7 @@
+ .dada-kind.is-canvas { color: #d9634c; }
+ .dada-kind.is-deck { color: #2f6fe0; }
+ .dada-kind.is-board { color: #8b5cf6; }
++.dada-kind.is-workflow { color: #c2399b; }
+ .dada-kind.is-sheet { color: #2f9e5b; }
+ .dada-card__meta .dada-kind { margin-right: 2px; }
+ 
+@@ -341,6 +342,7 @@
+ .dada-fcard__sheet.is-canvas { border-top-color: #d9634c; }
+ .dada-fcard__sheet.is-deck { border-top-color: #2f6fe0; }
+ .dada-fcard__sheet.is-board { border-top-color: #8b5cf6; }
++.dada-fcard__sheet.is-workflow { border-top-color: #c2399b; }
+ .dada-fcard__sheet.is-sheet { border-top-color: #2f9e5b; }
+ .dada-fcard__sheet:nth-child(1) { left: 6%; rotate: -5deg; top: 8px; }
+ .dada-fcard__sheet:nth-child(2) { left: 21%; rotate: 1deg; top: 2px; z-index: 1; }
+@@ -372,6 +374,7 @@
+ .dada-kcover.is-canvas { background: light-dark(#fbefec, #2c2220); }
+ .dada-kcover.is-deck { background: light-dark(#ecf2fd, #1f2633); }
+ .dada-kcover.is-board { background: light-dark(#f2eefe, #26223a); }
++.dada-kcover.is-workflow { background: light-dark(#fbedf7, #33202d); }
+ .dada-kcover.is-sheet { background: light-dark(#eaf6ef, #1f2c25); }
+ .dada-kcover .dada-kind { opacity: .85; transition: transform var(--d-dur-fast, 140ms) var(--d-ease-standard, ease); }
+ .dada-card:hover .dada-kcover .dada-kind { transform: scale(1.06); }
+diff --git a/apps/web/src/dada/page-menu.tsx b/apps/web/src/dada/page-menu.tsx
+index a381bad..6e4430f 100644
+--- a/apps/web/src/dada/page-menu.tsx
++++ b/apps/web/src/dada/page-menu.tsx
+@@ -5,7 +5,7 @@ import { CoverPicker, type CoverTarget } from "./cover-picker.tsx";
+ import { MoreButton, NameForm, runChange, useMenuBox } from "./folder-menu.tsx";
+ import { deletePage, type PageRef, renamePage, restorePage } from "./folders.ts";
+ import { t } from "./i18n.ts";
+-import { KindIcon } from "./thumb.tsx";
++import { brickOf, KindIcon } from "./thumb.tsx";
+ 
+ /**
+  * What one can do with a page, of any kind: the same « ⋯ » menu on its card and once it is open. A Doc, a Sheet or
+@@ -51,7 +51,7 @@ function PageMenu({ anchor, button, cover, first = "menu", onChanged, onClose, o
+     return (
+       <div className="dada-pswitch__menu dada-pedit" key="name" {...box}>
+         <NameForm
+-          icon={<KindIcon kind={page.kind === "page" ? "canvas" : page.kind} size={18} />}
++          icon={<KindIcon kind={brickOf(page.kind === "page" ? "canvas" : page.kind, page.ref)} size={18} />}
+           label={t("Nom de la page")}
+           onClose={onClose}
+           onName={(name) => { void runChange(onChanged, () => renamePage(page, name), t("Renommé en « {name} ».", { name }), () => renamePage(page, page.title)); }}
+diff --git a/apps/web/src/dada/thumb.tsx b/apps/web/src/dada/thumb.tsx
+index d46dff5..63741c9 100644
+--- a/apps/web/src/dada/thumb.tsx
++++ b/apps/web/src/dada/thumb.tsx
+@@ -25,9 +25,11 @@ const docCache = new Map<string, string>();
+ const MAX_CACHED = 40;
+ const coverCache = new Map<string, CoverMedia | null>();
+ 
+-const KIND_LABEL: Record<ThumbKind, string> = { board: "Canvas", canvas: "Web", deck: "Deck", sheet: "Sheet", write: "Doc" };
+-export type ThumbKind = "board" | "canvas" | "deck" | "sheet" | "write";
+-const KIND_ICON: Record<ThumbKind, IconName> = { board: "board", canvas: "code", deck: "deck", sheet: "sheet", write: "doc" };
++const KIND_LABEL: Record<ThumbKind, string> = { board: "Canvas", canvas: "Web", deck: "Deck", sheet: "Sheet", workflow: "Workflow", write: "Doc" };
++export type ThumbKind = "board" | "canvas" | "deck" | "sheet" | "workflow" | "write";
++const KIND_ICON: Record<ThumbKind, IconName> = { board: "board", canvas: "code", deck: "deck", sheet: "sheet", workflow: "workflow", write: "doc" };
++/** A workflow is filed as a canvas: only its id tells them apart. */
++export const brickOf = (kind: ThumbKind, ref: string): ThumbKind => (kind === "board" && ref.startsWith("wfl_") ? "workflow" : kind);
+ export function kindOf(tags: readonly string[]): ThumbKind {
+   if (tags.includes("deck")) return "deck";
+   if (tags.includes("board")) return "board";
+diff --git a/tests/browser/dada-workflow.ts b/tests/browser/dada-workflow.ts
+new file mode 100644
+index 0000000..73f8350
+--- /dev/null
++++ b/tests/browser/dada-workflow.ts
+@@ -0,0 +1,78 @@
++// Checks: « Nouveau › Workflow » makes one and opens it in the pages column; the library shows it under its own name, with the picture it made.
++// Needs core's test/dev-nav.ts running (port 4779, /tmp/devnav/info.json). /id/* is sent to it.
++import {readFile} from "node:fs/promises";
++import {chromium} from "@playwright/test";
++import {createTestInstallation, removeTestInstallation, startTestServer} from "../support/runtime-harness.js";
++
++const info = JSON.parse(await readFile("/tmp/devnav/info.json", "utf8")) as {cookie: string; port: number; project: string};
++const core = `http://localhost:${info.port}`;
++const shots = process.env["SHOTS"];
++const installation = await createTestInstallation();
++const server = await startTestServer(installation);
++const browser = await chromium.launch({headless: true, executablePath: process.env["CHROMIUM_PATH"] ?? "/opt/pw-browsers/chromium"});
++const failed: string[] = [];
++const check = (ok: boolean, what: string): void => { console.log(ok ? "ok  " : "FAIL", what); if (!ok) failed.push(what); };
++const headers = {"content-type": "application/json", cookie: info.cookie, origin: core};
++const shot = async (page: {screenshot: (options: {path: string}) => Promise<unknown>}, name: string): Promise<void> => { if (shots) await page.screenshot({path: `${shots}/${name}.png`}); };
++
++try {
++  const page = await (await browser.newContext({viewport: {height: 900, width: 1440}})).newPage();
++  page.setDefaultTimeout(8000);
++  const errors: string[] = [];
++  page.on("pageerror", (error) => errors.push(error.message));
++  await page.route(/\/id\//, async (route) => {
++    const url = new URL(route.request().url());
++    if (url.pathname.endsWith("/stream")) { await route.abort(); return; }
++    if (url.pathname === "/id/agent/config") { await route.fulfill({json: {enabled: false}}); return; }
++    const response = await route.fetch({url: `${core}${url.pathname}${url.search}`, headers: {...route.request().headers(), cookie: `${info.cookie}; dada-lang=fr`, origin: core}});
++    await route.fulfill({response});
++  });
++
++  const folder = `${server.baseUrl}/review?folder=${info.project}`;
++  await page.goto(folder);
++  await page.locator("[data-new-page]").last().click();
++  const items = page.locator(".dada-newmenu__it");
++  await items.first().waitFor();
++  await shot(page, "new-menu");
++  check((await items.locator("span").allTextContents()).slice(0, 5).join(" / ") === "Doc / Deck / Canvas / Workflow / Sheet", "the menu offers a Workflow after the Canvas");
++  await items.filter({hasText: "Workflow"}).click();
++  await page.waitForURL(/doc=board(:|%3A)wfl_/);
++  const id = /wfl_[0-9a-f]+/.exec(page.url())![0];
++  const frame = page.frameLocator("iframe.dada-docframe");
++  await frame.locator("#empty.on").waitFor();
++  check(!await frame.locator("#title").isVisible() && await frame.locator("#addBtn").isVisible(), "it opens empty in the pages column, its name shown once, by the app");
++
++  check(await items.count() === 0, "the menu is gone");
++
++  // An agent writes two steps and a picture (this screen: a picture of one colour is not a cover).
++  const png = await page.screenshot();
++  const {url} = (await (await fetch(`${core}/id/api/canvas/${id}/files`, {body: png, headers: {...headers, "content-type": "image/png"}, method: "POST"})).json()) as {url: string};
++  const step = (node: Record<string, unknown>) => ({node: {page: "p1", type: "step", y: 0, ...node}, op: "put"});
++  const sent = await fetch(`${core}/id/api/canvas/${id}/ops`, {
++    body: JSON.stringify({ops: [
++      step({ai: false, id: "idea", output: "text", text: "Un quai, la nuit", title: "Idée", x: 0}),
++      step({ai: true, id: "poster", model: "image-1", output: "image", result: {src: url}, title: "Affiche", x: 440}),
++      {node: {from: "idea", id: "a1", page: "p1", to: "poster", type: "arrow"}, op: "put"},
++    ]}), headers, method: "POST"});
++  check(sent.ok, "an agent adds steps");
++  await frame.locator(".step img").waitFor();
++  check(await frame.locator("#state").isHidden(), "they appear by themselves, and nothing is to redo");
++  await shot(page, "in-app");
++
++  // A name of its own: an earlier run may have left a workflow there.
++  await fetch(`${core}/id/api/canvas/${id}`, {body: JSON.stringify({title: `Affiche ${id}`}), headers, method: "PATCH"});
++  await page.goto(folder);
++  const card = page.locator(".dada-card", {hasText: id});
++  await card.locator(".dada-kind.is-workflow").first().waitFor();
++  check(/Workflow/.test(await card.locator(".dada-card__meta").innerText()), "its card says Workflow");
++  await card.locator(".dada-kcover.has-image img").waitFor({timeout: 15_000}).catch(() => undefined);
++  check(await card.locator(".dada-kcover.has-image img").count() === 1, "its cover is the picture it made");
++  check(await page.locator(".dada-card", {hasText: "Plans de caméra"}).locator(".is-workflow").count() === 0, "a canvas stays a canvas");
++  await shot(page, "library");
++  check(errors.length === 0, `no script error (${errors.join(" | ")})`);
++} finally {
++  await browser.close();
++  await server.stop();
++  await removeTestInstallation(installation);
++}
++if (failed.length > 0) process.exit(1);
+-- 
+2.43.0
+

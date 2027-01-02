@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { Role } from "./db.ts";
 import { CAPS, LEAD, ProjectAccess, type Cap } from "./project-access.ts";
+import { brickOf, type Brick } from "./workflow.ts";
 import { tr } from "./lang/index.ts";
 
 /**
@@ -974,7 +975,7 @@ export class Library {
   }
 
   /** Pages of the set's project that could become a tab, best matches first (the « + » of the tab bar). */
-  setCandidates(viewer: Viewer, folderId: string, query: string, limit = 8): { item_id: string; title: string; kind: ItemKind; folder: string | null; move?: boolean; in_set?: boolean }[] {
+  setCandidates(viewer: Viewer, folderId: string, query: string, limit = 8): { item_id: string; title: string; kind: Brick; folder: string | null; move?: boolean; in_set?: boolean }[] {
     this.mustSeeFolder(viewer, folderId);
     const project = this.projectIdOf(folderId);
     const inSet = new Set((this.setRow(folderId) ?? []).map((e) => e.item_id));
@@ -985,7 +986,7 @@ export class Library {
     if (pasted) {
       const elsewhere = this.projectIdOf(pasted.folder_id) !== project;
       const where = pasted.folder_id ? names.get(pasted.folder_id) ?? null : null;
-      return [{ item_id: pasted.id, title: pasted.title, kind: pasted.kind, folder: where, ...(elsewhere ? { move: true } : {}), ...(inSet.has(pasted.id) ? { in_set: true } : {}) }];
+      return [{ item_id: pasted.id, title: pasted.title, kind: brickOf(pasted.kind, pasted.ref), folder: where, ...(elsewhere ? { move: true } : {}), ...(inSet.has(pasted.id) ? { in_set: true } : {}) }];
     }
     const q = fold(query.trim());
     const scored: { i: Item; s: number }[] = [];
@@ -998,7 +999,7 @@ export class Library {
     return scored
       .sort((a, b) => b.s - a.s || a.i.title.localeCompare(b.i.title))
       .slice(0, limit)
-      .map(({ i }) => ({ item_id: i.id, title: i.title, kind: i.kind, folder: i.folder_id ? names.get(i.folder_id) ?? null : null }));
+      .map(({ i }) => ({ item_id: i.id, title: i.title, kind: brickOf(i.kind, i.ref), folder: i.folder_id ? names.get(i.folder_id) ?? null : null }));
   }
 
   /**

@@ -194,9 +194,9 @@ export function mountMediatheque(app: Express, deps: MediathequeDeps): void {
       .set("Cache-Control", "no-store")
       .send(
         trPage(asset("mediatheque.html"))
-          .replace("{{TITLE}}", esc(title))
-          .replace("{{BOOT}}", JSON.stringify(boot).replace(/</g, "\\u003c"))
-          .replace("<!--theme-->", deps.themeCss ? themeStyle(deps.themeCss(a, folderId)) : ""),
+          .replace("{{TITLE}}", () => esc(title))
+          .replace("{{BOOT}}", () => JSON.stringify(boot).replace(/</g, "\\u003c"))
+          .replace("<!--theme-->", () => (deps.themeCss ? themeStyle(deps.themeCss(a, folderId)) : "")),
       );
   };
   app.get("/id/mediatheque", (req, res) => open(req, res, null));

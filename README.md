@@ -18,6 +18,7 @@ Pages, slide decks, documents and canvases made with Claude, ChatGPT or your own
 | **Deck** | Short slides, edited in place, ready to present. |
 | **Doc** | A text written together, with suggestions and comments. |
 | **Canvas** | An infinite board to lay out options side by side. |
+| **Workflow** | How an image or a video is made with AI: the steps, their prompts, models and results, linked from left to right. |
 | **Sheet** | Team lists and plannings, with table, kanban and timeline views. |
 
 Around the bricks:
