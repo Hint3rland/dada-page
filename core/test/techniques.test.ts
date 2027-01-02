@@ -9,7 +9,8 @@ import { LogMailer } from "../src/mail.ts";
 import type { Media } from "../src/media.ts";
 import type { MediaAccess } from "../src/media-access.ts";
 import type { Mediatheque } from "../src/mediatheque.ts";
-import { Techniques, adviceOn, readRecipe } from "../src/techniques.ts";
+import { readStages, refuseSecrets, remarksOn } from "../src/technique-stages.ts";
+import { Techniques, adviceOn, readRecipe, type Recipe, type Stage } from "../src/techniques.ts";
 import { Browser, connectAgent, fakeBridge, signInWithCode } from "./helpers.ts";
 
 /**
@@ -20,6 +21,9 @@ const PORT = 4955;
 const base = `http://localhost:${PORT}`;
 const RESOURCE = `${base}/connect/mcp`;
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+/** Another picture: what a technique already has is not copied again. */
+const PNG_2 = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGM8EWXDwMDAxMDAwMDAAAARHgFi9cbRPQAAAABJRU5ErkJggg==";
+const PNG_3 = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAFklEQVR4nGMUiVrAwMDAxMDAwMDAAAAMRgESCxsD7wAAAABJRU5ErkJggg==";
 type Json = Record<string, any>;
 
 const RECIPE = {
@@ -41,29 +45,105 @@ const RECIPE = {
   prompt: "Turn this render into a photograph. Material: [la matière]. Light: [La lumière].",
 };
 
+/** One stage, as an agent sends it. */
+const LIGHT = {
+  title: "Poser la lumière",
+  result: "Une image fixe de l'objet, éclairée.",
+  why: "Une seule lampe donne une ombre nette, et l'œil croit à la photo.",
+  how: [{ name: "Lampe", value: "40 W, à 30 cm, à gauche" }],
+  trap: "Deux lampes : l'ombre se dédouble.",
+  approval: "La personne, sur l'image fixe.",
+};
+
 describe("a recipe an agent sends", () => {
   it("is read strictly, and says what would make it easier to use again", () => {
     expect(() => readRecipe({ title: "x" })).toThrow("summary is missing");
     expect(() => readRecipe({ ...RECIPE, result: "danse" })).toThrow("result must be one of");
     const whole = readRecipe(RECIPE);
-    expect(adviceOn(whole, ["Vitrines"], true)).toEqual([expect.stringContaining("Not noted: the agent")]);
+    expect(adviceOn(whole, ["Vitrines"], true)).toEqual([expect.stringContaining("a flat list of steps"), expect.stringContaining("Not noted: the agent, how long it takes")]);
     const poor = readRecipe({ title: "Les vitrines en photo", summary: "Pour Vitrines.", result: "image", choices: [{ name: "Le lieu" }], prompt: "A photo." });
     const advice = adviceOn(poor, ["Vitrines", "Or"], false).join("\n");
     expect(advice).toContain('still names "Vitrines"');
     expect(advice).toContain("[Le lieu]");
-    expect(advice).toContain("There is no step");
+    expect(advice).toContain("There is no stage");
     expect(advice).toContain("There is no picture");
     // Part of another word is not the project's name.
     expect(adviceOn(whole, ["Rend"], true).join()).not.toContain("still names");
   });
 
   it("keeps what is not sent when it changes, line by line for the stack", () => {
-    const before = readRecipe(RECIPE);
+    const before = readRecipe(RECIPE) as Recipe;
     const after = readRecipe({ untried: null, stack: { cost: "12 crédits" } }, before);
     expect(after.title).toBe(before.title);
     expect(after.untried).toBeNull();
     expect(after.stack.software).toEqual(before.stack.software);
     expect(after.stack.cost?.tested_with).toBe("12 crédits");
+  });
+});
+
+describe("the stages an agent sends", () => {
+  const about = { tools: ["Blender"], names: ["Vitrines"], visual: true };
+  const read = (stages: unknown, before?: Stage[]) => readStages(stages, before) as Stage[];
+
+  it("are refused in one go, with every question that has no answer", () => {
+    const said = (stages: unknown) => {
+      try {
+        readStages(stages);
+        return "";
+      } catch (e) {
+        return (e as Error).message;
+      }
+    };
+    const all = said([{ title: "Poser la lumière", result: "Une image fixe" }, { ...LIGHT, title: "Autre", trap: "" }]);
+    expect(all).toContain("Nothing was saved");
+    for (const q of ["why", "how", "trap", "approval"]) expect(all).toContain(`Stage 1 "Poser la lumière", ${q}:`);
+    expect(all).toContain('Stage 2 "Autre", trap:');
+    expect(all).not.toContain('Stage 2 "Autre", why:');
+    // « Nobody noted it » is an answer, never for what it makes.
+    expect(read([{ ...LIGHT, trap: "not noted", approval: "Pas noté." }])[0]).toMatchObject({ trap: null, approval: null });
+    expect(said([{ ...LIGHT, result: "not noted" }])).toContain("result: what comes out?");
+    expect(said([{ ...LIGHT, how: [{ name: "Lampe" }] }])).toContain("how.value is missing");
+    expect(said(Array.from({ length: 13 }, (_, i) => ({ ...LIGHT, title: `Étape ${i}` })))).toContain("12 at most");
+  });
+
+  it("change one by one, keep their id, and are never lost in silence", () => {
+    const [light, photo] = read([LIGHT, { ...LIGHT, title: "Passer en photo" }]) as [Stage, Stage];
+    expect(light.id).toMatch(/^st_[a-f0-9]{10}$/);
+    // Only what is sent changes; the other stage stays, in its place.
+    const one = read([{ id: photo.id, trap: "Les bords bougent." }], [light, photo]);
+    expect(one).toEqual([light, { ...photo, trap: "Les bords bougent." }]);
+    // The same title is the same stage.
+    expect(read([{ ...LIGHT, why: "Une autre raison, plus claire que la première." }], [light, photo])[0]!.id).toBe(light.id);
+    // The whole list gives the order; a new one needs it.
+    expect(read([{ id: photo.id }, { id: light.id }], [light, photo]).map((s) => s.id)).toEqual([photo.id, light.id]);
+    expect(() => read([{ ...LIGHT, title: "Nouvelle" }], [light, photo])).toThrow("send the whole list");
+    expect(read([{ id: light.id }, { ...LIGHT, title: "Nouvelle" }, { id: photo.id }], [light, photo]).map((s) => s.title)).toEqual([light.title, "Nouvelle", photo.title]);
+    expect(read([{ id: light.id, remove: true }], [light, photo])).toEqual([photo]);
+    expect(() => read([{ id: "st_0000000000" }], [light])).toThrow("There is no stage st_0000000000");
+    expect(() => read([{ id: light.id }, { id: light.id }], [light])).toThrow("twice");
+  });
+
+  it("come back when they are vague, and only those just written", () => {
+    const remarks = (stage: object, known: Stage[] = []) => remarksOn(read([stage], known), known, about).join("\n");
+    expect(remarks(LIGHT)).toContain("There is one stage only");
+    expect(remarks(LIGHT)).not.toContain("no number");
+    expect(remarks({ ...LIGHT, how: [{ name: "Carte", value: "Une carte fine" }] })).toContain("there is no number");
+    expect(remarks({ ...LIGHT, how: [{ name: "Lampe", value: "40 W" }, { name: "Carte", value: "Une carte fine" }] })).toContain('"Carte" says "fine", with no number');
+    // A word with its number, and a word inside another one, are clear.
+    expect(remarks({ ...LIGHT, how: [{ name: "Carte", value: "Fine : 0,2 mm" }, { name: "Fin", value: "Définir la finition" }] })).not.toContain('" says "');
+    expect(remarks({ ...LIGHT, why: "C'est mieux." })).toContain("is not a reason yet");
+    expect(remarks({ ...LIGHT, trap: "Oublier de relancer Blender." })).toContain("uses Blender, and nothing to start from");
+    expect(remarks({ ...LIGHT, files: [{ name: "a.py", text: "import bpy\nbpy.open('/Users/someone/film.blend')" }] })).toContain('a.py, line 2: "/Users/someone/film.blend" exists on one computer only');
+    expect(remarks({ ...LIGHT, files: [{ name: "a.py", text: "# Vitrines" }] })).toContain('still names "Vitrines"');
+    expect(remarks(LIGHT)).toContain("No picture in stage 1");
+    const known = read([{ ...LIGHT, why: "Court." }]);
+    expect(remarksOn(read([{ id: known[0]!.id }], known), known, about)).toEqual([]);
+  });
+
+  it("never carry a key or a password", () => {
+    const keys = ["KEY = 'sk-" + "a1B2".repeat(8) + "'", 'password = "' + "correcthorse" + '9"', "-----BEGIN " + "PRIVATE KEY-----"];
+    for (const key of keys) expect(() => refuseSecrets(read([{ ...LIGHT, files: [{ name: "a.py", text: `import os\n${key}` }] }]), null)).toThrow("a.py, line 2, holds what looks like a key");
+    expect(() => refuseSecrets(read([{ ...LIGHT, files: [{ name: "a.py", text: 'key = os.environ["API_KEY"]\ntoken = ""\nsecret = "{your key here}"' }] }]), "A [style] photo.")).not.toThrow();
   });
 });
 
@@ -93,7 +173,7 @@ describe("the team's techniques", () => {
     const r = await fetch(`${base}${path}`, { method, headers: { authorization: `Bearer ${noraAgent}`, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
     return { status: r.status, body: (await r.json()) as Json };
   };
-  const upload = async (who: string, name: string) => (await call(who, "/id/api/media/files", { name, data_base64: PNG })).body as { id: string; url: string };
+  const upload = async (who: string, name: string, data = PNG) => (await call(who, "/id/api/media/files", { name, data_base64: data })).body as { id: string; url: string };
   const view = async (who: string, path: string) => {
     const r = await browsers[who]!.get(path);
     return { status: r.status, html: await r.text() };
@@ -136,7 +216,7 @@ describe("the team's techniques", () => {
     expect(t).toMatchObject({ title: RECIPE.title, version: 1, uses: 0, rating: null, born_in: { id: windows, name: "Vitrines" }, created_by: { name: "Nora" }, can_change: true });
     expect(t.created_agent).toContain("Aide de Nora");
     expect(t.stack.agent.tested_with).toContain("Aide de Nora");
-    expect(r.body.advice).toEqual([]);
+    expect(r.body.advice).toEqual([expect.stringContaining("a flat list of steps"), expect.stringContaining("how long it takes")]);
     // Its picture is its own copy: the first file can go.
     expect(t.picture.url).not.toContain(pic.id);
     expect((await fetch(`${base}${t.picture.url}`)).status).toBe(200);
@@ -260,9 +340,153 @@ describe("the team's techniques", () => {
     await byAgent(`/id/api/techniques/${t}`, undefined, "DELETE");
   });
 
+  describe("written in stages", () => {
+    const files = () => (store.db.prepare("SELECT COUNT(*) AS n FROM media_files").get() as { n: number }).n;
+    const text = async (url: string) => {
+      const r = await fetch(`${base}${url}`);
+      return { type: r.headers.get("content-type"), policy: r.headers.get("content-security-policy"), body: await r.text() };
+    };
+    const { steps: _steps, watch: _watch, prompt: _prompt, ...rest } = RECIPE;
+    const SCRIPT = "import bpy\nPOWER = 40\n";
+    let t = "";
+    let stages: Json[] = [];
+    const staged = async (more: Json = {}) => {
+      const [good, bad] = [await upload("Nora", "nette.png"), await upload("Nora", "double.png", PNG_2)];
+      return {
+        ...rest,
+        title: "Éclairer un petit objet",
+        time: "2 heures",
+        stages: [
+          { ...LIGHT, files: [{ name: "lumiere.py", text: SCRIPT, note: "Pose la lampe" }], accepted: { picture: good.url, caption: "Une seule ombre" }, refused: { picture: bad.id, caption: "Deux ombres" } },
+          { ...LIGHT, title: "Passer en photo", prompt: "A photo of [La matière] {{0}}", accepted: { picture: good.id, label: "Après" } },
+        ],
+        ...more,
+      };
+    };
+
+    it("is saved with its own pictures and files, or not at all", async () => {
+      const input = await staged();
+      const before = files();
+      const thin = { ...input, stages: [{ ...input.stages[0], why: undefined }, { ...input.stages[1], how: [{ name: "Carte", value: "fine" }] }] };
+      const no = await byAgent("/id/api/techniques", thin);
+      expect([no.status, no.body.code]).toEqual([422, "incomplete"]);
+      const vague = await byAgent("/id/api/techniques", { ...thin, stages: [input.stages[0], thin.stages[1]] });
+      expect([vague.status, vague.body.code]).toEqual([422, "unclear"]);
+      expect(vague.body.error).toContain('Stage 2 "Passer en photo", how: there is no number');
+      expect(vague.body.error).toContain("checked: true");
+      const key = await byAgent("/id/api/techniques", { ...input, checked: true, stages: [{ ...input.stages[0], files: [{ name: "a.py", text: `K = "AKIA${"A1".repeat(8)}"` }] }] });
+      expect([key.status, key.body.code]).toEqual([422, "secret"]);
+      // A file that does not exist, after others were copied: nothing stays behind.
+      expect((await byAgent("/id/api/techniques", { ...input, stages: [input.stages[0], { ...input.stages[1], files: [{ file: `med_${"0".repeat(32)}` }] }] })).status).toBe(404);
+      expect(files()).toBe(before);
+
+      const r = await byAgent("/id/api/techniques", input);
+      expect(r.status).toBe(201);
+      expect(r.body.advice).toEqual([expect.stringContaining("There is no picture")]);
+      t = r.body.technique.id;
+      stages = r.body.technique.stages;
+      expect(stages).toMatchObject([
+        { title: LIGHT.title, why: LIGHT.why, how: LIGHT.how, files: [{ name: "lumiere.py", note: "Pose la lampe", text: true, bytes: SCRIPT.length }], accepted: { caption: "Une seule ombre", label: null }, refused: { caption: "Deux ombres" }, gaps: [] },
+        { title: "Passer en photo", prompt: "A photo of [La matière] {{0}}", accepted: { label: "Après" }, refused: null },
+      ]);
+      // The same picture twice is one copy. The script opens as a text, never as something a browser runs.
+      expect(files()).toBe(before + 3);
+      expect(await text(stages[0]!.files[0].url)).toMatchObject({ type: "text/plain; charset=utf-8", policy: expect.stringContaining("sandbox"), body: SCRIPT });
+      expect((await call("Sam", `/id/api/techniques/${t}/file?name=Lumiere.py`)).body.file).toMatchObject({ name: "lumiere.py", text: SCRIPT });
+      expect((await call("Sam", `/id/api/techniques/${t}/file?name=autre.py`)).body.error).toContain("Its files: lumiere.py");
+      expect((await call("Léa", `/id/api/techniques/${t}/file?name=lumiere.py`)).status).toBe(403);
+      expect((await call("Sam", "/id/api/techniques?q=petit")).body.techniques).toMatchObject([{ id: t, stage_count: 2, file_count: 1, made_again: 0 }]);
+    });
+
+    it("changes one stage without losing the others, nor copying twice", async () => {
+      const before = files();
+      const [light, photo] = stages as [Json, Json];
+      const key = await byAgent(`/id/api/techniques/${t}`, { prompt: `Use AKIA${"A1".repeat(8)}` }, "PATCH");
+      expect([key.status, key.body.code]).toEqual([422, "secret"]);
+      const one = await byAgent(`/id/api/techniques/${t}`, { stages: [{ id: light.id, trap: "Un mur clair renvoie la lumière." }], change: "Le mur" }, "PATCH");
+      expect(one.body.technique).toMatchObject({ version: 2, stages: [{ id: light.id, trap: "Un mur clair renvoie la lumière.", why: LIGHT.why, files: [{ name: "lumiere.py" }] }, { id: photo.id }] });
+      // The same script, the same picture sent again: nothing new.
+      const again = await byAgent(`/id/api/techniques/${t}`, { stages: [{ id: light.id, files: [{ name: "lumiere.py", text: SCRIPT, note: "Pose la lampe" }], accepted: { picture: light.accepted.url, caption: "Une seule ombre" } }] }, "PATCH");
+      expect(again.body.technique.version).toBe(2);
+      expect(files()).toBe(before);
+      const next = await byAgent(`/id/api/techniques/${t}`, { stages: [{ id: light.id, files: [{ name: "lumiere.py", text: "POWER = 60\n" }] }], checked: true }, "PATCH");
+      expect(next.body.technique.version).toBe(3);
+      // The version before still has its own script.
+      const old = (await call("Sam", `/id/api/techniques/${t}?version=2`)).body.technique.stages[0].files[0];
+      expect((await text(old.url)).body).toBe(SCRIPT);
+      // An agent that only knows the flat list does not break the stages.
+      const flat = await byAgent(`/id/api/techniques/${t}`, { steps: ["Tout refaire."] }, "PATCH");
+      expect([flat.status, flat.body.error]).toEqual([400, expect.stringContaining("written in stages")]);
+      expect((await byAgent(`/id/api/techniques/${t}`, { untried: "le verre" }, "PATCH")).body.technique).toMatchObject({ version: 4, untried: "le verre", stages: [{ id: light.id }, { id: photo.id }] });
+    });
+
+    it("asks before the team gets a file or a picture of a closed project", async () => {
+      const pic = await upload("Nora", "plan-secret.png", PNG_3);
+      const filed = await call("Nora", "/id/api/mediatheque/items", { file_id: pic.id, folder_id: secret });
+      await expect.poll(async () => (await call("Nora", `/id/api/mediatheque/items/${filed.body.id}`)).body.preview_state, { timeout: 8000 }).not.toMatch(/pending|working/);
+      const send = (who: "agent" | "Camille", more: Json) => {
+        const body = { stages: [{ id: stages[1]!.id, ...more.stage }], ...more.with };
+        return who === "agent" ? byAgent(`/id/api/techniques/${t}`, body, "PATCH") : call(who, `/id/api/techniques/${t}`, body, "PATCH");
+      };
+      const before = files();
+      expect((await send("agent", { stage: { files: [{ file: pic.id }] } })).body.code).toBe("closed_file");
+      expect((await send("agent", { stage: { refused: { picture: pic.id } } })).body.code).toBe("closed_picture");
+      // One yes is not the other.
+      expect((await send("agent", { stage: { files: [{ file: pic.id }] }, with: { share_picture: true } })).body.code).toBe("closed_file");
+      expect(files()).toBe(before);
+      // Someone who is not in the project cannot take its file, whatever they say.
+      expect((await call("Sam", "/id/api/techniques", { ...(await staged({ title: "Le plan" })), checked: true, share_files: true, stages: [{ ...LIGHT, files: [{ file: filed.body.id }] }] })).status).toBe(404);
+      const yes = await send("agent", { stage: { files: [{ file: pic.id, name: "plan.png", note: "Le cadrage" }] }, with: { share_files: true, checked: true } });
+      expect(yes.body.technique.stages[1].files).toMatchObject([{ name: "plan.png", note: "Le cadrage", text: false }]);
+      expect(yes.body.technique.stages[1].files[0].id).not.toBe(pic.id);
+    });
+
+    it("keeps what was missing on its stage, until a version answers it", async () => {
+      const rate = (who: string, body: Json) => call(who, `/id/api/techniques/${t}/rate`, body);
+      const r = await rate("Sam", { subject: "Une tasse", stuck: [{ stage: 1, missing: "La taille de la lampe" }, { stage: "passer en photo", missing: "Le format de l'image" }] });
+      expect(r.body.technique).toMatchObject({ made_again: 1, stages: [{ gaps: [{ missing: "La taille de la lampe", by: "Sam", solved: null }] }, { gaps: [{ missing: "Le format de l'image" }] }] });
+      // Said twice, kept once.
+      await rate("Sam", { stuck: [{ stage: stages[0]!.id, missing: "la taille de la lampe" }] });
+      expect((await call("Nora", `/id/api/techniques/${t}`)).body.technique.stages[0].gaps).toHaveLength(1);
+      expect((await rate("Sam", { stuck: [{ stage: 7, missing: "x" }] })).body.error).toContain('1. "Poser la lumière"');
+      expect((await rate("Sam", { stuck: [{ stage: 1, missing: "La lampe de Vitrines" }] })).status).toBe(422);
+      expect((await rate("Léa", { stuck: [{ stage: 1, missing: "x" }] })).status).toBe(403);
+
+      const gap = r.body.technique.stages[0].gaps[0].id;
+      expect((await call("Sam", `/id/api/techniques/${t}`, { solved: [gap] }, "PATCH")).status).toBe(403);
+      expect((await byAgent(`/id/api/techniques/${t}`, { solved: ["gap_none"] }, "PATCH")).status).toBe(400);
+      const light = (await call("Nora", `/id/api/techniques/${t}`)).body.technique.stages[0];
+      const fixed = await byAgent(`/id/api/techniques/${t}`, { stages: [{ id: light.id, how: [...light.how, { name: "Taille", value: "5 cm" }] }], solved: [gap] }, "PATCH");
+      const { version } = fixed.body.technique;
+      expect(fixed.body.technique.stages[0].gaps).toMatchObject([{ solved: { version } }]);
+
+      const { html } = await view("Nora", `/id/techniques/${t}`);
+      expect(html).toContain("L'agent de Sam a bloqué ici : La taille de la lampe. Corrigé le ");
+      expect(html).toContain("L'agent de Sam a bloqué ici : Le format de l&#39;image. Pas encore corrigé.");
+      expect(html).toContain("1 manque signalé");
+    });
+
+    it("shows each stage, and gives the whole of it to an agent that is not connected", async () => {
+      const { html } = await view("Sam", `/id/techniques/${t}?embed=1`);
+      for (const said of ["1. Poser la lumière", "Pourquoi", "Le piège", "Qui dit oui", "40 W, à 30 cm, à gauche", "Refusé", "Accepté", "Après", "lumiere.py", "<mark>La matière</mark>", "2 heures", "9 crédits par image", "Refait une fois."]) expect(html).toContain(said);
+      const given = /<textarea hidden class="tq-text"[^>]*>([\s\S]*?)<\/textarea>/.exec(html)![1]!;
+      expect(given).toContain("Le piège : Un mur clair renvoie la lumière.");
+      expect(given).toMatch(new RegExp(`- lumiere.py : ${base}/id/media/med_[a-f0-9]{32}/lumiere.py`));
+      expect(given).toContain("Il manquait à un autre agent : Le format de l&#39;image");
+      const list = (await view("Sam", "/id/techniques")).html;
+      expect(list).toContain("2 étapes, 2 fichiers. Refait une fois.");
+      // A first technique turned into stages: its flat list goes, and the agent is told where it stays.
+      const old = (await byAgent("/id/api/techniques", { ...RECIPE, title: "Une ancienne" })).body.technique.id as string;
+      const turned = await byAgent(`/id/api/techniques/${old}`, { stages: [LIGHT], checked: true }, "PATCH");
+      expect(turned.body.technique).toMatchObject({ version: 2, steps: [], watch: [], stages: [{ title: LIGHT.title }] });
+      expect(turned.body.advice[0]).toContain("Version 1 keeps it");
+      for (const x of [old, t]) await byAgent(`/id/api/techniques/${x}`, undefined, "DELETE");
+    });
+  });
+
   it("keeps what someone else changed while a picture is copied", async () => {
     const media = { get: (_: unknown, f: string) => ({ id: f, name: "x.png", mime: "image/png", state: "complete" }), duplicate: () => ({ id: "med_copy" }), remove: () => {} };
-    const alone = new Techniques(store.db, lib, media as unknown as Media, { byFile: () => null } as unknown as Mediatheque, { openToTeam: () => true } as unknown as MediaAccess);
+    const alone = new Techniques(store.db, lib, media as unknown as Media, { byFile: () => null } as unknown as Mediatheque, { openToTeam: () => true, mayTake: () => true } as unknown as MediaAccess);
     const { technique } = await alone.create(owner, { agent: null }, { ...RECIPE, title: "À deux" });
     const picture = alone.change(owner, { agent: null }, technique.id, { picture: `med_${"a".repeat(32)}` });
     await alone.change(owner, { agent: null }, technique.id, { summary: "Le nouveau but." });
@@ -273,14 +497,15 @@ describe("the team's techniques", () => {
 
   it("draws the gallery and the page, with the text to paste in any agent", async () => {
     const list = await view("Sam", "/id/techniques");
-    expect(list.html).toContain("Utilisé 4 fois");
-    expect(list.html).toContain('data-tools="blender"');
-    expect(list.html).toContain("Mon ordinateur suffit");
+    expect(list.html).toContain("Refait 3 fois.");
+    expect(list.html).toContain("dis à ton agent");
+    // A short list needs no search.
+    expect(list.html).not.toContain("tq-find");
     const { status, html } = await view("Sam", `/id/techniques/${id}?embed=1`);
     expect(status).toBe(200);
     expect(html).toContain('<link rel="up" href="/id/techniques">');
     expect(html).toContain("<mark>la matière</mark>");
-    expect(html).toContain("Testé avec Blender 5.2.1, gratuit.");
+    expect(html).toContain("<dd>Blender 5.2.1, gratuit.</dd>");
     expect(html).toContain("Et un essai dans un projet que tu ne vois pas.");
     expect(html).toContain("Suis ce skill avec moi : Du rendu 3D à la vraie photo");
     expect(html).toContain("- La matière : {{0}}");
@@ -289,17 +514,17 @@ describe("the team's techniques", () => {
     expect((await view("Sam", "/id/techniques/tec_none")).status).toBe(404);
     // What the page says after a click is in the person's language too.
     const english = await (await fetch(`${base}/id/techniques/${id}`, { headers: { cookie: `${browsers.Sam!.cookie}; dada-lang=en` } })).text();
-    expect(english).toContain('data-done="Copied');
+    expect(english).toContain("Copy for my agent");
     expect(english).not.toContain("Copié");
     // A link an agent gave opens inside the app.
     const link = await fetch(`${base}/id/techniques/${id}`, { redirect: "manual", headers: { cookie: browsers.Sam!.cookie, "sec-fetch-dest": "document" } });
     expect(link.headers.get("location")).toBe(`/review/projets?p=${encodeURIComponent(`/id/techniques/${id}`)}`);
   });
 
-  it("says what nobody noted, and never lets a text become code", async () => {
+  it("does not fill the page with what nobody noted, and never lets a text become code", async () => {
     const r = await call("Sam", "/id/api/techniques", { title: "<b>Gras</b>", summary: "Un <script>essai</script>.", result: "text", prompt: "Écris [le ton] <img>", choices: [{ name: "Le ton", examples: ['"><i>'] }] });
     const { html } = await view("Sam", `/id/techniques/${r.body.technique.id}`);
-    expect(html).toContain("N'a pas été noté");
+    expect(/<article[\s\S]*<\/article>/.exec(html)![0]).not.toMatch(/pas été noté|undefined|null/);
     expect(html).not.toContain("<b>Gras</b>");
     expect(html).not.toContain("<script>essai");
     expect(html).not.toContain("<img>");
