@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{TITLE}} · Workflow</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2032%2032%22%3E%3Crect%20width%3D%2232%22%20height%3D%2232%22%20rx%3D%227%22%20fill%3D%22%23c2399b%22/%3E%3Cg%20transform%3D%22translate%284.5%204.5%29%20scale%281.278%29%22%20fill%3D%22none%22%20stroke%3D%22%23fff%22%20stroke-width%3D%221.6%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Crect%20x%3D%222.4%22%20y%3D%222.9%22%20width%3D%224.2%22%20height%3D%224.2%22%20rx%3D%221.3%22/%3E%3Crect%20x%3D%222.4%22%20y%3D%2210.9%22%20width%3D%224.2%22%20height%3D%224.2%22%20rx%3D%221.3%22/%3E%3Crect%20x%3D%2211.4%22%20y%3D%226.9%22%20width%3D%224.2%22%20height%3D%224.2%22%20rx%3D%221.3%22/%3E%3Cpath%20d%3D%22M6.6%205H8a1.4%201.4%200%200%201%201.4%201.4v1.2A1.4%201.4%200%200%200%2010.8%209h.6M6.6%2013H8a1.4%201.4%200%200%200%201.4-1.4v-1.2A1.4%201.4%200%200%201%2010.8%209%22/%3E%3C/g%3E%3C/svg%3E">
+<!-- The bar, the menus, the zoom and the colours are the canvas's own. -->
+<link rel="stylesheet" href="/id/canvas-app/board.css">
+<link rel="stylesheet" href="/id/canvas-app/workflow.css">
+<!--theme-->
+<script type="application/json" id="boot">{{BOOT}}</script>
+<link rel="stylesheet" href="/id/nav.css">
+</head>
+<body>
+<div class="flow">
+  <header class="top">
+    <a class="b icon" id="back" data-dada-nav-extra aria-label="Retour à la bibliothèque" title="Retour"><i data-i="back"></i></a>
+    <div class="crumb" data-dada-nav-title><i data-i="workflow" class="k"></i><span class="folder" id="folder"></span><input id="title" aria-label="Nom du workflow" maxlength="200" spellcheck="false"></div>
+    <div data-dada-nav-slot></div>
+    <span class="here-slot" id="hereSlot"></span>
+    <span role="status"><button class="b state" id="state" hidden></button></span>
+    <span class="sync" id="sync"></span>
+    <button class="b primary" id="shareBtn" aria-label="Partager"><i data-i="share"></i>Partager</button>
+    <button class="b icon" id="exportBtn" aria-label="Exporter" data-tip="Exporter (Markdown)"><i data-i="dots"></i></button>
+  </header>
+  <div class="body">
+    <main class="stage" id="stage">
+      <div class="dots" id="dots"></div>
+      <div class="world" id="world"><svg class="links" id="links" aria-hidden="true"></svg></div>
+      <div class="empty" id="empty"><div><b>Workflow vide</b>Ajoute une première étape,<br>ou demande à ton agent de copier un workflow ici.</div></div>
+    </main>
+    <div class="hud tools" role="toolbar" aria-label="Outils">
+      <button class="b" id="addBtn" aria-haspopup="menu"><i data-i="plus"></i>Ajouter une étape</button>
+      <button class="b" id="verBtn" aria-haspopup="menu"><i data-i="clock"></i>Versions</button>
+    </div>
+    <div class="hud zoom">
+      <button class="b icon" id="zOut" aria-label="Dézoomer"><i data-i="minus"></i></button>
+      <span class="pct" id="pct">100 %</span>
+      <button class="b icon" id="zIn" aria-label="Zoomer"><i data-i="plus"></i></button>
+      <button class="b" id="zFit" title="Tout voir (⇧1)">Tout voir</button>
+    </div>
+    <aside class="panel" id="panel" aria-label="Étape" hidden></aside>
+  </div>
+  <div class="hud toast" id="toast" role="status"><span id="toastText"></span><button class="b" id="toastUndo"></button></div>
+</div>
+<div class="menu" id="menu" role="menu"></div>
+<script src="/id/here.js"></script>
+<script src="/id/canvas-app/workflow.js"></script>
+<script src="/id/export-menu.js" defer></script>
+<script src="/id/share.js" defer></script>
+<script src="/id/nav.js" defer></script>
+</body>
+</html>

@@ -135,7 +135,7 @@ table.grid{border-collapse:separate;border-spacing:0;font-size:13.5px;min-width:
 .c-green{background:var(--t-green);color:var(--t-green-i)}.c-blue{background:var(--t-blue);color:var(--t-blue-i)}
 .c-purple{background:var(--t-purple);color:var(--t-purple-i)}.c-pink{background:var(--t-pink);color:var(--t-pink-i)}
 .c-red{background:var(--t-red);color:var(--t-red-i)}
-.k-write{color:var(--d-write)}.k-deck{color:var(--d-deck)}.k-page{color:var(--d-web)}.k-board{color:var(--d-canvas)}.k-sheet{color:var(--d-sheet)}
+.k-write{color:var(--d-write)}.k-deck{color:var(--d-deck)}.k-page{color:var(--d-web)}.k-board{color:var(--d-canvas)}.k-workflow{color:#c2399b}.k-sheet{color:var(--d-sheet)}
 
 /* avatars */
 .av{width:20px;height:20px;border-radius:50%;display:inline-grid;place-items:center;font-size:10px;font-weight:600;color:#fff;flex:none;line-height:1}

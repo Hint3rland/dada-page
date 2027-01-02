@@ -714,10 +714,10 @@ function drawSide() {
     : o.where === "place" ? at(esc(o.label || tr("Stockage du projet")), o.path || "")
     : o.where === "page" ? at(tr`Dans la page${o.label ? tr` « ${esc(o.label)} »` : ""}`)
     : at(tr("Pas gardé"));
-  const KIND_USE = { page: "Web", deck: "Deck", write: "Doc", board: "Canvas", sheet: "Sheet" };
+  const KIND_USE = { page: "Web", deck: "Deck", write: "Doc", board: "Canvas", workflow: "Workflow", sheet: "Sheet" };
   // A place to open: a real link, so a new tab works too. The small arrow says it leads somewhere else.
   const go = (href, label, small = "") => (href ? `<a class="val go" href="${esc(href)}" target="_top"><span>${esc(label)}${small ? `<small>${small}</small>` : ""}</span>${ic("go")}</a>` : `<span class="val">${esc(label)}</span>`);
-  const uses = (m.used_in || []).map((u) => go(u.link, u.title, KIND_USE[u.kind] || "")).join("");
+  const uses = (m.used_in || []).map((u) => go(u.link, u.title, KIND_USE[/^wfl_/.test(u.ref) ? "workflow" : u.kind] || "")).join("");
   // Its project, then its folder inside the project.
   const way = [];
   for (let f = BOOT.folders.find((x) => x.id === m.folder_id); f && way.length < 40; f = BOOT.folders.find((x) => x.id === f.parent_id)) way.unshift(f);

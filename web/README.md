@@ -186,3 +186,11 @@ Always rebuild `dist/web` before deploying.
 - « Réglages > Pages publiques », its text for an agent and the « Accès » of a page count both: the page's own address and the link of the window. Core gives the second one (`shared` in `/id/api/library/tree`).
 - To ship: core first, then this server. With an older core, the old window shows.
 - Check: `tests/browser/dada-share.ts` with core's `test/dev-nav.ts`.
+
+## Patch 0155 (2 Jan): the Workflow, a kind of its own
+
+- « Nouveau › Workflow » makes one and opens it in the pages column. Core files it as a Canvas: only its id (`wfl_`) tells them apart. Here it has its own name, icon and colour, in the gallery, the list, the feed, the archives and a folder's card.
+- Its cover is the picture of its last AI step that has one. Without one, its icon.
+- The « Nouveau » menu closes when a Canvas, a Workflow or a Sheet opens beside it. Before, it stayed open.
+- To ship: core first, then this server. An older core makes a Canvas instead.
+- Check: `tests/browser/dada-workflow.ts` with core's `test/dev-nav.ts`.

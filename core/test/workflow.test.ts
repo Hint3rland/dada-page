@@ -329,6 +329,24 @@ describe("a workflow over HTTP: the same rights as a canvas, and never a public 
     expect(html).toMatch(/k-workflow">⧟<\/span><span class="ft">Film du quai<\/span><span class="fk">Workflow</);
   });
 
+  it("opens in its own page, and is called a workflow where pages are listed", async () => {
+    const html = await (await people.camille.get(`/id/canvas/${id}`)).text();
+    expect(html).toContain("/id/canvas-app/workflow.js");
+    expect(html).not.toContain("/id/canvas-app/board.js");
+    expect(html).toContain('"can":"edit"');
+    expect(await (await people.lea.get(`/id/canvas/${id}`)).text()).toContain('"can":"view"');
+    for (const file of ["workflow.js", "workflow.css"]) expect((await people.camille.get(`/id/canvas-app/${file}`)).status).toBe(200);
+    expect((await people.camille.get("/id/canvas-app/workflow.html")).status).toBe(404);
+    const missing = await people.camille.get("/id/canvas/wfl_rien");
+    expect([missing.status, await missing.text()]).toEqual([404, expect.stringContaining("Ce workflow est introuvable")]);
+    // A canvas keeps its own page and its own name.
+    const board = (await as("camille", "/id/api/canvas", { title: "Croquis du quai", folder_id: project })).body.canvas.id as string;
+    expect(await (await people.camille.get(`/id/canvas/${board}`)).text()).toContain("/id/canvas-app/board.js");
+    const set = lib.createFolder({ userId: store.userByEmail("camille@studio.test")!.id, workspaceId: team, role: "owner" }, { name: "Onglets", parentId: project }).id;
+    const found = (await as("camille", `/id/api/library/folders/${set}/set/candidates?q=quai`)).body.pages as Json[];
+    expect(found.map((p) => [p.title, p.kind])).toEqual([["Croquis du quai", "board"], ["Film du quai", "workflow"]]);
+  });
+
   it("is closed outside its project, and a guest who only reads changes nothing", async () => {
     expect((await as("nora", `/id/api/canvas/${id}`)).status).toBe(404);
     expect((await people.nora.get(`/id/canvas/${id}`)).status).toBe(404);
