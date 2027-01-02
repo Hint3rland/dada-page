@@ -722,6 +722,12 @@ describe("a page shared by link", () => {
       const v = visitor();
       await prove(v, path, "ines@client.test");
       expect((await v.get(path)).status).toBe(200);
+      // Their cookie keeps the rule of before: another lock asks for a code again, even once the first one is back.
+      await api("camille", "write", { lock: "public" });
+      await api("camille", "write", { lock: "email" });
+      expect((await v.get(path)).status).toBe(401);
+      await prove(v, path, "ines@client.test");
+      expect((await v.get(path)).status).toBe(200);
       await api("camille", "write", { remove: "ines@client.test" });
       await invite("camille", "write", { to: ["ines@client.test"] });
       expect((await v.get(path)).status).toBe(401);
@@ -784,13 +790,16 @@ describe("a page shared by link", () => {
       await invite("camille", "write", { to: ["ines@client.test"], level: "edit" });
       await invite("camille", "sheet", { to: ["ines@client.test"] });
       await invite("camille", "board", { to: ["ines@client.test"] });
+      // Someone taken off a list before the update left a line behind, whatever the lock.
+      const left = store.db.prepare("INSERT INTO share_guests (link_id, email, opened_at) SELECT id, ?, '2026-01-01' FROM share_links WHERE kind = ?");
+      for (const kind of ["write", "sheet"]) left.run("paul@client.test", kind);
       store.db.exec("UPDATE share_links SET lock = 'password' WHERE kind = 'sheet'; UPDATE share_links SET active = 0 WHERE kind = 'board'; ALTER TABLE share_links DROP COLUMN allowed_before");
       new ShareLinks(store.db, {} as never);
       const rows = store.db.prepare("SELECT kind, allowed, allowed_before FROM share_links ORDER BY kind").all();
       const list = '["ines@client.test"]';
       expect(rows).toMatchObject([{ kind: "board", allowed: "[]", allowed_before: list }, { kind: "sheet", allowed: "[]", allowed_before: list }, { kind: "write", allowed: list, allowed_before: null }]);
       // Nothing is left of these invitations either: invited again, they are new.
-      expect(store.db.prepare("SELECT l.kind FROM share_guests g JOIN share_links l ON l.id = g.link_id").all()).toMatchObject([{ kind: "write" }]);
+      expect(store.db.prepare("SELECT l.kind, g.email FROM share_guests g JOIN share_links l ON l.id = g.link_id").all()).toMatchObject([{ kind: "write", email: "ines@client.test" }]);
       // Once only.
       store.db.exec("UPDATE share_links SET allowed = '[\"paul@client.test\"]' WHERE kind = 'sheet'");
       new ShareLinks(store.db, {} as never);

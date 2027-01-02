@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createReadStream, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
@@ -827,13 +827,26 @@ export class Techniques {
     }
     const from = this.findFile(viewer, f.from!);
     const name = f.name ? cleanName(f.name) : from.name;
-    const has = own.get(`${name}\n${(this.db.prepare("SELECT sha256 FROM media_files WHERE id = ?").get(from.id) as { sha256: string | null }).sha256}`);
+    const sum = (this.db.prepare("SELECT sha256 FROM media_files WHERE id = ?").get(from.id) as { sha256: string | null } | undefined)?.sha256;
+    const has = sum ? own.get(`${name}\n${sum}`) : undefined;
     if (has) return { file: has.file, name, bytes: has.bytes };
     if (input.share_files !== true && !this.access.openToTeam(from.id))
       throw new TechniqueError(409, `"${from.name}" comes from a project that is not open to the whole team, and a technique is. Ask the person if everyone in the team may have this file. If yes, call again with share_files: true. If not, leave it out.`, "closed_file");
-    if (from.mime.startsWith("text/")) refuseSecrets([[name, readFileSync(this.media.localPath(viewer.workspaceId, from.id)!, "utf8")]]);
+    if (/^(text\/|application\/x-subrip|image\/svg)/.test(from.mime)) await this.readForSecrets(viewer, from.id, name);
     const made = copies.keep(this.media.duplicate(viewer, from.id, name));
     return { file: made.id, name, bytes: made.bytes };
+  }
+  /** A text that was sent before. Piece by piece, as it can be long; the end of a piece is read again with the next one. */
+  private async readForSecrets(viewer: Viewer, id: string, name: string): Promise<void> {
+    const path = this.media.localPath(viewer.workspaceId, id);
+    if (!path) throw new TechniqueError(404, `"${name}" is not here any more.`);
+    let [end, above] = ["", 0];
+    for await (const piece of createReadStream(path, { encoding: "utf8", highWaterMark: 256 * 1024 }) as AsyncIterable<string>) {
+      const body = end + piece;
+      refuseSecrets([[name, body]], above);
+      end = body.slice(-1000);
+      above += body.slice(0, -1000).split("\n").length - 1;
+    }
   }
   private withCopies(draft: RecipeDraft, filed: Filed): Recipe {
     const gone = () => new TechniqueError(409, "Someone changed this technique at the same moment. Read it again, then send your change.");

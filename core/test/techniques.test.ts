@@ -142,7 +142,8 @@ describe("the stages an agent sends", () => {
 
   it("never carry a key or a password", () => {
     const keys = ["KEY = 'sk-" + "a1B2".repeat(8) + "'", 'password = "' + "correcthorse" + '9"', "-----BEGIN " + "PRIVATE KEY-----"];
-    const loose = ["API_KEY=9f8a7b6c5d4e3f2a", "mot de passe : supersecret123", "curl -H 'Authorization: Bearer " + "a1b2".repeat(6) + "'", "render --api-key 9f8a7b6c5d4e3f2a", "https://camille:supersecret@client.test/scene.zip"];
+    const loose = ["API_KEY=9f8a7b6c5d4e3f2a", "mot de passe : supersecret123", "curl -H 'Authorization: Bearer " + "a1b2".repeat(6) + "'", "render --api-key 9f8a7b6c5d4e3f2a", "https://camille:supersecret@client.test/scene.zip",
+      "Mot de passe : supersecret123.", "API_KEY=9f8a7b6c5d4e3f2a. Then render.", "render --api-key \"9f8a7b6c5d4e3f2a\"", "cli --token 'supersecret12345'", "TOKEN=hf_" + "a1B2".repeat(8), "token: 6f2c1d3e-1a2b-4c3d-9e8f-0123456789ab", "FAL_KEY=6f2c1d3e-1a2b-4c3d-9e8f-0123456789ab:9f8a", "Clé d'API : 9f8a7b6c5d4e3f2a", "sk-ant-" + "api03-" + "a1B2-c3_D4".repeat(4)];
     const check = (stage: object) => () => refuseSecrets(saidIn(read([{ ...LIGHT, ...stage }])));
     for (const key of [...keys, ...loose]) {
       expect(check({ files: [{ name: "a.py", text: `import os\n${key}` }] }), key).toThrow("a.py, line 2, holds what looks like a key");
@@ -154,13 +155,14 @@ describe("the stages an agent sends", () => {
     }
     // The name of a setting says what its value is.
     expect(check({ how: [{ name: "API key", value: "9f8a7b6c5d4e3f2a" }] })).toThrow("Stage 1, how holds");
-    for (const fine of ['key = os.environ["API_KEY"]\ntoken = ""\nsecret = "{your key here}"', "token = process.env.RENDER_TOKEN_2", "api_key = load_secret_v2024()", "API_KEY=$RENDER_KEY_2024", "max_tokens: 4096", "password: ask the person", "Key light: 40 W at 30 cm", "token: <your token 2024>"]) {
+    for (const fine of ['key = os.environ["API_KEY"]\ntoken = ""\nsecret = "{your key here}"', "token = process.env.RENDER_TOKEN_2", "api_key = load_secret_v2024()", "API_KEY=$RENDER_KEY_2024", "max_tokens: 4096", "password: ask the person", "Key light: 40 W at 30 cm", "token: <your token 2024>",
+      'shape_key = "mouth_open_01"', 'chroma_key = "green_screen"', 'primary_key = "workspace_id"', 'hot_key = "ctrl+shift+p"', 'file_key = "aBcD1234efGh5678IjKl90"', 'token: "color-primary-500"', "--design-token color-primary-500", "password = config_v2_auth.password"]) {
       expect(check({ files: [{ name: "a.py", text: fine }], why: fine, how: [{ name: "Réglage", value: fine }] }), fine).not.toThrow();
     }
   });
 
   it("are read for keys in no time, whatever the file holds", () => {
-    const long = ["-", "--a", "a-", "sk-", "token=", "token=a", "token=\"", "token ", "Bearer ", "Bearer a/", "://a:", "eyJ."].map((x) => ["a.txt", x.repeat(200_000 / x.length)] as const);
+    const long = ["-", "--a", "a-", "a1-", "a1", "sk-", "sk-a1-", "token=", "token=a", "token=a-", "token=a1-", "token=\"", "token ", "--token ", "secret=", "secret=a", "secret=a1 ", "secret='", "--secret a1 ", "api_key", "Bearer ", "Bearer a/", "://a:", "eyJ."].map((x) => ["a.txt", x.repeat(200_000 / x.length)] as const);
     for (const one of long) {
       const before = performance.now();
       refuseSecrets([one]);
@@ -174,9 +176,9 @@ describe("the stages an agent sends", () => {
     const has = (name: string, file: string) => ({ file, name, note: null, bytes: 1 });
     const [one, two] = read([LIGHT, { ...LIGHT, title: "Passer en photo" }]) as [Stage, Stage];
     const known = [one, { ...two, files: [has("lumiere.py", `med_${"a".repeat(32)}`)] }];
-    // The new one comes first, the one that was there second.
-    expect(() => read([{ id: one.id, files: [{ name: "Lumiere.py", text: "x = 2" }] }], known)).toThrow('Two files are called "lumiere.py"');
     expect(read([{ id: one.id, files: [{ file: `med_${"a".repeat(32)}` }] }], known)[0]!.files).toMatchObject([{ name: "lumiere.py" }]);
+    const twice = [{ ...LIGHT, files: [{ name: "a.py", text: "x = 1" }] }, { ...LIGHT, title: "Passer en photo", files: [{ name: "A.py", text: "x = 2" }] }];
+    expect(() => read(twice)).toThrow('Two files are called "A.py"');
   });
 });
 
@@ -487,6 +489,38 @@ describe("the team's techniques", () => {
       expect([clash.status, clash.body.error]).toEqual([400, expect.stringContaining("Two files are called")]);
       expect(files()).toBe(left + 1);
       await byAgent(`/id/api/techniques/${t}`, { stages: [{ id: stages[0]!.id, files: [{ name: "lumiere.py", text: "POWER = 60\n" }] }, { id: stages[1]!.id, refused: null }], checked: true }, "PATCH");
+    });
+
+    it("takes the script another stage has, and refuses another one under the same name", async () => {
+      const made = (await byAgent("/id/api/techniques", { ...(await staged({ title: "Le partage" })), stages: [{ ...LIGHT, files: [] }, { ...LIGHT, title: "Passer en photo", files: [{ name: "lumiere.py", text: SCRIPT }] }], checked: true })).body.technique;
+      const first = (text: string) => byAgent(`/id/api/techniques/${made.id}`, { stages: [{ id: made.stages[0].id, files: [{ name: "Lumiere.py", text }] }], checked: true }, "PATCH");
+      const before = files();
+      const clash = await first("x = 2");
+      expect([clash.status, clash.body.error]).toEqual([400, expect.stringContaining('Two files are called "lumiere.py"')]);
+      expect(files()).toBe(before);
+      const same = await byAgent(`/id/api/techniques/${made.id}`, { stages: [{ id: made.stages[0].id, files: [{ name: "lumiere.py", text: SCRIPT }] }], checked: true }, "PATCH");
+      expect(same.body.technique.stages[0].files[0].id).toBe(made.stages[1].files[0].id);
+      expect(files()).toBe(before);
+      await byAgent(`/id/api/techniques/${made.id}`, undefined, "DELETE");
+    });
+
+    it("reads a long text that was sent before, to its end", async () => {
+      const line = "00:01.000 --> 00:02.000\n";
+      const key = "API_KEY=9f8a7b6c5d4e3f2a\n";
+      const send = async (name: string, body: string) => {
+        const { id: file } = await upload("Nora", name, Buffer.from(body).toString("base64"));
+        return { file, r: await byAgent(`/id/api/techniques/${t}`, { stages: [{ id: stages[1]!.id, files: [{ file }] }], share_files: true, checked: true }, "PATCH") };
+      };
+      const before = (await call("Nora", `/id/api/techniques/${t}`)).body.technique.version;
+      // In the last lines, and where one piece ends and the next begins.
+      for (const above of [30_000, Math.floor((256 * 1024 - 7) / line.length)]) {
+        const { r } = await send("voix.vtt", `WEBVTT\n${line.repeat(above)}${key}`);
+        expect([r.status, r.body.code]).toEqual([422, "secret"]);
+        expect(r.body.error).toContain(`voix.vtt, line ${above + 2}, holds`);
+      }
+      expect((await send("voix.srt", `1\n${key}`)).r.body.code).toBe("secret");
+      expect((await send("plan.svg", `<svg xmlns="http://www.w3.org/2000/svg"><!-- ${key} --></svg>`)).r.body.code).toBe("secret");
+      expect((await call("Nora", `/id/api/techniques/${t}`)).body.technique.version).toBe(before);
     });
 
     it("keeps what was missing on its stage, until a version answers it", async () => {

@@ -203,8 +203,11 @@ export class ShareLinks {
     if (!db.prepare("SELECT 1 FROM pragma_table_info('share_links') WHERE name = 'allowed_before'").get()) {
       db.exec("ALTER TABLE share_links ADD COLUMN allowed_before TEXT");
       db.exec("UPDATE share_links SET allowed_before = allowed, allowed = '[]', levels = '{}' WHERE allowed <> '[]' AND (lock <> 'email' OR active = 0)");
-      // Invited again one day, they get a new e-mail and prove their address again.
-      for (const table of ["share_guests", "share_codes"]) db.exec(`DELETE FROM ${table} WHERE link_id IN (SELECT id FROM share_links WHERE allowed_before IS NOT NULL)`);
+      // Nothing stays of who is not on a list, now or since long: invited again one day, they get a new e-mail and prove their address again.
+      const lists = new Map((db.prepare("SELECT id, allowed FROM share_links").all() as { id: string; allowed: string }[]).map((l) => [l.id, JSON.parse(l.allowed) as string[]]));
+      for (const table of ["share_guests", "share_codes"])
+        for (const { link_id, email } of db.prepare(`SELECT link_id, email FROM ${table}`).all() as { link_id: string; email: string }[])
+          if (!emailAllowed(lists.get(link_id) ?? [], email)) db.prepare(`DELETE FROM ${table} WHERE link_id = ? AND email = ?`).run(link_id, email);
     }
     db.exec("CREATE INDEX IF NOT EXISTS share_guests_user ON share_guests(user_id) WHERE user_id IS NOT NULL");
   }
@@ -409,6 +412,8 @@ export class ShareLinks {
   /** The address this visitor proved with a code, while it is on the list. */
   proven(link: ShareLink, pass: Pass | null): string | null {
     if (pass === null || pass.link !== link.id || !(pass.until > Date.now()) || typeof pass.email !== "string" || !emailAllowed(link.allowed, pass.email)) return null;
+    // A cookie of before the proofs keeps the rule of before: a new lock, or a new password, asks for a code again.
+    if (!pass.proof && pass.version !== link.lock_version) return null;
     return this.proofOf(link, pass.email) === (pass.proof ?? null) ? pass.email : null;
   }
 
