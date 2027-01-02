@@ -9,7 +9,8 @@ import { LogMailer } from "../src/mail.ts";
 import type { Media } from "../src/media.ts";
 import type { MediaAccess } from "../src/media-access.ts";
 import type { Mediatheque } from "../src/mediatheque.ts";
-import { readStages, refuseSecrets, saidIn, remarksOn } from "../src/technique-stages.ts";
+import { refuseSecrets } from "../src/technique-secrets.ts";
+import { readStages, saidIn, remarksOn } from "../src/technique-stages.ts";
 import { Techniques, adviceOn, readRecipe, type Recipe, type Stage } from "../src/techniques.ts";
 import { Browser, connectAgent, fakeBridge, signInWithCode } from "./helpers.ts";
 
@@ -143,7 +144,8 @@ describe("the stages an agent sends", () => {
   it("never carry a key or a password", () => {
     const keys = ["KEY = 'sk-" + "a1B2".repeat(8) + "'", 'password = "' + "correcthorse" + '9"', "-----BEGIN " + "PRIVATE KEY-----"];
     const loose = ["API_KEY=9f8a7b6c5d4e3f2a", "mot de passe : supersecret123", "curl -H 'Authorization: Bearer " + "a1b2".repeat(6) + "'", "render --api-key 9f8a7b6c5d4e3f2a", "https://camille:supersecret@client.test/scene.zip",
-      "Mot de passe : supersecret123.", "API_KEY=9f8a7b6c5d4e3f2a. Then render.", "render --api-key \"9f8a7b6c5d4e3f2a\"", "cli --token 'supersecret12345'", "TOKEN=hf_" + "a1B2".repeat(8), "token: 6f2c1d3e-1a2b-4c3d-9e8f-0123456789ab", "FAL_KEY=6f2c1d3e-1a2b-4c3d-9e8f-0123456789ab:9f8a", "Clé d'API : 9f8a7b6c5d4e3f2a", "sk-ant-" + "api03-" + "a1B2-c3_D4".repeat(4)];
+      "Mot de passe : supersecret123.", "API_KEY=9f8a7b6c5d4e3f2a. Then render.", "render --api-key \"9f8a7b6c5d4e3f2a\"", "cli --token 'supersecret12345'", "TOKEN=hf_" + "a1B2".repeat(8), "token: 6f2c1d3e-1a2b-4c3d-9e8f-0123456789ab", "AUTH_TOKEN=\"aB3+cD4/eF5gH6iJ7kL8==\"", "TOKEN=a1B2c3D4/e5F6+g7H8=", "TOKEN=\"a1b2c3d4e5f6g7h8i9j0.k1l2m3n4o5p6q7r8\"", "token: a1b2c3d4e5f6g7h8i9j0.k1l2m3n4o5p6q7r8", "token: aB3+cD4/eF5gH6iJ7kL8==", "BOT_TOKEN=\"" + "123456789:" + "AAbCdEfG".repeat(4) + "abc\"", "robot: " + "123456789:" + "AAbCdEfG".repeat(4) + "abc", "cli --token supersecret123", "cli --auth-token=supersecret123",
+      "FAL_KEY=6f2c1d3e-1a2b-4c3d-9e8f-0123456789ab:9f8a", "Clé d'API : 9f8a7b6c5d4e3f2a", "sk-ant-" + "api03-" + "a1B2-c3_D4".repeat(4)];
     const check = (stage: object) => () => refuseSecrets(saidIn(read([{ ...LIGHT, ...stage }])));
     for (const key of [...keys, ...loose]) {
       expect(check({ files: [{ name: "a.py", text: `import os\n${key}` }] }), key).toThrow("a.py, line 2, holds what looks like a key");
@@ -156,13 +158,13 @@ describe("the stages an agent sends", () => {
     // The name of a setting says what its value is.
     expect(check({ how: [{ name: "API key", value: "9f8a7b6c5d4e3f2a" }] })).toThrow("Stage 1, how holds");
     for (const fine of ['key = os.environ["API_KEY"]\ntoken = ""\nsecret = "{your key here}"', "token = process.env.RENDER_TOKEN_2", "api_key = load_secret_v2024()", "API_KEY=$RENDER_KEY_2024", "max_tokens: 4096", "password: ask the person", "Key light: 40 W at 30 cm", "token: <your token 2024>",
-      'shape_key = "mouth_open_01"', 'chroma_key = "green_screen"', 'primary_key = "workspace_id"', 'hot_key = "ctrl+shift+p"', 'file_key = "aBcD1234efGh5678IjKl90"', 'token: "color-primary-500"', "--design-token color-primary-500", "password = config_v2_auth.password"]) {
+      'shape_key = "mouth_open_01"', 'chroma_key = "green_screen"', 'primary_key = "workspace_id"', 'hot_key = "ctrl+shift+p"', 'file_key = "aBcD1234efGh5678IjKl90"', 'token: "color-primary-500"', "--design-token color-primary-500", "token: backgroundPrimary500", 'token = "assets/render01/beauty"', "token = getRenderToken2024()", "token = a1b2c3d4e5f6g7h8i9.value", "password = config_v2_auth.password"]) {
       expect(check({ files: [{ name: "a.py", text: fine }], why: fine, how: [{ name: "Réglage", value: fine }] }), fine).not.toThrow();
     }
   });
 
   it("are read for keys in no time, whatever the file holds", () => {
-    const long = ["-", "--a", "a-", "a1-", "a1", "sk-", "sk-a1-", "token=", "token=a", "token=a-", "token=a1-", "token=\"", "token ", "--token ", "secret=", "secret=a", "secret=a1 ", "secret='", "--secret a1 ", "api_key", "Bearer ", "Bearer a/", "://a:", "eyJ."].map((x) => ["a.txt", x.repeat(200_000 / x.length)] as const);
+    const long = ["-", "--a", "a-", "a1-", "a1", "sk-", "sk-a1-", "token=", "token=a", "token=a-", "token=a1-", "token=\"", "token ", "--token ", "secret=", "secret=a", "secret=a1 ", "secret='", "--secret a1 ", "api_key", "Bearer ", "Bearer a/", "://a:", "eyJ.", "-eyJ"].map((x) => ["a.txt", x.repeat(200_000 / x.length)] as const);
     for (const one of long) {
       const before = performance.now();
       refuseSecrets([one]);
@@ -498,9 +500,15 @@ describe("the team's techniques", () => {
       const clash = await first("x = 2");
       expect([clash.status, clash.body.error]).toEqual([400, expect.stringContaining('Two files are called "lumiere.py"')]);
       expect(files()).toBe(before);
-      const same = await byAgent(`/id/api/techniques/${made.id}`, { stages: [{ id: made.stages[0].id, files: [{ name: "lumiere.py", text: SCRIPT }] }], checked: true }, "PATCH");
-      expect(same.body.technique.stages[0].files[0].id).toBe(made.stages[1].files[0].id);
+      // Its name is the one it has, whatever the capitals.
+      const same = await first(SCRIPT);
+      expect(same.body.technique.stages[0].files).toMatchObject([{ id: made.stages[1].files[0].id, name: "lumiere.py" }]);
       expect(files()).toBe(before);
+      // The same when both stages send it at once.
+      const both = ["rendu.py", "Rendu.py"].map((name, i) => ({ id: made.stages[i].id, files: [{ name, text: "x = 3" }] }));
+      const two = (await byAgent(`/id/api/techniques/${made.id}`, { stages: both, checked: true }, "PATCH")).body.technique;
+      expect(two.stages.map((s: Json) => s.files[0].name)).toEqual(["rendu.py", "rendu.py"]);
+      expect(files()).toBe(before + 1);
       await byAgent(`/id/api/techniques/${made.id}`, undefined, "DELETE");
     });
 

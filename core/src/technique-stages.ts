@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { LIMITS, namesIn, plain, text, TechniqueError } from "./technique-fields.ts";
+import { lineOf, type Said } from "./technique-secrets.ts";
 
 /**
  * The stages of a technique: a few big moments, each with its result, its reason, its exact settings, its trap,
@@ -223,31 +224,8 @@ export const stageWords = (s: StageDraft): string[] =>
 /** Words that give no measure. With a number on the same line, they are fine. */
 const VAGUE =
   /(?<![\p{L}-])(thin|thick|small|large|big|tiny|slight|slightly|a bit|a little|some|several|enough|soft|strong|low|high|fast|slow|slowly|quickly|nice|good|appropriate|suitable|as needed|if needed|properly|correctly|fine?|epais|epaisse|petite?s?|grande?s?|legere?|legerement|un peu|assez|quelques|plusieurs|doux|douce|forte?|faible|rapide|lente?|lentement|joli|bon|bonne|adaptee?|convenable|au besoin|si besoin|correctement)(?![\p{L}-])/u;
-/** What a key looks like by itself. Every repetition has an end: a file can be long, and anyone can send one. */
-const KEYS = new RegExp([/-----BEGIN [A-Z ]*PRIVATE KEY-----/, /\bsk-(?:ant|proj|svcacct|admin)-[\w-]{20,}/, /\b(?:sk|rk|pk)[-_](?:[a-z0-9]{1,20}[-_]){0,6}[A-Za-z0-9]{20,}/, /\bgh[pousr]_[A-Za-z0-9]{30,}/, /\bgithub_pat_\w{20,}/, /\bAKIA[0-9A-Z]{16}\b/, /\bxox[abpr]-[\w-]{10,}/, /\bAIza[\w-]{30,}/, /\beyJ[\w-]{10,}\.eyJ[\w-]{10,}\./, /\b[Bb]earer\s+(?=[\w.~+/-]*\d)[\w.~+/-]{20,}/, /:\/\/[^\s:/@]+:[^\s:/@<>{}$[\]]{6,}@/].map((k) => k.source).join("|"));
-/**
- * The name of a secret, then its value: in quotes, or a bare word with letters and digits (`API_KEY=9f8a…`, `--api-key 9f8a…`).
- * Only the keys that open something: a shape key, a sort key or the key of a Figma file is no secret.
- */
-const NAMED = String.raw`(?:(?:api|access|secret|private|auth|signing|service|master|openai|anthropic|claude|stripe|aws|google|gemini|replicate|fal|runway|mistral|hf)[ _-]?key|cl[eé] (?:d['’]|de l['’])?api|secret|password|passwd|mot[ _]de[ _]passe)`;
-const VALUE = String.raw`(?:["'][^"'\s<>{}$[\]]{12,}["']|(?=[\w+/=-]{0,200}\d)(?=[\w+/=-]{0,200}[a-z])(?:[\w+/=-]{12,200}(?![\w+/=([-]|\.\w)|[\w+/=-]{201}))`;
-/** A token can be a colour or a size too (`color-primary-500`): its value has a long run of letters and digits, or it is a UUID. */
-const TOKEN = String.raw`["']?(?:[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}|(?:[a-z0-9]{1,12}[-_]){0,4}(?=[a-z0-9]{0,200}\d)(?=[a-z0-9]{0,200}[a-z])(?:[a-z0-9]{16,200}(?![a-z0-9([]|\.\w)|[a-z0-9]{201}))`;
-const SECRET = new RegExp([String.raw`${NAMED}["']?\s*[:=]\s*${VALUE}`, String.raw`token["']?\s*[:=]\s*${TOKEN}`, String.raw`(?<![\w-])--[\w-]{0,40}(?:${NAMED}\s+${VALUE}|token\s+${TOKEN})`].join("|"), "i");
 const HOME = /(?:\/Users\/|\/home\/|[A-Z]:\\Users\\)[^\s"'`)]+/;
 
-const lineOf = (body: string, found: number) => body.slice(0, found).split("\n").length;
-
-/** A text of a technique, and where it is. */
-export type Said = readonly [where: string, body: string | null];
-
-/** A key or a password, wherever it is written: never saved, whatever the agent says. `above`: the lines before these, in a file read piece by piece. */
-export function refuseSecrets(said: Said[], above = 0): void {
-  for (const [where, body] of said) {
-    const found = body ? (KEYS.exec(body) ?? SECRET.exec(body)) : null;
-    if (found) throw new TechniqueError(422, `Nothing was saved. ${where}${above || body!.includes("\n") ? `, line ${above + lineOf(body!, found.index)},` : ""} holds what looks like a key or a password, and the whole team would read it. Take it out, and read it from the environment instead.`, "secret");
-  }
-}
 /** Every text of the stages. A setting is read with its name: « API key » says what its value is. */
 export const saidIn = (stages: StageDraft[]): Said[] =>
   stages.flatMap((s, i) => [

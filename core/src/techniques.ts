@@ -10,7 +10,8 @@ import type { Mediatheque } from "./mediatheque.ts";
 import { cleanName } from "./media.ts";
 import { bestStill } from "./previews.ts";
 import { LIMITS, lines, namesIn, plain, text, TechniqueError } from "./technique-fields.ts";
-import { isNew, oneNameEach, readStages, refuseSecrets, remarksOn, saidIn, stageWords, type HowLine, type NewFile, type Stage, type StageDraft, type StageFile, type StagePicture } from "./technique-stages.ts";
+import { refuseSecrets } from "./technique-secrets.ts";
+import { isNew, oneNameEach, readStages, remarksOn, saidIn, stageWords, type HowLine, type NewFile, type Stage, type StageDraft, type StageFile, type StagePicture } from "./technique-stages.ts";
 
 export { plain, TechniqueError } from "./technique-fields.ts";
 
@@ -299,6 +300,8 @@ interface Filed {
   pictures: Map<string, Omit<StagePicture, "caption" | "label">>;
   files: Map<string, Omit<StageFile, "note">>;
 }
+/** The same name, whatever the capitals and the accents, and the same content. */
+const sameFile = (name: string, sum: string | null) => `${plain(name)}\n${sum}`;
 const fileKey = (f: { from: string | null; text: string | null; name: string | null }) => `${f.name ?? ""}\n${f.from ?? f.text ?? ""}`;
 
 /** The same person, the same technique and the same project within a day is one use: reading it again to go on is not using it twice. */
@@ -791,8 +794,8 @@ export class Techniques {
    */
   private async copyStages(viewer: Viewer, stages: StageDraft[], before: Stage[], input: SaveInput, copies: Copies): Promise<Filed> {
     const out: Filed = { pictures: new Map(), files: new Map() };
-    const sum = (file: string) => (this.db.prepare("SELECT sha256 FROM media_files WHERE id = ?").get(file) as { sha256: string | null } | undefined)?.sha256 ?? null;
-    const files = new Map(before.flatMap((s) => s.files).map((f) => [`${f.name}\n${sum(f.file)}`, f]));
+    const sum = (file: string) => this.sumOf(file);
+    const files = new Map<string, Omit<StageFile, "note">>(before.flatMap((s) => s.files).map((f) => [sameFile(f.name, sum(f.file)), f]));
     const pictures = new Map<string | null, Omit<StagePicture, "caption" | "label">>(before.flatMap((s) => [s.accepted, s.refused]).flatMap((p) => (p ? [[sum(p.file), p] as const] : [])));
     for (const s of stages) {
       for (const p of [s.accepted, s.refused]) {
@@ -804,16 +807,22 @@ export class Techniques {
       }
       for (const f of s.files) {
         if (!isNew(f) || out.files.has(fileKey(f))) continue;
-        out.files.set(fileKey(f), await this.copyFile(viewer, f, files, input, copies));
+        const file = await this.copyFile(viewer, f, files, input, copies);
+        out.files.set(fileKey(f), file);
+        // Another stage may send it too, under the same name in other capitals.
+        files.set(sameFile(file.name, sum(file.file)), file);
       }
     }
     return out;
   }
-  private async copyFile(viewer: Viewer, f: NewFile, own: Map<string, StageFile>, input: SaveInput, copies: Copies): Promise<Omit<StageFile, "note">> {
+  private sumOf(file: string): string | null {
+    return (this.db.prepare("SELECT sha256 FROM media_files WHERE id = ?").get(file) as { sha256: string | null } | undefined)?.sha256 ?? null;
+  }
+  private async copyFile(viewer: Viewer, f: NewFile, own: Map<string, Omit<StageFile, "note">>, input: SaveInput, copies: Copies): Promise<Omit<StageFile, "note">> {
     if (f.text !== null) {
       const name = cleanName(f.name!);
-      const has = own.get(`${name}\n${createHash("sha256").update(f.text).digest("hex")}`);
-      if (has) return { file: has.file, name, bytes: has.bytes };
+      const has = own.get(sameFile(name, createHash("sha256").update(f.text).digest("hex")));
+      if (has) return { file: has.file, name: has.name, bytes: has.bytes };
       const work = mkdtempSync(join(tmpdir(), "dada-file-"));
       try {
         const path = join(work, "file");
@@ -827,9 +836,9 @@ export class Techniques {
     }
     const from = this.findFile(viewer, f.from!);
     const name = f.name ? cleanName(f.name) : from.name;
-    const sum = (this.db.prepare("SELECT sha256 FROM media_files WHERE id = ?").get(from.id) as { sha256: string | null } | undefined)?.sha256;
-    const has = sum ? own.get(`${name}\n${sum}`) : undefined;
-    if (has) return { file: has.file, name, bytes: has.bytes };
+    const sum = this.sumOf(from.id);
+    const has = sum ? own.get(sameFile(name, sum)) : undefined;
+    if (has) return { file: has.file, name: has.name, bytes: has.bytes };
     if (input.share_files !== true && !this.access.openToTeam(from.id))
       throw new TechniqueError(409, `"${from.name}" comes from a project that is not open to the whole team, and a technique is. Ask the person if everyone in the team may have this file. If yes, call again with share_files: true. If not, leave it out.`, "closed_file");
     if (/^(text\/|application\/x-subrip|image\/svg)/.test(from.mime)) await this.readForSecrets(viewer, from.id, name);
