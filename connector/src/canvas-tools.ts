@@ -64,7 +64,7 @@ const elementFields = {
   to: z.string().max(64).optional().describe("Arrow: id of the element it points at."),
   label: z.string().max(200).optional().describe('Arrow: a short label ("vient de", "variante").'),
   dash: z.boolean().optional().describe("Arrow: dotted (lineage between versions)."),
-  src: z.string().max(2000).optional().describe("Image: an https:// URL. Step that is not an AI: the file someone gives."),
+  src: z.string().max(2000).nullable().optional().describe("Image: an https:// URL. Step that is not an AI: the file someone gives (null removes it)."),
   cap: z.string().max(300).optional().describe("Image: caption."),
   title: z.string().max(200).optional().describe("Step: its name."),
   output: z.enum(["text", "image", "video", "audio", "3d"]).optional().describe("Step: what it gives to the next ones."),

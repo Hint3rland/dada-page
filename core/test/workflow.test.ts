@@ -138,6 +138,7 @@ describe("workflow rules", () => {
       [/settings must be/, set("poster", { settings: "4:3" })],
       [/model must be text/, set("poster", { model: { id: 1 } })],
       [/only an AI step/, set("idea", { result: { text: "x" } })],
+      [/an AI step has no src/, set("film", { src: "https://files.example.com/film.mp4" })],
       [/result must be/, set("film", { result: {} })],
       [/port must be text/, set("poster-film", { port: 2 })],
       ...["javascript:alert(1)", "data:text/html,x", "http://files.example.com/a.png", "//evil.test/a.png", "https://a.test/a b"].flatMap((src): [RegExp, Op][] => [
@@ -147,6 +148,11 @@ describe("workflow rules", () => {
     ];
     for (const [why, ...ops] of refused) expect(() => w.do(set("idea", { text: "Perdu" }), ...ops), JSON.stringify(ops)).toThrow(why);
     expect(canvases.read(lea, w.id).canvas.seq).toBe(before);
+    // Nor does a new workflow take a second page, with or without a step on it.
+    const { id } = canvases.create(lea, { workflow: true }).canvas;
+    const second = put({ id: "p2", type: "page", page: null, name: "Deux" });
+    for (const ops of [[second], [second, step("s", { output: "text", ai: false, page: "p2" })], [second, { op: "del" as const, id: "p1" }]]) expect(() => canvases.apply(lea, id, ops)).toThrow(/page/);
+    expect(canvases.read(lea, id).nodes.map((n) => n.id)).toEqual(["p1"]);
     // The same two steps may be linked twice, for two inputs. Files of the team have a short address.
     w.do(arrow("photo", "poster", "style"), set("photo", { src: `/id/canvas-files/${"a".repeat(40)}.png` }));
     expect(w.redo()).toEqual(["film", "poster"]);
@@ -185,6 +191,21 @@ describe("workflow rules", () => {
     expect(w.get("b-a")).toBeUndefined();
   });
 
+  it("loses nothing when someone goes back, then forward again", () => {
+    const w = done();
+    const { n } = canvases.saveVersion(lea, w.id, "Première affiche");
+    w.do(set("idea", { text: "Un pont" }), step("son", { output: "audio", ai: true }), arrow("film", "son"), put({ id: "c1", type: "pin", page: "p1", x: 0, y: 0, step_id: "poster", thread: [{ name: "Léa", text: "Plus sombre ?" }] }));
+    w.do(set("poster", { result: { src: "https://files.example.com/affiche-2.png" } }));
+    const state = () => canvases.read(lea, w.id).nodes.map(({ seq: _s, updated_by: _b, updated_at: _a, ...node }) => node).sort((a, b) => a.id.localeCompare(b.id));
+    const late = state();
+    canvases.restore(lea, w.id, n);
+    expect(w.redo()).toEqual([]);
+    expect(w.get("c1")).toBeUndefined();
+    canvases.restore(lea, w.id, canvases.versions(lea, w.id)[0]!.n);
+    expect(state()).toEqual(late);
+    expect(w.redo()).toEqual(["film", "son"]);
+  });
+
   it("goes back to an older version larger than one change may be", () => {
     const many = Array.from({ length: 600 }, (_, i) => step(`s${i}`, { output: "text", ai: i > 0, text: String(i) }));
     const links = Array.from({ length: 599 }, (_, i) => arrow(`s${i}`, `s${i + 1}`));
@@ -205,7 +226,17 @@ describe("workflow rules", () => {
     own.apply(lea, id, FILM);
     // The older version wrote what a canvas may hold.
     const add = db.prepare("INSERT INTO canvas_nodes (canvas_id, id, type, page_id, data, seq, by_id, by_name, updated_at) SELECT canvas_id, ?, ?, ?, ?, seq, by_id, by_name, updated_at FROM canvas_nodes WHERE canvas_id = ? AND id = 'idea'");
-    for (const [nid, type, page, data] of [["n", "sticky", "p1", { x: 0, y: 0, text: "Note" }], ["p2", "page", null, { name: "Deux" }], ["n2", "sticky", "p2", { x: 0, y: 0 }], ["an", "arrow", "p1", { from: "n", to: "film" }]] as const) add.run(nid, type, page, JSON.stringify({ id: nid, type, page, ...data }), id);
+    for (const [nid, type, page, data] of [
+      ["n", "sticky", "p1", { x: 0, y: 0, text: "Note" }],
+      ["p2", "page", null, { name: "Deux" }],
+      ["n2", "sticky", "p2", { x: 0, y: 0 }],
+      ["an", "arrow", "p1", { from: "n", to: "film" }],
+      ["na", "arrow", "p1", { from: "idea", to: "n" }],
+      // A step that ended up on the other page, tied to those of the first.
+      ["lost", "step", "p2", { output: "text", ai: true }],
+      ["to", "arrow", "p1", { from: "idea", to: "lost" }],
+      ["back", "arrow", "p1", { from: "lost", to: "film" }],
+    ] as const) add.run(nid, type, page, JSON.stringify({ id: nid, type, page, ...data }), id);
     const read = own.read(lea, id);
     expect(read.nodes.map((n) => n.id).sort()).toEqual(["film", "idea", "idea-poster-prompt", "p1", "photo", "photo-poster-image", "poster", "poster-film"]);
     expect(own.apply(lea, id, [set("idea", { text: "Un pont" })]).steps!.order).toHaveLength(4);
@@ -213,6 +244,16 @@ describe("workflow rules", () => {
     own.apply(lea, id, [{ op: "del", id: "film" }]);
     expect(own.restore(lea, id, n).steps!.order).toHaveLength(4);
     expect(() => own.apply(lea, id, [set("n", { text: "Encore" })])).toThrow(/not a sticky/);
+    // Its own page stays the one it was made with, whichever changed last.
+    own.apply(lea, id, [set("p1", { name: "Film" })]);
+    expect(own.read(lea, id).nodes.filter((x) => x.type === "page").map((x) => x.id)).toEqual(["p1"]);
+    expect(own.read(lea, id).steps!.order).toHaveLength(4);
+    // A loop: all the steps are still seen, and removing the link is enough.
+    add.run("loop", "arrow", "p1", JSON.stringify({ id: "loop", type: "arrow", page: "p1", from: "film", to: "poster" }), id);
+    expect(own.read(lea, id).steps).toMatchObject({ order: ["idea", "photo", "poster", "film"], redo: ["poster", "film"] });
+    expect(workflowToMarkdown("Film", own.read(lea, id).nodes)).toContain("## 4. Film");
+    expect(() => own.apply(lea, id, [set("idea", { text: "Un quai" })])).toThrow(/loop/);
+    expect(own.apply(lea, id, [{ op: "del", id: "loop" }]).steps!.order).toHaveLength(4);
   });
 
   it("stays up to date when its files take new addresses, and keeps its marks", () => {

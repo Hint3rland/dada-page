@@ -42,6 +42,8 @@ export interface StepStates {
 }
 
 const HOLDS = ["page", "step", "arrow", "pin", "claim"];
+/** The one page of a workflow, made with it (canvas.ts). */
+const PAGE = "p1";
 /** An address the browser may load or open: never "javascript:" or "data:". */
 const ADDRESS = /^(https:\/\/|\/id\/)\S+$/;
 
@@ -54,11 +56,9 @@ const arrowsOf = (nodes: Iterable<Node>) => [...nodes].filter((n) => n.type === 
  * older version, which takes a workflow for a canvas, may have put a note or a second page there.
  */
 export function parts<T extends Node>(nodes: Iterable<T>): T[] {
-  const all = [...nodes];
-  const steps = new Set(all.filter((n) => n.type === "step").map((s) => s.id));
-  const page = all.find((n) => n.type === "step")?.page ?? all.find((n) => n.type === "page")?.id;
-  const links = (a: T) => steps.has(String(a.from)) && steps.has(String(a.to));
-  return all.filter((n) => (n.type === "page" ? n.id === page : n.page === page && HOLDS.includes(n.type) && (n.type !== "arrow" || links(n))));
+  const own = [...nodes].filter((n) => (n.type === "page" ? n.id === PAGE : n.page === PAGE && HOLDS.includes(n.type)));
+  const steps = new Set(stepsOf(own).map((s) => s.id));
+  return own.filter((n) => n.type !== "arrow" || (steps.has(String(n.from)) && steps.has(String(n.to))));
 }
 
 /** Checks a step's own fields. Returns what is wrong, in words for an agent, or null. */
@@ -68,6 +68,7 @@ export function wrongStep(n: Node): string | null {
   if (typeof n.ai !== "boolean") return bad("ai must be true (an AI makes it) or false (a text or a file someone gives).");
   for (const k of ["title", "text", "model"]) if (n[k] !== undefined && typeof n[k] !== "string") return bad(`${k} must be text.`);
   if (n.settings !== undefined && !plain(n.settings)) return bad("settings must be an object {name: value}.");
+  if (n.src !== undefined && n.ai) return bad("an AI step has no src. Write what came out in result: {src}.");
   if (n.src !== undefined && !(typeof n.src === "string" && ADDRESS.test(n.src))) return bad("src must be an https:// address.");
   if (n.result === undefined) return null;
   if (!n.ai) return bad("only an AI step has a result.");
@@ -78,8 +79,8 @@ export function wrongStep(n: Node): string | null {
   return null;
 }
 
-/** The steps in the order they run, those before first. Null when they go round in a loop. */
-export function inOrder(nodes: Iterable<Node>): Node[] | null {
+/** The steps in the order they run, those before first. The steps of a loop cannot run: they come last, so they are still seen. */
+function inOrder(nodes: Iterable<Node>): { steps: Node[]; loop: boolean } {
   const all = [...nodes];
   const steps = new Map(stepsOf(all).map((s) => [s.id, s]));
   const waits = new Map([...steps.keys()].map((id) => [id, 0]));
@@ -89,23 +90,25 @@ export function inOrder(nodes: Iterable<Node>): Node[] | null {
     waits.set(to, (waits.get(to) ?? 0) + 1);
     next.set(from, [...(next.get(from) ?? []), to]);
   }
-  const place = (id: string) => steps.get(id) as { x?: number; y?: number } | undefined;
-  const ready = [...steps.keys()].filter((id) => !waits.get(id)).sort((a, b) => (place(a)?.x ?? 0) - (place(b)?.x ?? 0) || (place(a)?.y ?? 0) - (place(b)?.y ?? 0));
-  const out: Node[] = [];
+  const place = (id: string) => steps.get(id) as { x?: number; y?: number };
+  const byPlace = [...steps.keys()].sort((a, b) => (place(a).x ?? 0) - (place(b).x ?? 0) || (place(a).y ?? 0) - (place(b).y ?? 0));
+  const ready = byPlace.filter((id) => !waits.get(id));
+  const out: string[] = [];
   for (let id = ready.shift(); id !== undefined; id = ready.shift()) {
-    const step = steps.get(id);
-    if (step) out.push(step);
+    out.push(id);
     for (const to of next.get(id) ?? []) {
       waits.set(to, waits.get(to)! - 1);
       if (!waits.get(to)) ready.push(to);
     }
   }
-  return out.length === steps.size ? out : null;
+  const left = byPlace.filter((id) => waits.get(id));
+  return { steps: [...out, ...left].map((id) => steps.get(id)!), loop: left.length > 0 };
 }
 
 /** Checks a whole workflow after a change to some of its nodes. Returns what is wrong, or null. */
 export function wrongWorkflow(nodes: Iterable<Node>, changed: Iterable<string>): string | null {
   const all = new Map([...nodes].map((n) => [n.id, n]));
+  if (!all.has(PAGE)) return "A workflow keeps its page.";
   const own = new Map(parts(all.values()).map((n) => [n.id, n]));
   for (const n of [...changed].flatMap((id) => all.get(id) ?? [])) {
     if (own.has(n.id)) continue;
@@ -121,7 +124,7 @@ export function wrongWorkflow(nodes: Iterable<Node>, changed: Iterable<string>):
     if (seen.has(key)) return `Arrow ${a.id}: these two steps are already linked.`;
     seen.add(key);
   }
-  return inOrder(own.values()) ? null : "This link makes a loop: a step cannot wait for itself.";
+  return !inOrder(own.values()).loop ? null : "This link makes a loop: a step cannot wait for itself.";
 }
 
 /** The same text for the same values, whatever the order of the keys. */
@@ -144,8 +147,8 @@ export function stepStates(nodes: Iterable<Node>): StepStates {
   for (const a of arrowsOf(all)) into.set(String(a.to), [...(into.get(String(a.to)) ?? []), a]);
   const sig: Record<string, string> = {};
   const redo = new Set<string>();
-  const order = (inOrder(all) ?? []).map((s) => s.id);
-  for (const s of order.map((id) => steps.get(id)!)) {
+  const { steps: order } = inOrder(all);
+  for (const s of order) {
     const inputs = (into.get(s.id) ?? [])
       .map((a) => [String(a.port ?? ""), String(a.from), ...gives(steps.get(String(a.from))!)])
       .sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1));
@@ -154,7 +157,7 @@ export function stepStates(nodes: Iterable<Node>): StepStates {
     const before = (into.get(s.id) ?? []).some((a) => redo.has(String(a.from)));
     if (s.ai && (before || (s.result as Result | undefined)?.made !== sig[s.id])) redo.add(s.id);
   }
-  return { order, sig, redo: [...redo] };
+  return { order: order.map((s) => s.id), sig, redo: [...redo] };
 }
 
 /** The steps whose result says nothing of when it was made, with the signature they have now. */
@@ -176,7 +179,7 @@ export function moved<T extends Node>(before: T[], after: T[]): T[] {
 /** A workflow as text: each step in order, what it receives, its prompt and its result. */
 export function workflowToMarkdown(title: string, nodes: Node[]): string {
   const { redo } = stepStates(nodes);
-  const steps = inOrder(nodes) ?? [];
+  const { steps } = inOrder(nodes);
   const name = (s: Node | undefined) => String(s?.title || tr("Étape sans titre"));
   const number = new Map(steps.map((s, i) => [s.id, i + 1]));
   const quote = (text: string) => text.split(/\r?\n/).map((l) => `> ${l}`.trimEnd());
@@ -191,7 +194,7 @@ export function workflowToMarkdown(title: string, nodes: Node[]): string {
     if (s.src) out.push(`- ${tr("Fichier")} : ${String(s.src)}`);
     if (redo.includes(s.id)) out.push(`- ${tr("À refaire")}`);
     if (s.text) out.push("", ...quote(String(s.text)));
-    if (r) out.push("", `${tr("Résultat")} :`, "", ...(r.text ? quote(r.text) : []), ...(r.src ? [r.src] : []));
+    if (r) out.push("", `${tr("Résultat")} :`, "", ...(r.text ? quote(String(r.text)) : []), ...(r.src ? [r.src] : []));
     out.push("");
   }
   return out.join("\n");

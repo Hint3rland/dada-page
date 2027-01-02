@@ -149,6 +149,16 @@ describe.skipIf(!withCore)("canvas tools, against core", () => {
     expect([film.x, film.y]).toEqual([440, 360]);
     await expect(call("edit_canvas", { canvas_id: id, changes: [{ action: "add", type: "arrow", from: "film", to: "film" }] })).rejects.toThrow(/loop/);
     await expect(call("edit_canvas", { canvas_id: id, changes: [{ action: "add", type: "sticky", text: "Note" }] })).rejects.toThrow(/Use a canvas/);
+    // What people said on a step, who works there, and a file taken away.
+    const said = { id: "c1", type: "pin", page: "p1", x: 440, y: 0, step_id: "poster", thread: [{ name: "Nora", text: "Plus sombre ?", at: "2027-01-02T09:00:00Z" }] };
+    const sent = await fetch(`${base}/id/api/canvas/${id}/ops`, { method: "POST", headers: { cookie, origin: "http://localhost:4996", "content-type": "application/json" }, body: JSON.stringify({ ops: [{ op: "put", node: said }] }) });
+    expect(sent.status).toBe(200);
+    await call("claim_area", { canvas_id: id, x: 440, y: 0, w: 400, h: 400, note: "Affiche plus sombre" });
+    await call("edit_canvas", { canvas_id: id, changes: [{ action: "update", id: "photo", src: null }] });
+    const now = (await call("read_canvas", { canvas_id: id })).content[0]!.text;
+    expect(now).toMatch(/Open comments:\n.*Nora.*Plus sombre \?.* on step \[poster\] "Affiche"/);
+    expect(now).toMatch(/Areas being worked on.*\n.*Affiche plus sombre/);
+    expect(now).not.toContain("quai.png");
   });
 
   async function treeItem(title: string) {
