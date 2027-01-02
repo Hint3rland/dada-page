@@ -52,11 +52,17 @@ const mixed = (value: string) => (value.match(/\d[A-Za-z]/g)?.length ?? 0) >= 2 
 /** A value read from somewhere: `load_key_2()`, `config_2.token`, `process.env.RENDER_2D_KEY`. */
 const isCode = (bare: string, call: boolean) => call || (bare.includes(".") && bare.split(".").every((part) => /^[A-Za-z_]\w*$/.test(part) && !mixed(part)));
 
+/** Without the full stop or the colon of the sentence around it. */
+function withoutStop(bare: string): string {
+  let end = bare.length;
+  while (end > 0 && ".:".includes(bare[end - 1]!)) end--;
+  return bare.slice(0, end);
+}
 /** Where something is, not what it is: an address, `~/.ssh/id_2`, `/run/secrets/db1`. */
 const isPlace = (value: string) => /^(?:\w+:\/\/|~\/|\.{1,2}\/)/.test(value) || (value.startsWith("/") && !mixed(value));
 
 function isSecret(g: Record<string, string | undefined>): boolean {
-  const value = g.quoted ?? g.bare!.replace(/[.:]+$/, "");
+  const value = g.quoted ?? withoutStop(g.bare!);
   if (value.length < 12 || isPlace(value) || (g.bare && isCode(value, Boolean(g.call)))) return false;
   if (!SURE.some((name) => name.test(g.name ?? g.flag!))) return value.length >= 16 && mixed(value);
   return Boolean(g.quoted) || (/\d/.test(value) && /[A-Za-z]/.test(value));
