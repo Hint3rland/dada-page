@@ -84,42 +84,45 @@ async function call(method, path, body, type, keepalive = method !== "GET" && !t
     keepalive,
   }).finally(() => { if (type) uploads--; });
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401) { location.href = `/id/login?next=${encodeURIComponent(location.pathname)}`; throw new Error("signed out"); }
+  if (res.status === 401) { location.href = `/id/login?next=${encodeURIComponent(location.pathname)}`; throw Object.assign(new Error("signed out"), { status: 401 }); }
   if (!res.ok) throw Object.assign(new Error(data.error || tr`Erreur ${res.status}`), { status: res.status });
   return data;
 }
-let pending = 0, queue = Promise.resolve(), stale = true, asking = false;
-let waiting = [], flying = []; // changes not sent yet, and those on their way
-/** Sends changes one after the other. The screen already shows them. */
-function send(ops) {
-  pending++; waiting.push(ops);
-  queue = queue.then(() => {
-    if (!waiting.includes(ops)) return null; // gone with the rest, as the page was closing
-    waiting = waiting.filter((x) => x !== ops); flying = ops;
-    return call("POST", "/ops", { ops }, undefined, false);
-  }).then(() => { $("sync").className = "sync"; }, (e) => {
-    $("sync").className = "sync err"; $("sync").dataset.tip = tr`Pas enregistré : ${e.message}`;
-    toast(tr`Pas enregistré : ${e.message}`);
-    UNDO.length = 0; stale = true;
-  }).finally(() => { flying = []; pending--; pull().catch(() => {}); });
+let stale = true, asking = false, sending = false, offline = false;
+const pause = (ms) => new Promise((f) => setTimeout(f, ms));
+/** Changes the server has not confirmed, oldest first. The screen already shows them. */
+let box = [];
+const LATER = tr("Pas de connexion. Tes changements partiront dès son retour.");
+function send(ops) { box.push(ops); empty(); }
+/** Sends them one after the other. When the connection fails they stay, and leave again: each one says what a thing becomes, so twice is safe. */
+async function empty() {
+  if (sending) return;
+  sending = true;
+  while (box.length) {
+    const ops = box[0], wrong = await call("POST", "/ops", { ops }, undefined, false).then(() => null, (e) => e);
+    const cut = !!wrong && (!wrong.status || (wrong.status >= 502 && wrong.status <= 504)), why = cut ? LATER : wrong && tr`Pas enregistré : ${wrong.message}`;
+    if (wrong) { $("sync").className = "sync err"; $("sync").dataset.tip = why; if (!cut || !offline) toast(why); } else $("sync").className = "sync";
+    offline = cut;
+    if (cut) { await pause(2000); continue; }
+    if (box[0] === ops) box.shift(); // else gone already, as the page was closing
+    if (wrong) { UNDO.length = 0; stale = true; }
+  }
+  sending = false; pull().catch(() => {});
 }
-/**
- * The page closes. What is on its way stops with it: it leaves again with what waits, in one message that goes on. Sent
- * apart, they could arrive in any order. Sending a change twice is safe: each one says what a thing becomes.
- */
-const unsaved = () => [...flying, ...waiting.flat()];
-const fits = () => new Blob([JSON.stringify(unsaved())]).size < 60000;
-function sendLast() {
-  const ops = fits() ? unsaved() : waiting.flat();
-  waiting = []; if (ops.length) call("POST", "/ops", { ops }).catch(() => {});
+/** The page closes: all that is not confirmed leaves in one message that goes on. Sent apart, they could arrive in any order. */
+function fitting() {
+  const ops = []; let n = 0;
+  for (const b of box) { if (new Blob([JSON.stringify([...ops, ...b])]).size >= 60000) break; ops.push(...b); n++; }
+  return { ops, all: n === box.length };
 }
+function sendLast() { const { ops } = fitting(); box = []; offline = false; if (ops.length) call("POST", "/ops", { ops }).catch(() => {}); }
 /** Asks what changed since the last time. `seq` moves only here, so a change someone made meanwhile is never skipped. */
 async function pull() {
-  if (pending || asking || drag) return;
+  if (box.length || asking || drag) return;
   asking = true;
   try {
     const whole = stale, out = await call("GET", whole ? "" : `/changes?since=${seq}`);
-    if (pending || drag) return;
+    if (box.length || drag) return;
     if (whole) { NODES.clear(); stale = false; $("sync").className = "sync"; }
     for (const n of out.nodes) if (n.deleted) NODES.delete(n.id); else NODES.set(n.id, n);
     index = null;
@@ -181,7 +184,7 @@ function change(ops, said) {
   if (!EDIT || !ops.length) return;
   UNDO.push(ops.map(wayBack)); if (UNDO.length > 100) UNDO.shift();
   run(ops);
-  if (said) toast(said, true); else hideToast();
+  if (said) toast(offline ? LATER : said, true); else hideToast();
 }
 function undo() {
   const back = UNDO.pop(), ops = back?.flatMap((f) => f());
@@ -415,6 +418,7 @@ panel.addEventListener("focusout", () => setTimeout(paintPanel));
 panel.addEventListener("change", (ev) => {
   const s = get(panel.dataset.id), t = ev.target, d = t.dataset;
   if (!s || !EDIT) return;
+  if (d.k === "src" && t.value.trim() && !/^(https:\/\/|\/id\/)\S+$/.test(t.value.trim())) { t.value = s.src || ""; return toast(tr("L'adresse doit commencer par https://")); }
   chosen = t.matches("select") ? t : null;
   if (d.k === "title") edit(s, { title: t.value.trim() || null });
   else if (d.k) edit(s, { [d.k]: (d.k === "text" ? t.value : t.value.trim()) || null });
@@ -517,7 +521,7 @@ $("verBtn").onclick = async (ev) => {
       if (a === "save") { await call("POST", "/versions", { label: tr("Version enregistrée") }); return toast(tr("Version enregistrée")); }
       const v = found.find((x) => x.n === Number(a));
       if (v) openMenu(tr`<div class="mh">${esc(v.label)} · ${esc(ago(v.created_at))}</div><button role="menuitem" data-a="yes">Revenir à cette version</button><div class="mh">L'état actuel est gardé comme version avant le retour.</div>`, btn, async () => {
-        try { await queue; await call("POST", `/versions/${v.n}/restore`, {}); UNDO.length = 0; while (asking) await new Promise((f) => setTimeout(f, 50)); stale = true; await pull(); toast(tr`Retour à « ${v.label} ».`); } catch (e) { toast(e.message); }
+        try { while (box.length && !offline) await pause(50); await call("POST", `/versions/${v.n}/restore`, {}); UNDO.length = 0; while (asking) await pause(50); stale = true; await pull(); toast(tr`Retour à « ${v.label} ».`); } catch (e) { toast(e.message); }
       });
     } catch (e) { toast(e.message); }
   });
@@ -543,7 +547,7 @@ if (!EDIT) { $("title").readOnly = true; $("addBtn").hidden = true; }
 // What is being typed, and what waits for its turn, is sent before the page goes away.
 const typing = () => { if (document.activeElement?.matches("#panel *,#title")) document.activeElement.blur(); };
 addEventListener("pagehide", () => { typing(); stale = true; sendLast(); });
-addEventListener("beforeunload", (ev) => { typing(); if (uploads || !fits()) ev.preventDefault(); });
+addEventListener("beforeunload", (ev) => { typing(); if (uploads || offline || !fitting().all) ev.preventDefault(); });
 let wide = !list();
 addEventListener("resize", () => { if (wide !== !list()) { wide = !wide; if (wide) fit(); } });
 /* Who else is here (here.js). A spot is a point of the workflow, the same at any zoom; in the list there is none. */

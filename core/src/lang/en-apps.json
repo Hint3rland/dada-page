@@ -609,5 +609,7 @@
  "Image introuvable": "Image not found",
  "Exporter (Markdown)": "Export (Markdown)",
  "Cette étape vient d'être retirée.": "This step was just removed.",
- "Quelqu'un a changé cela depuis. Rien n'est annulé.": "Someone changed this since. Nothing is undone."
+ "Quelqu'un a changé cela depuis. Rien n'est annulé.": "Someone changed this since. Nothing is undone.",
+ "Pas de connexion. Tes changements partiront dès son retour.": "No connection. Your changes will leave as soon as it is back.",
+ "L'adresse doit commencer par https://": "The address must start with https://"
 }
