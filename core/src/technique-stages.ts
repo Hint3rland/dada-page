@@ -220,12 +220,12 @@ export const stageWords = (s: StageDraft): string[] =>
 /** Words that give no measure. With a number on the same line, they are fine. */
 const VAGUE =
   /(?<![\p{L}-])(thin|thick|small|large|big|tiny|slight|slightly|a bit|a little|some|several|enough|soft|strong|low|high|fast|slow|slowly|quickly|nice|good|appropriate|suitable|as needed|if needed|properly|correctly|fine?|epais|epaisse|petite?s?|grande?s?|legere?|legerement|un peu|assez|quelques|plusieurs|doux|douce|forte?|faible|rapide|lente?|lentement|joli|bon|bonne|adaptee?|convenable|au besoin|si besoin|correctement)(?![\p{L}-])/u;
-/** What a key looks like by itself. */
-const KEYS = [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, /\b(?:sk|rk|pk)[-_](?:[a-z]+[-_])*[A-Za-z0-9]{20,}/, /\bgh[pousr]_[A-Za-z0-9]{30,}/, /\bgithub_pat_\w{20,}/, /\bAKIA[0-9A-Z]{16}\b/, /\bxox[abpr]-[\w-]{10,}/, /\bAIza[\w-]{30,}/, /\beyJ[\w-]{10,}\.eyJ[\w-]{10,}\./, /\bBearer\s+(?=[\w.~+/-]*\d)[\w.~+/-]{20,}/, /:\/\/[^\s:/@]+:[^\s:/@<>{}$[\]]{6,}@/];
+/** What a key looks like by itself. Every repetition has an end: a file can be long, and anyone can send one. */
+const KEYS = [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, /\b(?:sk|rk|pk)[-_](?:[a-z]{1,20}[-_]){0,6}[A-Za-z0-9]{20,}/, /\bgh[pousr]_[A-Za-z0-9]{30,}/, /\bgithub_pat_\w{20,}/, /\bAKIA[0-9A-Z]{16}\b/, /\bxox[abpr]-[\w-]{10,}/, /\bAIza[\w-]{30,}/, /\beyJ[\w-]{10,}\.eyJ[\w-]{10,}\./, /\bBearer\s+(?=[\w.~+/-]*\d)[\w.~+/-]{20,}/, /:\/\/[^\s:/@]+:[^\s:/@<>{}$[\]]{6,}@/];
 /** The name of a secret, then its value: in quotes, or a bare word with letters and digits (`API_KEY=9f8a…`, `--token 9f8a…`). */
 const NAMED = String.raw`(?:api[ _-]?key|\w_key|access[ _-]?key|secret|token|password|passwd|mot[ _]de[ _]passe)`;
-const BARE = String.raw`(?=[\w+/=-]*\d)(?=[\w+/=-]*[a-z])[\w+/=-]{12,}(?![\w+/=.([-])`;
-const SECRET = new RegExp([...KEYS.map((k) => k.source), String.raw`${NAMED}["']?\s*[:=]\s*["'][^"'\s<>{}$[\]]{12,}["']`, String.raw`${NAMED}["']?\s*[:=]\s*${BARE}`, String.raw`--[\w-]*${NAMED}\s+${BARE}`].join("|"), "i");
+const BARE = String.raw`(?=[\w+/=-]{0,200}\d)(?=[\w+/=-]{0,200}[a-z])(?:[\w+/=-]{12,200}(?![\w+/=.([-])|[\w+/=-]{201})`;
+const SECRET = new RegExp([...KEYS.map((k) => k.source), String.raw`${NAMED}["']?\s*[:=]\s*["'][^"'\s<>{}$[\]]{12,}["']`, String.raw`${NAMED}["']?\s*[:=]\s*${BARE}`, String.raw`(?<![\w-])--[\w-]{0,40}${NAMED}\s+${BARE}`].join("|"), "i");
 const HOME = /(?:\/Users\/|\/home\/|[A-Z]:\\Users\\)[^\s"'`)]+/;
 
 const lineOf = (body: string, found: number) => body.slice(0, found).split("\n").length;

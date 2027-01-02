@@ -159,6 +159,17 @@ describe("the stages an agent sends", () => {
     }
   });
 
+  it("are read for keys in no time, whatever the file holds", () => {
+    const long = ["-", "--a", "a-", "sk-", "token=", "token=a", "token=\"", "token ", "Bearer ", "Bearer a/", "://a:", "eyJ."].map((x) => ["a.txt", x.repeat(200_000 / x.length)] as const);
+    for (const one of long) {
+      const before = performance.now();
+      refuseSecrets([one]);
+      expect(performance.now() - before, one[1].slice(0, 12)).toBeLessThan(500);
+    }
+    // A long key is still one.
+    expect(() => refuseSecrets([["a.txt", `token=${"a1B2".repeat(100)}`]])).toThrow("holds what looks like a key");
+  });
+
   it("give each file a name of its own, and take the same one in two stages", () => {
     const has = (name: string, file: string) => ({ file, name, note: null, bytes: 1 });
     const [one, two] = read([LIGHT, { ...LIGHT, title: "Passer en photo" }]) as [Stage, Stage];
