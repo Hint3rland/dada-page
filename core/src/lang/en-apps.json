@@ -611,5 +611,6 @@
  "Cette étape vient d'être retirée.": "This step was just removed.",
  "Quelqu'un a changé cela depuis. Rien n'est annulé.": "Someone changed this since. Nothing is undone.",
  "Pas de connexion. Tes changements partiront dès son retour.": "No connection. Your changes will leave as soon as it is back.",
- "L'adresse doit commencer par https://": "The address must start with https://"
+ "L'adresse doit commencer par https://": "The address must start with https://",
+ "Tes derniers changements ne sont pas encore partis. Réessaie dans un instant.": "Your last changes have not left yet. Try again in a moment."
 }

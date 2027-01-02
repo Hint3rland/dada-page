@@ -109,10 +109,16 @@ async function empty() {
   }
   sending = false; pull().catch(() => {});
 }
+/** A version is made of what the server has: first, all changes must be there. False, and said, when the connection is down. */
+async function allSent() {
+  while (box.length && !offline) await pause(50);
+  if (box.length) toast(tr("Tes derniers changements ne sont pas encore partis. Réessaie dans un instant."));
+  return !box.length;
+}
 /** The page closes: all that is not confirmed leaves in one message that goes on. Sent apart, they could arrive in any order. */
 function fitting() {
   const ops = []; let n = 0;
-  for (const b of box) { if (new Blob([JSON.stringify([...ops, ...b])]).size >= 60000) break; ops.push(...b); n++; }
+  for (const b of box) { if (ops.length + b.length > 500 || new Blob([JSON.stringify([...ops, ...b])]).size >= 60000) break; ops.push(...b); n++; }
   return { ops, all: n === box.length };
 }
 function sendLast() { const { ops } = fitting(); box = []; offline = false; if (ops.length) call("POST", "/ops", { ops }).catch(() => {}); }
@@ -518,10 +524,10 @@ $("verBtn").onclick = async (ev) => {
   const row = (v, html) => (EDIT ? `<button role="menuitem" class="ver" data-a="${v.n}">${html}</button>` : `<div class="ver">${html}</div>`);
   openMenu(`${found.slice(0, 12).map((v) => row(v, `<div>${esc(v.label)}<small>${esc(who(v))} · ${esc(ago(v.created_at))}</small></div>`)).join("") || tr`<div class="mh">Aucune version pour l'instant. Il s'en fait une toute seule chaque heure quand le workflow change.</div>`}${EDIT ? tr`<hr><button role="menuitem" data-a="save">Enregistrer une version maintenant</button>` : ""}`, btn, async (a) => {
     try {
-      if (a === "save") { await call("POST", "/versions", { label: tr("Version enregistrée") }); return toast(tr("Version enregistrée")); }
+      if (a === "save") { if (!await allSent()) return; await call("POST", "/versions", { label: tr("Version enregistrée") }); return toast(tr("Version enregistrée")); }
       const v = found.find((x) => x.n === Number(a));
       if (v) openMenu(tr`<div class="mh">${esc(v.label)} · ${esc(ago(v.created_at))}</div><button role="menuitem" data-a="yes">Revenir à cette version</button><div class="mh">L'état actuel est gardé comme version avant le retour.</div>`, btn, async () => {
-        try { while (box.length && !offline) await pause(50); await call("POST", `/versions/${v.n}/restore`, {}); UNDO.length = 0; while (asking) await pause(50); stale = true; await pull(); toast(tr`Retour à « ${v.label} ».`); } catch (e) { toast(e.message); }
+        try { if (!await allSent()) return; await call("POST", `/versions/${v.n}/restore`, {}); UNDO.length = 0; while (asking) await pause(50); stale = true; await pull(); toast(tr`Retour à « ${v.label} ».`); } catch (e) { toast(e.message); }
       });
     } catch (e) { toast(e.message); }
   });
