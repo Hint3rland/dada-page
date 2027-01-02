@@ -16,7 +16,7 @@ import { Browser, connectAgent, fakeBridge, signInWithCode } from "./helpers.ts"
  * Techniques of a team. Camille owns it, Nora and Sam are members, Léa is a guest of one project.
  * « Vitrines » is open to the team, « Secret » is closed: only Nora is in it (and Camille, who owns the team).
  */
-const PORT = 4961;
+const PORT = 4955;
 const base = `http://localhost:${PORT}`;
 const RESOURCE = `${base}/connect/mcp`;
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";

@@ -8,7 +8,7 @@ import { Library } from "../src/library.ts";
 import { roleIdFrom, roleSetFrom, mergeRoles, cleanRoleSet } from "../src/project-access.ts";
 import { Browser, connectAgent, fakeBridge, signInWithCode } from "./helpers.ts";
 
-const PORT = 4987;
+const PORT = 4953;
 
 describe("roles in a project", () => {
   const store = new Store(":memory:");

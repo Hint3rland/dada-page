@@ -15,7 +15,7 @@ import { Browser, connectAgent, fakeBridge, listen, signInWithCode } from "./hel
  * Who opened a page from outside the team. Camille owns the team and Nora is in it. Sam is a guest of the project "Film",
  * Léa one who only reads it. Paul and Inès have no account.
  */
-const PORT = 4983;
+const PORT = 4954;
 const base = `http://localhost:${PORT}`;
 const RESOURCE = `${base}/connect/mcp`;
 const CHROME = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36";

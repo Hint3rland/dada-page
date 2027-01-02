@@ -18,7 +18,7 @@ import { VersionStore } from "../src/versions.ts";
 import { SAMPLE_DECK, SAMPLE_DOC } from "./export-samples.ts";
 import { Browser, fakeBridge, signInWithCode } from "./helpers.ts";
 
-const PORT = 4996;
+const PORT = 4952;
 
 describe("export formats", () => {
   it("writes a Word file with headings, lists, a table and a link, and never runs HTML", async () => {
