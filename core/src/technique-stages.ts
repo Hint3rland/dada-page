@@ -126,13 +126,19 @@ export function readStages(input: unknown, before: Stage[] = []): StageDraft[] {
     throw new TechniqueError(400, `There is a new stage, so send the whole list in order. Not in it: ${rest.map((s) => `"${s.title}" [${s.id}]`).join(", ")}. A stage that stays as it is: {"id": "…"}. To take one out: {"id": "…", "remove": true}.`);
   const out = rest.length ? before.filter((s) => !removed.has(s.id)).map((s) => sent.find((d) => d.id === s.id) ?? s) : sent;
   if (out.length > STAGE_LIMITS.stages) throw new TechniqueError(400, `stages: ${STAGE_LIMITS.stages} at most. Put together what belongs to one result; 2 to 6 is usual.`);
-  const names = new Set<string>();
-  for (const f of out.flatMap((s) => s.files)) {
-    const name = plain(f.name ?? "");
-    if (isNew(f) && name && names.has(name)) throw new TechniqueError(400, `Two files are called "${f.name}". Give each its own name.`);
-    if (name) names.add(name);
-  }
+  oneNameEach(out.flatMap((s) => s.files));
   return out;
+}
+
+/** A file is asked for by its name: two different ones cannot share it. The same one may be in two stages. */
+export function oneNameEach(files: (StageFile | NewFile)[]): void {
+  const seen = new Map<string, string>();
+  for (const f of files) {
+    const name = plain(f.name ?? "");
+    const what = isNew(f) ? `${f.from ?? ""}\n${f.text ?? ""}` : f.file;
+    if (name && (seen.get(name) ?? what) !== what) throw new TechniqueError(400, `Two files are called "${f.name}". Give each its own name.`);
+    if (name) seen.set(name, what);
+  }
 }
 
 function readStage(v: Record<string, unknown>, i: number, known: Stage | undefined, own: Map<string, StageFile | StagePicture>, missing: string[]): StageDraft {
@@ -209,24 +215,39 @@ function readStage(v: Record<string, unknown>, i: number, known: Stage | undefin
 
 /** Every text of a stage that people and agents read, its new files aside. */
 export const stageWords = (s: StageDraft): string[] =>
-  [s.title, s.result, s.why, ...s.how.flatMap((l) => [l.name, l.value]), s.trap, s.approval, s.prompt, s.accepted?.caption, s.refused?.caption, ...s.files.flatMap((f) => [f.name, f.note])].filter((w): w is string => Boolean(w));
+  [s.title, s.result, s.why, ...s.how.flatMap((l) => [l.name, l.value]), s.trap, s.approval, s.prompt, s.accepted?.caption, s.accepted?.label, s.refused?.caption, s.refused?.label, ...s.files.flatMap((f) => [f.name, f.note])].filter((w): w is string => Boolean(w));
 
 /** Words that give no measure. With a number on the same line, they are fine. */
 const VAGUE =
   /(?<![\p{L}-])(thin|thick|small|large|big|tiny|slight|slightly|a bit|a little|some|several|enough|soft|strong|low|high|fast|slow|slowly|quickly|nice|good|appropriate|suitable|as needed|if needed|properly|correctly|fine?|epais|epaisse|petite?s?|grande?s?|legere?|legerement|un peu|assez|quelques|plusieurs|doux|douce|forte?|faible|rapide|lente?|lentement|joli|bon|bonne|adaptee?|convenable|au besoin|si besoin|correctement)(?![\p{L}-])/u;
-const SECRET = /-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:sk|rk|pk)[-_](?:[a-z]+[-_])*[A-Za-z0-9]{20,}|\bgh[pousr]_[A-Za-z0-9]{30,}|\bAKIA[0-9A-Z]{16}\b|\bxox[abpr]-[\w-]{10,}|\bAIza[\w-]{30,}|\beyJ[\w-]{10,}\.eyJ[\w-]{10,}\.|(?:api[_-]?key|secret|token|password|mot_de_passe)["']?\s*[:=]\s*["'][^"'\s<>{}$[\]]{12,}["']/i;
+/** What a key looks like by itself. */
+const KEYS = [/-----BEGIN [A-Z ]*PRIVATE KEY-----/, /\b(?:sk|rk|pk)[-_](?:[a-z]+[-_])*[A-Za-z0-9]{20,}/, /\bgh[pousr]_[A-Za-z0-9]{30,}/, /\bgithub_pat_\w{20,}/, /\bAKIA[0-9A-Z]{16}\b/, /\bxox[abpr]-[\w-]{10,}/, /\bAIza[\w-]{30,}/, /\beyJ[\w-]{10,}\.eyJ[\w-]{10,}\./, /\bBearer\s+(?=[\w.~+/-]*\d)[\w.~+/-]{20,}/, /:\/\/[^\s:/@]+:[^\s:/@<>{}$[\]]{6,}@/];
+/** The name of a secret, then its value: in quotes, or a bare word with letters and digits (`API_KEY=9f8a…`, `--token 9f8a…`). */
+const NAMED = String.raw`(?:api[ _-]?key|\w_key|access[ _-]?key|secret|token|password|passwd|mot[ _]de[ _]passe)`;
+const BARE = String.raw`(?=[\w+/=-]*\d)(?=[\w+/=-]*[a-z])[\w+/=-]{12,}(?![\w+/=.([-])`;
+const SECRET = new RegExp([...KEYS.map((k) => k.source), String.raw`${NAMED}["']?\s*[:=]\s*["'][^"'\s<>{}$[\]]{12,}["']`, String.raw`${NAMED}["']?\s*[:=]\s*${BARE}`, String.raw`--[\w-]*${NAMED}\s+${BARE}`].join("|"), "i");
 const HOME = /(?:\/Users\/|\/home\/|[A-Z]:\\Users\\)[^\s"'`)]+/;
 
 const lineOf = (body: string, found: number) => body.slice(0, found).split("\n").length;
 
-/** A key or a password in a file or a prompt: never saved, whatever the agent says. */
-export function refuseSecrets(stages: StageDraft[], prompt: string | null): void {
-  const bodies = [["The prompt", prompt] as const, ...stages.flatMap((s, i) => [[`The prompt of stage ${i + 1}`, s.prompt] as const, ...s.files.map((f) => [f.name ?? "A file", isNew(f) ? f.text : null] as const)])];
-  for (const [name, body] of bodies) {
+/** A text of a technique, and where it is. */
+export type Said = readonly [where: string, body: string | null];
+
+/** A key or a password, wherever it is written: never saved, whatever the agent says. */
+export function refuseSecrets(said: Said[]): void {
+  for (const [where, body] of said) {
     const found = body ? SECRET.exec(body) : null;
-    if (found) throw new TechniqueError(422, `Nothing was saved. ${name}, line ${lineOf(body!, found.index)}, holds what looks like a key or a password, and the whole team would read it. Take it out, and read it from the environment instead.`, "secret");
+    if (found) throw new TechniqueError(422, `Nothing was saved. ${where}${body!.includes("\n") ? `, line ${lineOf(body!, found.index)},` : ""} holds what looks like a key or a password, and the whole team would read it. Take it out, and read it from the environment instead.`, "secret");
   }
 }
+/** Every text of the stages. A setting is read with its name: « API key » says what its value is. */
+export const saidIn = (stages: StageDraft[]): Said[] =>
+  stages.flatMap((s, i) => [
+    [`The prompt of stage ${i + 1}`, s.prompt] as const,
+    ...s.how.map((l) => [`Stage ${i + 1}, how`, `${l.name}: ${l.value}`] as const),
+    ...s.files.map((f) => [f.name ?? "A file", isNew(f) ? f.text : null] as const),
+    ...stageWords(s).map((w) => [`Stage ${i + 1}`, w] as const),
+  ]);
 
 /**
  * What is vague in the stages that were just written, told before saving. `known`: the stages as they were.

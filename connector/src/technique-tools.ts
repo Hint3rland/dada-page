@@ -185,10 +185,9 @@ const stageField = z.object({
   result: z.string().max(200).optional().describe('What comes out, that someone can look at: "One still of the set, wide then close".'),
   why: z.string().max(600).optional().describe("Why this way, and what happens if someone does it another way."),
   how: z
-    .array(z.object({ name: z.string().max(40), value: z.string().max(600) }))
-    .max(14)
+    .union([z.array(z.object({ name: z.string().max(40), value: z.string().max(600) })).max(14), z.string().max(40)])
     .optional()
-    .describe('The exact settings as they were really used, with numbers and units, one per line: {"name": "Card", "value": "0.02 cm thick"}. Sizes, times, models, order. "A thin card" comes back.'),
+    .describe('The exact settings as they were really used, with numbers and units, one per line: {"name": "Card", "value": "0.02 cm thick"}. Sizes, times, models, order. "A thin card" comes back. When nobody noted them: "not noted", in place of the list.'),
   trap: z.string().max(600).optional().describe("What goes wrong here whatever the subject, and how you see it. Not an accident of one project."),
   approval: z.string().max(200).optional().describe('Who says yes before the next stage, and on what: "The person, on one still picture".'),
   files: z
@@ -301,7 +300,7 @@ export function registerTechniqueTools(server: McpServer, library: LibraryClient
         tools: z.array(z.string().max(600)).max(12).optional().describe('Short names of what it uses, to filter by: "Blender", "Python".'),
         ordinary_computer: z.boolean().optional().describe("true when an ordinary computer is enough, false when it needs a strong machine. Leave out if you do not know."),
         untried: z.string().max(300).optional().describe('What it has not been tried on: "Several people in the same picture".'),
-        prompt: z.string().max(12_000).optional().describe("The words given to the model, whole, with each choice in brackets: [subject], [style]. With stages, a prompt goes in its stage, and this stays out. Only after the person said yes to saving this text: everyone in the team can read it word for word, and earlier versions are kept. Without a yes, leave it out and do not put its words in another field."),
+        prompt: z.string().max(12_000).nullable().optional().describe("The words given to the model, whole, with each choice in brackets: [subject], [style]. With stages, a prompt goes in its stage, and this stays out (null takes it out). Only after the person said yes to saving this text: everyone in the team can read it word for word, and earlier versions are kept. Without a yes, leave it out and do not put its words in another field."),
         picture: z.string().max(500).optional().describe("One image or one film of the result: a media id (mit_…), a file id (med_…) or its address in Dada Page. The result alone, never a before and after. The technique keeps its own copy."),
         share_picture: z.boolean().optional().describe("Only after the person said yes: the picture comes from a project that is not open to the whole team, and everyone in the team will see it."),
         share_files: z.boolean().optional().describe("Only after the person said yes: a file comes from a project that is not open to the whole team, and everyone in the team will have it."),

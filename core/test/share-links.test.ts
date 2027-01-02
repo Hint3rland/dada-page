@@ -682,6 +682,104 @@ describe("a page shared by link", () => {
       expect((await invite("camille", "write", { to: ["paul@client.test"] })).status).toBe(400);
     });
 
+    it("asks for a new code once someone was taken off, or the link turned off, even in the same browser", async () => {
+      const email = "ines@client.test";
+      const again = { to: [email], level: "edit" };
+      const path = pathOf(await invite("camille", "write", again));
+      const v = visitor();
+      const opens = async () => (await v.get(`${path}?view=1`)).status;
+      const rights = async () => ((await (await v.get("/id/api/library/rights?kind=write&ref=doc_note")).json()) as Json).rights ?? [];
+      const wayOut: Record<string, () => Promise<unknown>> = {
+        "taken off": () => api("camille", "write", { remove: email }),
+        "turned off": () => api("camille", "write", { active: false }),
+      };
+      for (const [how, out] of Object.entries(wayOut)) {
+        await prove(v, path, email);
+        await v.follow(await v.get(path));
+        expect([await opens(), (await rights()).includes("edit")], how).toEqual([200, true]);
+        await out();
+        mailer.sent.length = 0;
+        const r = how === "taken off" ? await invite("camille", "write", again) : await api("camille", "write", { active: true, lock: "email", allowed: [email], levels: { [email]: "edit" } });
+        await settle();
+        expect(mailer.sent.map((m) => m.to), how).toEqual([email]);
+        expect(r.body.link.people, how).toMatchObject([{ entry: email, opened_at: null }]);
+        expect([await opens(), await rights()], how).toEqual([401, []]);
+      }
+      // A code asked before being taken off is worth nothing after.
+      await v.post(`${path}/email`, { email });
+      await settle();
+      const code = lastCode();
+      await api("camille", "write", { remove: email });
+      expect((await v.post(`${path}/code`, { code })).status).toBe(401);
+      await invite("camille", "write", again);
+      expect((await v.post(`${path}/code`, { code })).status).toBe(401);
+    });
+
+    it("keeps the people who were in before the update", async () => {
+      const path = pathOf(await invite("camille", "write", { to: ["ines@client.test"] }));
+      // As it was: an invitation without a proof, and a cookie that holds none.
+      store.db.exec("UPDATE share_guests SET proof = NULL");
+      const v = visitor();
+      await prove(v, path, "ines@client.test");
+      expect((await v.get(path)).status).toBe(200);
+      await api("camille", "write", { remove: "ines@client.test" });
+      await invite("camille", "write", { to: ["ines@client.test"] });
+      expect((await v.get(path)).status).toBe(401);
+    });
+
+    it("asks for the password again once the link was turned off", async () => {
+      const password = "tulip-canoe-lamp-42";
+      const path = await share("write", { lock: "password", password });
+      const v = visitor();
+      await v.post(`${path}/password`, { password });
+      expect((await v.get(path)).status).toBe(200);
+      await share("write", { active: false });
+      await share("write", { lock: "password" });
+      expect((await v.get(path)).status).toBe(401);
+      await v.post(`${path}/password`, { password });
+      expect((await v.get(path)).status).toBe(200);
+    });
+
+    it("does not take the cookie of another link", async () => {
+      const email = "ines@client.test";
+      const mine = pathOf(await invite("camille", "sheet", { to: [email] }));
+      const v = visitor();
+      await prove(v, mine, email);
+      await share("write", { lock: "public" });
+      const other = pathOf(await invite("camille", "write", { to: [email], level: "edit" }));
+      const ids = Object.fromEntries((store.db.prepare("SELECT kind, id FROM share_links").all() as { kind: string; id: string }[]).map((l) => [l.kind, l.id.slice(4)]));
+      v.cookie = v.cookie.replace(ids.sheet!, ids.write!);
+      expect(v.cookie).toContain(`dada_s_${ids.write}`);
+      expect((await v.follow(await v.get(other))).path).toBe("");
+      expect(await (await v.get("/id/api/library/rights?kind=write&ref=doc_note")).json()).not.toHaveProperty("rights");
+    });
+
+    it("never says that someone came when they refused to be counted", async () => {
+      const path = pathOf(await invite("camille", "write", { to: ["ines@client.test", "@partner.test"] }));
+      for (const email of ["ines@client.test", "nora@partner.test"]) {
+        const v = visitor();
+        await prove(v, path, email);
+        await v.post(`${path}/views`, { count: "no" });
+        expect((await v.get(path)).status).toBe(200);
+      }
+      const { link } = (await api("camille", "write")).body;
+      expect(link.people).toMatchObject([{ entry: "ines@client.test", opened_at: null, refused: true }, { entry: "@partner.test" }]);
+      expect(link.people).toHaveLength(2);
+      expect(link.guests).toEqual([]);
+      store.db.exec("DELETE FROM page_view_refusals");
+    });
+
+    it("is refused on a server that sends no e-mail", async () => {
+      const config = loadConfig({ DADA_PUBLIC_URL: base, DADA_DATA_DIR: ":memory:", DADA_INTERNAL_SECRET: "s3cret" });
+      const { app } = await createApp(config, store, { mailer: null, bridge: fakeBridge() as unknown as ArtifactServerBridge, social: [] });
+      const mute = await new Promise<Server>((done) => { const s = app.listen(0, () => done(s)); });
+      const { port } = mute.address() as { port: number };
+      const r = await fetch(`http://localhost:${port}/id/api/share/write/doc_note/invite`, { method: "POST", headers: { cookie: people.camille!.cookie, origin: base, "content-type": "application/json" }, body: JSON.stringify({ to: ["ines@client.test"] }) });
+      expect([r.status, ((await r.json()) as Json).error]).toEqual([400, expect.stringContaining("n'envoie pas d'e-mails")]);
+      expect((await api("camille", "write")).body.link).toBeNull();
+      mute.close();
+    });
+
     it("does not wake up the lists that were asleep before", async () => {
       await invite("camille", "write", { to: ["ines@client.test"], level: "edit" });
       await invite("camille", "sheet", { to: ["ines@client.test"] });
@@ -691,6 +789,8 @@ describe("a page shared by link", () => {
       const rows = store.db.prepare("SELECT kind, allowed, allowed_before FROM share_links ORDER BY kind").all();
       const list = '["ines@client.test"]';
       expect(rows).toMatchObject([{ kind: "board", allowed: "[]", allowed_before: list }, { kind: "sheet", allowed: "[]", allowed_before: list }, { kind: "write", allowed: list, allowed_before: null }]);
+      // Nothing is left of these invitations either: invited again, they are new.
+      expect(store.db.prepare("SELECT l.kind FROM share_guests g JOIN share_links l ON l.id = g.link_id").all()).toMatchObject([{ kind: "write" }]);
       // Once only.
       store.db.exec("UPDATE share_links SET allowed = '[\"paul@client.test\"]' WHERE kind = 'sheet'");
       new ShareLinks(store.db, {} as never);

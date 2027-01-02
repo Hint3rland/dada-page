@@ -9,7 +9,7 @@ import { LogMailer } from "../src/mail.ts";
 import type { Media } from "../src/media.ts";
 import type { MediaAccess } from "../src/media-access.ts";
 import type { Mediatheque } from "../src/mediatheque.ts";
-import { readStages, refuseSecrets, remarksOn } from "../src/technique-stages.ts";
+import { readStages, refuseSecrets, saidIn, remarksOn } from "../src/technique-stages.ts";
 import { Techniques, adviceOn, readRecipe, type Recipe, type Stage } from "../src/techniques.ts";
 import { Browser, connectAgent, fakeBridge, signInWithCode } from "./helpers.ts";
 
@@ -142,8 +142,30 @@ describe("the stages an agent sends", () => {
 
   it("never carry a key or a password", () => {
     const keys = ["KEY = 'sk-" + "a1B2".repeat(8) + "'", 'password = "' + "correcthorse" + '9"', "-----BEGIN " + "PRIVATE KEY-----"];
-    for (const key of keys) expect(() => refuseSecrets(read([{ ...LIGHT, files: [{ name: "a.py", text: `import os\n${key}` }] }]), null)).toThrow("a.py, line 2, holds what looks like a key");
-    expect(() => refuseSecrets(read([{ ...LIGHT, files: [{ name: "a.py", text: 'key = os.environ["API_KEY"]\ntoken = ""\nsecret = "{your key here}"' }] }]), "A [style] photo.")).not.toThrow();
+    const loose = ["API_KEY=9f8a7b6c5d4e3f2a", "mot de passe : supersecret123", "curl -H 'Authorization: Bearer " + "a1b2".repeat(6) + "'", "render --api-key 9f8a7b6c5d4e3f2a", "https://camille:supersecret@client.test/scene.zip"];
+    const check = (stage: object) => () => refuseSecrets(saidIn(read([{ ...LIGHT, ...stage }])));
+    for (const key of [...keys, ...loose]) {
+      expect(check({ files: [{ name: "a.py", text: `import os\n${key}` }] }), key).toThrow("a.py, line 2, holds what looks like a key");
+      // Wherever it is written.
+      for (const field of ["title", "result", "why", "trap", "approval"]) expect(check({ [field]: key.slice(0, 60) }), `${field} ${key}`).toThrow("Stage 1 holds what looks like a key");
+      expect(check({ prompt: key }), key).toThrow("The prompt of stage 1 holds");
+      expect(check({ how: [{ name: "Commande", value: key }] }), key).toThrow("Stage 1, how holds");
+      expect(check({ files: [{ name: "a.py", text: "x = 1", note: key }] }), key).toThrow("Stage 1 holds");
+    }
+    // The name of a setting says what its value is.
+    expect(check({ how: [{ name: "API key", value: "9f8a7b6c5d4e3f2a" }] })).toThrow("Stage 1, how holds");
+    for (const fine of ['key = os.environ["API_KEY"]\ntoken = ""\nsecret = "{your key here}"', "token = process.env.RENDER_TOKEN_2", "api_key = load_secret_v2024()", "API_KEY=$RENDER_KEY_2024", "max_tokens: 4096", "password: ask the person", "Key light: 40 W at 30 cm", "token: <your token 2024>"]) {
+      expect(check({ files: [{ name: "a.py", text: fine }], why: fine, how: [{ name: "Réglage", value: fine }] }), fine).not.toThrow();
+    }
+  });
+
+  it("give each file a name of its own, and take the same one in two stages", () => {
+    const has = (name: string, file: string) => ({ file, name, note: null, bytes: 1 });
+    const [one, two] = read([LIGHT, { ...LIGHT, title: "Passer en photo" }]) as [Stage, Stage];
+    const known = [one, { ...two, files: [has("lumiere.py", `med_${"a".repeat(32)}`)] }];
+    // The new one comes first, the one that was there second.
+    expect(() => read([{ id: one.id, files: [{ name: "Lumiere.py", text: "x = 2" }] }], known)).toThrow('Two files are called "lumiere.py"');
+    expect(read([{ id: one.id, files: [{ file: `med_${"a".repeat(32)}` }] }], known)[0]!.files).toMatchObject([{ name: "lumiere.py" }]);
   });
 });
 
@@ -438,7 +460,22 @@ describe("the team's techniques", () => {
       expect((await call("Sam", "/id/api/techniques", { ...(await staged({ title: "Le plan" })), checked: true, share_files: true, stages: [{ ...LIGHT, files: [{ file: filed.body.id }] }] })).status).toBe(404);
       const yes = await send("agent", { stage: { files: [{ file: pic.id, name: "plan.png", note: "Le cadrage" }] }, with: { share_files: true, checked: true } });
       expect(yes.body.technique.stages[1].files).toMatchObject([{ name: "plan.png", note: "Le cadrage", text: false }]);
-      expect(yes.body.technique.stages[1].files[0].id).not.toBe(pic.id);
+      const [mine] = yes.body.technique.stages[1].files;
+      expect(mine.id).not.toBe(pic.id);
+      // The name it had is not told, neither in its address nor when it is downloaded.
+      expect(mine.url).toMatch(/\/plan\.png$/);
+      const shown = await send("agent", { stage: { refused: { picture: pic.id } }, with: { share_picture: true, checked: true } });
+      expect(shown.body.technique.stages[1].refused.url).toMatch(/\/picture\.\w+$/);
+      expect(JSON.stringify(shown.body)).not.toContain("plan-secret");
+      // Sent without a name, it takes its own: two files cannot end with the same one.
+      const twin = await upload("Nora", "lumiere.py.png", PNG_3);
+      const left = files();
+      const renamed = (await byAgent(`/id/api/techniques/${t}`, { stages: [{ id: stages[0]!.id, files: [{ name: "lumiere.py.png", text: "x = 1" }] }], checked: true }, "PATCH")).body.technique;
+      expect(renamed.stages[0].files).toMatchObject([{ name: "lumiere.py.png" }]);
+      const clash = await send("agent", { stage: { files: [{ file: twin.id }] }, with: { share_files: true, checked: true } });
+      expect([clash.status, clash.body.error]).toEqual([400, expect.stringContaining("Two files are called")]);
+      expect(files()).toBe(left + 1);
+      await byAgent(`/id/api/techniques/${t}`, { stages: [{ id: stages[0]!.id, files: [{ name: "lumiere.py", text: "POWER = 60\n" }] }, { id: stages[1]!.id, refused: null }], checked: true }, "PATCH");
     });
 
     it("keeps what was missing on its stage, until a version answers it", async () => {
@@ -448,6 +485,8 @@ describe("the team's techniques", () => {
       // Said twice, kept once.
       await rate("Sam", { stuck: [{ stage: stages[0]!.id, missing: "la taille de la lampe" }] });
       expect((await call("Nora", `/id/api/techniques/${t}`)).body.technique.stages[0].gaps).toHaveLength(1);
+      const key = "API_KEY=9f8a7b6c5d4e3f2a";
+      for (const body of [{ stuck: [{ stage: 1, missing: key }] }, { words: key }, { subject: key }]) expect((await rate("Sam", body)).body.code).toBe("secret");
       expect((await rate("Sam", { stuck: [{ stage: 7, missing: "x" }] })).body.error).toContain('1. "Poser la lumière"');
       expect((await rate("Sam", { stuck: [{ stage: 1, missing: "La lampe de Vitrines" }] })).status).toBe(422);
       expect((await rate("Léa", { stuck: [{ stage: 1, missing: "x" }] })).status).toBe(403);
@@ -459,6 +498,13 @@ describe("the team's techniques", () => {
       const fixed = await byAgent(`/id/api/techniques/${t}`, { stages: [{ id: light.id, how: [...light.how, { name: "Taille", value: "5 cm" }] }], solved: [gap] }, "PATCH");
       const { version } = fixed.body.technique;
       expect(fixed.body.technique.stages[0].gaps).toMatchObject([{ solved: { version } }]);
+      // Missing again after that, even said twice in one go: it is open again, once.
+      const gapsOf = async () => (await call("Nora", `/id/api/techniques/${t}`)).body.technique.stages[0].gaps;
+      await rate("Sam", { stuck: [{ stage: 1, missing: "La taille de la lampe" }, { stage: 1, missing: "la taille de la lampe" }] });
+      expect(await gapsOf()).toMatchObject([{ solved: { version } }, { solved: null }]);
+      await byAgent(`/id/api/techniques/${t}`, { solved: [(await gapsOf())[1].id], untried: "le verre fin" }, "PATCH");
+      // What belongs to no stage is given to the next agent too.
+      await rate("Sam", { stuck: [{ missing: "Le temps de rendu" }] });
 
       const { html } = await view("Nora", `/id/techniques/${t}`);
       expect(html).toContain("L'agent de Sam a bloqué ici : La taille de la lampe. Corrigé le ");
@@ -473,6 +519,8 @@ describe("the team's techniques", () => {
       expect(given).toContain("Le piège : Un mur clair renvoie la lumière.");
       expect(given).toMatch(new RegExp(`- lumiere.py : ${base}/id/media/med_[a-f0-9]{32}/lumiere.py`));
       expect(given).toContain("Il manquait à un autre agent : Le format de l&#39;image");
+      expect(given).toContain("Il manquait à un autre agent : Le temps de rendu");
+      expect(html).toContain("Il reçoit les 2 étapes");
       const list = (await view("Sam", "/id/techniques")).html;
       expect(list).toContain("2 étapes, 2 fichiers. Refait une fois.");
       // A first technique turned into stages: its flat list goes, and the agent is told where it stays.
@@ -480,7 +528,21 @@ describe("the team's techniques", () => {
       const turned = await byAgent(`/id/api/techniques/${old}`, { stages: [LIGHT], checked: true }, "PATCH");
       expect(turned.body.technique).toMatchObject({ version: 2, steps: [], watch: [], stages: [{ title: LIGHT.title }] });
       expect(turned.body.advice[0]).toContain("Version 1 keeps it");
-      for (const x of [old, t]) await byAgent(`/id/api/techniques/${x}`, undefined, "DELETE");
+      expect((await view("Sam", `/id/techniques/${old}`)).html).toContain("Il reçoit l'étape");
+      // A prompt for the whole next to those of the stages: the agent is asked about it, and may take it out.
+      const twice = (await byAgent("/id/api/techniques", { ...RECIPE, title: "Deux consignes" })).body.technique.id as string;
+      const both = await byAgent(`/id/api/techniques/${twice}`, { stages: [{ ...LIGHT, prompt: "Une photo de [la matière]." }], checked: true }, "PATCH");
+      expect(both.body.advice.join()).toContain("prompt: null");
+      expect((await byAgent(`/id/api/techniques/${twice}`, { prompt: null }, "PATCH")).body.technique.prompt).toBeNull();
+      // No text of a stage becomes code.
+      const bad = "<img src=x onerror=1>";
+      const risky = await byAgent(`/id/api/techniques/${twice}`, { time: bad, stages: [{ ...LIGHT, title: bad, result: bad, why: bad, trap: bad, approval: bad, how: [{ name: bad, value: bad }], files: [{ name: "a.py", text: "x = 1", note: bad }], accepted: { picture: `med_${/med_([a-f0-9]{32})/.exec(stages[0]!.accepted.url)![1]}`, caption: bad, label: "<i>Après</i>" }, remove: undefined }, { id: both.body.technique.stages[0].id, remove: true }], checked: true }, "PATCH");
+      expect(risky.status, JSON.stringify(risky.body)).toBe(200);
+      await call("Sam", `/id/api/techniques/${twice}/rate`, { stuck: [{ stage: 1, missing: bad }] });
+      const page = (await view("Sam", `/id/techniques/${twice}`)).html;
+      expect(page).toContain("&lt;img src=x onerror=1&gt;");
+      expect(page).not.toMatch(/<img src=x|<i>Après/);
+      for (const x of [old, twice, t]) await byAgent(`/id/api/techniques/${x}`, undefined, "DELETE");
     });
   });
 

@@ -112,9 +112,13 @@ export function mountShare(app: Express, deps: ShareDeps): void {
               lock: link.lock,
               allowed: link.allowed,
               levels: link.levels,
-              guests: links.guests(link),
-              // Someone who refused to be counted is not told apart from someone who has not come.
-              people: links.people(link).map((p) => (deps.desk.views.refused(p.entry) ? { ...p, opened_at: null, refused: true } : { ...p, refused: false })),
+              // Someone who refused to be counted is not told apart from someone who has not come. Known only for coming, thanks to
+              // their domain, they are not there at all.
+              guests: links.guests(link).filter((e) => !deps.desk.views.refused(e)),
+              people: links.people(link).flatMap((p) => {
+                if (!deps.desk.views.refused(p.entry)) return [{ ...p, refused: false }];
+                return link.allowed.includes(p.entry) ? [{ ...p, opened_at: null, refused: true }] : [];
+              }),
               password: links.passwordOf(link),
               expires_at: link.expires_at,
               allow_download: link.allow_download,
@@ -178,7 +182,6 @@ export function mountShare(app: Express, deps: ShareDeps): void {
     );
     return emails.filter((_, i) => !went[i]);
   };
-  app.get("/id/api/share/:kind/:ref", api(describe));
   app.put(
     "/id/api/share/:kind/:ref",
     express.json({ limit: "64kb" }),
@@ -322,7 +325,7 @@ export function mountShare(app: Express, deps: ShareDeps): void {
    * belongs to a team is never opened from here: it signs in as usual. Null: the page to read.
    */
   const welcome = (v: Visit, req: Request, res: Response): string | null => {
-    const email = links.readPass(cookie(req, passCookie(v.link)))?.email;
+    const email = proven(v, req);
     if (!email || links.levelOf(v.link, email) === "view") return null;
     const here = deps.currentUser(req);
     const user = here ?? store.userByEmail(email) ?? store.createUser(email, email.split("@")[0]);

@@ -159,6 +159,10 @@ describe("techniques tools", () => {
     const stages = [{ id: "st_1", how: [{ name: "Lampe", value: "60 W" }], refused: null }];
     await c.callTool({ name: "save_technique", arguments: { technique: "tec_3", stages, solved: ["gap_1"], checked: true, share_files: true } });
     expect(sent.at(-1)).toEqual({ method: "PATCH", path: "/techniques/tec_3", body: { stages, solved: ["gap_1"], checked: true, share_files: true } });
+    // « Nobody noted them » is an answer for the settings too, and null takes the general prompt out.
+    const unknown = { stages: [{ id: "st_1", how: "not noted" }], prompt: null };
+    expect((await c.callTool({ name: "save_technique", arguments: { technique: "tec_3", ...unknown } })).isError).toBeFalsy();
+    expect(sent.at(-1)!.body).toEqual(unknown);
     await c.callTool({ name: "rate_technique", arguments: { technique: "tec_3", tried_on: "Une tasse", stuck: [{ stage: 1, missing: "La taille de la lampe" }] } });
     expect(sent.at(-1)).toEqual({ method: "POST", path: "/techniques/tec_3/rate", body: { subject: "Une tasse", stuck: [{ stage: 1, missing: "La taille de la lampe" }] } });
   });

@@ -10,7 +10,7 @@ import type { Mediatheque } from "./mediatheque.ts";
 import { cleanName } from "./media.ts";
 import { bestStill } from "./previews.ts";
 import { LIMITS, lines, namesIn, plain, text, TechniqueError } from "./technique-fields.ts";
-import { isNew, readStages, refuseSecrets, remarksOn, stageWords, type HowLine, type NewFile, type Stage, type StageDraft, type StageFile, type StagePicture } from "./technique-stages.ts";
+import { isNew, oneNameEach, readStages, refuseSecrets, remarksOn, saidIn, stageWords, type HowLine, type NewFile, type Stage, type StageDraft, type StageFile, type StagePicture } from "./technique-stages.ts";
 
 export { plain, TechniqueError } from "./technique-fields.ts";
 
@@ -556,7 +556,11 @@ export class Techniques {
       const recipe = this.withCopies(draft, files);
       const dropped = picture !== null || input.picture === null;
       const same = JSON.stringify(readRecipe({}, before)) === JSON.stringify(recipe);
-      if (same && !dropped && !solved.length && born === row.born_in) return { technique: this.get(viewer, id), advice: this.advice(viewer, recipe, row.picture_file !== null) };
+      if (same && !dropped && !solved.length && born === row.born_in) {
+        // Someone else saved the same thing meanwhile: these copies serve nobody.
+        for (const f of copies.made) this.media.remove(viewer.workspaceId, f);
+        return { technique: this.get(viewer, id), advice: this.advice(viewer, recipe, row.picture_file !== null) };
+      }
       // A new picture is not a new recipe: the version stays.
       const version = same ? row.version : row.version + 1;
       const at = now();
@@ -576,6 +580,7 @@ export class Techniques {
       if (dropped) for (const f of [row.picture_file, row.poster_file]) if (f) this.media.remove(row.workspace_id, f);
       const advice = this.advice(viewer, recipe, dropped ? picture !== null : row.picture_file !== null);
       if (before.steps.length && recipe.stages.length) advice.unshift(`The stages took the place of the old list of steps and warnings. Version ${row.version} keeps it: read it once more, and check that nothing useful is missing.`);
+      if (!before.stages.length && recipe.prompt && recipe.stages.some((s) => s.prompt)) advice.unshift("The general prompt is still there, next to those of the stages. If they say it all, take it out with prompt: null.");
       return { technique: this.get(viewer, id), advice };
     } catch (error) {
       for (const f of copies.made) this.media.remove(viewer.workspaceId, f);
@@ -585,7 +590,9 @@ export class Techniques {
 
   /** What stops the stages from being saved: a key in a file, then what is vague, unless the agent checked it. */
   private checkStages(viewer: Viewer, draft: RecipeDraft, before: Stage[], input: SaveInput): void {
-    refuseSecrets(draft.stages, draft.prompt);
+    const { stages, prompt, stack, ...rest } = draft;
+    const top = Object.entries({ ...rest, ...Object.fromEntries(Object.entries(stack).map(([k, v]) => [`stack.${k}`, v])) });
+    refuseSecrets([["The prompt", prompt], ...top.flatMap(([k, v]) => words(v).map((w) => [k, w] as const)), ["change", typeof input.change === "string" ? input.change : null], ...saidIn(stages)]);
     if (input.checked === true) return;
     const remarks = remarksOn(draft.stages, before, { tools: draft.tools, names: this.projects(viewer), visual: ["image", "film", "3d", "page"].includes(draft.result) });
     if (remarks.length)
@@ -633,6 +640,7 @@ export class Techniques {
     const words = text(input.words, "words", LIMITS.summary);
     const subject = text(input.subject, "tried_on", 80);
     const stuck = this.readStuck(viewer, stages, input.stuck);
+    refuseSecrets([["words", words], ["tried_on", subject], ...stuck.map((g) => ["stuck", g.missing] as const)]);
     if (stars === null && !words && !subject && !stuck.length) throw new TechniqueError(400, "Send stars, words, what it was tried on, or where you got stuck.");
     const project = this.project(viewer, input.project_id);
     const picture = input.picture ? this.findPicture(viewer, input.picture) : null;
@@ -644,12 +652,16 @@ export class Techniques {
         "UPDATE technique_uses SET stars = COALESCE(?, stars), words = COALESCE(?, words), subject = COALESCE(?, subject), picture_kind = COALESCE(?, picture_kind), picture_file = COALESCE(?, picture_file), poster_file = CASE WHEN ? IS NULL THEN poster_file ELSE ? END, updated_at = ? WHERE id = ?",
       )
       .run(stars, words, subject, picture?.kind ?? null, picture?.file ?? null, picture?.file ?? null, picture?.poster ?? null, now(), target.id);
-    const noted = this.gaps(id).map((g) => `${g.stage} ${plain(g.gap.missing)}`);
-    for (const g of stuck)
-      if (!noted.includes(`${g.stage} ${plain(g.missing)}`))
-        this.db
-          .prepare("INSERT INTO technique_gaps (id, technique_id, workspace_id, stage_id, missing, user_id, agent, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-          .run(`gap_${randomUUID()}`, id, viewer.workspaceId, g.stage, g.missing, viewer.userId, who.agent, now());
+    // Said again after it was solved, it is open again.
+    const noted = new Set(this.gaps(id).filter((g) => !g.gap.solved).map((g) => `${g.stage} ${plain(g.gap.missing)}`));
+    for (const g of stuck) {
+      const key = `${g.stage} ${plain(g.missing)}`;
+      if (noted.has(key)) continue;
+      noted.add(key);
+      this.db
+        .prepare("INSERT INTO technique_gaps (id, technique_id, workspace_id, stage_id, missing, user_id, agent, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+        .run(`gap_${randomUUID()}`, id, viewer.workspaceId, g.stage, g.missing, viewer.userId, who.agent, now());
+    }
     return this.get(viewer, id);
   }
 
@@ -752,8 +764,10 @@ export class Techniques {
     if (!this.access.mayTake(viewer, from.file)) throw new TechniqueError(404, `No picture ${String(ref)}.`);
     if (input.share_picture !== true && !this.access.openToTeam(from.file))
       throw new TechniqueError(409, "This picture comes from a project that is not open to the whole team, and a technique is. Ask the person if everyone in the team may see it. If yes, call again with share_picture: true. If not, give another picture, or none.", "closed_picture");
-    const file = copies.keep(this.media.duplicate(viewer, from.file));
-    const poster = from.kind === "video" ? (copies.keep(await this.still(viewer, file.id)) ?? (from.poster ? copies.keep(this.media.duplicate(viewer, from.poster)) : null)) : null;
+    // Nothing of its name is kept: it may say which client it is from.
+    const named = (id: string) => `picture${/\.[a-z0-9]{2,4}$/i.exec((this.db.prepare("SELECT name FROM media_files WHERE id = ?").get(id) as { name: string } | undefined)?.name ?? "")?.[0] ?? ""}`;
+    const file = copies.keep(this.media.duplicate(viewer, from.file, named(from.file)));
+    const poster = from.kind === "video" ? (copies.keep(await this.still(viewer, file.id)) ?? (from.poster ? copies.keep(this.media.duplicate(viewer, from.poster, named(from.poster))) : null)) : null;
     return { kind: from.kind, file: file.id, poster: poster?.id ?? null };
   }
 
@@ -784,8 +798,8 @@ export class Techniques {
       for (const p of [s.accepted, s.refused]) {
         if (!p || !isNew(p) || out.pictures.has(p.from)) continue;
         const hash = sum(this.findPicture(viewer, p.from).file);
-        const { kind, file, poster } = pictures.get(hash) ?? (await this.copyPicture(viewer, input, copies, p.from));
-        pictures.set(hash, { kind, file, poster });
+        const { kind, file, poster } = (hash && pictures.get(hash)) || (await this.copyPicture(viewer, input, copies, p.from));
+        if (hash) pictures.set(hash, { kind, file, poster });
         out.pictures.set(p.from, { kind, file, poster });
       }
       for (const f of s.files) {
@@ -817,7 +831,8 @@ export class Techniques {
     if (has) return { file: has.file, name, bytes: has.bytes };
     if (input.share_files !== true && !this.access.openToTeam(from.id))
       throw new TechniqueError(409, `"${from.name}" comes from a project that is not open to the whole team, and a technique is. Ask the person if everyone in the team may have this file. If yes, call again with share_files: true. If not, leave it out.`, "closed_file");
-    const made = copies.keep(this.media.duplicate(viewer, from.id));
+    if (from.mime.startsWith("text/")) refuseSecrets([[name, readFileSync(this.media.localPath(viewer.workspaceId, from.id)!, "utf8")]]);
+    const made = copies.keep(this.media.duplicate(viewer, from.id, name));
     return { file: made.id, name, bytes: made.bytes };
   }
   private withCopies(draft: RecipeDraft, filed: Filed): Recipe {
@@ -834,7 +849,10 @@ export class Techniques {
       if (!copy) throw gone();
       return { file: copy.file, name: copy.name, note: f.note, bytes: copy.bytes };
     };
-    return { ...draft, stages: draft.stages.map((s) => ({ ...s, files: s.files.map(file), accepted: picture(s.accepted), refused: picture(s.refused) })) };
+    const stages = draft.stages.map((s) => ({ ...s, files: s.files.map(file), accepted: picture(s.accepted), refused: picture(s.refused) }));
+    // Once more: a file sent without a name has one now.
+    oneNameEach(stages.flatMap((s) => s.files));
+    return { ...draft, stages };
   }
 
   /** One file of a technique, by its name or its id, with its words when it is a text. */

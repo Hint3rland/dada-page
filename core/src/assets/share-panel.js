@@ -361,6 +361,7 @@ ${people.members.map((m) => row(face(m), m.name, m.email, mayInvite && !m.fixed 
         }
         await loadPeople();
         paint();
+        ($(`[data-menu=member][data-who="${window.CSS.escape(who)}"]`) ?? box).focus({ focusVisible: false });
       },
     }),
     role: () => ({ small: true, list: people.roles.map((r) => ({ id: r.id, name: r.label, on: r === role })), pick: (id) => ((role = people.roles.find((r) => r.id === id)), ($("[data-menu=role]").firstChild.data = role.label), $("[name=email]").focus()) }),
@@ -473,6 +474,14 @@ ${people.members.map((m) => row(face(m), m.name, m.email, mayInvite && !m.fixed 
     return queue;
   };
 
+  /** To the first view, on the row that led away from it. */
+  const back = () => {
+    const from = view;
+    view = "main";
+    paint();
+    ($(from === "views" ? "[data-views]" : "[data-people]") ?? box).focus({ focusVisible: false });
+  };
+
   // The page behind has its own shortcuts: typing here must not reach them.
   for (const type of ["keydown", "keyup", "keypress", "paste", "copy", "cut"]) box.addEventListener(type, (e) => e.stopPropagation());
   box.addEventListener("pointerdown", (e) => {
@@ -486,10 +495,11 @@ ${people.members.map((m) => row(face(m), m.name, m.email, mayInvite && !m.fixed 
     if (!menu && view === "main") return;
     e.preventDefault();
     if (menu) return closeMenu(true);
-    view = "main";
-    paint();
+    back();
   });
   box.addEventListener("keydown", (e) => {
+    // Tab goes on from the button that opened the menu.
+    if (menu && e.key === "Tab") closeMenu(true);
     if (menu && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
       e.preventDefault();
       const all = [...menu.el.querySelectorAll(".opt:not(:disabled)")];
@@ -507,11 +517,11 @@ ${people.members.map((m) => row(face(m), m.name, m.email, mayInvite && !m.fixed 
       return void pick(b.dataset.pick);
     }
     if (b.dataset.menu) return openMenu(b);
-    if ("people" in b.dataset || "views" in b.dataset || "back" in b.dataset) {
-      const from = view;
-      view = "people" in b.dataset ? "people" : "views" in b.dataset ? "views" : "main";
+    if ("back" in b.dataset) back();
+    if ("people" in b.dataset || "views" in b.dataset) {
+      view = "people" in b.dataset ? "people" : "views";
       paint();
-      $(view !== "main" ? "[data-back]" : from === "views" ? "[data-views]" : "[data-people]").focus({ focusVisible: false });
+      $("[data-back]").focus({ focusVisible: false });
     }
     if ("every" in b.dataset) {
       every = true;

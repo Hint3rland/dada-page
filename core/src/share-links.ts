@@ -77,6 +77,8 @@ export interface Pass {
   link: string;
   version: number;
   email?: string;
+  /** The invitation this address was proved for: taken off the list then invited again, they prove it again. */
+  proof?: string;
   until: number;
 }
 
@@ -167,6 +169,8 @@ function same(a: string, b: string): boolean {
   return timingSafeEqual(block(x), block(y)) && x.length === y.length;
 }
 
+const newProof = () => randomBytes(9).toString("base64url");
+
 const ended = (at: string | null, now: number) => at !== null && !(Date.parse(at) > now);
 
 /** Counts tries in memory: `max` per window for one key. */
@@ -193,10 +197,14 @@ export class ShareLinks {
     if (!db.prepare("SELECT 1 FROM pragma_table_info('share_links') WHERE name = 'levels'").get()) db.exec("ALTER TABLE share_links ADD COLUMN levels TEXT NOT NULL DEFAULT '{}'");
     // The account that proved the address with a code, for people who do more than read.
     if (!db.prepare("SELECT 1 FROM pragma_table_info('share_guests') WHERE name = 'user_id'").get()) db.exec("ALTER TABLE share_guests ADD COLUMN user_id TEXT");
+    // One per invitation. Null on those of before: their cookies hold none, and stay good.
+    if (!db.prepare("SELECT 1 FROM pragma_table_info('share_guests') WHERE name = 'proof'").get()) db.exec("ALTER TABLE share_guests ADD COLUMN proof TEXT");
     // Before, only a link opened by address had its list read. The lists that were asleep do not wake up: they are put aside.
     if (!db.prepare("SELECT 1 FROM pragma_table_info('share_links') WHERE name = 'allowed_before'").get()) {
       db.exec("ALTER TABLE share_links ADD COLUMN allowed_before TEXT");
       db.exec("UPDATE share_links SET allowed_before = allowed, allowed = '[]', levels = '{}' WHERE allowed <> '[]' AND (lock <> 'email' OR active = 0)");
+      // Invited again one day, they get a new e-mail and prove their address again.
+      for (const table of ["share_guests", "share_codes"]) db.exec(`DELETE FROM ${table} WHERE link_id IN (SELECT id FROM share_links WHERE allowed_before IS NOT NULL)`);
     }
     db.exec("CREATE INDEX IF NOT EXISTS share_guests_user ON share_guests(user_id) WHERE user_id IS NOT NULL");
   }
@@ -270,7 +278,7 @@ export class ShareLinks {
       }
     }
     const flag = (v: unknown, was: boolean) => (typeof v === "boolean" ? v : was);
-    const closed = known !== null && (lock !== known.lock || (lock === "password" && password !== kept));
+    const closed = known !== null && (again || lock !== known.lock || (lock === "password" && password !== kept));
     const sealed = password === null ? null : before && password === kept ? before.password_enc : this.box.seal(password);
     this.db
       .prepare(
@@ -298,9 +306,10 @@ export class ShareLinks {
         new Date().toISOString(),
       );
     const link = this.of(at.workspaceId, at.kind, at.ref)!;
-    // Off the list, then on it again: a new invitation, and a new code.
-    for (const { email } of this.db.prepare("SELECT email FROM share_guests WHERE link_id = ?").all(link.id) as { email: string }[])
-      if (!emailAllowed(link.allowed, email)) this.db.prepare("DELETE FROM share_guests WHERE link_id = ? AND email = ?").run(link.id, email);
+    // Off the list, or the link turned off: then on it again is a new invitation, with a new code.
+    for (const table of ["share_guests", "share_codes"])
+      for (const { email } of this.db.prepare(`SELECT email FROM ${table} WHERE link_id = ?`).all(link.id) as { email: string }[])
+        if (again || !emailAllowed(link.allowed, email)) this.db.prepare(`DELETE FROM ${table} WHERE link_id = ? AND email = ?`).run(link.id, email);
     return link;
   }
 
@@ -327,8 +336,8 @@ export class ShareLinks {
   /** The addresses of the list that are new since the last time it was asked. */
   toInvite(link: ShareLink): string[] {
     if (!link.active) return [];
-    const add = this.db.prepare("INSERT OR IGNORE INTO share_guests (link_id, email) VALUES (?, ?)");
-    return link.allowed.filter((e) => !e.startsWith("@") && add.run(link.id, e).changes === 1);
+    const add = this.db.prepare("INSERT OR IGNORE INTO share_guests (link_id, email, proof) VALUES (?, ?, ?)");
+    return link.allowed.filter((e) => !e.startsWith("@") && add.run(link.id, e, newProof()).changes === 1);
   }
   /** An e-mail left for this address. */
   sent(link: ShareLink, email: string): void {
@@ -336,8 +345,12 @@ export class ShareLinks {
   }
   private opened(link: ShareLink, email: string): void {
     this.db
-      .prepare("INSERT INTO share_guests (link_id, email, opened_at) VALUES (?, ?, ?) ON CONFLICT(link_id, email) DO UPDATE SET opened_at = COALESCE(opened_at, excluded.opened_at)")
-      .run(link.id, email, new Date().toISOString());
+      .prepare("INSERT INTO share_guests (link_id, email, opened_at, proof) VALUES (?, ?, ?, ?) ON CONFLICT(link_id, email) DO UPDATE SET opened_at = COALESCE(opened_at, excluded.opened_at)")
+      .run(link.id, email, new Date().toISOString(), newProof());
+  }
+  /** Of the invitation that stands now. Undefined: there is none. */
+  private proofOf(link: ShareLink, email: string): string | null | undefined {
+    return (this.db.prepare("SELECT proof FROM share_guests WHERE link_id = ? AND email = ?").get(link.id, email) as { proof: string | null } | undefined)?.proof;
   }
 
   /** Ties an address that was just proved to an account: from now on the account has the address's level. */
@@ -395,12 +408,14 @@ export class ShareLinks {
   }
   /** The address this visitor proved with a code, while it is on the list. */
   proven(link: ShareLink, pass: Pass | null): string | null {
-    return pass !== null && pass.link === link.id && pass.until > Date.now() && typeof pass.email === "string" && emailAllowed(link.allowed, pass.email) ? pass.email : null;
+    if (pass === null || pass.link !== link.id || !(pass.until > Date.now()) || typeof pass.email !== "string" || !emailAllowed(link.allowed, pass.email)) return null;
+    return this.proofOf(link, pass.email) === (pass.proof ?? null) ? pass.email : null;
   }
 
   /** The cookies are sealed by the server: a visitor cannot write one. */
   pass(link: ShareLink, email?: string): string {
-    return this.box.seal(JSON.stringify({ link: link.id, version: link.lock_version, until: Date.now() + PASS_DAYS * 86400_000, ...(email ? { email } : {}) } satisfies Pass));
+    const proof = email ? this.proofOf(link, email) : null;
+    return this.box.seal(JSON.stringify({ link: link.id, version: link.lock_version, until: Date.now() + PASS_DAYS * 86400_000, ...(email ? { email } : {}), ...(proof ? { proof } : {}) } satisfies Pass));
   }
   /** The same for an hour, for the address of a frame: its page has no origin, so browsers may keep the cookie from it. */
   ticket(pass: Pass): string {
@@ -446,7 +461,7 @@ export class ShareLinks {
   /** Works once, for a few tries. */
   useCode(link: ShareLink, email: string, typed: string): boolean {
     const code = typed.replace(/\D/g, "");
-    if (code.length !== 8) return false;
+    if (code.length !== 8 || !emailAllowed(link.allowed, email)) return false;
     const r = this.db
       .prepare("UPDATE share_codes SET tries = tries + 1 WHERE link_id = ? AND email = ? AND expires_at > ? AND tries < ? RETURNING code_hash")
       .get(link.id, email, Date.now(), CODE_TRIES) as { code_hash: string } | undefined;

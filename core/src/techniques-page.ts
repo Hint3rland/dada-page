@@ -94,6 +94,7 @@ export function agentText(t: TechniqueFull, link: string): string {
     t.choices.length ? `${tr("Ce que je choisis (les exemples ne sont pas une limite)")}\n${t.choices.map((c, i) => `- ${c.name} : {{${i}}}`).join("\n")}` : "",
     stack.length ? `${tr("Ce qu'il faut (un équivalent convient)")}\n${list(stack)}` : "",
     t.stages.length ? `${tr("Comment faire, étape par étape. Ne passe pas à la suivante sans l'accord demandé.")}\n\n${t.stages.map(stage).join("\n\n")}` : "",
+    t.gaps.filter((g) => !g.solved).map((g) => tr`Il manquait à un autre agent : ${g.missing}`).join("\n"),
     t.steps.length ? `${tr("Comment faire")}\n${t.steps.map((s, i) => `${i + 1}. ${s}`).join("\n")}` : "",
     t.watch.length ? `${tr("À surveiller")}\n${list(t.watch)}` : "",
     t.untried ? tr`Pas encore essayé sur : ${sentence(t.untried)}` : "",
@@ -227,7 +228,7 @@ function usePanel(t: TechniqueFull, link: string, fileCount: number): string {
   const ask = t.choices.map((c) => (c.examples.length ? tr`à me demander, par exemple ${c.examples.join(", ")}` : tr("à me demander")));
   const fields = t.choices.map((c, i) => `<label>${esc(capital(c.name))}<input type="text" data-choice="${i}" maxlength="300" autocomplete="off"${c.examples.length ? ` placeholder="${esc(c.examples.slice(0, 2).join(", "))}…"` : ""}></label>`).join("");
   const close = `<button type="button" class="tq-ico" data-close aria-label="${tr("Fermer")}">${ICON.close}</button>`;
-  const gets = [t.stages.length ? tr`les ${stages(t.stages.length)}` : tr("la méthode"), ...(fileCount ? [fileCount > 1 ? tr`les ${files(fileCount)}` : tr("le fichier")] : [])].join(", ");
+  const gets = [t.stages.length > 1 ? tr`les ${stages(t.stages.length)}` : t.stages.length ? tr("l'étape") : tr("la méthode"), ...(fileCount ? [fileCount > 1 ? tr`les ${files(fileCount)}` : tr("le fichier")] : [])].join(", ");
   return tr`<dialog class="tq-use" aria-labelledby="tq-use-t"><form method="dialog" data-step="ask"><header><h2 id="tq-use-t" tabindex="-1">Utiliser ce skill</h2>${close}</header><p>Laisse une ligne vide : ton agent te posera la question.</p>${fields}<button type="submit" class="tq-btn is-main">Copier pour mon agent</button></form>
 <div data-step="done" hidden><header><h2 tabindex="-1">Copié</h2>${close}</header><p role="status">Colle-le dans ton agent, dans ton projet. Il reçoit ${gets} et tes choix. Il te dira le prix avant de dépenser quoi que ce soit.</p><button type="button" class="tq-btn is-main" data-close>Terminé</button></div>
 <textarea hidden class="tq-text" data-examples="${esc(JSON.stringify(ask))}">${esc(agentText(t, link))}</textarea></dialog>`;
