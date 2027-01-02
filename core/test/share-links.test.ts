@@ -7,7 +7,7 @@ import { loadConfig } from "../src/config.ts";
 import { Store } from "../src/db.ts";
 import { Library } from "../src/library.ts";
 import { LogMailer } from "../src/mail.ts";
-import { emailAllowed, newPassword } from "../src/share-links.ts";
+import { emailAllowed, newPassword, ShareLinks } from "../src/share-links.ts";
 import { Browser, connectAgent, fakeBridge, listen, signInWithCode } from "./helpers.ts";
 
 /**
@@ -508,17 +508,24 @@ describe("a page shared by link", () => {
       expect(await now()).toEqual(["view", "comment"]);
       await share("write", { active: false });
       expect(await now()).toEqual([]);
-      await share("write", { active: true, levels: { [email]: "edit" } });
-      expect(await now()).toEqual(all);
+      // Turned on again, it starts with nobody.
+      await share("write", { lock: "public" });
+      expect((await api("camille", "write")).body.link).toMatchObject({ allowed: [], people: [] });
+      expect(await now()).toEqual([]);
+      const back = await enter(await invite("write", email, "edit"), email);
+      expect(await rightsOf(back.b, "doc_note")).toEqual(all);
       store.db.prepare("UPDATE share_links SET expires_at = ? WHERE kind = 'write'").run(new Date(Date.now() - 1000).toISOString());
       expect(await now()).toEqual([]);
       await share("write", { allowed: [], expires_at: null });
       expect(await now()).toEqual([]);
-      // Back on the list after the lock changed: the address is proved again.
+      // Back on the list: the address is proved again. What the link lets others do changes nothing for them.
       await share("write", { allowed: [email], levels: { [email]: "edit" } });
-      await share("write", { lock: "public" });
-      await share("write", { lock: "email" });
       expect(await now()).toEqual([]);
+      const last = await enter(await share("write", {}), email);
+      for (const lock of ["public", "password", "email"]) {
+        await share("write", { lock });
+        expect(await rightsOf(last.b, "doc_note"), lock).toEqual(all);
+      }
     });
 
     it("keeps downloads closed for them too", async () => {
@@ -552,6 +559,143 @@ describe("a page shared by link", () => {
       store.db.prepare("UPDATE memberships SET status = 'deactivated' WHERE user_id = ?").run(nora.id);
       expect(await rightsOf(b, "doc_note")).toEqual([]);
       store.db.prepare("UPDATE memberships SET status = 'active' WHERE user_id = ?").run(nora.id);
+    });
+  });
+
+  describe("with an invitation", () => {
+    const invite = async (who: string, kind: string, body: unknown, headers: Record<string, string> = { origin: base }) => {
+      const r = await fetch(`${base}/id/api/share/${kind}/${id[kind]}/invite`, { method: "POST", headers: { cookie: people[who]?.cookie ?? "", "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
+      return { status: r.status, body: (await r.json().catch(() => ({}))) as Json };
+    };
+    const pathOf = (r: { body: Json }) => new URL(r.body.link.url).pathname;
+    const linkIn = (text: string) => /\S+\/id\/s\/[\w-]{22}(\?invited=1)?(?=\s)/.exec(text)![0].replace(base, "");
+    const prove = async (b: Browser, path: string, email: string) => {
+      await b.post(`${path}/email`, { email });
+      await settle();
+      return b.post(`${path}/code`, { code: lastCode() });
+    };
+    beforeEach(() => {
+      store.db.exec("DELETE FROM share_guests; DELETE FROM share_links;");
+      mailer.sent.length = 0;
+    });
+
+    it("writes to each address, with the words of the person, and says what became of it", async () => {
+      const r = await invite("camille", "write", { to: ["Ines@client.test", "paul@client.test", "@partner.test"], level: "comment", message: "Dis-moi <b>tout</b>.\nMerci" });
+      expect(r.status).toBe(200);
+      expect(mailer.sent.map((m) => m.to)).toEqual(["ines@client.test", "paul@client.test"]);
+      expect(mailer.sent[0]!.text).toContain("Dis-moi <b>tout</b>.\nMerci\n\nOuvre la page");
+      expect(mailer.sent[0]!.html).toContain("Dis-moi &lt;b&gt;tout&lt;/b&gt;.");
+      expect(r.body).toMatchObject({ unsent: [], link: { active: true, lock: "email", levels: { "ines@client.test": "comment", "paul@client.test": "comment" } } });
+      expect(r.body.link.people).toMatchObject([
+        { entry: "ines@client.test", level: "comment", sent_at: expect.stringMatching(/^20/), opened_at: null },
+        { entry: "paul@client.test", level: "comment", opened_at: null },
+        { entry: "@partner.test", level: "view", sent_at: null },
+      ]);
+      const v = visitor();
+      await prove(v, pathOf(r), "ines@client.test");
+      const nora = visitor();
+      await prove(nora, pathOf(r), "nora@partner.test");
+      expect((await api("camille", "write")).body.link.people).toMatchObject([{ opened_at: expect.stringMatching(/^20/) }, { opened_at: null }, {}, { entry: "nora@partner.test", level: "view", opened_at: expect.any(String) }]);
+      // Sent again, with another level. The third time that day is the last.
+      expect((await invite("camille", "write", { to: ["paul@client.test"], level: "suggest" })).body.link.levels["paul@client.test"]).toBe("suggest");
+      expect((await invite("camille", "write", { to: ["paul@client.test"] })).body.unsent).toEqual([]);
+      expect((await invite("camille", "write", { to: ["paul@client.test"] })).body.unsent).toEqual(["paul@client.test"]);
+    });
+
+    it("says so when an e-mail did not leave", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const fails = vi.spyOn(mailer, "send").mockRejectedValue(new Error("no server"));
+      const r = await invite("camille", "sheet", { to: ["ines@client.test"] });
+      fails.mockRestore();
+      expect(r.body).toMatchObject({ unsent: ["ines@client.test"], link: { people: [{ entry: "ines@client.test", sent_at: null }] } });
+    });
+
+    it("is for the people who edit the project, from their browser only, and refuses what makes no sense", async () => {
+      expect((await invite("lea", "write", { to: ["ines@client.test"] })).status).toBe(403);
+      expect((await invite("nora", "write", { to: ["ines@client.test"] })).status).toBe(404);
+      expect((await invite("camille", "write", { to: ["ines@client.test"] }, { origin: "https://evil.test" })).status).toBe(403);
+      for (const bad of [{}, { to: [] }, { to: ["ines"] }, { to: ["lea@studio.test"] }, { to: ["ines@client.test"], level: "owner" }, { to: ["ines@client.test"], message: "x".repeat(1001) }, { to: Array.from({ length: 31 }, (_, i) => `n${i}@client.test`) }])
+        expect((await invite("camille", "write", bad)).status, JSON.stringify(bad).slice(0, 80)).toBe(400);
+      expect(mailer.sent).toEqual([]);
+      expect((await api("camille", "write")).body.link).toBeNull();
+    });
+
+    it("works next to a password, which they do not need", async () => {
+      await share("write", { lock: "password", password: "tulip-canoe-lamp-42" });
+      const r = await invite("camille", "write", { to: ["ines@client.test"], level: "comment" });
+      expect(r.body.link.lock).toBe("password");
+      const at = linkIn(mailer.sent[0]!.text);
+      const path = pathOf(r);
+      expect(at).toBe(`${path}?invited=1`);
+      const v = visitor();
+      const first = await (await v.get(at)).text();
+      expect(first).toContain('name="email"');
+      expect(first).toContain("J'ai le mot de passe");
+      expect(await (await v.get(path)).text()).toContain("Invité par e-mail");
+      // The code's page comes back at the same address, then the real page opens.
+      expect((await v.post(`${path}/email`, { email: "ines@client.test" })).headers.get("location")).toBe(at);
+      await settle();
+      expect(await (await v.get(at)).text()).toContain('name="code"');
+      expect((await v.post(`${path}/code`, { code: lastCode() })).status).toBe(303);
+      expect((await v.follow(await v.get(path))).path).toBe("/id/write/d/doc_note");
+      // The password still works for the others, and they read only.
+      const other = visitor();
+      await other.post(`${path}/password`, { password: "tulip-canoe-lamp-42" });
+      const page = await (await other.get(path)).text();
+      expect(page).toContain("sans ton nom");
+      expect(page).toContain("?invited=1");
+      // Another password: the invited person stays in, the others do not.
+      await share("write", { password: "tulip-canoe-lamp-43" });
+      expect((await other.get(path)).status).toBe(401);
+      expect((await v.get(`${path}?view=1`)).status).toBe(200);
+      // Taken off alone, whatever this window believed of the list.
+      await invite("camille", "write", { to: ["paul@client.test"] });
+      expect((await api("camille", "write", { remove: "ines@client.test" })).body.link.allowed).toEqual(["paul@client.test"]);
+      expect((await v.get(`${path}?view=1`)).status).toBe(401);
+    });
+
+    it("asks for no code when the link already gives as much to anyone", async () => {
+      await share("write", { lock: "public" });
+      const r = await invite("camille", "write", { to: ["ines@client.test"] });
+      expect(linkIn(mailer.sent[0]!.text)).toBe(pathOf(r));
+      expect(mailer.sent[0]!.text).toContain("sans ton nom");
+      // More than reading: the address is asked first, and can be skipped.
+      await invite("camille", "write", { to: ["paul@client.test"], level: "edit" });
+      const at = linkIn(mailer.sent[1]!.text);
+      expect(at).toBe(`${pathOf(r)}?invited=1`);
+      const v = visitor();
+      expect(await (await v.get(at)).text()).toContain("Lire sans donner mon adresse");
+      expect((await v.get(pathOf(r))).status).toBe(200);
+      await prove(v, pathOf(r), "paul@client.test");
+      expect((await v.follow(await v.get(pathOf(r)))).path).toBe("/id/write/d/doc_note");
+    });
+
+    it("opens a closed link for the people invited now, and nobody else", async () => {
+      const path = await share("write", { lock: "public" });
+      await share("write", { allowed: ["old@client.test"] });
+      await share("write", { active: false });
+      const r = await invite("camille", "write", { to: ["ines@client.test"] });
+      expect(r.body.link).toMatchObject({ active: true, lock: "email", allowed: ["ines@client.test"] });
+      expect((await visitor().get(path)).status).toBe(401);
+      // A link past its end date is not opened again by an invitation.
+      store.db.prepare("UPDATE share_links SET expires_at = ?").run(new Date(Date.now() - 1000).toISOString());
+      expect((await invite("camille", "write", { to: ["paul@client.test"] })).status).toBe(400);
+    });
+
+    it("does not wake up the lists that were asleep before", async () => {
+      await invite("camille", "write", { to: ["ines@client.test"], level: "edit" });
+      await invite("camille", "sheet", { to: ["ines@client.test"] });
+      await invite("camille", "board", { to: ["ines@client.test"] });
+      store.db.exec("UPDATE share_links SET lock = 'password' WHERE kind = 'sheet'; UPDATE share_links SET active = 0 WHERE kind = 'board'; ALTER TABLE share_links DROP COLUMN allowed_before");
+      new ShareLinks(store.db, {} as never);
+      const rows = store.db.prepare("SELECT kind, allowed, allowed_before FROM share_links ORDER BY kind").all();
+      const list = '["ines@client.test"]';
+      expect(rows).toMatchObject([{ kind: "board", allowed: "[]", allowed_before: list }, { kind: "sheet", allowed: "[]", allowed_before: list }, { kind: "write", allowed: list, allowed_before: null }]);
+      // Once only.
+      store.db.exec("UPDATE share_links SET allowed = '[\"paul@client.test\"]' WHERE kind = 'sheet'");
+      new ShareLinks(store.db, {} as never);
+      expect(store.db.prepare("SELECT allowed FROM share_links WHERE kind = 'sheet'").get()).toMatchObject({ allowed: '["paul@client.test"]' });
+      store.db.exec("DELETE FROM share_guests; DELETE FROM share_links;");
     });
   });
 

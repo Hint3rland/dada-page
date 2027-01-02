@@ -1,4 +1,4 @@
-From abf8b358e3510b5bfc439e9d66c8f44600b05378 Mon Sep 17 00:00:00 2001
+From 429ff16d73b410f4e577bc600be76a354ef44606 Mon Sep 17 00:00:00 2001
 From: christophedbr <88616489+christophedbr@users.noreply.github.com>
 Date: Wed, 30 Dec 2026 14:08:35 +0000
 Subject: [PATCH] =?UTF-8?q?Dada:=20=C2=AB=20Partager=20=C2=BB=20est=20la?=
@@ -13,9 +13,9 @@ Content-Transfer-Encoding: 8bit
  apps/web/src/dada/folders.ts     |  17 ++-
  apps/web/src/dada/i18n.ts        |   2 +
  apps/web/src/dada/settings.tsx   |  31 +++--
- apps/web/src/dada/share.tsx      | 109 +++++++++++++++++-
- tests/browser/dada-share.ts      | 191 +++++++++++++++++++++++++++++++
- 7 files changed, 345 insertions(+), 34 deletions(-)
+ apps/web/src/dada/share.tsx      | 109 ++++++++++++++++-
+ tests/browser/dada-share.ts      | 198 +++++++++++++++++++++++++++++++
+ 7 files changed, 352 insertions(+), 34 deletions(-)
  create mode 100644 tests/browser/dada-share.ts
 
 diff --git a/apps/web/src/dada/agent-copy.tsx b/apps/web/src/dada/agent-copy.tsx
@@ -427,10 +427,10 @@ index 2f084a1..4b159f2 100644
    const last = openings.openings[0];
 diff --git a/tests/browser/dada-share.ts b/tests/browser/dada-share.ts
 new file mode 100644
-index 0000000..c43ddb5
+index 0000000..1a02042
 --- /dev/null
 +++ b/tests/browser/dada-share.ts
-@@ -0,0 +1,191 @@
+@@ -0,0 +1,198 @@
 +// Checks: « Partager » on a Web page and a Deck opens core's window, the one of a Doc, and what a visitor sees by its link.
 +// Needs core's test/dev-nav.ts running (port 4779, /tmp/devnav/info.json). /id/* is sent to it.
 +import {createServer} from "node:http";
@@ -500,23 +500,25 @@ index 0000000..c43ddb5
 +    await open(url);
 +    check(await panel.isVisible() && !await page.locator(".dada-dialog.dada-share").isVisible(), `${kind}: core's window, not the old one`);
 +    const box = await panel.boundingBox();
-+    check(box?.width === 400 && (box.x + box.width) <= 1440, `${kind}: it has its styles (${box?.width} px wide)`);
++    check(box?.width === 420 && (box.x + box.width) <= 1440, `${kind}: it has its styles (${box?.width} px wide)`);
++    const fields = await panel.locator("input:visible, textarea:visible").evaluateAll((all) => all.map((field) => (field as HTMLInputElement).name));
++    check(fields[0] === "to", `${kind}: the first thing to fill in is an e-mail address (${fields.join()})`);
 +    await row.click();
 +    const choices = await panel.locator(".opt b").allTextContents();
-+    check(choices.join(" / ") === "Personnes du projet seulement / Certaines adresses e-mail / Avec un mot de passe / Toute personne qui a le lien", `${kind}: the four choices (${choices.join(" / ")})`);
++    check(choices.join(" / ") === "Seulement les personnes invitées / Toute personne qui a le mot de passe / Toute personne qui a le lien", `${kind}: the three choices (${choices.join(" / ")})`);
 +    if (shots) await page.screenshot({path: `${shots}/share-${kind}-choices.png`});
 +    await page.keyboard.press("Escape");
 +
-+    await pick("Certaines adresses e-mail");
-+    await panel.locator("[name=entry]").fill("ines@client.test");
++    await panel.locator("[name=to]").fill("ines@client.test");
 +    await page.keyboard.press("Enter");
-+    await panel.getByText("En attente").waitFor();
-+    check((await link(kind, id)).allowed.join() === "ines@client.test", `${kind}: an address is invited`);
-+    check(await panel.locator("[data-form=entry] [data-menu=level]").count() === 0, `${kind}: no level to choose, they read`);
++    await panel.getByText("Envoyé à l'instant").waitFor();
++    check((await link(kind, id)).allowed.join() === "ines@client.test", `${kind}: an address is invited, with no other choice to make`);
++    check(await panel.locator("[data-form=to] [data-menu=level]").count() === 0, `${kind}: no level to choose, they read`);
 +    if (shots) await page.screenshot({path: `${shots}/share-${kind}-email.png`});
 +
-+    await pick("Avec un mot de passe");
++    await pick("Toute personne qui a le mot de passe");
 +    const locked = await link(kind, id);
++    check(locked.allowed.join() === "ines@client.test", `${kind}: a password keeps the people invited`);
 +    const visitor = await visit(locked.url);
 +    check(await visitor.locator("iframe").count() === 0, `${kind}: a visitor meets the lock first`);
 +    await visitor.locator("[name=password]").fill(locked.password);
@@ -548,11 +550,11 @@ index 0000000..c43ddb5
 +    await own.locator("#shareBtn").click();
 +    const same = own.locator("dada-share .dsh");
 +    await same.waitFor();
-+    check((await same.boundingBox())?.width === 400, `${kind}: the same window, with its styles`);
++    check((await same.boundingBox())?.width === 420, `${kind}: the same window, with its styles`);
++    await same.locator("[data-people]").click();
 +    check(await same.locator(".av").first().evaluate((face) => getComputedStyle(face).backgroundColor) !== "rgba(0, 0, 0, 0)", `${kind}: faces have their colour`);
-+    await same.locator("[data-menu=lock]").click();
-+    await same.locator(".opt", {hasText: "Certaines adresses e-mail"}).click();
-+    await same.locator("[data-menu=level]").first().click();
++    await own.keyboard.press("Escape");
++    await same.locator("[data-form=to] [data-menu=level]").click();
 +    check(await same.locator(".opt").count() === levels, `${kind}: ${levels} levels to choose from`);
 +    await context.close();
 +  }
@@ -571,9 +573,13 @@ index 0000000..c43ddb5
 +  await panel.waitFor();
 +  check((await row.textContent())!.includes("Toute personne qui a le lien"), "a page open by its public address says so");
 +  check(await visible(), "opening the window changes nothing: links already sent still work");
-+  await pick("Certaines adresses e-mail");
++  await panel.locator("[name=to]").fill("nora@client.test");
++  await page.keyboard.press("Enter");
++  await panel.getByText("Envoyé à l'instant").waitFor();
++  check(await visible(), "inviting someone leaves it open too");
++  await pick("Seulement les personnes invitées");
 +  check(!await visible(), "choosing who closes the public address");
-+  check((await link("page", old.id)).active, "and the list is on");
++  check((await link("page", old.id)).active, "and the person invited still opens it");
 +  await page.waitForTimeout(300);
 +  check(/Certaines personnes|Certain people/.test((await access.textContent())!), `its details say so at once (${await access.textContent()})`);
 +
@@ -590,6 +596,7 @@ index 0000000..c43ddb5
 +  const loose = await make(name, [], false);
 +  await open(loose.url);
 +  check(await panel.isVisible(), "a page that was never filed has the same window");
++  await panel.locator("summary").click();
 +  await panel.locator("[data-more]").click();
 +  const links = page.locator(".dada-dialog.dada-share .dada-share__row");
 +  await links.first().waitFor({timeout: 5000}).catch(() => {});

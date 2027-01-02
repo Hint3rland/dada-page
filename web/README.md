@@ -179,10 +179,10 @@ Always rebuild `dist/web` before deploying.
 
 ## Patch 0154 (30 Dec): one « Partager » window for every kind of page
 
-- « Partager » on a Web page and a Deck opens core's window (`/id/share.js`), the one of a Doc, a Sheet and a Canvas: people of the project only, chosen e-mail addresses, a password, or anyone with the link. With an end date, downloads on or off, and who opened it. The people invited to a Web page or a Deck read it, nothing more.
+- « Partager » on a Web page and a Deck opens core's window (`/id/share.js`), the one of a Doc, a Sheet and a Canvas. First an e-mail address, and Send: that person gets a message with the link and opens the page with a code sent to them, whatever the link's own setting. Then who can open it, and the link: only the people invited, anyone who has the password, or anyone who has it. Under « Plus d'options »: an end date, downloads on or off, and who opened it. The people invited to a Web page or a Deck read it, nothing more.
 - A visitor sees it in a frame without the site's origin: its code reaches no cookie, no account and no page around it.
-- The public addresses already sent (`/artifacts/<id>`) keep working. The window says that such a page is open to anyone. Choosing who may open it closes that address first.
-- « Plus d'options » keeps what only this screen has: the link of this version, the page alone, the text for an agent, the file. The old window shows on a library without core.
+- The public addresses already sent (`/artifacts/<id>`) keep working. The window says that such a page is open to anyone. Inviting someone leaves it open; choosing who may open it closes that address first.
+- « Liens techniques », under « Plus d'options », keeps what only this screen has: the link of this version, the page alone, the text for an agent, the file. The old window shows on a library without core.
 - « Réglages > Pages publiques », its text for an agent and the « Accès » of a page count both: the page's own address and the link of the window. Core gives the second one (`shared` in `/id/api/library/tree`).
 - To ship: core first, then this server. With an older core, the old window shows.
 - Check: `tests/browser/dada-share.ts` with core's `test/dev-nav.ts`.
