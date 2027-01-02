@@ -13,7 +13,7 @@ Instructions that teach an agent (Claude, ChatGPT, others) to use Dada Page well
 | `dada-canvas` | The infinite board: brainstorms, UI iterations side by side, rounds of work. |
 | `dada-workflow` | AI steps linked from left to right: prompts, models, settings, results, and what to run again. |
 | `dada-sheet` | The shared table: typed columns, shared tags, table, kanban and timeline views. |
-| `dada-technique` | The team's Skills: keeping a way of making something for the whole team, and using it again in another project. |
+| `dada-technique` | The team's Skills: keeping a way of making something for the whole team, stage by stage, and using it again in another project. |
 
 ## How a skill is built
 
