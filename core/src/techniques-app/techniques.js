@@ -1,4 +1,4 @@
-// The gallery and the page of one technique. No words here: the server writes them in the person's language.
+// The list and the page of one technique. No words here: the server writes them in the person's language.
 (() => {
   const $ = (s, from = document) => from.querySelector(s);
   const $$ = (s, from = document) => [...from.querySelectorAll(s)];
@@ -23,7 +23,8 @@
       const t = document.createElement("textarea");
       t.value = text;
       t.style.cssText = "position:fixed;opacity:0";
-      document.body.append(t);
+      // What is outside an open panel cannot be selected.
+      ($("dialog[open]") ?? document.body).append(t);
       t.select();
       document.execCommand("copy");
       t.remove();
@@ -56,85 +57,57 @@
     c.addEventListener("pointerleave", () => (v.pause(), v.remove()), { once: true });
   });
 
-  // ---------- the gallery ----------
-  const grid = $(".tq-grid");
-  if (grid) {
-    const cards = $$(".tq-card", grid);
-    const on = { result: "", from: "", tool: "", machine: "", sort: "uses", q: "" };
-    const pop = $(".tq-pop");
-    const opener = $(".tq-filter > button");
-    const active = $(".tq-on");
+  // ---------- the list ----------
+  const find = $(".tq-find input");
+  if (find) {
+    const on = { result: "", words: [] };
     const draw = () => {
-      const words = plain(on.q).split(/\s+/).filter(Boolean);
       let shown = 0;
-      for (const c of cards) {
-        const d = c.dataset;
-        const ok = (!on.result || d.result === on.result) && (!on.from || d.from === on.from) && (!on.tool || d.tools.split("|").includes(on.tool)) && (!on.machine || d.machine === "1") && words.every((w) => d.words.includes(w));
+      for (const c of $$(".tq-card")) {
+        const ok = (!on.result || c.dataset.result === on.result) && on.words.every((w) => c.dataset.words.includes(w));
         c.hidden = !ok;
         shown += ok;
       }
-      [...cards].sort((a, b) => b.dataset[on.sort] - a.dataset[on.sort] || b.dataset.new - a.dataset.new).forEach((c) => grid.append(c));
       $(".tq-none").hidden = shown > 0;
       $$(".tq-tab").forEach((t) => t.setAttribute("aria-pressed", String(t.dataset.result === on.result)));
-      const set = ["from", "tool", "machine"].filter((k) => on[k]);
-      $$(".tq-chip").forEach((c) => c.setAttribute("aria-pressed", String(on[c.dataset.filter] === c.dataset.value)));
-      $(".tq-filter").classList.toggle("is-set", set.length > 0);
-      active.replaceChildren(
-        ...set.map((k) => {
-          const b = document.createElement("button");
-          b.type = "button";
-          b.setAttribute("aria-label", active.dataset.label);
-          b.append($$(".tq-chip").find((c) => c.dataset.filter === k && c.dataset.value === on[k]).textContent);
-          b.insertAdjacentHTML("beforeend", active.dataset.closeIcon);
-          b.onclick = () => ((on[k] = ""), draw());
-          return b;
-        }),
-      );
     };
-    const open = (yes) => {
-      pop.hidden = !yes;
-      opener.setAttribute("aria-expanded", String(yes));
-    };
-    opener.onclick = () => open(pop.hidden);
-    document.addEventListener("click", (e) => {
-      if (!e.target.closest(".tq-filter")) open(false);
-    });
-    document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && !pop.hidden) (open(false), opener.focus());
-    });
-    pop.onclick = (e) => {
-      const c = e.target.closest(".tq-chip");
-      if (!c) return;
-      const { filter, value } = c.dataset;
-      on[filter] = on[filter] === value && filter !== "sort" ? "" : value;
-      draw();
-    };
-    $(".tq-tabs").onclick = (e) => {
+    find.oninput = () => ((on.words = plain(find.value).split(/\s+/).filter(Boolean)), draw());
+    $(".tq-tabs")?.addEventListener("click", (e) => {
       const t = e.target.closest(".tq-tab");
       if (t) ((on.result = t.dataset.result), draw());
-    };
-    $(".tq-find input").oninput = (e) => ((on.q = e.target.value), draw());
+    });
   }
 
   // ---------- one technique ----------
   const sheet = $(".tq-sheet");
   if (sheet) {
     const id = sheet.dataset.id;
-    const text = $(".tq-text");
+    const panel = $(".tq-use");
+    const text = $(".tq-text", panel);
+    const step = (name) => $$("[data-step]", panel).forEach((s) => (s.hidden = s.dataset.step !== name));
+    const fields = $$("[data-choice]", panel);
+    const take = () => {
+      const ask = JSON.parse(text.dataset.examples);
+      const said = ask.map((words, i) => fields[i].value.trim() || words);
+      // Only on the lines of the choices: a prompt may hold {{0}} of its own.
+      copy(text.value.replace(/^(- .+ : )\{\{(\d+)\}\}$/gm, (all, name, i) => (i in said ? name + said[i] : all))).then(() => {
+        step("done");
+        $("[data-step=done] h2", panel).focus();
+      });
+      send(`${id}/use`).catch(() => {});
+    };
+    // Nothing to choose: the text is copied at once.
+    const use = () => {
+      step("ask");
+      panel.showModal();
+      if (!fields.length) return take();
+      // On a phone the keyboard would hide the other lines.
+      (matchMedia("(pointer:fine)").matches ? fields[0] : $("h2", panel)).focus();
+    };
+    panel.addEventListener("submit", (e) => (e.preventDefault(), take()));
     sheet.addEventListener("click", (e) => {
-      const pick = e.target.closest(".tq-pick");
-      if (pick) {
-        const was = pick.getAttribute("aria-pressed") === "true";
-        $$(".tq-pick", pick.parentElement).forEach((b) => b.setAttribute("aria-pressed", "false"));
-        pick.setAttribute("aria-pressed", String(!was));
-      }
-      if (e.target.closest("[data-use]")) {
-        const examples = JSON.parse(text.dataset.examples);
-        const chosen = examples.map((said, i) => $(`[data-choice="${i}"] [aria-pressed=true]`)?.textContent ?? said);
-        // Only on the lines of the choices: a prompt may hold {{0}} of its own.
-        copy(text.value.replace(/^(- .+ : )\{\{(\d+)\}\}$/gm, (all, name, i) => (i in chosen ? name + chosen[i] : all))).then(() => toast(e.target.closest("[data-use]").dataset.done));
-        send(`${id}/use`).catch(() => {});
-      }
+      if (e.target.closest("[data-use]")) use();
+      if (e.target === panel || e.target.closest("[data-close]")) panel.close();
       const star = e.target.closest("[data-stars]");
       if (star) {
         const n = Number(star.dataset.stars);
@@ -148,6 +121,14 @@
       $("[data-remove]").hidden = yes;
       $(".tq-remove span").hidden = !yes;
     };
+    // A wide picture gets more room than a tall one.
+    const face = $(".tq-big img,.tq-big video");
+    const shape = () => {
+      const [w, h] = [face.naturalWidth || face.videoWidth, face.naturalHeight || face.videoHeight];
+      if (w && h) $(".tq-top").classList.toggle("is-wide", w > h * 1.1);
+    };
+    if (face) (shape(), ["load", "loadedmetadata"].forEach((t) => face.addEventListener(t, shape)));
+    if (face?.poster) Object.assign(new Image(), { onload: (e) => $(".tq-top").classList.toggle("is-wide", e.target.naturalWidth > e.target.naturalHeight * 1.1), src: face.poster });
   }
 
   // ---------- the player ----------

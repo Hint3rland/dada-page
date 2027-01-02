@@ -365,6 +365,7 @@ describe("a workflow over HTTP: the same rights as a canvas, and never a public 
   it("has no public link, and one from an older version stays shut", async () => {
     expect((await as("camille", `/id/api/share/board/${id}`)).body).toMatchObject({ can_link: false, link: null });
     expect((await as("camille", `/id/api/share/board/${id}`, { active: true, lock: "public" }, "PUT")).status).toBe(403);
+    expect((await as("camille", `/id/api/share/board/${id}/invite`, { to: ["sam@client.test"], level: "view" }, "POST")).status).toBe(403);
     // A server put back to an older version could have made one: a canvas's link, moved to the workflow.
     const board = (await as("camille", "/id/api/canvas", { title: "Croquis", folder_id: project })).body.canvas.id as string;
     const link = (await as("camille", `/id/api/share/board/${board}`, { active: true, lock: "public" }, "PUT")).body.link.url as string;

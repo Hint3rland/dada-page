@@ -10,7 +10,7 @@ import { sendExports } from "./export-routes.ts";
 import type { Item, Library, Viewer } from "./library.ts";
 import { browserTr, lang, SCRIPT_CACHE, tr } from "./lang/index.ts";
 import { shareCodeMail, shareInviteMail, type Mailer } from "./mail.ts";
-import { emailAllowed, Limits, plainEmail, sharedKind, ShareError, type ShareLink, type ShareLinks } from "./share-links.ts";
+import { emailAllowed, LEVELS, Limits, plainEmail, sharedKind, ShareError, type ShareLink, type ShareLinks } from "./share-links.ts";
 import { esc, FAVICON, FONTS, logoSvg, PRODUCT, TOKENS, WHEN_JS } from "./views.ts";
 import { refusesViews } from "./page-views.ts";
 import { isWorkflow } from "./workflow.ts";
@@ -23,11 +23,13 @@ import type { Actor } from "./work-routes.ts";
  * In the app, for a signed-in person (never an agent: opening a page to the outside is a person's choice):
  *   GET /id/share.js                  the "Share" window: window.dadaShare.open({kind, ref})
  *   GET /id/api/share/:kind/:ref      what the window shows
- *   PUT /id/api/share/:kind/:ref      {active?, lock?, allowed?, levels?, password?, expires_at?, allow_download?}
+ *   PUT /id/api/share/:kind/:ref      {active?, lock?, allowed?, remove?, levels?, password?, expires_at?, allow_download?}
+ *   POST /id/api/share/:kind/:ref/invite   {to: [addresses], level?, message?}: each one gets an e-mail
  *
  * For whoever has the link:
  *   GET  /id/s/:token                 the page, read only, or its lock. Someone of the team lands in the app
- *                                     (?view=1: see it as a visitor).
+ *                                     (?view=1: see it as a visitor; ?invited=1, in the e-mail: asks for the address
+ *                                     first, when the link alone gives less than the invitation).
  *   POST /id/s/:token/password|email|code|restart   the lock's forms
  *   GET  /id/s/:token/get/:format     a download, when allowed
  *   GET  /id/s/:token/file/:name      a picture of the document
@@ -98,6 +100,8 @@ export function mountShare(app: Express, deps: ShareDeps): void {
       project: project ? { id: project.id, name: project.name } : null,
       can_link: canLink,
       can_mail: deps.mailer !== null,
+      // What someone invited here may be given.
+      may: LEVELS[sharedKind(item.kind)!],
       // Only those who may change the link see its address and its password.
       link:
         canLink && link
@@ -108,7 +112,13 @@ export function mountShare(app: Express, deps: ShareDeps): void {
               lock: link.lock,
               allowed: link.allowed,
               levels: link.levels,
-              guests: links.guests(link),
+              // Someone who refused to be counted is not told apart from someone who has not come. Known only for coming, thanks to
+              // their domain, they are not there at all.
+              guests: links.guests(link).filter((e) => !deps.desk.views.refused(e)),
+              people: links.people(link).flatMap((p) => {
+                if (!deps.desk.views.refused(p.entry)) return [{ ...p, refused: false }];
+                return link.allowed.includes(p.entry) ? [{ ...p, opened_at: null, refused: true }] : [];
+              }),
               password: links.passwordOf(link),
               expires_at: link.expires_at,
               allow_download: link.allow_download,
@@ -119,7 +129,7 @@ export function mountShare(app: Express, deps: ShareDeps): void {
   };
   const api =
     (fn: (viewer: Viewer, item: Item, req: Request) => unknown) =>
-    (req: Request, res: Response): void => {
+    async (req: Request, res: Response): Promise<void> => {
       const user = deps.currentUser(req);
       const ws = user && deps.currentWorkspace(user, req);
       if (!user || !ws) return void res.status(401).json({ error: "Sign in first." });
@@ -128,38 +138,85 @@ export function mountShare(app: Express, deps: ShareDeps): void {
       const item = kind && library.lineOf(viewer.workspaceId, kind, String(req.params.ref));
       if (!item || !library.canSeeItem(viewer, item)) return void res.status(404).json({ error: "Not found." });
       try {
-        res.set("Cache-Control", "no-store").json(fn(viewer, item, req));
+        res.set("Cache-Control", "no-store").json(await fn(viewer, item, req));
       } catch (error) {
         if (!(error instanceof ShareError)) throw error;
         res.status(error.status).json({ error: error.message });
       }
     };
   app.get("/id/api/share/:kind/:ref", api(describe));
+  const mustShare = (viewer: Viewer, item: Item) => {
+    if (!library.allowed(viewer, item.folder_id, "edit")) throw new ShareError(403, tr("Ton rôle dans ce projet ne permet pas de partager cette page."));
+  };
+  const at = (viewer: Viewer, item: Item) => ({ workspaceId: item.workspace_id, kind: sharedKind(item.kind)!, ref: item.ref, by: viewer.userId });
+  /** Someone of the project is there already: nothing to invite them to. */
+  const mustBeOutside = (item: Item, emails: string[]) => {
+    for (const email of emails) {
+      const known = store.userByEmail(email);
+      const m = known && store.membership(item.workspace_id, known.id);
+      if (known && m?.status === "active" && library.seesPlace({ userId: known.id, workspaceId: item.workspace_id, role: m.role }, item)) throw new ShareError(400, tr`${known.name || email} a déjà accès.`);
+    }
+  };
+  /** Writes to people of the list. Gives the addresses whose e-mail did not leave. */
+  const write = async (viewer: Viewer, item: Item, link: ShareLink, emails: string[], message: string | null): Promise<string[]> => {
+    const { mailer } = deps;
+    if (!mailer) return emails;
+    const inviter = store.userById(viewer.userId)?.name || PRODUCT;
+    const team = store.workspace(item.workspace_id)?.name ?? inviter;
+    const went = await Promise.all(
+      emails.map(async (email) => {
+        // Sending to the same address again and again does not flood its owner.
+        if (!limits.within(`invite ${link.id} ${email}`, 3, 24 * 60) || !limits.within(`invites ${link.id}`, 200, 60)) return false;
+        // What the link alone gives to anyone needs no code.
+        const code = link.lock !== "public" || links.levelOf(link, email) !== "view";
+        const url = linkUrl(link);
+        try {
+          await mailer.send(shareInviteMail(PRODUCT, email, { inviter, title: item.title, team, link: code ? `${url}?invited=1` : url, about: `${url}/views${code ? "?invited=1" : ""}`, message, code }));
+        } catch (error) {
+          console.error("mail:", error);
+          return false;
+        }
+        links.sent(link, email);
+        return true;
+      }),
+    );
+    return emails.filter((_, i) => !went[i]);
+  };
   app.put(
     "/id/api/share/:kind/:ref",
     express.json({ limit: "64kb" }),
     deps.sameOrigin,
     api((viewer, item, req) => {
-      if (!library.allowed(viewer, item.folder_id, "edit")) throw new ShareError(403, tr("Ton rôle dans ce projet ne permet pas de partager cette page."));
-      const b = (req.body ?? {}) as Record<string, unknown>;
+      mustShare(viewer, item);
+      const b = { ...((req.body ?? {}) as Record<string, unknown>) };
       if (b.lock === "email" && !deps.mailer) throw new ShareError(400, tr("Ce serveur n'envoie pas d'e-mails : choisis un mot de passe."));
-      const kind = sharedKind(item.kind)!;
-      const before = links.of(item.workspace_id, kind, item.ref)?.allowed ?? [];
-      for (const email of Array.isArray(b.allowed) ? b.allowed.map((x) => plainEmail(String(x))) : []) {
-        const known = before.includes(email) ? null : store.userByEmail(email);
-        const m = known && store.membership(item.workspace_id, known.id);
-        if (known && m?.status === "active" && library.seesPlace({ userId: known.id, workspaceId: item.workspace_id, role: m.role }, item)) throw new ShareError(400, tr`${known.name || email} a déjà accès.`);
-      }
-      const link = links.save({ workspaceId: item.workspace_id, kind, ref: item.ref, by: viewer.userId }, b);
-      const { mailer } = deps;
-      const by = store.userById(viewer.userId)?.name || PRODUCT;
-      if (mailer)
-        for (const email of links.toInvite(link)) {
-          // Adding and removing the same address again and again does not flood its owner.
-          if (!limits.within(`invite ${link.id} ${email}`, 3, 24 * 60) || !limits.within(`invites ${link.id}`, 200, 60)) continue;
-          void mailer.send(shareInviteMail(PRODUCT, email, by, item.title, linkUrl(link), store.workspace(item.workspace_id)?.name ?? by, `${linkUrl(link)}/views`)).catch((error: unknown) => console.error("mail:", error));
-        }
+      const before = links.of(item.workspace_id, sharedKind(item.kind)!, item.ref)?.allowed ?? [];
+      // One person at a time: a window left open elsewhere never brings back someone who was removed.
+      if (typeof b.remove === "string") b.allowed = before.filter((e) => e !== plainEmail(String(b.remove)));
+      if (Array.isArray(b.allowed)) mustBeOutside(item, b.allowed.map((x) => plainEmail(String(x))).filter((e) => !before.includes(e)));
+      const link = links.save(at(viewer, item), b);
+      void write(viewer, item, link, links.toInvite(link), null);
       return describe(viewer, item);
+    }),
+  );
+  app.post(
+    "/id/api/share/:kind/:ref/invite",
+    express.json({ limit: "64kb" }),
+    deps.sameOrigin,
+    api(async (viewer, item, req) => {
+      mustShare(viewer, item);
+      if (!deps.mailer) throw new ShareError(400, tr("Ce serveur n'envoie pas d'e-mails : choisis un mot de passe."));
+      const b = (req.body ?? {}) as Record<string, unknown>;
+      const to = [...new Set((Array.isArray(b.to) ? b.to : []).map((x) => plainEmail(String(x))).filter(Boolean))];
+      if (!to.length) throw new ShareError(400, tr("Écris une adresse e-mail."));
+      if (to.length > 30) throw new ShareError(400, tr("30 adresses à la fois, au plus."));
+      const message = String(b.message ?? "").trim();
+      if (message.length > 1000) throw new ShareError(400, tr("Ce message est trop long : 1 000 caractères au plus."));
+      mustBeOutside(item, to);
+      const link = links.invite(at(viewer, item), to, b.level ?? "view");
+      links.toInvite(link);
+      const unsent = await write(viewer, item, link, to.filter((e) => !e.startsWith("@")), message || null);
+      return { ...describe(viewer, item), unsent };
     }),
   );
 
@@ -200,6 +257,12 @@ export function mountShare(app: Express, deps: ShareDeps): void {
   const teamOf = (v: Visit) => store.workspace(v.link.workspace_id)?.name ?? PRODUCT;
   const gone = () => plain("link", tr("Lien fermé"), tr`<h1>Ce lien ne marche plus</h1><p>Il a été fermé, ou l'adresse n'est pas complète. Demande un nouveau lien à la personne qui te l'a envoyé.</p>`);
   const lock = (v: Visit, step: "email" | "password", waiting: string | null, error?: string): string => {
+    /** What else opens it: the password, a code, or nothing at all. */
+    const other =
+      step === "password"
+        ? deps.mailer && `<a href="/id/s/${v.link.token}?invited=1">${tr("Invité par e-mail ? Reçois un code")}</a>`
+        : v.link.lock !== "email" && `<a href="/id/s/${v.link.token}">${v.link.lock === "password" ? tr("J'ai le mot de passe") : tr("Lire sans donner mon adresse")}</a>`;
+    const way = other ? `<p class="way">${other}</p>` : "";
     const to = `/id/s/${v.link.token}`;
     const wrong = error ? `<p class="bad" role="alert">${esc(error)}</p>` : "";
     const title = tr`${esc(teamOf(v))} partage une page avec toi`;
@@ -208,7 +271,7 @@ export function mountShare(app: Express, deps: ShareDeps): void {
         "key",
         tr("Page protégée"),
         tr`<h1>${title}</h1><p>Tape le mot de passe reçu avec le lien.</p>
-<form method="post" action="${to}/password"><input name="password" type="password" autocomplete="off" maxlength="200" placeholder="Mot de passe" aria-label="Mot de passe" required autofocus>${wrong}<button>Ouvrir</button></form>
+<form method="post" action="${to}/password"><input name="password" type="password" autocomplete="off" maxlength="200" placeholder="Mot de passe" aria-label="Mot de passe" required autofocus>${wrong}<button>Ouvrir</button></form>${way}
 <p class="fine">${esc(teamOf(v))} compte les ouvertures, sans ton nom. <a href="${to}/views">En savoir plus</a></p>`,
       );
     if (waiting)
@@ -223,10 +286,15 @@ export function mountShare(app: Express, deps: ShareDeps): void {
       "mail",
       tr("Page protégée"),
       tr`<h1>${title}</h1><p>Donne ton adresse e-mail pour recevoir un code.</p>
-<form method="post" action="${to}/email"><input name="email" type="email" autocomplete="email" maxlength="254" placeholder="nom@exemple.com" aria-label="E-mail" required autofocus>${wrong}<button>Recevoir un code</button></form>
+<form method="post" action="${to}/email"><input name="email" type="email" autocomplete="email" maxlength="254" placeholder="nom@exemple.com" aria-label="E-mail" required autofocus>${wrong}<button>Recevoir un code</button></form>${way}
 <p class="fine">${esc(teamOf(v))} verra ton adresse et quand tu ouvres cette page. <a href="${to}/views">En savoir plus</a></p>`,
     );
   };
+
+  /** The address this visitor proved with a code. */
+  const proven = (v: Visit, req: Request): string | null => links.proven(v.link, links.readPass(cookie(req, passCookie(v.link))));
+  /** They come from an invitation that gives more than the link alone: the page asks for their address first. */
+  const comesInvited = (v: Visit, req: Request): boolean => req.query.invited === "1" && deps.mailer !== null && !proven(v, req) && (v.link.lock !== "public" || Object.keys(v.link.levels).length > 0);
 
   /** Finds the link and checks its lock. Answers by itself unless the page is open. `part`: something the page shows, which may bring a ticket. */
   const enter = (req: Request, res: Response, part = false): Visit | null => {
@@ -234,10 +302,14 @@ export function mountShare(app: Express, deps: ShareDeps): void {
     if (!v) return void res.status(404).send(gone()), null;
     const ticket = part && typeof req.query.k === "string" ? req.query.k : undefined;
     const decision = links.decide(v.link, links.readPass(ticket) ?? links.readPass(cookie(req, passCookie(v.link))));
-    if (decision === "open") return v;
+    const invited = !part && decision !== "inactive" && comesInvited(v, req);
+    if (decision === "open" && !invited) return v;
     if (decision === "inactive") res.status(410).send(gone());
     else if (part) res.status(401).end();
-    else res.status(401).send(lock(v, decision, decision === "email" ? links.readWaiting(v.link, cookie(req, waitCookie(v.link))) : null));
+    else {
+      const step = invited ? "email" : (decision as "email" | "password");
+      res.status(401).send(lock(v, step, step === "email" ? links.readWaiting(v.link, cookie(req, waitCookie(v.link))) : null));
+    }
     return null;
   };
 
@@ -253,7 +325,7 @@ export function mountShare(app: Express, deps: ShareDeps): void {
    * belongs to a team is never opened from here: it signs in as usual. Null: the page to read.
    */
   const welcome = (v: Visit, req: Request, res: Response): string | null => {
-    const email = links.readPass(cookie(req, passCookie(v.link)))?.email;
+    const email = proven(v, req);
     if (!email || links.levelOf(v.link, email) === "view") return null;
     const here = deps.currentUser(req);
     const user = here ?? store.userByEmail(email) ?? store.createUser(email, email.split("@")[0]);
@@ -264,13 +336,8 @@ export function mountShare(app: Express, deps: ShareDeps): void {
     return realPage(v);
   };
 
-  /** The address this visitor proved with a code, on a link opened by address. */
-  const proven = (v: Visit, req: Request): string | null => {
-    const pass = links.readPass(cookie(req, passCookie(v.link)));
-    return v.link.lock === "email" && links.decide(v.link, pass) === "open" ? (pass?.email ?? null) : null;
-  };
-
-  const viewPage = (v: Visit, body: string, kind: "doc" | "sheet" | "board" | "web"): string => {
+  /** `named`: they proved their address, so the team sees it. */
+  const viewPage = (v: Visit, body: string, kind: "doc" | "sheet" | "board" | "web", named: boolean): string => {
     const base = `/id/s/${v.link.token}`;
     const downloads = v.link.allow_download ? formatsFor(v.item.kind).filter(NO_PDF) : [];
     const menu = downloads.length
@@ -278,9 +345,11 @@ export function mountShare(app: Express, deps: ShareDeps): void {
       : "";
     // A canvas and a Web page fill the window: their line about the openings is in the bar.
     const counted = kind === "board" || kind === "web" ? `<a class="cnt" href="${base}/views">${tr("Ouvertures comptées")}</a>` : "";
-    const seen = v.link.lock === "email" ? tr`${esc(teamOf(v))} voit quand tu ouvres cette page.` : tr("Les ouvertures sont comptées, sans ton nom.");
+    // Someone invited to do more than read may have opened the plain link.
+    const more = !named && deps.mailer && Object.keys(v.link.levels).length ? `<a${kind === "board" ? ' class="cnt"' : ""} href="${base}?invited=1">${tr("Invité ? Ouvre avec ton adresse")}</a>` : "";
+    const seen = named ? tr`${esc(teamOf(v))} voit quand tu ouvres cette page.` : tr("Les ouvertures sont comptées, sans ton nom.");
     return `${docHead(v.item.title, VIEW_CSS)}<body class="${kind}">
-<header><b>${esc(teamOf(v))}</b><i></i><span>${esc(v.item.title)}</span>${counted}${menu}</header><main>${body}</main><footer><span>${logoSvg()}${tr`Partagé avec ${esc(PRODUCT)}`}</span><span>${seen} <a href="${base}/views">${tr("En savoir plus")}</a></span></footer></body></html>`;
+<header><b>${esc(teamOf(v))}</b><i></i><span>${esc(v.item.title)}</span>${kind === "board" ? more : ""}${counted}${menu}</header><main>${body}</main><footer><span>${logoSvg()}${tr`Partagé avec ${esc(PRODUCT)}`}</span><span>${seen} <a href="${base}/views">${tr("En savoir plus")}</a></span>${more && kind !== "board" ? `<span>${more}</span>` : ""}</footer></body></html>`;
   };
 
   app.get("/id/s/:token", async (req, res, next) => {
@@ -298,6 +367,7 @@ export function mountShare(app: Express, deps: ShareDeps): void {
       const preview = req.query.view === "1";
       const to = preview ? null : welcome(v, req, res);
       if (to) return res.redirect(to);
+      const named = proven(v, req) !== null;
       const show = (html: string) => {
         if (!preview) deps.desk.came(req, v.link, deps.currentUser(req), proven(v, req), cookie(req, passCookie(v.link)));
         res.send(html);
@@ -309,24 +379,24 @@ export function mountShare(app: Express, deps: ShareDeps): void {
         // The export starts with the title, shown above already, and the first page's name: said only when someone chose it.
         const text = doc.title && doc.markdown.startsWith(`# ${doc.title}\n`) ? doc.markdown.slice(doc.title.length + 2).replace(/^\s*## Page 1\n/, "") : doc.markdown;
         const body = deps.seal(v.item, markdownToHtml(text)).replace(own, `/id/s/${v.link.token}/file/$1`);
-        return show(viewPage(v, `<article class="doc"><h1 class="t">${esc(doc.title || v.item.title)}</h1>${body}</article>`, "doc"));
+        return show(viewPage(v, `<article class="doc"><h1 class="t">${esc(doc.title || v.item.title)}</h1>${body}</article>`, "doc", named));
       }
       if (v.item.kind === "sheet") {
         const s = exporter.sheetOf(v.reader, v.item, true);
         const right = (i: number) => (s.columns[i]?.kind === "number" ? ' class="n"' : "");
         const rows = s.rows.map((r) => `<tr>${r.map((c, i) => `<td${right(i)}>${c.fill ? `<span class="chip" style="background:#${c.fill}">${esc(c.text)}</span>` : esc(c.text)}</td>`).join("")}</tr>`).join("");
-        return show(viewPage(v, `<h1 class="t">${esc(v.item.title)}</h1><div class="grid"><table><thead><tr>${s.columns.map((c, i) => `<th${right(i)}>${esc(c.name)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>`, "sheet"));
+        return show(viewPage(v, `<h1 class="t">${esc(v.item.title)}</h1><div class="grid"><table><thead><tr>${s.columns.map((c, i) => `<th${right(i)}>${esc(c.name)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table></div>`, "sheet", named));
       }
       if (v.link.kind === "page") {
         res.set("Content-Security-Policy", `${VIEW_POLICY}; frame-src 'self'`);
         const pass = links.readPass(cookie(req, passCookie(v.link)));
         const src = `/id/s/${v.link.token}/page${pass ? `?k=${encodeURIComponent(links.ticket(pass))}` : ""}`;
-        return show(viewPage(v, `<iframe src="${src}" sandbox="${SANDBOX}" title="${esc(v.item.title)}" allow="fullscreen"></iframe>`, "web"));
+        return show(viewPage(v, `<iframe src="${src}" sandbox="${SANDBOX}" title="${esc(v.item.title)}" allow="fullscreen"></iframe>`, "web", named));
       }
       const b = exporter.boardOf(v.reader, v.item);
       // Two sizes without a script: the whole board, or its real size with scrolling.
       const pages = b.svgs.map((p) => `<section>${b.svgs.length > 1 ? `<h2>${esc(p.name)}</h2>` : ""}<div>${deps.seal(v.item, p.svg)}</div></section>`).join("");
-      show(viewPage(v, tr`<input type="radio" name="size" id="fit" checked><input type="radio" name="size" id="real"><div class="pages">${pages}</div><nav><label for="fit">Tout voir</label><label for="real">Taille réelle</label></nav>`, "board"));
+      show(viewPage(v, tr`<input type="radio" name="size" id="fit" checked><input type="radio" name="size" id="real"><div class="pages">${pages}</div><nav><label for="fit">Tout voir</label><label for="real">Taille réelle</label></nav>`, "board", named));
     } catch (error) {
       if (error instanceof ExportError) return res.status(error.status).send(plain("link", tr("Erreur"), `<h1>${tr("Erreur")}</h1><p>${esc(error.message)}</p>`));
       next(error);
@@ -384,7 +454,7 @@ export function mountShare(app: Express, deps: ShareDeps): void {
     const email = proven(v, req);
     const no = refusesViews(req) || (email !== null && deps.desk.views.refused(email));
     const to = `/id/s/${v.link.token}`;
-    res.send(plain("eye", tr("Ouvertures"), `<h1>${tr("Ce que l'équipe voit")}</h1>${explained(teamOf(v), v.link.lock === "email")}${refusal(`${to}/views`, no)}<p class="fine"><a href="${to}">${tr("Retour à la page")}</a></p>`));
+    res.send(plain("eye", tr("Ouvertures"), `<h1>${tr("Ce que l'équipe voit")}</h1>${explained(teamOf(v), v.link.lock === "email" || email !== null || req.query.invited === "1")}${refusal(`${to}/views`, no)}<p class="fine"><a href="${to}">${tr("Retour à la page")}</a></p>`));
   });
   app.post("/id/s/:token/views", tries, deps.form, deps.sameOrigin, (req, res) => {
     const v = find(String(req.params.token));
@@ -397,12 +467,14 @@ export function mountShare(app: Express, deps: ShareDeps): void {
   });
 
   const TOO_MANY = () => tr("Trop d'essais. Attends quelques minutes.");
-  const post = (step: "password" | "email", fn: (v: Visit, req: Request, res: Response) => string | null) => (req: Request, res: Response) => {
+  const post = (step: "password" | "email", fn: (v: Visit, req: Request, res: Response) => string | null, next = "") => (req: Request, res: Response) => {
     const v = find(String(req.params.token));
     if (!v || links.decide(v.link, null) === "inactive") return void res.status(410).send(gone());
-    if (v.link.lock !== step) return void res.redirect(303, `/id/s/${v.link.token}`);
+    const to = `/id/s/${v.link.token}`;
+    if (step === "password" ? v.link.lock !== step : !deps.mailer) return void res.redirect(303, to);
     const error = fn(v, req, res);
-    if (error === null) return void res.redirect(303, `/id/s/${v.link.token}`);
+    // Where the link asks for something else, or nothing, the address says to go on with the e-mail.
+    if (error === null) return void res.redirect(303, v.link.lock === "email" ? to : `${to}${next}`);
     res.status(error === TOO_MANY() ? 429 : 401).send(lock(v, step, step === "email" ? links.readWaiting(v.link, cookie(req, waitCookie(v.link))) : null, error));
   };
   const chain = [tries, deps.form, deps.sameOrigin] as const;
@@ -433,7 +505,7 @@ export function mountShare(app: Express, deps: ShareDeps): void {
         setImmediate(() => void mailer.send(mail).catch((error: unknown) => console.error("mail:", error)));
       }
       return null;
-    }),
+    }, "?invited=1"),
   );
   app.post(
     "/id/s/:token/code",
@@ -454,7 +526,7 @@ export function mountShare(app: Express, deps: ShareDeps): void {
     post("email", (v, _req, res) => {
       res.clearCookie(waitCookie(v.link), { path: `/id/s/${v.link.token}` });
       return null;
-    }),
+    }, "?invited=1"),
   );
 }
 
@@ -500,6 +572,7 @@ button:hover{opacity:.9}
 .quiet{background:none;color:var(--d-ink-2);font-weight:400;font-size:14px}.quiet:hover{color:var(--d-ink)}
 .fine{margin-top:20px;font-size:13px;color:var(--d-ink-3)}.fine a{color:var(--d-ink-2);text-underline-offset:3px}
 p+p{margin-top:10px}
+.way{margin-top:4px;font-size:14px}.way a{display:inline-block;padding:10px 8px;color:var(--d-ink-2);text-underline-offset:3px}
 .bad{padding:8px 0 4px;font-size:14px;color:light-dark(#a3261c,#ff9b90)}
 `;
 

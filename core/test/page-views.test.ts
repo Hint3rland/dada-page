@@ -367,7 +367,7 @@ describe("the openings of a project", () => {
   it("are said in the invitations", async () => {
     await share("write", { lock: "email", allowed: ["paul@client.test"] });
     await settle();
-    expect(mailer.sent.at(-1)!.text).toMatch(/Studio Nord verra quand tu ouvres cette page\. En savoir plus ou refuser : http\S+\/id\/s\/[\w-]{22}\/views$/);
+    expect(mailer.sent.at(-1)!.text).toMatch(/Studio Nord verra quand tu ouvres cette page\. En savoir plus ou refuser : http\S+\/id\/s\/[\w-]{22}\/views\?invited=1$/);
     await json("camille", `/id/api/projects/${id.project}/members`, { method: "POST", body: JSON.stringify({ email: "paul@client.test", role: "viewer" }) });
     expect(mailer.sent.at(-1)!.text).toMatch(/Studio Nord verra quand tu ouvres ses pages\. En savoir plus ou refuser : \S+\/id\/views$/);
   });

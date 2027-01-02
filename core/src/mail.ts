@@ -124,18 +124,22 @@ ${button(link, tr`Se connecter à ${product}`)}
 
 /** An invitation to read one page, for someone without an account. */
 /** `team` and `about`: who sees the openings, and the page that says it and lets them refuse (page-views.ts). */
-export function shareInviteMail(product: string, to: string, inviter: string, title: string, link: string, team: string, about: string): Mail {
+export function shareInviteMail(product: string, to: string, m: { inviter: string; title: string; team: string; link: string; about: string; /** What the person wrote. */ message: string | null; /** The page asks for their address, and sends a code. */ code: boolean }): Mail {
+  const said = m.message ? `${m.message}\n\n` : "";
+  const how = m.code ? tr("Donne cette adresse e-mail sur la page : tu reçois un code pour l'ouvrir. Pas besoin de compte.") : tr("Pas besoin de compte.");
+  // Without a code, nobody knows who opened it.
+  const seen = m.code ? tr`${m.team} verra quand tu ouvres cette page.` : tr`${m.team} compte les ouvertures, sans ton nom.`;
   return {
     to,
-    subject: tr`${inviter} partage « ${title} » avec toi`,
-    text: tr`${inviter} partage « ${title} » avec toi.\n\nOuvre la page :\n${link}\n\nDonne cette adresse e-mail sur la page : tu reçois un code pour l'ouvrir. Pas besoin de compte.\n\n${team} verra quand tu ouvres cette page. En savoir plus ou refuser : ${about}`,
+    subject: tr`${m.inviter} partage « ${m.title} » avec toi`,
+    text: tr`${m.inviter} partage « ${m.title} » avec toi.\n\n${said}Ouvre la page :\n${m.link}\n\n${how}\n\n${seen} En savoir plus ou refuser : ${m.about}`,
     html: shell(
       product,
-      tr`<div style="font-size:16px;font-weight:600;margin-bottom:18px">${esc(inviter)} partage « ${esc(title)} » avec toi</div>
-${button(link, tr("Ouvrir la page"))}
-<p style="margin:18px 0 0;color:#a6a5a1;font-size:12px">Donne cette adresse e-mail sur la page : tu reçois un code pour l'ouvrir. Pas besoin de compte.</p>
-${seenLine(tr`${esc(team)} verra quand tu ouvres cette page.`, about)}`,
-      link,
+      tr`<div style="font-size:16px;font-weight:600;margin-bottom:18px">${esc(m.inviter)} partage « ${esc(m.title)} » avec toi</div>
+${m.message ? `<p style="margin:0 0 18px;font-size:15px;line-height:1.5;white-space:pre-line">${esc(m.message)}</p>` : ""}${button(m.link, tr("Ouvrir la page"))}
+<p style="margin:18px 0 0;color:#a6a5a1;font-size:12px">${how}</p>
+${seenLine(esc(seen), m.about)}`,
+      m.link,
     ),
   };
 }

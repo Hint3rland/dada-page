@@ -258,7 +258,7 @@ export class Media {
   }
 
   /** The same file again, at its own address: it stays when the first one goes. On disk both share the same bytes. */
-  duplicate(viewer: Viewer, id: string): MediaFile {
+  duplicate(viewer: Viewer, id: string, name?: string): MediaFile {
     const row = this.row(id);
     const from = this.localPath(viewer.workspaceId, id);
     if (!row || !from) throw new MediaError(404, `No file ${id}.`);
@@ -271,7 +271,7 @@ export class Media {
     const at = new Date().toISOString();
     this.db
       .prepare("INSERT INTO media_files (id, workspace_id, name, mime, bytes, received, state, sha256, created_by, created_at, completed_at) VALUES (?, ?, ?, ?, ?, ?, 'complete', ?, ?, ?, ?)")
-      .run(copy, row.workspace_id, row.name, row.mime, row.bytes, row.bytes, row.sha256, viewer.userId, at, at);
+      .run(copy, row.workspace_id, name ?? row.name, row.mime, row.bytes, row.bytes, row.sha256, viewer.userId, at, at);
     return this.view(this.row(copy)!);
   }
 
