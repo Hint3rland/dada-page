@@ -14,7 +14,7 @@ import { Browser, connectAgent, fakeBridge, listen, signInWithCode } from "./hel
  * A Doc, a Sheet, a Canvas, a Web page and a Deck shared by link with people who have no account.
  * Camille owns the team. Sam edits the project, Léa only looks at it, Nora is a member outside it.
  */
-const PORT = 4971;
+const PORT = 4951;
 const base = `http://localhost:${PORT}`;
 const RESOURCE = `${base}/connect/mcp`;
 const FILE = `${"ab".repeat(16)}.png`;
