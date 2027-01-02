@@ -141,9 +141,9 @@ shows the list, `/id/techniques/<id>` one skill. Agents write them (the connecto
 - `PATCH` with `stages`: a stage is known by its `id`, or the same title. Only what is sent in it changes, and the
   stages that are not sent stay. A new stage or another order needs the whole list, `{id}` for one that stays.
   `{id, remove: true}` takes one out.
-- Before a save, an answer that is missing stops it (422, `incomplete`), and so does a key or a password in a script
-  (422, `secret`). A vague one comes back too (422, `unclear`): `checked: true` saves it as it is. « Not noted » is an
-  answer, kept as nothing and not shown.
+- Before a save, an answer that is missing stops it (422, `incomplete`), and so does a key or a password in any text or
+  file (`src/technique-secrets.ts`; 422, `secret`). A vague one comes back too (422, `unclear`): `checked: true`
+  saves it as it is. « Not noted » is an answer, kept as nothing and not shown.
 - Its pictures and its files are copies: they stay when the first ones go, and as long as a version shows them. One that
   the whole team cannot see needs `share_picture` or `share_files`, once the person agreed (409, `closed_picture`,
   `closed_file`). A script is always served as a text.
