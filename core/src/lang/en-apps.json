@@ -607,5 +607,7 @@
  "Ajouter une étape": "Add a step",
  "Étape": "Step",
  "Image introuvable": "Image not found",
- "Exporter (Markdown)": "Export (Markdown)"
+ "Exporter (Markdown)": "Export (Markdown)",
+ "Cette étape vient d'être retirée.": "This step was just removed.",
+ "Quelqu'un a changé cela depuis. Rien n'est annulé.": "Someone changed this since. Nothing is undone."
 }

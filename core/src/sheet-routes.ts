@@ -413,9 +413,9 @@ export function mountSheets(app: Express, deps: SheetDeps): void {
         .set("Cache-Control", "no-store")
         .send(
           trPage(asset("sheet.html"))
-            .replace("{{TITLE}}", esc(sheet.title))
-            .replace("{{BOOT}}", JSON.stringify(boot).replace(/</g, "\\u003c"))
-            .replace("<!--theme-->", deps.themeCss ? themeStyle(deps.themeCss(a, folder?.id ?? null)) : ""),
+            .replace("{{TITLE}}", () => esc(sheet.title))
+            .replace("{{BOOT}}", () => JSON.stringify(boot).replace(/</g, "\\u003c"))
+            .replace("<!--theme-->", () => (deps.themeCss ? themeStyle(deps.themeCss(a, folder?.id ?? null)) : "")),
         );
     } catch (error) {
       if (!(error instanceof SheetError)) throw error;

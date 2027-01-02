@@ -717,7 +717,7 @@ function drawSide() {
   const KIND_USE = { page: "Web", deck: "Deck", write: "Doc", board: "Canvas", workflow: "Workflow", sheet: "Sheet" };
   // A place to open: a real link, so a new tab works too. The small arrow says it leads somewhere else.
   const go = (href, label, small = "") => (href ? `<a class="val go" href="${esc(href)}" target="_top"><span>${esc(label)}${small ? `<small>${small}</small>` : ""}</span>${ic("go")}</a>` : `<span class="val">${esc(label)}</span>`);
-  const uses = (m.used_in || []).map((u) => go(u.link, u.title, KIND_USE[/^wfl_/.test(u.ref) ? "workflow" : u.kind] || "")).join("");
+  const uses = (m.used_in || []).map((u) => go(u.link, u.title, KIND_USE[u.kind === "board" && /^wfl_/.test(u.ref) ? "workflow" : u.kind] || "")).join("");
   // Its project, then its folder inside the project.
   const way = [];
   for (let f = BOOT.folders.find((x) => x.id === m.folder_id); f && way.length < 40; f = BOOT.folders.find((x) => x.id === f.parent_id)) way.unshift(f);

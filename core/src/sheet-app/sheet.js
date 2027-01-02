@@ -601,7 +601,7 @@ let libCache = null;
 async function library() {
   if (libCache) return libCache;
   const t = await call("GET", "/tree", undefined, "/id/api/library");
-  libCache = (t.items || []).filter((x) => x.ref !== BOOT.id).map((x) => (/^wfl_/.test(x.ref) ? { ...x, kind: "workflow" } : x));
+  libCache = (t.items || []).filter((x) => x.ref !== BOOT.id).map((x) => (x.kind === "board" && /^wfl_/.test(x.ref) ? { ...x, kind: "workflow" } : x));
   setTimeout(() => (libCache = null), 60000);
   return libCache;
 }

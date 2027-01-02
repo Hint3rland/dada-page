@@ -195,9 +195,10 @@ export function mountCanvas(app: Express, deps: CanvasDeps): void {
         .set("Cache-Control", "no-store")
         .send(
           trPage(asset(isWorkflow(id) ? "workflow.html" : "board.html"))
-            .replace("{{TITLE}}", esc(canvas.title))
-            .replace("{{BOOT}}", JSON.stringify(boot).replace(/</g, "\\u003c"))
-            .replace("<!--theme-->", deps.themeCss ? themeStyle(deps.themeCss(a, folder?.id ?? null)) : ""),
+            // Functions: in a name, "$'" and "$&" are text, not patterns.
+            .replace("{{TITLE}}", () => esc(canvas.title))
+            .replace("{{BOOT}}", () => JSON.stringify(boot).replace(/</g, "\\u003c"))
+            .replace("<!--theme-->", () => (deps.themeCss ? themeStyle(deps.themeCss(a, folder?.id ?? null)) : "")),
         );
     } catch (error) {
       if (!(error instanceof CanvasError)) throw error;

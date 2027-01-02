@@ -42,9 +42,10 @@ html[data-dada-column][data-theme=dark] .flow .top{--d-accent-ink:#ff8a7f}
 .file{display:inline-flex;align-items:center;gap:7px;color:inherit;text-underline-offset:3px;overflow-wrap:anywhere}
 .port{position:absolute;top:14px;width:16px;height:16px;border-radius:50%;background:var(--d-bg);border:2px solid #8c8b87;padding:0}
 .port.to{left:-8px}
-.port.from{right:-8px;cursor:crosshair;touch-action:none}
-.port.from::after{content:"";position:absolute;inset:-14px}
-.port.from:hover{background:var(--d-accent);border-color:var(--d-accent)}
+.port.from{right:-8px}
+.port[data-from]{cursor:crosshair;touch-action:none}
+.port[data-from]::after{content:"";position:absolute;inset:-14px}
+.port[data-from]:hover{background:var(--d-accent);border-color:var(--d-accent)}
 .flow .claim{position:absolute}
 
 /* the panel of the open step */
@@ -79,7 +80,10 @@ html[data-dada-column][data-theme=dark] .flow .top{--d-accent-ink:#ff8a7f}
 .flow .zoom{top:12px;bottom:auto;right:12px}
 .flow .body:has(.panel:not([hidden])) .zoom{right:372px}
 .flow .body:has(.panel:not([hidden])) .tools,.flow:has(.panel:not([hidden])) .toast{left:calc(50% - 180px)}
-.flow .menu .mh,.flow .menu small{font-size:13px}
+.menu{overflow-y:auto;overscroll-behavior:contain}
+.menu .mh,.menu small{font-size:13px}
+.menu .ver{height:auto}
+.menu div.ver:hover{background:none}
 
 /* a phone or a small window: the steps one under the other, in the order they run */
 @media (max-width:900px){
@@ -89,7 +93,7 @@ html[data-dada-column][data-theme=dark] .flow .top{--d-accent-ink:#ff8a7f}
   .step,.step.wide{position:relative;left:auto!important;top:auto!important;width:100%}
   .step .recv{display:block}
   .panel{position:fixed;inset:0;width:auto;border:0;z-index:30;padding-bottom:60px}
-  .flow .top .b,.panel .b,.flow .tools .b,.menu button,.flow .toast .b{height:44px}
+  .flow .top .b,.panel .b,.flow .tools .b,.menu button:not(.ver),.flow .toast .b{height:44px}
   .flow .top .b.icon,.panel .b.icon{width:44px}
   .flow #shareBtn{height:44px}
   #title{height:44px;font-size:16px}
@@ -100,10 +104,12 @@ html[data-dada-column][data-theme=dark] .flow .top{--d-accent-ink:#ff8a7f}
 }
 /* From here board.css shows the button as an icon alone. */
 @media (max-width:760px){.flow #shareBtn{width:44px}}
-@media (max-width:560px){
-  .flow .folder{display:none}
+@media (max-width:640px){
   .flow .tools{left:12px;right:12px;transform:none}
   .flow .tools .b{flex:1;justify-content:center}
+}
+@media (max-width:560px){
+  .flow .folder{display:none}
   .flow .top{padding:0 4px;gap:0;height:52px}
   /* The name and what is to redo on a line of their own, unless the app shows the name itself. */
   html:not([data-dada-column]) .flow .top{flex-wrap:wrap;height:auto;padding:4px 4px 2px}

@@ -337,6 +337,10 @@ describe("a workflow over HTTP: the same rights as a canvas, and never a public 
     expect(await (await people.lea.get(`/id/canvas/${id}`)).text()).toContain('"can":"view"');
     for (const file of ["workflow.js", "workflow.css"]) expect((await people.camille.get(`/id/canvas-app/${file}`)).status).toBe(200);
     expect((await people.camille.get("/id/canvas-app/workflow.html")).status).toBe(404);
+    // A name is text, whatever its signs.
+    const odd = (await as("camille", "/id/api/canvas", { title: "Budget $'27 $& $`", folder_id: project, kind: "workflow" })).body.canvas.id as string;
+    const boot = /id="boot">(.*?)<\/script>/s.exec(await (await people.camille.get(`/id/canvas/${odd}`)).text())![1]!;
+    expect(JSON.parse(boot).title).toBe("Budget $'27 $& $`");
     const missing = await people.camille.get("/id/canvas/wfl_rien");
     expect([missing.status, await missing.text()]).toEqual([404, expect.stringContaining("Ce workflow est introuvable")]);
     // A canvas keeps its own page and its own name.

@@ -49,8 +49,16 @@ const get = (id) => NODES.get(id);
 const all = (type) => [...NODES.values()].filter((n) => n.type === type);
 const PAGE = "p1"; // a workflow has one page
 const name = (s) => s?.title || tr("Étape sans titre");
-const into = (id) => all("arrow").filter((a) => a.to === id);
-const pinsOf = (id) => all("pin").filter((p) => p.step_id === id);
+/** Links and comments, by step. Made once per change: a workflow may hold hundreds of steps. */
+let index = null;
+function by(field, id) {
+  if (!index) {
+    index = { from: new Map(), to: new Map(), step_id: new Map() };
+    for (const n of NODES.values()) for (const f of n.type === "arrow" ? ["from", "to"] : n.type === "pin" ? ["step_id"] : []) index[f].set(n[f], [...(index[f].get(n[f]) || []), n]);
+  }
+  return index[field].get(id) || [];
+}
+const into = (id) => by("to", id), pinsOf = (id) => by("step_id", id);
 /** The steps in the order they run. One just added, which the server has not placed yet, comes last. */
 function steps() {
   const at = new Map(order.map((id, i) => [id, i]));
@@ -59,29 +67,36 @@ function steps() {
 /** Every step fed by this one, near or far. */
 function after(id) {
   const found = new Set(), next = [id];
-  while (next.length) { const from = next.pop(); for (const a of all("arrow")) if (a.from === from && !found.has(a.to)) { found.add(a.to); next.push(a.to); } }
+  while (next.length) { const from = next.pop(); for (const a of by("from", from)) if (!found.has(a.to)) { found.add(a.to); next.push(a.to); } }
   return found;
 }
-const canLink = (from, to) => from !== to && !!get(to)?.ai && !after(to).has(from) && !into(to).some((a) => a.from === from && !a.port);
+const canLink = (from, to, fed = after(to)) => from !== to && !!get(to)?.ai && !fed.has(from) && !into(to).some((a) => a.from === from && !a.port);
 
 /* ---------- server ---------- */
+let fragile = 0; // what a page that closes now would lose
+const fits = (text) => text.length < 20000; // 60 kB at most, three bytes a letter
 async function call(method, path, body, type) {
+  const sent = body === undefined || type ? body : JSON.stringify(body);
+  // A change goes on even if the page closes. The browser allows that up to 64 kB: above, it asks before closing.
+  const small = method !== "GET" && (sent === undefined || (typeof sent === "string" && fits(sent))), heavy = method !== "GET" && !small;
+  if (heavy) fragile++;
   const res = await fetch(path.startsWith("/id/") ? path : `${API}${path}`, {
     method, credentials: "same-origin",
     headers: body === undefined ? {} : { "content-type": type || "application/json" },
-    body: body === undefined ? undefined : type ? body : JSON.stringify(body),
-    keepalive: leaving,
-  });
+    body: sent, keepalive: small,
+  }).finally(() => { if (heavy) fragile--; });
   const data = await res.json().catch(() => ({}));
   if (res.status === 401) { location.href = `/id/login?next=${encodeURIComponent(location.pathname)}`; throw new Error("signed out"); }
   if (!res.ok) throw Object.assign(new Error(data.error || tr`Erreur ${res.status}`), { status: res.status });
   return data;
 }
-let pending = 0, queue = Promise.resolve(), stale = true, asking = false, leaving = false;
+let pending = 0, queue = Promise.resolve(), stale = true, asking = false;
+const waiting = []; // changes not sent yet
 /** Sends changes one after the other. The screen already shows them. */
 function send(ops) {
-  pending++;
-  queue = queue.then(() => call("POST", "/ops", { ops })).then(() => { $("sync").className = "sync"; }, (e) => {
+  pending++; waiting.push(ops);
+  // Gone from the list: already sent, when the page was closing.
+  queue = queue.then(() => { const i = waiting.indexOf(ops); return i < 0 ? null : call("POST", "/ops", { ops: waiting.splice(i, 1)[0] }); }).then(() => { $("sync").className = "sync"; }, (e) => {
     $("sync").className = "sync err"; $("sync").dataset.tip = tr`Pas enregistré : ${e.message}`;
     toast(tr`Pas enregistré : ${e.message}`);
     UNDO.length = 0; stale = true;
@@ -96,9 +111,13 @@ async function pull() {
     if (pending || drag) return;
     if (whole) { NODES.clear(); stale = false; $("sync").className = "sync"; }
     for (const n of out.nodes) if (n.deleted) NODES.delete(n.id); else NODES.set(n.id, n);
+    index = null;
+    // The server does not say when the time of an agent's zone is over.
+    const over = all("claim").filter((c) => Date.parse(c.expires_at) < Date.now()); for (const c of over) NODES.delete(c.id);
     if (out.steps) { order = out.steps.order; redo = new Set(out.steps.redo); }
     seq = out.canvas.seq;
-    if (whole || out.nodes.length || title !== out.canvas.title) { title = out.canvas.title; paint(); }
+    const lost = unpick(); if (lost) toast(tr("Cette étape vient d'être retirée."));
+    if (whole || lost || over.length || out.nodes.length || title !== out.canvas.title) { title = out.canvas.title; paint(); }
   } finally { asking = false; }
 }
 setInterval(() => { if (!document.hidden) pull().catch(() => {}); }, 1500);
@@ -106,31 +125,57 @@ setInterval(() => { if (!document.hidden) pull().catch(() => {}); }, 1500);
 /* ---------- changes, and the way back ---------- */
 const UNDO = [];
 const clean = ({ seq: _s, updated_by: _b, updated_at: _a, ...n }) => n;
-/** What undoes a change: only the fields it touched, so what others did meanwhile stays. */
-function wayBack(op) {
-  if (op.op === "put") return [{ op: "del", id: op.node.id }];
-  const n = get(op.id);
-  if (!n) return [];
-  if (op.op === "patch") return [{ op: "patch", id: op.id, set: Object.fromEntries(Object.keys(op.set).map((k) => [k, n[k] ?? null])) }];
-  const tied = n.type === "step" ? [...all("arrow").filter((a) => a.from === n.id || a.to === n.id), ...pinsOf(n.id)] : [];
-  return [n, ...tied].map((x) => ({ op: "put", node: clean(x) }));
+const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+/** Takes back what was said, and leaves what others answered. */
+function unsay(id, said) {
+  const now = get(id), left = (now?.thread || []).filter((m) => !said.some((x) => x.at === m.at && x.text === m.text));
+  return !now ? [] : left.length ? [{ op: "patch", id, set: { thread: left } }] : [{ op: "del", id }];
 }
+/** What undoes a change. Worked out when it is asked: what someone else changed since stays. */
+function wayBack(op) {
+  if (op.op === "put") return () => (op.node.type === "pin" ? unsay(op.node.id, op.node.thread) : get(op.node.id) ? [{ op: "del", id: op.node.id }] : []);
+  const n = get(op.id) && { ...get(op.id) };
+  if (!n) return () => [];
+  if (op.op === "del") {
+    const tied = n.type === "step" ? [...by("from", n.id), ...into(n.id), ...pinsOf(n.id)] : [], back = [n, ...tied].map((x) => ({ op: "put", node: clean(x) }));
+    return () => back.filter(({ node: x }) => x.type !== "arrow" || [x.from, x.to].every((id) => id === n.id || get(id)));
+  }
+  if (op.set.thread) return () => unsay(op.id, op.set.thread.slice((n.thread || []).length));
+  return () => {
+    const now = get(op.id), set = {};
+    if (!now) return [];
+    for (const [k, mine] of Object.entries(op.set)) {
+      if (k !== "settings") { if (same(now[k], mine)) set[k] = n[k] ?? null; continue; }
+      // Setting by setting: two people may each change one.
+      const was = n.settings || {}, next = { ...now.settings };
+      const undone = [...new Set([...Object.keys(was), ...Object.keys(mine)])].filter((s) => !same(was[s], mine[s]) && same(next[s], mine[s]));
+      for (const s of undone) if (s in was) next[s] = was[s]; else delete next[s];
+      if (undone.length) set.settings = Object.keys(next).length ? next : null;
+    }
+    return Object.keys(set).length ? [{ op: "patch", id: op.id, set }] : [];
+  };
+}
+/** Closes the panel of a step that is gone. Says if there was one. */
+function unpick() { if (!sel || get(sel)) return false; sel = null; room?.select(null); return true; }
 function run(ops) {
   for (const o of ops) {
     if (o.op === "put") NODES.set(o.node.id, { ...o.node });
     else if (o.op === "patch") NODES.set(o.id, Object.fromEntries(Object.entries({ ...get(o.id), ...o.set }).filter(([, v]) => v !== null)));
     else { for (const n of [...NODES.values()]) if (n.from === o.id || n.to === o.id || n.step_id === o.id) NODES.delete(n.id); NODES.delete(o.id); }
   }
-  if (sel && !get(sel)) sel = null;
+  index = null; unpick();
   paint(); send(ops);
 }
 function change(ops, said) {
   if (!EDIT || !ops.length) return;
-  UNDO.push(ops.flatMap(wayBack)); if (UNDO.length > 100) UNDO.shift();
+  UNDO.push(ops.map(wayBack)); if (UNDO.length > 100) UNDO.shift();
   run(ops);
   if (said) toast(said, true); else hideToast();
 }
-function undo() { const ops = UNDO.pop(); if (ops?.length) { hideToast(); run(ops); } else toast(tr("Rien à annuler")); }
+function undo() {
+  const back = UNDO.pop(), ops = back?.flatMap((f) => f());
+  if (ops?.length) { hideToast(); run(ops); } else toast(back ? tr("Quelqu'un a changé cela depuis. Rien n'est annulé.") : tr("Rien à annuler"));
+}
 const edit = (s, set) => change([{ op: "patch", id: s.id, set }], tr`« ${name(s)} » modifié.`);
 function link(from, to) { change([{ op: "put", node: { id: uid("a"), type: "arrow", page: PAGE, from, to } }], tr`« ${name(get(to))} » reçoit maintenant « ${name(get(from))} ».`); }
 function removeStep(s) { change([{ op: "del", id: s.id }], tr`« ${name(s)} » retirée.`); }
@@ -163,20 +208,25 @@ const DOM = new Map(); // id → {el, html}
 const SAFE = /^(https:\/\/|\/id\/)/;
 const pic = (src, alt) => `<img src="${esc(src)}" alt="${esc(alt)}" loading="lazy" draggable="false" referrerpolicy="no-referrer">`;
 /** What a step gives, as HTML: its text, its picture, or a link to its file. */
-function shown(s, text) {
+function shown(s, text, onCard) {
   const v = (s.ai ? s.result : s) || {}, src = SAFE.test(v.src || "") ? v.src : "";
-  const file = src && (s.output === "image" ? pic(src, name(s)) : `<a class="file" href="${esc(src)}" target="_blank" rel="noopener noreferrer">${ic(s.output)}${esc(OPEN[s.output])}</a>`);
+  const file = src && (s.output === "image" ? pic(src, name(s)) : `<a class="file"${onCard ? ' tabindex="-1"' : ""} href="${esc(src)}" target="_blank" rel="noopener noreferrer">${ic(s.output)}${esc(OPEN[s.output])}</a>`);
   return file + (v.text ? text(v.text) : "");
 }
-const last = (s) => s.ai && s.output === "image" && !all("arrow").some((a) => a.from === s.id);
+const last = (s) => s.ai && s.output === "image" && !by("from", s.id).length;
 function card(s) {
   const talk = pinsOf(s.id).filter((p) => !p.resolved).reduce((n, p) => n + (p.thread?.length || 1), 0), gets = [...new Set(into(s.id).map((a) => name(get(a.from))))];
   // "node" is the kind of block in the tool a workflow was copied from: in the panel, not on the card.
   const set = Object.entries(s.settings || {}).filter(([k, v]) => k !== "node" && typeof v === "string" && v.length < 20).map(([, v]) => v).slice(0, 3);
   const none = s.ai ? tr("Pas encore de résultat") : s.output === "text" ? tr("Texte vide") : tr("Aucun fichier pour l'instant");
   return `<div class="head">${ic(s.ai ? "ai" : s.output)}<b>${esc(name(s))}</b>${redo.has(s.id) ? tr`<span class="tag">À refaire</span>` : ""}${talk ? `<span class="cnt" title="${esc(tr("Commentaires"))}">${ic("talk")}${talk}</span>` : ""}</div>
-<div class="in">${s.ai ? `<span class="quiet">${esc([s.model || tr("Modèle à choisir"), ...set].join(" · "))}</span>` : ""}${gets.length ? tr`<span class="quiet recv">Reçoit : ${esc(gets.join(", "))}</span>` : ""}${shown(s, (t) => `<p>${esc(t)}</p>`) || `<span class="quiet">${esc(none)}</span>`}</div>${s.ai ? '<span class="port to"></span>' : ""}${EDIT ? '<span class="port from" data-from></span>' : '<span class="port from"></span>'}`;
+<div class="in">${s.ai ? `<span class="quiet">${esc([s.model || tr("Modèle à choisir"), ...set].join(" · "))}</span>` : ""}${gets.length ? tr`<span class="quiet recv">Reçoit : ${esc(gets.join(", "))}</span>` : ""}${shown(s, (t) => `<p>${esc(t)}</p>`, true) || `<span class="quiet">${esc(none)}</span>`}</div>${s.ai ? '<span class="port to"></span>' : ""}${EDIT ? '<span class="port from" data-from></span>' : '<span class="port from"></span>'}`;
 }
+/** What the mouse or the finger is on. Drawn again only once it lets go: a button replaced under it gets no click. */
+let press = null, late = false;
+for (const t of ["pointerdown", "mousedown"]) document.addEventListener(t, (ev) => { press = ev.target; }, true);
+document.addEventListener("click", () => { press = null; }, true);
+for (const t of ["pointerup", "mouseup", "pointercancel"]) document.addEventListener(t, () => setTimeout(() => { press = null; if (late) { late = false; paint(); } }), true);
 function paint() {
   const here = steps(), keep = new Set(here.map((s) => s.id)), focus = document.activeElement?.closest?.(".step")?.dataset.id;
   for (const [id, d] of DOM) if (!keep.has(id)) { d.el.remove(); DOM.delete(id); }
@@ -185,7 +235,7 @@ function paint() {
     let d = DOM.get(s.id);
     if (!d) { d = { el: document.createElement("article"), html: "" }; d.el.dataset.id = s.id; d.el.tabIndex = 0; d.el.setAttribute("role", "button"); DOM.set(s.id, d); }
     const html = card(s);
-    if (d.html !== html) d.el.innerHTML = d.html = html;
+    if (d.html !== html) { if (d.el.contains(press)) late = true; else d.el.innerHTML = d.html = html; }
     d.el.className = `step${last(s) ? " wide" : ""}${s.id === sel ? " sel" : ""}`;
     d.el.setAttribute("aria-label", `${name(s)}${redo.has(s.id) ? tr(", à refaire") : ""}`);
     d.el.style.left = `${s.x}px`; d.el.style.top = `${s.y}px`;
@@ -270,10 +320,11 @@ stage.addEventListener("pointermove", (ev) => {
 function drop(ev) {
   const d = drag, s = get(d?.id); drag = null; stage.classList.remove("panning");
   if (!d) return;
-  if (d.kind === "wire") {
+  if (!d.moved) { if (ev.type === "pointerup") pick(s ? s.id : null); }
+  else if (d.kind === "wire") {
     const t = ev.type === "pointerup" && under(ev); paint();
-    if (t && canLink(d.id, t)) link(d.id, t); else if (d.moved) toast(tr("Lâche le fil sur une étape d'IA pour la relier."));
-  } else if (!d.moved) { if (ev.type === "pointerup") pick(s ? s.id : null); }
+    if (t && canLink(d.id, t)) link(d.id, t); else toast(tr("Lâche le fil sur une étape d'IA pour la relier."));
+  }
   else if (s && EDIT) { const to = { x: s.x, y: s.y }; s.x = d.x; s.y = d.y; change([{ op: "patch", id: s.id, set: to }]); }
 }
 stage.addEventListener("pointerup", drop); stage.addEventListener("pointercancel", drop);
@@ -291,9 +342,10 @@ document.addEventListener("keydown", (ev) => {
   if (ev.key === "Escape") { if ($("menu").classList.contains("open")) return closeMenu(true); if (ev.target.closest("#title")) return; if (sel) { ev.target.blur(); pick(null); } return; }
   if (ev.target.closest("input,textarea,select")) return;
   const cmd = ev.metaKey || ev.ctrlKey, s = get(ev.target.closest(".step")?.dataset.id);
-  if (cmd && ev.key.toLowerCase() === "z") { ev.preventDefault(); undo(); }
+  if (cmd && !ev.shiftKey && ev.key.toLowerCase() === "z") { ev.preventDefault(); undo(); }
   else if (s && ev.target.matches(".step") && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); pick(s.id); }
-  else if ((ev.key === "Delete" || ev.key === "Backspace") && (s || get(sel)) && !ev.target.closest("button,a")) { ev.preventDefault(); removeStep(s || get(sel)); }
+  // Only from the step itself, never from its panel: someone may think they are still typing there.
+  else if ((ev.key === "Delete" || ev.key === "Backspace") && s && ev.target.matches(".step")) { ev.preventDefault(); removeStep(s); }
   else if (s && EDIT && !list() && ev.key.startsWith("Arrow")) { ev.preventDefault(); const by = { ArrowLeft: [-20, 0], ArrowRight: [20, 0], ArrowUp: [0, -20], ArrowDown: [0, 20] }[ev.key]; change([{ op: "patch", id: s.id, set: { x: s.x + by[0], y: s.y + by[1] } }]); }
   else if (ev.shiftKey && ev.code === "Digit1") fit();
 });
@@ -309,7 +361,7 @@ function typed(raw, old) {
   try { return JSON.parse(raw); } catch { return raw; }
 }
 function partsOf(s) {
-  const from = into(s.id), linkable = steps().filter((x) => canLink(x.id, s.id)), pins = pinsOf(s.id), open = pins.filter((p) => !p.resolved);
+  const from = into(s.id), fed = after(s.id), linkable = steps().filter((x) => canLink(x.id, s.id, fed)), pins = pinsOf(s.id), open = pins.filter((p) => !p.resolved);
   const result = s.ai && shown(s, (t) => `<div class="say">${esc(t)}</div>`), mine = asked.filter((r) => r.context?.step_id === s.id).slice(0, 3).reverse();
   const say = (m) => `<div class="say"><b>${esc(m.agent || m.name)} <small>${esc(ago(m.at))}</small></b>${esc(m.text)}</div>`;
   const outputs = Object.keys(GIVES).filter((k) => s.ai || k !== "text");
@@ -326,43 +378,49 @@ function partsOf(s) {
     last: EDIT ? tr`<section><button class="b flat" data-do="copy">Dupliquer</button><button class="b" data-do="remove">Retirer cette étape</button></section>` : "",
   };
 }
-/** Draws only the parts that changed, and never the one someone is typing in. */
+let chosen = null; // the list where something was just chosen
+/** Draws only the parts that changed, and never the one someone is typing or choosing in. */
 function paintPanel() {
   const s = get(sel);
+  if (press && panel.contains(press)) { late = true; return; }
   if (panel.hidden !== !s) { panel.hidden = !s; }
   if (!s) { panel.innerHTML = ""; PARTS.clear(); panel.dataset.id = ""; return; }
   if (panel.dataset.id !== s.id) { panel.innerHTML = ""; PARTS.clear(); panel.dataset.id = s.id; }
   for (const [k, html] of Object.entries(partsOf(s))) {
     let p = PARTS.get(k);
     if (!p) { p = { el: document.createElement("div"), html: null }; panel.append(p.el); PARTS.set(k, p); }
-    if (p.html === html || p.el.querySelector(":is(input:not([type=checkbox],[type=file]),textarea):focus")) continue;
+    const held = p.el.querySelector(":is(input:not([type=checkbox],[type=file]),textarea,select):focus");
+    if (p.html === html || (held && held !== chosen)) continue;
     const kept = ["talk", "setName", "setValue"].map((id) => [id, p.el.querySelector(`#${id}`)?.value]).filter(([, v]) => v);
     p.el.innerHTML = p.html = html;
     for (const [id, v] of kept) if ($(id)) $(id).value = v;
+    if (held) p.el.querySelector(held.dataset.k ? `[data-k="${held.dataset.k}"]` : "[data-link]")?.focus({ preventScroll: true });
   }
 }
 panel.addEventListener("focusout", () => setTimeout(paintPanel));
 panel.addEventListener("change", (ev) => {
   const s = get(panel.dataset.id), t = ev.target, d = t.dataset;
   if (!s || !EDIT) return;
+  chosen = t.matches("select") ? t : null;
   if (d.k === "title") edit(s, { title: t.value.trim() || null });
   else if (d.k) edit(s, { [d.k]: (d.k === "text" ? t.value : t.value.trim()) || null });
-  else if (d.set) edit(s, { settings: { ...s.settings, [d.set]: typed(t.value, s.settings[d.set]) } });
+  else if (d.set) edit(s, { settings: { ...s.settings, [d.set]: typed(t.value, s.settings?.[d.set]) } });
   else if (d.port) change([{ op: "patch", id: d.port, set: { port: t.value.trim() || null } }], tr("Entrée modifiée."));
   else if ("link" in d) { if (t.value) link(t.value, s.id); }
   else if ("file" in d) upload(t.files[0], s);
+  chosen = null;
 });
 panel.addEventListener("keydown", (ev) => {
   if (ev.key !== "Enter" || ev.isComposing || !ev.target.matches("input:not([type=checkbox],[type=file])")) return;
   ev.preventDefault();
-  if (ev.target.id === "talk") comment(); else if (ev.target.id.startsWith("set")) addSetting(); else ev.target.blur();
+  if (ev.target.id === "talk") comment(); else if (ev.target.id.startsWith("set")) addSetting(); else panel.focus({ preventScroll: true });
 });
 panel.addEventListener("click", (ev) => {
   const b = ev.target.closest("[data-do]"), s = get(sel), id = b?.dataset.id;
   if (!b || !s) return;
   ({
     close: () => pick(null),
-    unset: () => { const { [id]: _gone, ...rest } = s.settings; edit(s, { settings: rest }); },
+    unset: () => { const { [id]: _gone, ...rest } = s.settings || {}; edit(s, { settings: rest }); },
     set: addSetting,
     cut: () => change([{ op: "del", id }], tr("Lien retiré.")),
     solve: () => change([{ op: "patch", id, set: { resolved: true } }], tr("Commentaire réglé.")),
@@ -412,10 +470,15 @@ let menuFrom = null, toastTimer;
 function closeMenu(back) { $("menu").classList.remove("open"); menuFrom?.setAttribute("aria-expanded", "false"); if (back) menuFrom?.focus(); menuFrom = null; }
 function openMenu(html, btn, act) {
   const m = $("menu"); closeMenu(); m.innerHTML = html; m.classList.add("open"); menuFrom = btn; btn.setAttribute("aria-expanded", "true");
-  const r = btn.getBoundingClientRect(); m.style.left = `${Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8))}px`; m.style.top = `${Math.max(8, r.top - 6 - m.offsetHeight)}px`;
-  m.querySelector("button")?.focus();
+  const r = btn.getBoundingClientRect(); m.style.left = `${Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8))}px`; m.style.maxHeight = `${Math.max(200, r.top - 14)}px`; m.style.top = `${Math.max(8, r.top - 6 - m.offsetHeight)}px`;
+  m.scrollTop = 0; (m.querySelector("button") || m).focus();
   m.onclick = (ev) => { const a = ev.target.closest("[data-a]")?.dataset.a; if (a) { closeMenu(); act(a); } };
 }
+$("menu").tabIndex = -1;
+$("menu").addEventListener("keydown", (ev) => {
+  const step = { ArrowDown: 1, ArrowUp: -1 }[ev.key], all = [...$("menu").querySelectorAll("button")]; if (!step || !all.length) return;
+  ev.preventDefault(); all.at((all.indexOf(document.activeElement) + step) % all.length).focus();
+});
 document.addEventListener("pointerdown", (ev) => { if (menuFrom && !ev.target.closest("#menu") && !menuFrom.contains(ev.target)) closeMenu(); });
 function hideToast() { $("toast").classList.remove("show"); $("toastUndo").tabIndex = -1; }
 function toast(text, back) {
@@ -434,11 +497,12 @@ $("verBtn").onclick = async (ev) => {
   if (menuFrom) return closeMenu();
   try { found = (await call("GET", "/versions")).versions; } catch (e) { return toast(e.message); }
   const who = (v) => (v.by.agent ? tr`${v.by.agent} · pour ${v.by.name}` : v.by.name);
-  openMenu(`${found.slice(0, 12).map((v) => `<button role="menuitem" class="ver" style="height:auto" data-a="${v.n}"><div>${esc(v.label)}<small>${esc(who(v))} · ${esc(ago(v.created_at))}</small></div></button>`).join("") || tr`<div class="mh">Aucune version pour l'instant. Il s'en fait une toute seule chaque heure quand le workflow change.</div>`}${EDIT ? tr`<hr><button role="menuitem" data-a="save">Enregistrer une version maintenant</button>` : ""}`, btn, async (a) => {
+  const row = EDIT ? "button" : "div";
+  openMenu(`${found.slice(0, 12).map((v) => `<${row} role="menuitem" class="ver" data-a="${v.n}"><div>${esc(v.label)}<small>${esc(who(v))} · ${esc(ago(v.created_at))}</small></div></${row}>`).join("") || tr`<div class="mh">Aucune version pour l'instant. Il s'en fait une toute seule chaque heure quand le workflow change.</div>`}${EDIT ? tr`<hr><button role="menuitem" data-a="save">Enregistrer une version maintenant</button>` : ""}`, btn, async (a) => {
     try {
       if (a === "save") { await call("POST", "/versions", { label: tr("Version enregistrée") }); return toast(tr("Version enregistrée")); }
       const v = found.find((x) => x.n === Number(a));
-      if (EDIT) openMenu(tr`<div class="mh">${esc(v.label)} · ${esc(ago(v.created_at))}</div><button role="menuitem" data-a="yes">Revenir à cette version</button><div class="mh">L'état actuel est gardé comme version avant le retour.</div>`, btn, async () => {
+      if (EDIT && v) openMenu(tr`<div class="mh">${esc(v.label)} · ${esc(ago(v.created_at))}</div><button role="menuitem" data-a="yes">Revenir à cette version</button><div class="mh">L'état actuel est gardé comme version avant le retour.</div>`, btn, async () => {
         try { await queue; await call("POST", `/versions/${v.n}/restore`, {}); UNDO.length = 0; stale = true; await pull(); toast(tr`Retour à « ${v.label} ».`); } catch (e) { toast(e.message); }
       });
     } catch (e) { toast(e.message); }
@@ -462,9 +526,10 @@ $("folder").textContent = BOOT.folder?.name || "";
 if (!EDIT) { $("title").readOnly = true; $("addBtn").hidden = true; }
 
 /* ---------- start ---------- */
-// What is being typed is saved before the page goes away.
-addEventListener("pagehide", () => { leaving = true; if (panel.contains(document.activeElement)) document.activeElement.blur(); });
-addEventListener("pageshow", () => { leaving = false; });
+// What is being typed, and what waits for its turn, is sent before the page goes away.
+const typing = () => { if (document.activeElement?.matches("#panel *,#title")) document.activeElement.blur(); };
+addEventListener("pagehide", () => { typing(); stale = true; for (const ops of waiting.splice(0)) call("POST", "/ops", { ops }).catch(() => {}); });
+addEventListener("beforeunload", (ev) => { typing(); if (fragile || waiting.some((ops) => !fits(JSON.stringify({ ops })))) ev.preventDefault(); });
 let wide = !list();
 addEventListener("resize", () => { if (wide !== !list()) { wide = !wide; if (wide) fit(); } });
 /* Who else is here (here.js). A spot is a point of the workflow, the same at any zoom; in the list there is none. */
@@ -489,5 +554,5 @@ var room = window.dadaHere ? window.dadaHere.join({
   },
   follow(c) { if (c.p && !list()) { view.x = stage.clientWidth / 2 - c.p.x * view.z; view.y = stage.clientHeight / 2 - c.p.y * view.z; look(); } },
 }) : null;
-pull().then(() => { fit(); const want = decodeURIComponent(location.hash.slice(1)); if (get(want)?.type === "step") pick(want); }, (e) => toast(tr`Le workflow n'a pas pu s'ouvrir : ${e.message}`));
+pull().then(() => { fit(); let want = location.hash.slice(1); try { want = decodeURIComponent(want); } catch { /* not ours */ } if (get(want)?.type === "step") pick(want); }, (e) => toast(tr`Le workflow n'a pas pu s'ouvrir : ${e.message}`));
 })();
