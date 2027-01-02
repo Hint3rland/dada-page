@@ -54,7 +54,7 @@ let index = null;
 function by(field, id) {
   if (!index) {
     index = { from: new Map(), to: new Map(), step_id: new Map() };
-    for (const n of NODES.values()) for (const f of n.type === "arrow" ? ["from", "to"] : n.type === "pin" ? ["step_id"] : []) index[f].set(n[f], [...(index[f].get(n[f]) || []), n]);
+    for (const n of NODES.values()) for (const f of n.type === "arrow" ? ["from", "to"] : n.type === "pin" ? ["step_id"] : []) { const row = index[f].get(n[f]); if (row) row.push(n); else index[f].set(n[f], [n]); }
   }
   return index[field].get(id) || [];
 }
@@ -73,34 +73,45 @@ function after(id) {
 const canLink = (from, to, fed = after(to)) => from !== to && !!get(to)?.ai && !fed.has(from) && !into(to).some((a) => a.from === from && !a.port);
 
 /* ---------- server ---------- */
-let fragile = 0; // what a page that closes now would lose
-const fits = (text) => text.length < 20000; // 60 kB at most, three bytes a letter
-async function call(method, path, body, type) {
-  const sent = body === undefined || type ? body : JSON.stringify(body);
-  // A change goes on even if the page closes. The browser allows that up to 64 kB: above, it asks before closing.
-  const small = method !== "GET" && (sent === undefined || (typeof sent === "string" && fits(sent))), heavy = method !== "GET" && !small;
-  if (heavy) fragile++;
+let uploads = 0; // files on their way
+/** `keepalive`: the request goes on if the page closes. The browser allows that up to 64 kB. */
+async function call(method, path, body, type, keepalive = method !== "GET" && !type) {
+  if (type) uploads++;
   const res = await fetch(path.startsWith("/id/") ? path : `${API}${path}`, {
     method, credentials: "same-origin",
     headers: body === undefined ? {} : { "content-type": type || "application/json" },
-    body: sent, keepalive: small,
-  }).finally(() => { if (heavy) fragile--; });
+    body: body === undefined ? undefined : type ? body : JSON.stringify(body),
+    keepalive,
+  }).finally(() => { if (type) uploads--; });
   const data = await res.json().catch(() => ({}));
   if (res.status === 401) { location.href = `/id/login?next=${encodeURIComponent(location.pathname)}`; throw new Error("signed out"); }
   if (!res.ok) throw Object.assign(new Error(data.error || tr`Erreur ${res.status}`), { status: res.status });
   return data;
 }
 let pending = 0, queue = Promise.resolve(), stale = true, asking = false;
-const waiting = []; // changes not sent yet
+let waiting = [], flying = []; // changes not sent yet, and those on their way
 /** Sends changes one after the other. The screen already shows them. */
 function send(ops) {
   pending++; waiting.push(ops);
-  // Gone from the list: already sent, when the page was closing.
-  queue = queue.then(() => { const i = waiting.indexOf(ops); return i < 0 ? null : call("POST", "/ops", { ops: waiting.splice(i, 1)[0] }); }).then(() => { $("sync").className = "sync"; }, (e) => {
+  queue = queue.then(() => {
+    if (!waiting.includes(ops)) return null; // gone with the rest, as the page was closing
+    waiting = waiting.filter((x) => x !== ops); flying = ops;
+    return call("POST", "/ops", { ops }, undefined, false);
+  }).then(() => { $("sync").className = "sync"; }, (e) => {
     $("sync").className = "sync err"; $("sync").dataset.tip = tr`Pas enregistré : ${e.message}`;
     toast(tr`Pas enregistré : ${e.message}`);
     UNDO.length = 0; stale = true;
-  }).finally(() => { pending--; pull().catch(() => {}); });
+  }).finally(() => { flying = []; pending--; pull().catch(() => {}); });
+}
+/**
+ * The page closes. What is on its way stops with it: it leaves again with what waits, in one message that goes on. Sent
+ * apart, they could arrive in any order. Sending a change twice is safe: each one says what a thing becomes.
+ */
+const unsaved = () => [...flying, ...waiting.flat()];
+const fits = () => new Blob([JSON.stringify(unsaved())]).size < 60000;
+function sendLast() {
+  const ops = fits() ? unsaved() : waiting.flat();
+  waiting = []; if (ops.length) call("POST", "/ops", { ops }).catch(() => {});
 }
 /** Asks what changed since the last time. `seq` moves only here, so a change someone made meanwhile is never skipped. */
 async function pull() {
@@ -128,8 +139,8 @@ const clean = ({ seq: _s, updated_by: _b, updated_at: _a, ...n }) => n;
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 /** Takes back what was said, and leaves what others answered. */
 function unsay(id, said) {
-  const now = get(id), left = (now?.thread || []).filter((m) => !said.some((x) => x.at === m.at && x.text === m.text));
-  return !now ? [] : left.length ? [{ op: "patch", id, set: { thread: left } }] : [{ op: "del", id }];
+  const there = get(id)?.thread || [], left = there.filter((m) => !said.some((x) => x.at === m.at && x.text === m.text));
+  return left.length === there.length ? [] : left.length ? [{ op: "patch", id, set: { thread: left } }] : [{ op: "del", id }];
 }
 /** What undoes a change. Worked out when it is asked: what someone else changed since stays. */
 function wayBack(op) {
@@ -223,10 +234,13 @@ function card(s) {
 <div class="in">${s.ai ? `<span class="quiet">${esc([s.model || tr("Modèle à choisir"), ...set].join(" · "))}</span>` : ""}${gets.length ? tr`<span class="quiet recv">Reçoit : ${esc(gets.join(", "))}</span>` : ""}${shown(s, (t) => `<p>${esc(t)}</p>`, true) || `<span class="quiet">${esc(none)}</span>`}</div>${s.ai ? '<span class="port to"></span>' : ""}${EDIT ? '<span class="port from" data-from></span>' : '<span class="port from"></span>'}`;
 }
 /** What the mouse or the finger is on. Drawn again only once it lets go: a button replaced under it gets no click. */
-let press = null, late = false;
-for (const t of ["pointerdown", "mousedown"]) document.addEventListener(t, (ev) => { press = ev.target; }, true);
+let press = null, late = false, letGo;
+const release = () => { clearTimeout(letGo); letGo = setTimeout(() => { press = null; if (late) { late = false; paint(); } }); };
+for (const t of ["pointerdown", "mousedown"]) document.addEventListener(t, (ev) => { if (!ev.button) { clearTimeout(letGo); press = ev.target; } }, true);
 document.addEventListener("click", () => { press = null; }, true);
-for (const t of ["pointerup", "mouseup", "pointercancel"]) document.addEventListener(t, () => setTimeout(() => { press = null; if (late) { late = false; paint(); } }), true);
+// A right click, a drag or another window may keep the end of a press for itself.
+for (const t of ["pointerup", "mouseup", "pointercancel", "contextmenu", "dragend"]) document.addEventListener(t, release, true);
+addEventListener("blur", release);
 function paint() {
   const here = steps(), keep = new Set(here.map((s) => s.id)), focus = document.activeElement?.closest?.(".step")?.dataset.id;
   for (const [id, d] of DOM) if (!keep.has(id)) { d.el.remove(); DOM.delete(id); }
@@ -346,7 +360,7 @@ document.addEventListener("keydown", (ev) => {
   else if (s && ev.target.matches(".step") && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); pick(s.id); }
   // Only from the step itself, never from its panel: someone may think they are still typing there.
   else if ((ev.key === "Delete" || ev.key === "Backspace") && s && ev.target.matches(".step")) { ev.preventDefault(); removeStep(s); }
-  else if (s && EDIT && !list() && ev.key.startsWith("Arrow")) { ev.preventDefault(); const by = { ArrowLeft: [-20, 0], ArrowRight: [20, 0], ArrowUp: [0, -20], ArrowDown: [0, 20] }[ev.key]; change([{ op: "patch", id: s.id, set: { x: s.x + by[0], y: s.y + by[1] } }]); }
+  else if (s && EDIT && !list() && ev.key.startsWith("Arrow")) { ev.preventDefault(); const way = { ArrowLeft: [-20, 0], ArrowRight: [20, 0], ArrowUp: [0, -20], ArrowDown: [0, 20] }[ev.key]; change([{ op: "patch", id: s.id, set: { x: Math.round(s.x + way[0]), y: Math.round(s.y + way[1]) } }]); }
   else if (ev.shiftKey && ev.code === "Digit1") fit();
 });
 
@@ -382,7 +396,7 @@ let chosen = null; // the list where something was just chosen
 /** Draws only the parts that changed, and never the one someone is typing or choosing in. */
 function paintPanel() {
   const s = get(sel);
-  if (press && panel.contains(press)) { late = true; return; }
+  if (press && panel.contains(press) && s && panel.dataset.id === s.id) { late = true; return; }
   if (panel.hidden !== !s) { panel.hidden = !s; }
   if (!s) { panel.innerHTML = ""; PARTS.clear(); panel.dataset.id = ""; return; }
   if (panel.dataset.id !== s.id) { panel.innerHTML = ""; PARTS.clear(); panel.dataset.id = s.id; }
@@ -470,7 +484,7 @@ let menuFrom = null, toastTimer;
 function closeMenu(back) { $("menu").classList.remove("open"); menuFrom?.setAttribute("aria-expanded", "false"); if (back) menuFrom?.focus(); menuFrom = null; }
 function openMenu(html, btn, act) {
   const m = $("menu"); closeMenu(); m.innerHTML = html; m.classList.add("open"); menuFrom = btn; btn.setAttribute("aria-expanded", "true");
-  const r = btn.getBoundingClientRect(); m.style.left = `${Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8))}px`; m.style.maxHeight = `${Math.max(200, r.top - 14)}px`; m.style.top = `${Math.max(8, r.top - 6 - m.offsetHeight)}px`;
+  const r = btn.getBoundingClientRect(); m.style.maxHeight = `${Math.max(200, r.top - 14)}px`; m.style.left = `${Math.max(8, Math.min(r.left, innerWidth - m.offsetWidth - 8))}px`; m.style.top = `${Math.max(8, r.top - 6 - m.offsetHeight)}px`;
   m.scrollTop = 0; (m.querySelector("button") || m).focus();
   m.onclick = (ev) => { const a = ev.target.closest("[data-a]")?.dataset.a; if (a) { closeMenu(); act(a); } };
 }
@@ -497,13 +511,13 @@ $("verBtn").onclick = async (ev) => {
   if (menuFrom) return closeMenu();
   try { found = (await call("GET", "/versions")).versions; } catch (e) { return toast(e.message); }
   const who = (v) => (v.by.agent ? tr`${v.by.agent} · pour ${v.by.name}` : v.by.name);
-  const row = EDIT ? "button" : "div";
-  openMenu(`${found.slice(0, 12).map((v) => `<${row} role="menuitem" class="ver" data-a="${v.n}"><div>${esc(v.label)}<small>${esc(who(v))} · ${esc(ago(v.created_at))}</small></div></${row}>`).join("") || tr`<div class="mh">Aucune version pour l'instant. Il s'en fait une toute seule chaque heure quand le workflow change.</div>`}${EDIT ? tr`<hr><button role="menuitem" data-a="save">Enregistrer une version maintenant</button>` : ""}`, btn, async (a) => {
+  const row = (v, html) => (EDIT ? `<button role="menuitem" class="ver" data-a="${v.n}">${html}</button>` : `<div class="ver">${html}</div>`);
+  openMenu(`${found.slice(0, 12).map((v) => row(v, `<div>${esc(v.label)}<small>${esc(who(v))} · ${esc(ago(v.created_at))}</small></div>`)).join("") || tr`<div class="mh">Aucune version pour l'instant. Il s'en fait une toute seule chaque heure quand le workflow change.</div>`}${EDIT ? tr`<hr><button role="menuitem" data-a="save">Enregistrer une version maintenant</button>` : ""}`, btn, async (a) => {
     try {
       if (a === "save") { await call("POST", "/versions", { label: tr("Version enregistrée") }); return toast(tr("Version enregistrée")); }
       const v = found.find((x) => x.n === Number(a));
-      if (EDIT && v) openMenu(tr`<div class="mh">${esc(v.label)} · ${esc(ago(v.created_at))}</div><button role="menuitem" data-a="yes">Revenir à cette version</button><div class="mh">L'état actuel est gardé comme version avant le retour.</div>`, btn, async () => {
-        try { await queue; await call("POST", `/versions/${v.n}/restore`, {}); UNDO.length = 0; stale = true; await pull(); toast(tr`Retour à « ${v.label} ».`); } catch (e) { toast(e.message); }
+      if (v) openMenu(tr`<div class="mh">${esc(v.label)} · ${esc(ago(v.created_at))}</div><button role="menuitem" data-a="yes">Revenir à cette version</button><div class="mh">L'état actuel est gardé comme version avant le retour.</div>`, btn, async () => {
+        try { await queue; await call("POST", `/versions/${v.n}/restore`, {}); UNDO.length = 0; while (asking) await new Promise((f) => setTimeout(f, 50)); stale = true; await pull(); toast(tr`Retour à « ${v.label} ».`); } catch (e) { toast(e.message); }
       });
     } catch (e) { toast(e.message); }
   });
@@ -528,8 +542,8 @@ if (!EDIT) { $("title").readOnly = true; $("addBtn").hidden = true; }
 /* ---------- start ---------- */
 // What is being typed, and what waits for its turn, is sent before the page goes away.
 const typing = () => { if (document.activeElement?.matches("#panel *,#title")) document.activeElement.blur(); };
-addEventListener("pagehide", () => { typing(); stale = true; for (const ops of waiting.splice(0)) call("POST", "/ops", { ops }).catch(() => {}); });
-addEventListener("beforeunload", (ev) => { typing(); if (fragile || waiting.some((ops) => !fits(JSON.stringify({ ops })))) ev.preventDefault(); });
+addEventListener("pagehide", () => { typing(); stale = true; sendLast(); });
+addEventListener("beforeunload", (ev) => { typing(); if (uploads || !fits()) ev.preventDefault(); });
 let wide = !list();
 addEventListener("resize", () => { if (wide !== !list()) { wide = !wide; if (wide) fit(); } });
 /* Who else is here (here.js). A spot is a point of the workflow, the same at any zoom; in the list there is none. */
